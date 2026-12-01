@@ -1,0 +1,65 @@
+{
+  "name": "@olovyannikov/effector-models",
+  "version": "1.0.0-alpha.0",
+  "private": false,
+  "description": "Keyed models for Effector: immutable instances, synchronous reducers, scope-safe",
+  "keywords": [
+    "effector",
+    "instances",
+    "keyed",
+    "models"
+  ],
+  "license": "MIT",
+  "author": "Ilya Olovyannikov (fork of movpushmov/effector-kit)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Olovyannikov/effector-kit.git",
+    "directory": "packages/models-next"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.mts",
+      "import": "./dist/react.mjs",
+      "require": "./dist/react.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm build"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.2",
+    "@types/react": "^19.2.14",
+    "effector": "23.4.4",
+    "effector-react": "^23.3.0",
+    "jsdom": "^29.0.2",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
+  },
+  "peerDependencies": {
+    "effector": ">=23.4.4",
+    "effector-react": ">=23.3.0",
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "effector-react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  }
+}

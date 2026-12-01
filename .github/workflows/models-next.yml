@@ -1,0 +1,46 @@
+name: models-next
+
+on:
+  push:
+    branches: [next, main]
+    paths: ['packages/models-next/**', '.github/workflows/models-next.yml']
+  pull_request:
+    paths: ['packages/models-next/**']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish @olovyannikov/effector-models to npm'
+        type: boolean
+        default: false
+      tag:
+        description: 'npm dist-tag'
+        type: string
+        default: next
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/models-next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile --filter @olovyannikov/effector-models...
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Publish
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: pnpm publish --access public --tag "${{ inputs.tag }}" --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
