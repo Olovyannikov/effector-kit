@@ -16,7 +16,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
 | React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
-`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Not carried over: aliases (use `rename`) and `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
+`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are an opt-in helper, [`aliases`](#aliases--one-instance-several-ids). Not carried over: `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
 
 Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/keyed-models> (also in Russian).
 
@@ -175,6 +175,30 @@ const Bookings = model({
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
+### `aliases` — one instance, several ids
+
+For the case when an instance must stay reachable by another id — a route id next to the server id. The instance is still stored once; aliases live in a separate store that follows the life of instances.
+
+```ts
+import { aliases } from '@olovyannikov/effector-models';
+
+const chatAliases = aliases(Chats);
+
+chatAliases.add({ alias: 'route-id', id: 'server-id' });
+chatAliases.$aliases; // Store<Record<alias, id>>, has a sid
+
+// An event that accepts aliases and writes to the real instance.
+const renamed = chatAliases.resolved(Chats.events.renamed);
+
+renamed({ id: 'route-id', payload: 'New title' });
+```
+
+- deleting or clearing instances removes their aliases, `rename` moves them
+- an instance created with the id of an alias displaces the alias: a real id always wins
+- an alias to a missing instance is not created
+
+Use `rename` when an instance simply moves to a new id, and `aliases` when both ids must keep working.
+
 ## React
 
 ```tsx
@@ -199,6 +223,7 @@ const Slides = () =>
 - `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
+- `useResolvedId(aliases, id)` — the real id for an id that may be an alias: `useInstance(Chats, useResolvedId(chatAliases, routeId))`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
 ## License

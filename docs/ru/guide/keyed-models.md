@@ -169,6 +169,36 @@ const Bookings = model({
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
+## Алиасы
+
+Один экземпляр доступен под несколькими id — например, под id из маршрута и
+под id с сервера. Экземпляр по-прежнему хранится один раз; алиасы — отдельный
+стор, который следует за жизнью экземпляров.
+
+```ts
+import { aliases } from '@olovyannikov/effector-models';
+
+const chatAliases = aliases(Chats);
+
+chatAliases.add({ alias: 'route-id', id: 'server-id' });
+
+// An event that accepts aliases and writes to the real instance.
+const renamed = chatAliases.resolved(Chats.events.renamed);
+
+renamed({ id: 'route-id', payload: 'New title' });
+```
+
+```tsx
+const chat = useInstance(Chats, useResolvedId(chatAliases, routeId));
+```
+
+- удаление и очистка экземпляров убирают их алиасы, `rename` переносит их
+- экземпляр, созданный с id алиаса, вытесняет этот алиас
+- алиас на несуществующий экземпляр не создаётся
+
+Используйте `rename`, когда экземпляр просто переезжает на новый id, и
+алиасы — когда должны работать оба id.
+
 ## React
 
 ```tsx
@@ -214,6 +244,7 @@ function TodoList() {
 | `useChildIds(relation, parentId)`  | id детей одного родителя                                |
 | `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
+| `useResolvedId(aliases, id)` | настоящий id по id, который может быть алиасом |
 
 ## Тесты и SSR
 

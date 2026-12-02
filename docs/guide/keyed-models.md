@@ -168,6 +168,36 @@ const Bookings = model({
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
+## Aliases
+
+One instance reachable by several ids — a route id next to the server id.
+The instance is still stored once; aliases are a separate store that follows
+the life of instances.
+
+```ts
+import { aliases } from '@olovyannikov/effector-models';
+
+const chatAliases = aliases(Chats);
+
+chatAliases.add({ alias: 'route-id', id: 'server-id' });
+
+// An event that accepts aliases and writes to the real instance.
+const renamed = chatAliases.resolved(Chats.events.renamed);
+
+renamed({ id: 'route-id', payload: 'New title' });
+```
+
+```tsx
+const chat = useInstance(Chats, useResolvedId(chatAliases, routeId));
+```
+
+- deleting or clearing instances removes their aliases, `rename` moves them
+- an instance created with the id of an alias displaces the alias
+- an alias to a missing instance is not created
+
+Use `rename` when an instance simply moves to a new id, and aliases when
+both ids must keep working.
+
 ## React
 
 ```tsx
@@ -213,6 +243,7 @@ function TodoList() {
 | `useChildIds(relation, parentId)`     | ids of the children of one parent                   |
 | `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |
+| `useResolvedId(aliases, id)` | the real id for an id that may be an alias |
 
 ## Tests and SSR
 

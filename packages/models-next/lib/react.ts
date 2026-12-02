@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 
 import type { Store } from 'effector';
 
+import { type Aliases, resolveAlias } from './aliases';
 import type { Ids, InstanceEventParams, Instances, Model } from './model';
 import type {
   Child,
@@ -211,6 +212,32 @@ export function useChildren<State extends object, Selected>(
 
       return !sameItems(next.value as State[], prev.value as State[]);
     },
+  });
+
+  return boxed.value;
+}
+
+/** Настоящий id экземпляра по id, который может быть алиасом. */
+export function useResolvedId(
+  aliases: Pick<Aliases, '$aliases'>,
+  id: string,
+): string;
+export function useResolvedId(
+  aliases: Pick<Aliases, '$aliases'>,
+  id: string | null | undefined,
+): string | null;
+export function useResolvedId(
+  aliases: Pick<Aliases, '$aliases'>,
+  id: string | null | undefined,
+): string | null {
+  const boxed = useStoreMap({
+    store: aliases.$aliases,
+    keys: [id ?? null],
+    fn: (current, [key]): Boxed<string | null> => ({
+      value: key === null ? null : resolveAlias(current, key),
+    }),
+    updateFilter: (next: Boxed<string | null>, prev: Boxed<string | null>) =>
+      next.value !== prev.value,
   });
 
   return boxed.value;

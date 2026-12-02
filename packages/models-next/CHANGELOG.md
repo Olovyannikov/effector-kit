@@ -15,8 +15,11 @@
   - `union({ ... })` — several models as one collection addressed by
     `{ kind, id }`, with `create`, `upsert` and `delete` routed to the model
     of the kind. `ref` accepts a union as a target.
+- **Aliases**: `aliases(model)` — one instance reachable by several ids:
+  `$aliases`, `add`, `remove`, and `resolved(event)` to write through an
+  alias. Aliases follow `delete`, `clear` and `rename` of the instances.
 - **React hooks**: `useChildIds`, `useChildren` (the children of one parent
-  or an aggregate over them) and `useUnionInstance`.
+  or an aggregate over them), `useUnionInstance` and `useResolvedId`.
 
 ### Changed
 
