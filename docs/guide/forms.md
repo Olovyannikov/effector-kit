@@ -63,8 +63,8 @@ sample({
 | --- | --- | --- |
 | `change` | `{ field, value }` | sets the value; validates according to `validateOn` |
 | `blur` | `{ field }` | marks the field as touched |
-| `setErrors` | `{ errors }` | sets errors, `null` clears one; a change of the field clears its error |
-| `validate` | — | checks every field without touching `touched` |
+| `setErrors` | `{ errors }` | sets errors, `null` clears one; such an error stays until the field changes or the whole form is checked |
+| `validate` | — | checks the whole form without touching `touched` |
 | `reset` | `{ values?, lists? }` | back to the initial state; with arguments — loads new initial values |
 | `submit` | — | marks everything as touched and checks the form |
 | `submitted` | `{ id, values }` | fact: the form was submitted and is valid |
@@ -98,17 +98,31 @@ const signup = form({
 
 `validateOn` decides when a field is checked for the first time:
 
-| Value | First check | Then |
-| --- | --- | --- |
-| `'submit'` (default) | on submit | on every change |
-| `'blur'` | when the field loses focus | on every change |
-| `'change'` | on every change | |
+| Value | First check |
+| --- | --- |
+| `'submit'` (default) | on submit |
+| `'blur'` | when the field loses focus |
+| `'change'` | when the field changes |
 
-A field that already has an error is rechecked on every change in any mode.
+After its first check a field is rechecked on every change of the form, not
+only of its own value — so a rule that reads another field never lags behind:
+fix `password`, and the error of `repeat` goes away.
+
+A rule that throws does not break the form: the message of the exception
+becomes the error of the field.
 
 A schema for the whole form goes into `schema`. Its errors are distributed by
-path: `['customer']` to the field, `['items', 0, 'title']` to the field of a
-row.
+path, to the closest known place:
+
+| Path of the issue | Where the error goes |
+| --- | --- |
+| `['customer']`, `['tags', 0]` | the field `customer`, `tags` |
+| `['items', 0, 'title']` | the field of the row |
+| `['items']` | the list: `useList(form, 'items').error` |
+| no path, or an unknown one | the form: `useForm(form).error` |
+
+No error is dropped: a form with any of them is not valid and ends in
+`rejected`.
 
 ```ts
 const order = form({
@@ -124,7 +138,8 @@ const order = form({
 
 Two limits of this version: a schema only checks — the form submits the
 values as they were entered, not the output of the schema; and asynchronous
-schemas are not supported, the field shows an error saying so.
+schemas are not supported: the field (or the form, for `schema`) shows an
+error saying so.
 
 ## React
 
@@ -165,8 +180,8 @@ function OrderForm() {
 | Hook | Returns | Rerenders when |
 | --- | --- | --- |
 | `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `change`, `blur` | this field changes |
-| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
-| `useList(form, list)` | `rowIds`, `append`, `remove`, `move` | the set or the order of rows changes |
+| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
+| `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | the set or the order of rows changes |
 | `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
 | `useFormValues(form)` | all the values | any value changes |
 
@@ -196,8 +211,12 @@ order.lists.items.move({ row: 'r1', to: 0 });
 order.lists.items.remove({ row: 'r1' });
 ```
 
-Row ids (`r1`, `r2`, …) are given by the form and are never reused, so they
-are safe as React keys. The values of the form contain the rows as an array:
+A rule of a row gets three arguments: the value, the values of the row and
+the values of the whole form. The name of a list must differ from the names
+of the fields.
+
+Row ids (`r1`, `r2`, …) are given by the form and are never reused, also
+after `reset`, so they are safe as React keys. The values of the form contain the rows as an array:
 `{ customer, items: [{ title, qty }] }`.
 
 ```tsx

@@ -5,13 +5,13 @@ import {
   type FieldErrors,
   fieldError,
   type Rules,
-  schemaErrors,
+  schemaIssues,
   type StandardSchema,
   type Values,
 } from './validation';
 
-/** Поля, которых коснулся пользователь. */
-export type Touched<V> = { [K in keyof V]?: true };
+/** Отметки по полям: у поля без отметки ключа нет. */
+export type Flags<V> = { [K in keyof V]?: true };
 
 /** Состояние набора полей: самой формы или одной строки списка. */
 export interface FieldsState<V> {
@@ -19,7 +19,13 @@ export interface FieldsState<V> {
   /** Значения, с которыми сравнивается `dirty`. */
   initial: V;
   errors: FieldErrors<V>;
-  touched: Touched<V>;
+  /**
+   * Поля, ошибка которых поставлена вручную (`setErrors`): она держится, пока значение
+   * поля не изменится или форму не проверят целиком.
+   */
+  manual: Flags<V>;
+  /** Поля, которых коснулся пользователь. */
+  touched: Flags<V>;
 }
 
 /** Список строк формы: у каждой строки свои поля. */
@@ -27,60 +33,73 @@ export interface ListState<Row> {
   /** Id строк в порядке отображения. */
   ids: string[];
   rows: Record<string, FieldsState<Row>>;
-  /** Счётчик для id новых строк. */
+  /** Счётчик для id новых строк; при `reset` не сбрасывается. */
   nextId: number;
-  /** Строки добавляли, удаляли или переставляли. */
-  changed: boolean;
+  /** Id строк на момент последнего `reset` — с ними сравнивается `dirty`. */
+  initialIds: string[];
+  /** Ошибка самого списка от схемы формы — например, «нужна хотя бы одна строка». */
+  error: string | undefined;
 }
 
 /** Списки формы: имя списка → значения одной строки. */
 export type ListsShape = Record<string, Values>;
 
-export interface FormState<V, L extends ListsShape> extends FieldsState<V> {
+export interface FormState<
+  V extends Values,
+  L extends ListsShape,
+> extends FieldsState<V> {
   lists: { [K in keyof L]: ListState<L[K]> };
   /** Сколько раз форму пытались отправить. */
   submitCount: number;
+  /** Ошибка всей формы: ошибка схемы, которая не относится ни к полю, ни к списку. */
+  formError: string | undefined;
 }
 
 /** Значения формы целиком: поля и списки строк. */
-export type FormValues<V, L extends ListsShape> = V & {
+export type FormValues<V extends Values, L extends ListsShape> = V & {
   [K in keyof L]: L[K][];
 };
 
 /**
  * Когда поле проверяется впервые:
- * - `submit` — при отправке, после неё — при каждом изменении;
- * - `blur` — когда поле теряет фокус, после этого — при каждом изменении;
- * - `change` — при каждом изменении.
+ * - `submit` — при отправке;
+ * - `blur` — когда поле теряет фокус;
+ * - `change` — при изменении.
  *
- * Поле с ошибкой перепроверяется при изменении в любом режиме.
+ * После первой проверки поле перепроверяется при каждом изменении формы —
+ * так правила, зависящие от других полей, не отстают от значений.
  */
 export type ValidateOn = 'submit' | 'blur' | 'change';
 
-export interface ListConfig<Row extends Values> {
+export interface ListConfig<Row extends Values, Root = unknown> {
   /** Значения новой строки. */
   initial: Row;
-  validate?: Rules<Row>;
+  /** Правила полей строки: `(value, row, form)`. */
+  validate?: Rules<Row, Row, Root>;
 }
 
 export interface FormConfig<V extends Values, L extends ListsShape> {
   /** Уникальное имя: из него строится sid состояния формы. */
   name: string;
   initial: V;
-  /** Правила полей; вторым аргументом функция получает все значения формы. */
+  /** Правила полей: `(value, values)`, где `values` — все значения формы. */
   validate?: Rules<V, FormValues<V, L>>;
-  lists?: { [K in keyof L]: ListConfig<L[K]> };
-  /** Схема всей формы: её ошибки раскладываются по полям по пути. */
+  /** Списки строк. Имя списка не должно совпадать с именем поля. */
+  lists?: { [K in keyof L]: ListConfig<L[K], FormValues<V, L>> };
+  /**
+   * Схема всей формы. Её ошибки раскладываются по пути: в поле, в поле строки,
+   * в сам список или — если путь никуда не ведёт — в ошибку всей формы.
+   */
   schema?: StandardSchema;
   validateOn?: ValidateOn;
 }
 
+/** Экземпляр формы по умолчанию — для форм, которые существуют в одном экземпляре. */
+export const DEFAULT_FORM_ID = 'default';
+
 /** Значения формы по её описанию: `ValuesOf<typeof order>`. */
 export type ValuesOf<F> =
   F extends Form<infer V, infer L> ? FormValues<V, L> : never;
-
-/** Экземпляр формы по умолчанию — для форм, которые существуют в одном экземпляре. */
-export const DEFAULT_FORM_ID = 'default';
 
 interface Target {
   /** Id экземпляра формы; по умолчанию `DEFAULT_FORM_ID`. */
@@ -115,7 +134,8 @@ export interface Form<V extends Values, L extends ListsShape> {
   readonly name: string;
   /**
    * Модель, в которой живут экземпляры формы: `model.delete(id)` убирает экземпляр,
-   * `useModel`, `serialize` и `fork` работают как с любой моделью.
+   * `serialize` и `fork` работают как с любой моделью. Писать в неё напрямую не стоит:
+   * такая запись идёт в обход проверки.
    */
   readonly model: Model<FormState<V, L>, Record<never, unknown>>;
   /** Состояние экземпляра, в который ещё ничего не записали. */
@@ -123,9 +143,12 @@ export interface Form<V extends Values, L extends ListsShape> {
 
   readonly change: EventCallable<Target & FieldChange<V>>;
   readonly blur: EventCallable<Target & { field: keyof V & string }>;
-  /** Ставит или снимает (`null`) ошибки — например, пришедшие с сервера. */
+  /**
+   * Ставит или снимает (`null`) ошибки — например, пришедшие с сервера. Такая ошибка
+   * держится, пока значение поля не изменится или форму не проверят целиком.
+   */
   readonly setErrors: EventCallable<Target & { errors: ErrorsPatch<V> }>;
-  /** Проверяет все поля, не меняя `touched` и счётчик отправок. */
+  /** Проверяет форму целиком, не меняя `touched` и счётчик отправок. */
   readonly validate: EventCallable<Target | void>;
   /**
    * Возвращает форму к начальному состоянию. `values` и `lists` задают новые начальные
@@ -134,7 +157,7 @@ export interface Form<V extends Values, L extends ListsShape> {
   readonly reset: EventCallable<
     (Target & { values?: Partial<V>; lists?: ListsValues<L> }) | void
   >;
-  /** Проверяет форму; дальше срабатывает `submitted` или `rejected`. */
+  /** Проверяет форму целиком; дальше срабатывает `submitted` или `rejected`. */
   readonly submit: EventCallable<Target | void>;
 
   /** Форма отправлена и прошла проверку. */
@@ -151,103 +174,178 @@ export interface Form<V extends Values, L extends ListsShape> {
 }
 
 // Внутри все формы устроены одинаково, типы полей нужны только снаружи.
-type AnyFields = FieldsState<Values>;
-type AnyList = ListState<Values>;
-type AnyForm = FormState<Values, ListsShape>;
-type AnyRules = Rules<Values, unknown>;
+type Dict = Record<string, unknown>;
+type Marks = Record<string, true>;
+
+interface AnyFields {
+  values: Dict;
+  initial: Dict;
+  errors: Record<string, string>;
+  manual: Marks;
+  touched: Marks;
+}
+
+interface AnyList {
+  ids: string[];
+  rows: Record<string, AnyFields>;
+  nextId: number;
+  initialIds: string[];
+  error: string | undefined;
+}
+
+interface AnyForm extends AnyFields {
+  lists: Record<string, AnyList>;
+  submitCount: number;
+  formError: string | undefined;
+}
+
+type AnyRules = Record<string, unknown> | undefined;
+type ErrorPatch = Record<string, string | null | undefined>;
+type RowsInput = Partial<Dict>[] | undefined;
+
+// Всё, что нашла проверка формы целиком.
+interface Report {
+  fields: Record<string, string | undefined>;
+  rows: Record<string, Record<string, Record<string, string | undefined>>>;
+  lists: Record<string, string | undefined>;
+  form: string | undefined;
+}
+
+// Что считать проверенным принудительно: поле, которое меняют в режиме `change`.
+interface Forced {
+  list?: string;
+  row?: string;
+  field: string;
+}
 
 const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
 
-// Ставит или снимает ошибку поля; объект сохраняет ссылку, если ничего не поменялось.
-function withError(
-  errors: FieldErrors<Values>,
-  field: string,
-  error: string | undefined,
-): FieldErrors<Values> {
-  if (errors[field] === error) {
-    return errors;
+const sameIds = (next: string[], prev: string[]): boolean =>
+  next.length === prev.length && next.every((id, index) => id === prev[index]);
+
+// Ставит или снимает запись по ключу; объект сохраняет ссылку, если ничего не поменялось.
+function withEntry<Value>(
+  record: Record<string, Value>,
+  key: string,
+  value: Value | undefined,
+): Record<string, Value> {
+  if (
+    value === undefined ? !Object.hasOwn(record, key) : record[key] === value
+  ) {
+    return record;
   }
 
-  const next = { ...errors };
+  const next = { ...record };
 
-  if (error === undefined) {
-    delete next[field];
+  if (value === undefined) {
+    delete next[key];
   } else {
-    next[field] = error;
+    next[key] = value;
   }
 
   return next;
 }
 
-function patchErrors(
-  errors: FieldErrors<Values>,
-  patch: Record<string, string | null | undefined>,
-): FieldErrors<Values> {
-  let next = errors;
+// Значения поверх начальных; `undefined` не затирает начальное значение.
+function mergeDefined(base: Dict, patch: Partial<Dict> | undefined): Dict {
+  const next = { ...base };
 
-  for (const [field, error] of Object.entries(patch)) {
-    next = withError(next, field, error ?? undefined);
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (value !== undefined) {
+      next[key] = value;
+    }
   }
 
   return next;
 }
 
-const emptyFields = (values: Values): AnyFields => ({
+const emptyFields = (values: Dict): AnyFields => ({
   values,
   initial: values,
   errors: {},
+  manual: {},
   touched: {},
 });
 
-const isFieldsDirty = (fields: AnyFields): boolean =>
-  Object.keys(fields.values).some(
-    field => fields.values[field] !== fields.initial[field],
-  );
+// Имена полей: из начальных значений и из правил — у необязательного поля
+// ключа в значениях может не быть (в том числе после сериализации в JSON).
+const namesOf = (initial: Dict, rules: AnyRules): string[] => [
+  ...new Set([...Object.keys(initial), ...Object.keys(rules ?? {})]),
+];
 
 export function form<
   V extends Values,
   L extends ListsShape = Record<never, Values>,
 >(config: FormConfig<V, L>): Form<V, L> {
   const mode: ValidateOn = config.validateOn ?? 'submit';
-  const rules = config.validate as AnyRules | undefined;
+  const rules = config.validate as AnyRules;
+  const fieldNames = namesOf(config.initial as Dict, rules);
   const listConfigs = (config.lists ?? {}) as Record<
     string,
-    ListConfig<Values>
+    { initial: Dict; validate?: Record<string, unknown> }
   >;
   const listNames = Object.keys(listConfigs);
+  const rowNames: Record<string, string[]> = {};
 
-  const listOf = (rows: Partial<Values>[], list: string): AnyList => {
-    const state: AnyList = { ids: [], rows: {}, nextId: 1, changed: false };
+  for (const list of listNames) {
+    // Значения формы — один объект: список и поле с одним именем затёрли бы друг друга.
+    if (fieldNames.includes(list)) {
+      throw new Error(
+        `Form "${config.name}": the list "${list}" has the same name as a field`,
+      );
+    }
 
-    for (const values of rows) {
+    rowNames[list] = namesOf(
+      listConfigs[list]!.initial,
+      listConfigs[list]!.validate,
+    );
+  }
+
+  // Строки списка; счётчик id продолжается с прежнего — id строк не повторяются.
+  const listOf = (list: string, rows: RowsInput, nextId: number): AnyList => {
+    const state: AnyList = {
+      ids: [],
+      rows: {},
+      nextId,
+      initialIds: [],
+      error: undefined,
+    };
+
+    for (const values of rows ?? []) {
       const id = `r${state.nextId}`;
 
       state.nextId += 1;
       state.ids.push(id);
-      state.rows[id] = emptyFields({
-        ...listConfigs[list]!.initial,
-        ...values,
-      });
+      state.rows[id] = emptyFields(
+        mergeDefined(listConfigs[list]!.initial, values),
+      );
     }
+
+    state.initialIds = [...state.ids];
 
     return state;
   };
 
   const stateOf = (
-    values: Partial<Values> = {},
-    lists: Record<string, Partial<Values>[] | undefined> = {},
+    values?: Partial<Dict>,
+    lists: Record<string, RowsInput> = {},
+    prev?: AnyForm,
   ): AnyForm => ({
-    ...emptyFields({ ...config.initial, ...values }),
+    ...emptyFields(mergeDefined(config.initial as Dict, values)),
     lists: Object.fromEntries(
-      listNames.map(list => [list, listOf(lists[list] ?? [], list)]),
+      listNames.map(list => [
+        list,
+        listOf(list, lists[list], prev?.lists[list]?.nextId ?? 1),
+      ]),
     ),
     submitCount: 0,
+    formError: undefined,
   });
 
   const initialState = stateOf();
 
-  const getValues = (state: AnyForm): Values => {
-    const values: Values = { ...state.values };
+  const getValues = (state: AnyForm): Dict => {
+    const values: Dict = { ...state.values };
 
     for (const list of listNames) {
       const { ids, rows } = state.lists[list]!;
@@ -258,126 +356,329 @@ export function form<
     return values;
   };
 
-  // Ошибка одного поля: сначала его правила, затем схема всей формы.
-  const errorOf = (
-    state: AnyForm,
-    path: string,
-    fieldRules: AnyRules | undefined,
-    field: string,
-    value: unknown,
-    scope: unknown,
-  ): string | undefined =>
-    fieldError(fieldRules, field, value, scope) ??
-    schemaErrors(config.schema, getValues(state)).get(path);
-
-  const validateAll = (state: AnyForm): AnyForm => {
+  // Проверка формы целиком: правила полей и строк, затем схема формы.
+  const inspect = (state: AnyForm): Report => {
     const all = getValues(state);
-    const bySchema = schemaErrors(config.schema, all);
-    const fieldsErrors = (
-      fields: AnyFields,
-      fieldRules: AnyRules | undefined,
-      prefix: string,
-      scope: unknown,
-    ): FieldErrors<Values> => {
-      let errors = fields.errors;
+    const report: Report = { fields: {}, rows: {}, lists: {}, form: undefined };
 
-      for (const field of Object.keys(fields.values)) {
-        errors = withError(
-          errors,
-          field,
-          fieldError(fieldRules, field, fields.values[field], scope) ??
-            bySchema.get(`${prefix}${field}`),
-        );
+    for (const field of fieldNames) {
+      report.fields[field] = fieldError(
+        rules,
+        field,
+        state.values[field],
+        all,
+        all,
+      );
+    }
+
+    for (const list of listNames) {
+      const current = state.lists[list]!;
+
+      report.rows[list] = {};
+
+      for (const id of current.ids) {
+        const row = current.rows[id]!;
+        const found: Record<string, string | undefined> = {};
+
+        for (const field of rowNames[list]!) {
+          found[field] = fieldError(
+            listConfigs[list]!.validate,
+            field,
+            row.values[field],
+            row.values,
+            all,
+          );
+        }
+
+        report.rows[list]![id] = found;
+      }
+    }
+
+    // Ошибка схемы относится к самому близкому известному месту: полю, полю строки,
+    // списку. Что не нашло места — ошибка всей формы: потерять её нельзя,
+    // иначе форма с ошибкой уйдёт в `submitted`.
+    for (const { path, message } of schemaIssues(config.schema, all)) {
+      const [head, index, field] = path;
+
+      if (head !== undefined && listNames.includes(head)) {
+        const rowId =
+          index === undefined
+            ? undefined
+            : state.lists[head]!.ids[Number(index)];
+        const found =
+          rowId === undefined ? undefined : report.rows[head]![rowId];
+
+        if (
+          found !== undefined &&
+          field !== undefined &&
+          rowNames[head]!.includes(field)
+        ) {
+          found[field] ??= message;
+        } else {
+          report.lists[head] ??= message;
+        }
+      } else if (head !== undefined && fieldNames.includes(head)) {
+        report.fields[head] ??= message;
+      } else {
+        report.form ??= message;
+      }
+    }
+
+    return report;
+  };
+
+  // Поле уже проверялось — значит, его нужно перепроверять при изменениях формы.
+  const isActiveField = (
+    state: AnyForm,
+    fields: AnyFields,
+    field: string,
+  ): boolean =>
+    state.submitCount > 0 ||
+    Object.hasOwn(fields.errors, field) ||
+    (mode !== 'submit' && fields.touched[field] === true) ||
+    (mode === 'change' && fields.values[field] !== fields.initial[field]);
+
+  // Записывает найденные ошибки в набор полей. `isChecked` — какие поля проверять;
+  // ошибка, поставленная вручную, уступает только найденной ошибке.
+  const applyTo = (
+    fields: AnyFields,
+    names: string[],
+    found: Record<string, string | undefined>,
+    isChecked: (field: string) => boolean,
+    keepManual: boolean,
+  ): AnyFields => {
+    let { errors, manual } = fields;
+
+    for (const field of names) {
+      if (!isChecked(field)) {
+        continue;
       }
 
-      return errors;
-    };
+      const error = found[field];
 
+      if (error === undefined && keepManual && manual[field] === true) {
+        continue;
+      }
+
+      errors = withEntry(errors, field, error);
+      manual = withEntry<true>(manual, field, undefined);
+    }
+
+    return errors === fields.errors && manual === fields.manual
+      ? fields
+      : { ...fields, errors, manual };
+  };
+
+  // Проверка целиком (`submit`, `validate`): результат заменяет все ошибки, включая ручные.
+  const validateAll = (state: AnyForm): AnyForm => {
+    const report = inspect(state);
     const lists: Record<string, AnyList> = {};
 
     for (const list of listNames) {
       const current = state.lists[list]!;
       const rows: Record<string, AnyFields> = {};
 
-      current.ids.forEach((id, index) => {
-        const row = current.rows[id]!;
+      for (const id of current.ids) {
+        rows[id] = applyTo(
+          current.rows[id]!,
+          rowNames[list]!,
+          report.rows[list]![id]!,
+          () => true,
+          false,
+        );
+      }
 
-        rows[id] = {
-          ...row,
-          errors: fieldsErrors(
-            row,
-            listConfigs[list]!.validate as AnyRules | undefined,
-            `${list}.${index}.`,
-            row.values,
-          ),
-        };
-      });
-      lists[list] = { ...current, rows };
+      lists[list] = { ...current, rows, error: report.lists[list] };
     }
 
-    return { ...state, errors: fieldsErrors(state, rules, '', all), lists };
+    return {
+      ...state,
+      ...applyTo(state, fieldNames, report.fields, () => true, false),
+      lists,
+      formError: report.form,
+    };
   };
 
-  const isValid = (state: AnyForm): boolean =>
-    !hasKeys(state.errors) &&
-    listNames.every(list =>
-      Object.values(state.lists[list]!.rows).every(row => !hasKeys(row.errors)),
-    );
-
-  const isDirty = (state: AnyForm): boolean =>
-    isFieldsDirty(state) ||
+  // Есть ли в форме хоть что-то, что уже проверялось.
+  const hasActive = (state: AnyForm): boolean =>
+    mode === 'change' ||
+    state.submitCount > 0 ||
+    state.formError !== undefined ||
+    hasKeys(state.errors) ||
+    (mode !== 'submit' && hasKeys(state.touched)) ||
     listNames.some(list => {
       const current = state.lists[list]!;
 
-      return current.changed || Object.values(current.rows).some(isFieldsDirty);
+      return (
+        current.error !== undefined ||
+        current.ids.some(id => {
+          const row = current.rows[id]!;
+
+          return (
+            hasKeys(row.errors) || (mode !== 'submit' && hasKeys(row.touched))
+          );
+        })
+      );
     });
 
-  // Нужно ли проверять поле при изменении.
-  const validatesOnChange = (
-    state: AnyForm,
-    fields: AnyFields,
-    field: string,
-  ): boolean =>
-    mode === 'change' ||
-    state.submitCount > 0 ||
-    fields.errors[field] !== undefined ||
-    (mode === 'blur' && fields.touched[field] === true);
-
-  const validatesOnBlur = (state: AnyForm): boolean =>
-    mode !== 'submit' || state.submitCount > 0;
-
-  const touchAll = (fields: AnyFields): AnyFields => ({
-    ...fields,
-    touched: Object.fromEntries(
-      Object.keys(fields.values).map(field => [field, true as const]),
-    ),
-  });
-
-  // Изменение строки списка: функция получает строку и её номер.
-  const withRow = (
-    state: AnyForm,
-    list: string,
-    row: string,
-    change: (fields: AnyFields, index: number, next: AnyForm) => AnyFields,
-  ): AnyForm => {
-    const current = state.lists[list];
-    const fields = current?.rows[row];
-
-    if (current === undefined || fields === undefined) {
+  // Перепроверка после изменения: только то, что уже проверялось. Проверяется всё такое
+  // разом, а не одно изменённое поле, — правила, зависящие от других полей, не отстают.
+  const revalidate = (state: AnyForm, forced?: Forced): AnyForm => {
+    if (forced === undefined && !hasActive(state)) {
       return state;
     }
 
-    const updated = change(fields, current.ids.indexOf(row), state);
+    const report = inspect(state);
+    const wholeForm = state.submitCount > 0 || mode === 'change';
+    let lists = state.lists;
 
-    return updated === fields
+    for (const list of listNames) {
+      const current = lists[list]!;
+      let rows = current.rows;
+
+      for (const id of current.ids) {
+        const row = current.rows[id]!;
+        const next = applyTo(
+          row,
+          rowNames[list]!,
+          report.rows[list]![id]!,
+          field =>
+            isActiveField(state, row, field) ||
+            (forced?.list === list &&
+              forced.row === id &&
+              forced.field === field),
+          true,
+        );
+
+        if (next !== row) {
+          rows = rows === current.rows ? { ...rows } : rows;
+          rows[id] = next;
+        }
+      }
+
+      const error =
+        wholeForm || current.error !== undefined
+          ? report.lists[list]
+          : current.error;
+
+      if (rows !== current.rows || error !== current.error) {
+        lists = lists === state.lists ? { ...lists } : lists;
+        lists[list] = { ...current, rows, error };
+      }
+    }
+
+    const fields = applyTo(
+      state,
+      fieldNames,
+      report.fields,
+      field =>
+        isActiveField(state, state, field) ||
+        (forced !== undefined &&
+          forced.list === undefined &&
+          forced.field === field),
+      true,
+    );
+    const formError =
+      wholeForm || state.formError !== undefined
+        ? report.form
+        : state.formError;
+
+    return fields === state &&
+      lists === state.lists &&
+      formError === state.formError
       ? state
-      : {
-          ...state,
-          lists: {
-            ...state.lists,
-            [list]: { ...current, rows: { ...current.rows, [row]: updated } },
-          },
-        };
+      : { ...state, ...fields, lists, formError };
+  };
+
+  const isValid = (state: AnyForm): boolean =>
+    state.formError === undefined &&
+    !hasKeys(state.errors) &&
+    listNames.every(list => {
+      const current = state.lists[list]!;
+
+      return (
+        current.error === undefined &&
+        Object.values(current.rows).every(row => !hasKeys(row.errors))
+      );
+    });
+
+  const isFieldsDirty = (fields: AnyFields, names: string[]): boolean =>
+    names.some(field => fields.values[field] !== fields.initial[field]);
+
+  const isDirty = (state: AnyForm): boolean =>
+    isFieldsDirty(state, fieldNames) ||
+    listNames.some(list => {
+      const current = state.lists[list]!;
+
+      return (
+        !sameIds(current.ids, current.initialIds) ||
+        Object.values(current.rows).some(row =>
+          isFieldsDirty(row, rowNames[list]!),
+        )
+      );
+    });
+
+  const touchAll = (fields: AnyFields, names: string[]): AnyFields => ({
+    ...fields,
+    touched: Object.fromEntries(names.map(field => [field, true as const])),
+  });
+
+  // Изменение значения: ручная ошибка поля снимается вместе со старым значением.
+  const setValue = (
+    fields: AnyFields,
+    field: string,
+    value: unknown,
+  ): AnyFields => {
+    if (Object.hasOwn(fields.values, field) && fields.values[field] === value) {
+      return fields;
+    }
+
+    const wasManual = fields.manual[field] === true;
+
+    return {
+      ...fields,
+      values: { ...fields.values, [field]: value },
+      errors: wasManual
+        ? withEntry(fields.errors, field, undefined)
+        : fields.errors,
+      manual: withEntry<true>(fields.manual, field, undefined),
+    };
+  };
+
+  const setTouched = (fields: AnyFields, field: string): AnyFields =>
+    fields.touched[field] === true
+      ? fields
+      : { ...fields, touched: { ...fields.touched, [field]: true } };
+
+  const patchErrors = (
+    fields: AnyFields,
+    names: string[],
+    patch: ErrorPatch,
+  ): AnyFields => {
+    let { errors, manual } = fields;
+
+    for (const [field, error] of Object.entries(patch)) {
+      // Ошибку неизвестного поля ничто не снимет — форма осталась бы невалидной навсегда.
+      if (!names.includes(field)) {
+        continue;
+      }
+
+      errors = withEntry(errors, field, error || undefined);
+      manual = withEntry(manual, field, error ? true : undefined);
+    }
+
+    return errors === fields.errors && manual === fields.manual
+      ? fields
+      : { ...fields, errors, manual };
+  };
+
+  const withFields = (
+    state: AnyForm,
+    change: (fields: AnyFields) => AnyFields,
+  ): AnyForm => {
+    const next = change(state);
+
+    return next === state ? state : { ...state, ...next };
   };
 
   const withList = (
@@ -385,7 +686,9 @@ export function form<
     list: string,
     change: (current: AnyList) => AnyList,
   ): AnyForm => {
-    const current = state.lists[list];
+    const current = Object.hasOwn(state.lists, list)
+      ? state.lists[list]
+      : undefined;
 
     if (current === undefined) {
       return state;
@@ -398,81 +701,78 @@ export function form<
       : { ...state, lists: { ...state.lists, [list]: updated } };
   };
 
+  const withRow = (
+    state: AnyForm,
+    list: string,
+    row: string,
+    change: (fields: AnyFields) => AnyFields,
+  ): AnyForm =>
+    withList(state, list, current => {
+      const fields = Object.hasOwn(current.rows, row)
+        ? current.rows[row]
+        : undefined;
+
+      if (fields === undefined) {
+        return current;
+      }
+
+      const updated = change(fields);
+
+      return updated === fields
+        ? current
+        : { ...current, rows: { ...current.rows, [row]: updated } };
+    });
+
+  // Запись, после которой перепроверяется всё уже проверявшееся.
+  const then = (state: AnyForm, next: AnyForm, forced?: Forced): AnyForm =>
+    next === state ? state : revalidate(next, forced);
+
   const forms = model({
     name: `form:${config.name}`,
     defaults: initialState,
     // Экземпляр формы появляется при первой записи: создавать его заранее не нужно.
     autoCreate: true,
     events: {
-      changed: (state, { field, value }: { field: string; value: unknown }) => {
-        if (state.values[field] === value) {
-          return state;
-        }
+      changed: (state, { field, value }: { field: string; value: unknown }) =>
+        then(
+          state,
+          withFields(state, fields => setValue(fields, field, value)),
+          mode === 'change' ? { field } : undefined,
+        ),
 
-        const next = { ...state, values: { ...state.values, [field]: value } };
+      blurred: (state, { field }: { field: string }) =>
+        then(
+          state,
+          withFields(state, fields => setTouched(fields, field)),
+        ),
 
-        return validatesOnChange(state, state, field)
-          ? {
-              ...next,
-              errors: withError(
-                state.errors,
-                field,
-                errorOf(next, field, rules, field, value, getValues(next)),
-              ),
-            }
-          : next;
-      },
-
-      blurred: (state, { field }: { field: string }) => {
-        const touched =
-          state.touched[field] === true
-            ? state.touched
-            : { ...state.touched, [field]: true as const };
-        const errors = validatesOnBlur(state)
-          ? withError(
-              state.errors,
-              field,
-              errorOf(
-                state,
-                field,
-                rules,
-                field,
-                state.values[field],
-                getValues(state),
-              ),
-            )
-          : state.errors;
-
-        return touched === state.touched && errors === state.errors
-          ? state
-          : { ...state, touched, errors };
-      },
-
-      errorsSet: (
-        state,
-        { errors }: { errors: Record<string, string | null | undefined> },
-      ) => {
-        const next = patchErrors(state.errors, errors);
-
-        return next === state.errors ? state : { ...state, errors: next };
-      },
+      errorsSet: (state, { errors }: { errors: ErrorPatch }) =>
+        withFields(state, fields => patchErrors(fields, fieldNames, errors)),
 
       validated: state => validateAll(state),
 
       reset: (
-        _,
+        state,
         params: {
-          values?: Partial<Values>;
-          lists?: Record<string, Partial<Values>[] | undefined>;
+          values?: Partial<Dict>;
+          lists?: Record<string, RowsInput>;
         },
-      ) =>
-        params.values === undefined && params.lists === undefined
-          ? initialState
-          : stateOf(params.values, params.lists),
+      ) => {
+        const fresh =
+          params.values === undefined &&
+          params.lists === undefined &&
+          listNames.every(list => state.lists[list]!.nextId === 1);
 
-      submitted: state => {
-        const touched: AnyForm = {
-          ...touchAll(state),
+        // Форма без строк возвращается к тому же объекту, что и начальное состояние.
+        return fresh
+          ? initialState
+          : stateOf(params.values, params.lists, state);
+      },
+
+      submitted: state =>
+        validateAll({
+          ...state,
+          ...touchAll(state, fieldNames),
           lists: Object.fromEntries(
             listNames.map(list => {
               const current = state.lists[list]!;
@@ -482,72 +782,90 @@ export function form<
                 {
                   ...current,
                   rows: Object.fromEntries(
-                    current.ids.map(id => [id, touchAll(current.rows[id]!)]),
+                    current.ids.map(id => [
+                      id,
+                      touchAll(current.rows[id]!, rowNames[list]!),
+                    ]),
                   ),
                 },
               ];
             }),
           ),
           submitCount: state.submitCount + 1,
-        };
-
-        return validateAll(touched);
-      },
+        }),
 
       rowAppended: (
         state,
-        { list, values }: { list: string; values?: Partial<Values> },
+        { list, values }: { list: string; values?: Partial<Dict> },
       ) =>
-        withList(state, list, current => {
-          const id = `r${current.nextId}`;
+        then(
+          state,
+          withList(state, list, current => {
+            const id = `r${current.nextId}`;
 
-          return {
-            ids: [...current.ids, id],
-            rows: {
-              ...current.rows,
-              [id]: emptyFields({ ...listConfigs[list]!.initial, ...values }),
-            },
-            nextId: current.nextId + 1,
-            changed: true,
-          };
-        }),
+            return {
+              ...current,
+              ids: [...current.ids, id],
+              rows: {
+                ...current.rows,
+                [id]: emptyFields(
+                  mergeDefined(listConfigs[list]!.initial, values),
+                ),
+              },
+              nextId: current.nextId + 1,
+            };
+          }),
+        ),
 
       rowRemoved: (state, { list, row }: { list: string; row: string }) =>
-        withList(state, list, current => {
-          if (current.rows[row] === undefined) {
-            return current;
-          }
+        then(
+          state,
+          withList(state, list, current => {
+            if (!Object.hasOwn(current.rows, row)) {
+              return current;
+            }
 
-          const rows = { ...current.rows };
+            const rows = { ...current.rows };
 
-          delete rows[row];
+            delete rows[row];
 
-          return {
-            ...current,
-            ids: current.ids.filter(id => id !== row),
-            rows,
-            changed: true,
-          };
-        }),
+            return {
+              ...current,
+              ids: current.ids.filter(id => id !== row),
+              rows,
+            };
+          }),
+        ),
 
       rowMoved: (
         state,
         { list, row, to }: { list: string; row: string; to: number },
       ) =>
-        withList(state, list, current => {
-          const from = current.ids.indexOf(row);
-          const target = Math.max(0, Math.min(current.ids.length - 1, to));
+        then(
+          state,
+          withList(state, list, current => {
+            const from = current.ids.indexOf(row);
 
-          if (from === -1 || from === target) {
-            return current;
-          }
+            if (from === -1 || !Number.isFinite(to)) {
+              return current;
+            }
 
-          const ids = current.ids.filter(id => id !== row);
+            const target = Math.max(
+              0,
+              Math.min(current.ids.length - 1, Math.trunc(to)),
+            );
 
-          ids.splice(target, 0, row);
+            if (from === target) {
+              return current;
+            }
 
-          return { ...current, ids, changed: true };
-        }),
+            const ids = current.ids.filter(id => id !== row);
+
+            ids.splice(target, 0, row);
+
+            return { ...current, ids };
+          }),
+        ),
 
       rowChanged: (
         state,
@@ -557,66 +875,21 @@ export function form<
           field,
           value,
         }: { list: string; row: string; field: string; value: unknown },
-      ) => {
-        const next = withRow(state, list, row, fields =>
-          fields.values[field] === value
-            ? fields
-            : { ...fields, values: { ...fields.values, [field]: value } },
-        );
-
-        if (next === state) {
-          return state;
-        }
-
-        return withRow(next, list, row, (fields, index) =>
-          validatesOnChange(state, state.lists[list]!.rows[row]!, field)
-            ? {
-                ...fields,
-                errors: withError(
-                  fields.errors,
-                  field,
-                  errorOf(
-                    next,
-                    `${list}.${index}.${field}`,
-                    listConfigs[list]!.validate as AnyRules | undefined,
-                    field,
-                    value,
-                    fields.values,
-                  ),
-                ),
-              }
-            : fields,
-        );
-      },
+      ) =>
+        then(
+          state,
+          withRow(state, list, row, fields => setValue(fields, field, value)),
+          mode === 'change' ? { list, row, field } : undefined,
+        ),
 
       rowBlurred: (
         state,
         { list, row, field }: { list: string; row: string; field: string },
       ) =>
-        withRow(state, list, row, (fields, index) => {
-          const touched =
-            fields.touched[field] === true
-              ? fields.touched
-              : { ...fields.touched, [field]: true as const };
-          const errors = validatesOnBlur(state)
-            ? withError(
-                fields.errors,
-                field,
-                errorOf(
-                  state,
-                  `${list}.${index}.${field}`,
-                  listConfigs[list]!.validate as AnyRules | undefined,
-                  field,
-                  fields.values[field],
-                  fields.values,
-                ),
-              )
-            : fields.errors;
-
-          return touched === fields.touched && errors === fields.errors
-            ? fields
-            : { ...fields, touched, errors };
-        }),
+        then(
+          state,
+          withRow(state, list, row, fields => setTouched(fields, field)),
+        ),
 
       rowErrorsSet: (
         state,
@@ -624,17 +897,11 @@ export function form<
           list,
           row,
           errors,
-        }: {
-          list: string;
-          row: string;
-          errors: Record<string, string | null | undefined>;
-        },
+        }: { list: string; row: string; errors: ErrorPatch },
       ) =>
-        withRow(state, list, row, fields => {
-          const next = patchErrors(fields.errors, errors);
-
-          return next === fields.errors ? fields : { ...fields, errors: next };
-        }),
+        withRow(state, list, row, fields =>
+          patchErrors(fields, rowNames[list] ?? [], errors),
+        ),
     },
   });
 
@@ -656,10 +923,7 @@ export function form<
     }),
   );
   const setErrors = events.errorsSet.prepend(
-    ({
-      id,
-      ...payload
-    }: Target & { errors: Record<string, string | null | undefined> }) => ({
+    ({ id, ...payload }: Target & { errors: ErrorPatch }) => ({
       id: id ?? DEFAULT_FORM_ID,
       payload,
     }),
@@ -674,8 +938,8 @@ export function form<
     (
       params:
         | (Target & {
-            values?: Partial<Values>;
-            lists?: Record<string, Partial<Values>[] | undefined>;
+            values?: Partial<Dict>;
+            lists?: Record<string, RowsInput>;
           })
         | void,
     ) => {
@@ -697,13 +961,13 @@ export function form<
     isValid(next) ? undefined : { id, state: next },
   );
 
-  const lists: Record<string, FormList<Values>> = {};
+  const lists: Record<string, unknown> = {};
 
   for (const list of listNames) {
     lists[list] = {
       initial: listConfigs[list]!.initial,
       append: events.rowAppended.prepend(
-        (params: (Target & { values?: Partial<Values> }) | void) => ({
+        (params: (Target & { values?: Partial<Dict> }) | void) => ({
           id: idOf(params),
           payload:
             params?.values === undefined
@@ -745,15 +1009,12 @@ export function form<
           id,
           row,
           errors,
-        }: Target & {
-          row: string;
-          errors: Record<string, string | null | undefined>;
-        }) => ({
+        }: Target & { row: string; errors: ErrorPatch }) => ({
           id: id ?? DEFAULT_FORM_ID,
           payload: { list, row, errors },
         }),
       ),
-    } as unknown as FormList<Values>;
+    };
   }
 
   // Снаружи форма типизирована по своим полям, внутри — единообразно.

@@ -1,6 +1,7 @@
 export {
   DEFAULT_FORM_ID,
   type FieldsState,
+  type Flags,
   form,
   type Form,
   type FormConfig,
@@ -10,7 +11,6 @@ export {
   type ListConfig,
   type ListsShape,
   type ListState,
-  type Touched,
   type ValidateOn,
   type ValuesOf,
 } from './form';
