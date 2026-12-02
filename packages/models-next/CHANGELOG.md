@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.1
+
+A second review of the rewritten core.
+
+### Fixed
+
+- **Trees and self-references.** A model's reaction to its own fact (the
+  cascade of a tree, a `ref` to itself) is applied inside the same write.
+  Before, it ran after the commands already launched in the same tick, so
+  `clear` followed by `create` of the same tree deleted the new nodes.
+- Writing a previously seen state object back into `$state` (restoring a
+  snapshot) no longer re-emits its old `deleted` / `renamed` / `missed`.
+- The id or alias `'__proto__'` is stored as an ordinary key. It used to
+  change the prototype of the dictionary and leave `ids` and `instances`
+  out of sync.
+- `ref` to a `union`: renaming a target keeps the other fields of the
+  reference (`{ kind, id, seat }` used to become `{ kind, id }`).
+
+### Changed
+
+- Deleting a branch of a tree emits one `deleted` fact with every deleted id
+  instead of one fact per level.
+
+### Known limitation
+
+- A relation between two models still reacts after the commands already
+  launched in the same tick. See
+  [Relations](https://olovyannikov.github.io/effector-kit/guide/keyed-models#relations).
+
 ## 0.2.0
 
 A review of the core found that writes could be lost or reordered. The model

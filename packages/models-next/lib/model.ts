@@ -139,6 +139,20 @@ export interface Model<
     clock: Event<Payload>,
     link: ModelLink<State, Payload>,
   ) => void;
+  /**
+   * Для связей: реакция на факт модели `source`. Если это сама модель (дерево, ссылка на себя),
+   * реакция выполняется внутри той же записи — команды того же такта не вклиниваются между ними.
+   */
+  readonly '~react': <Type extends 'deleted' | 'renamed'>(
+    source: { readonly [K in Type]: Event<FactPayload[K]> },
+    fact: Type,
+    link: ModelLink<State, FactPayload[Type]>,
+  ) => void;
+}
+
+interface FactPayload {
+  deleted: string[];
+  renamed: RenameParams;
 }
 
 /** Что сделать с моделью по событию; `undefined` из функции — ничего не делать. */
@@ -160,6 +174,23 @@ export type ModelLink<State, Payload> =
         payload: Payload,
       ) => (instances: Instances<State>) => Instances<State>;
     };
+
+/**
+ * Записывает собственное свойство. Обычное присваивание для ключа `__proto__` меняет прототип,
+ * а не добавляет ключ, — id и алиасы приходят снаружи и могут быть любыми строками.
+ */
+export function setOwn<Value>(
+  target: Record<string, Value>,
+  key: string,
+  value: Value,
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
 
 const toList = (ids: Ids): readonly string[] =>
   typeof ids === 'string' ? [ids] : ids;
@@ -205,6 +236,38 @@ type Fact =
 // Факты, которыми сопровождается переход в новое состояние. Они не часть состояния
 // (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
 const factsOf = new WeakMap<object, Fact[]>();
+
+// Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
+// не должно сообщать о них заново.
+function takeFacts(state: object): Fact[] {
+  const facts = factsOf.get(state) ?? [];
+
+  factsOf.delete(state);
+
+  return facts;
+}
+
+// Несколько удалений одной записи (экземпляр и каскад по его ветке) — один факт.
+function mergeFacts(facts: Fact[]): Fact[] {
+  const merged: Fact[] = [];
+  const gone = facts.flatMap(fact =>
+    fact.type === 'deleted' ? fact.payload : [],
+  );
+
+  if (gone.length > 0) {
+    merged.push({ type: 'deleted', payload: [...new Set(gone)] });
+  }
+
+  for (const type of ['renamed', 'missed'] as const) {
+    const found = facts.find(fact => fact.type === type);
+
+    if (found) {
+      merged.push(found);
+    }
+  }
+
+  return merged;
+}
 
 function commit<State>(
   state: ModelState<State>,
@@ -261,7 +324,7 @@ function applyTo<State>(
         next = { ...instances };
       }
 
-      next[id] = updated;
+      setOwn(next, id, updated);
     }
   }
 
@@ -326,10 +389,15 @@ export function model<
   const $aliases = $state.map(state => state.aliases);
   const $ids = $state.map(state => state.ids);
 
+  const facts = $state.updates.filterMap(state => {
+    const list = takeFacts(state);
+
+    return list.length > 0 ? list : undefined;
+  });
   const factOf = <Type extends Fact['type']>(type: Type) =>
-    $state.updates.filterMap(
-      state =>
-        factsOf.get(state)?.find(fact => fact.type === type)?.payload as
+    facts.filterMap(
+      list =>
+        list.find(fact => fact.type === type)?.payload as
           | Extract<Fact, { type: Type }>['payload']
           | undefined,
     );
@@ -337,6 +405,62 @@ export function model<
   const deleted = factOf('deleted');
   const renamed = factOf('renamed');
   const missed = factOf('missed');
+
+  // Реакции модели на собственные факты (дерево, ссылка на себя).
+  type Hook = (state: ModelState<State>, payload: never) => ModelState<State>;
+  const hooks: Record<'deleted' | 'renamed', Hook[]> = {
+    deleted: [],
+    renamed: [],
+  };
+
+  // Доводит запись до конца: реакции на собственные факты выполняются сразу,
+  // пока очередной шаг не перестанет порождать новые факты.
+  const settle = (
+    before: ModelState<State>,
+    after: ModelState<State>,
+  ): ModelState<State> => {
+    if (after === before) {
+      return before;
+    }
+
+    let current = after;
+    const queue = takeFacts(current);
+    const seen: Fact[] = [];
+
+    while (queue.length > 0) {
+      const fact = queue.shift()!;
+
+      seen.push(fact);
+
+      if (fact.type === 'missed') {
+        continue;
+      }
+
+      for (const hook of hooks[fact.type]) {
+        const next = hook(current, fact.payload as never);
+
+        if (next !== current) {
+          queue.push(...takeFacts(next));
+          current = next;
+        }
+      }
+    }
+
+    if (seen.length > 0) {
+      factsOf.set(current, mergeFacts(seen));
+    }
+
+    return current;
+  };
+
+  const on = <Payload>(
+    clock: Event<Payload>,
+    reducer: (state: ModelState<State>, payload: Payload) => ModelState<State>,
+  ): void => {
+    $state.on(clock, (state, payload) =>
+      settle(state, reducer(state, payload)),
+    );
+  };
 
   const create = createEvent<CreateParams<State> | CreateParams<State>[]>({
     name: `${name}/create`,
@@ -360,7 +484,7 @@ export function model<
         added.push(id);
       }
 
-      instances[id] = { ...defaults, ...data };
+      setOwn(instances, id, { ...defaults, ...data });
     }
 
     // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
@@ -372,7 +496,7 @@ export function model<
       ),
     });
   };
-  $state.on(create, reduceCreate);
+  on(create, reduceCreate);
 
   const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({
     name: `${name}/upsert`,
@@ -398,10 +522,10 @@ export function model<
         added.push(id);
       }
 
-      instances[id] = {
+      setOwn(instances, id, {
         ...(exists ? instances[id] : defaults),
         ...data,
-      } as State;
+      } as State);
     }
 
     return commit(state, {
@@ -409,10 +533,10 @@ export function model<
       instances,
     });
   };
-  $state.on(upsert, reduceUpsert);
+  on(upsert, reduceUpsert);
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
-  $state.on(update, (state, { id, data }) =>
+  on(update, (state, { id, data }) =>
     applyTo(state, 'update', id, instance =>
       typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
@@ -424,10 +548,10 @@ export function model<
       state,
       toList(ids).map(id => resolveAlias(state.aliases, id)),
     );
-  $state.on(remove, reduceDelete);
+  on(remove, reduceDelete);
 
   const rename = createEvent<RenameParams>({ name: `${name}/rename` });
-  $state.on(rename, (state, params) => {
+  on(rename, (state, params) => {
     const from = resolveAlias(state.aliases, params.from);
     const { to } = params;
 
@@ -442,7 +566,8 @@ export function model<
       return state;
     }
 
-    const instances = { ...state.instances, [to]: state.instances[from]! };
+    const instances = { ...state.instances };
+    setOwn(instances, to, state.instances[from]!);
     delete instances[from];
 
     // Экземпляр остаётся на своём месте в порядке id.
@@ -459,7 +584,7 @@ export function model<
           aliases = { ...state.aliases };
         }
 
-        aliases[alias] = to;
+        setOwn(aliases, alias, to);
       }
     }
 
@@ -469,7 +594,7 @@ export function model<
   });
 
   const clear = createEvent<void>({ name: `${name}/clear` });
-  $state.on(clear, state => {
+  on(clear, state => {
     const gone = [...state.ids, ...Object.keys(state.aliases)];
 
     return gone.length === 0
@@ -482,7 +607,7 @@ export function model<
   const alias = createEvent<AliasParams | AliasParams[]>({
     name: `${name}/alias`,
   });
-  $state.on(alias, (state, params) => {
+  on(alias, (state, params) => {
     let aliases = state.aliases;
 
     for (const { alias: given, id } of toArray(params)) {
@@ -501,14 +626,14 @@ export function model<
         aliases = { ...state.aliases };
       }
 
-      aliases[given] = target;
+      setOwn(aliases, given, target);
     }
 
     return commit(state, { aliases });
   });
 
   const unalias = createEvent<Ids>({ name: `${name}/unalias` });
-  $state.on(unalias, (state, ids) => {
+  on(unalias, (state, ids) => {
     const removed = toList(ids);
 
     return commit(state, {
@@ -516,46 +641,73 @@ export function model<
     });
   });
 
+  const applyLink = <Payload>(
+    state: ModelState<State>,
+    target: ModelLink<State, Payload>,
+    payload: Payload,
+  ): ModelState<State> => {
+    switch (target.to) {
+      case 'create':
+      case 'upsert': {
+        const params = target.fn(payload);
+
+        if (params === undefined) {
+          return state;
+        }
+
+        return target.to === 'create'
+          ? reduceCreate(state, params)
+          : reduceUpsert(state, params);
+      }
+
+      case 'delete': {
+        const ids = target.fn(payload);
+
+        return ids === undefined ? state : reduceDelete(state, ids);
+      }
+
+      case 'deleteWhere': {
+        const isDeleted = target.fn(payload);
+
+        return removeFrom(
+          state,
+          state.ids.filter(id => isDeleted(state.instances[id]!, id)),
+        );
+      }
+
+      case 'patch':
+        return commit(state, {
+          instances: target.fn(payload)(state.instances),
+        });
+    }
+  };
+
   const link = <Payload>(
     clock: Event<Payload>,
     target: ModelLink<State, Payload>,
   ): void => {
-    $state.on(clock, (state, payload) => {
-      switch (target.to) {
-        case 'create':
-        case 'upsert': {
-          const params = target.fn(payload);
+    // Повторный `.on` с тем же событием заменил бы прежний обработчик, а связей
+    // на одно событие бывает несколько — каждой нужен свой юнит.
+    on(
+      clock.map(payload => payload),
+      (state, payload) => applyLink(state, target, payload),
+    );
+  };
 
-          if (params === undefined) {
-            return state;
-          }
+  const react = <Type extends 'deleted' | 'renamed'>(
+    source: { readonly [K in Type]: Event<FactPayload[K]> },
+    fact: Type,
+    target: ModelLink<State, FactPayload[Type]>,
+  ): void => {
+    const own: Event<unknown> = fact === 'deleted' ? deleted : renamed;
 
-          return target.to === 'create'
-            ? reduceCreate(state, params)
-            : reduceUpsert(state, params);
-        }
-
-        case 'delete': {
-          const ids = target.fn(payload);
-
-          return ids === undefined ? state : reduceDelete(state, ids);
-        }
-
-        case 'deleteWhere': {
-          const isDeleted = target.fn(payload);
-
-          return removeFrom(
-            state,
-            state.ids.filter(id => isDeleted(state.instances[id]!, id)),
-          );
-        }
-
-        case 'patch':
-          return commit(state, {
-            instances: target.fn(payload)(state.instances),
-          });
-      }
-    });
+    if ((source[fact] as Event<unknown>) === own) {
+      hooks[fact].push((state, payload) =>
+        applyLink(state, target, payload as FactPayload[Type]),
+      );
+    } else {
+      link(source[fact], target);
+    }
   };
 
   const events = {} as Record<
@@ -567,7 +719,7 @@ export function model<
     const event = createEvent<{ id: Ids; payload?: unknown }>({
       name: `${name}/${action}`,
     });
-    $state.on(event, (state, { id, payload }) =>
+    on(event, (state, { id, payload }) =>
       applyTo(state, action, id, instance =>
         (reducer as (state: State, payload: unknown) => State)(
           instance,
@@ -598,5 +750,6 @@ export function model<
     events: events as Model<State, Payloads>['events'],
     missed,
     '~link': link,
+    '~react': react,
   };
 }
