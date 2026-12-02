@@ -2,6 +2,7 @@ import { allSettled, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $placed,
+  checkEmailFx,
   order,
   placeOrderFx,
   type OrderResult,
@@ -11,10 +12,11 @@ import {
 const stateOf = (scope: ReturnType<typeof fork>) =>
   scope.getState(order.model.$instances).default ?? order.initialState;
 
-const answering = (result: OrderResult) => {
+const answering = (result: OrderResult, emailError: string | null = null) => {
   const sent: OrderValues[] = [];
   const scope = fork({
     handlers: [
+      [checkEmailFx, () => emailError],
       [
         placeOrderFx,
         (values: OrderValues) => {
@@ -86,7 +88,7 @@ describe('order form model', () => {
   test('a server error lands in the field and the form keeps its values', async () => {
     const { scope } = answering({ emailError: 'Already has an order' });
 
-    await fill(scope, 'taken@example.com');
+    await fill(scope, 'blocked@example.com');
     await allSettled(order.submit, { scope, params: {} });
 
     expect(stateOf(scope).errors).toEqual({ email: 'Already has an order' });
@@ -99,5 +101,23 @@ describe('order form model', () => {
       params: { field: 'email', value: 'free@example.com' },
     });
     expect(stateOf(scope).errors).toEqual({});
+  });
+
+  test('the address is checked on the server before the order is sent', async () => {
+    const { scope, sent } = answering({ emailError: null }, 'Already taken');
+
+    await fill(scope, 'taken@example.com');
+    await allSettled(order.submit, { scope, params: {} });
+
+    expect(stateOf(scope).errors).toEqual({ email: 'Already taken' });
+    expect(sent).toEqual([]);
+
+    // another address is checked again and the order goes through
+    const free = answering({ emailError: null });
+
+    await fill(free.scope, 'free@example.com');
+    await allSettled(order.submit, { scope: free.scope, params: {} });
+
+    expect(free.sent).toHaveLength(1);
   });
 });

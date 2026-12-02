@@ -6,7 +6,7 @@ import { TextField } from './TextField';
 
 export function App() {
   // Flags and actions of the whole form: typing does not rerender this component.
-  const { isDirty, onSubmit, reset } = useForm(order);
+  const { isDirty, isSubmitting, onSubmit, reset } = useForm(order);
   const items = useList(order, 'items');
   const { placing, placed } = useUnit({ placing: $placing, placed: $placed });
 
@@ -38,14 +38,23 @@ export function App() {
 
         <div className="actions">
           <span className="hint">
-            Try <code>taken@example.com</code> to get an error from the server.
+            <code>taken@example.com</code> fails the check of the field,{' '}
+            <code>blocked@example.com</code> is refused on sending.
           </span>
           <span>
             <button type="button" disabled={!isDirty} onClick={() => reset()}>
               Reset
             </button>{' '}
-            <button className="primary" type="submit" disabled={placing}>
-              {placing ? 'Placing…' : 'Place order'}
+            <button
+              className="primary"
+              type="submit"
+              disabled={placing || isSubmitting}
+            >
+              {isSubmitting
+                ? 'Checking…'
+                : placing
+                  ? 'Placing…'
+                  : 'Place order'}
             </button>
           </span>
         </div>

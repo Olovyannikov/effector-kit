@@ -12,7 +12,10 @@ A form with a list of items on
 
 - rules are pure functions; an error appears when the field loses focus
 - rows of the form with their own fields and rules
-- an error from the server is put into the field — try `taken@example.com`
+- an asynchronous rule checks the address on the server — try
+  `taken@example.com`; sending waits for the check
+- an error that comes with the answer to the order is put into the field —
+  try `blocked@example.com`
 - every field is its own subscription
 
 <Demo app="form" title="Order form · @effector-tools/forms" :height="640" />

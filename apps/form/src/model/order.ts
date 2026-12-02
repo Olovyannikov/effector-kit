@@ -1,6 +1,15 @@
 import { form, required, type ValuesOf } from '@effector-tools/forms';
 import { createEffect, createStore, sample } from 'effector';
 
+// A stand-in for the server: one address already has an order.
+export const checkEmailFx = createEffect(async (email: string) => {
+  await new Promise(resolve => setTimeout(resolve, 700));
+
+  return email === 'taken@example.com'
+    ? 'This address already has an order'
+    : null;
+});
+
 // The form is described once, at module level. A rule is a pure function:
 // an error message, or nothing when the value is fine.
 export const order = form({
@@ -13,6 +22,9 @@ export const order = form({
       value => (/^\S+@\S+\.\S+$/.test(value) ? null : 'This is not an email'),
     ],
   },
+  // A rule that needs the server. It starts when the ordinary rules passed,
+  // and `submit` waits for it.
+  validateAsync: { email: value => checkEmailFx(value) },
   // Rows of the form: every row has its own fields and rules.
   lists: {
     items: {
@@ -34,15 +46,15 @@ export interface OrderResult {
   emailError: string | null;
 }
 
-// A stand-in for the server: it answers in a second and refuses one address.
+// Placing the order: the server answers in a second and may still refuse.
 export const placeOrderFx = createEffect<OrderValues, OrderResult>(
   async values => {
     await new Promise(resolve => setTimeout(resolve, 1000));
 
     return {
       emailError:
-        values.email === 'taken@example.com'
-          ? 'This address already has an order'
+        values.email === 'blocked@example.com'
+          ? 'This address cannot place orders'
           : null,
     };
   },
