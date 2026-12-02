@@ -78,9 +78,9 @@ type CreatedModelUnitValue<Element> =
               : never;
 
 export type CreatedModelApi<Api extends ModelApi> = {
-  [K in keyof Api as K extends `$$${string}`
-    ? never
-    : K]: CreatedModelUnitValue<Api[K]>;
+  [
+    K in keyof Api as K extends `$$${string}` ? never : K
+  ]: CreatedModelUnitValue<Api[K]>;
 };
 
 export interface CreatedModelMeta<T extends Model<any, any>> {
@@ -134,17 +134,21 @@ type ReactUnitValue<Element> =
                 : never;
 
 export type ReactViewValue<Api extends ModelApi> = {
-  [K in keyof Api as K extends `$$${string}`
-    ? never
-    : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+  [
+    K in keyof Api as K extends `$$${string}`
       ? never
-      : NormalizeViewKey<string & K>]: ReactUnitValue<Api[K]>;
+      : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+        ? never
+        : NormalizeViewKey<string & K>
+  ]: ReactUnitValue<Api[K]>;
 } & {
-  [K in keyof Api as K extends `$$${string}`
-    ? never
-    : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
-      ? ViewHandlerName<string & K>
-      : never]: UnitHandler<Api[K]>;
+  [
+    K in keyof Api as K extends `$$${string}`
+      ? never
+      : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+        ? ViewHandlerName<string & K>
+        : never
+  ]: UnitHandler<Api[K]>;
 };
 
 export type ReactModelValue<Api extends ModelApi> = ReactViewValue<Api>;
@@ -187,17 +191,21 @@ type ComponentUnitValue<Element> =
               : never;
 
 export type ComponentViewValue<Api extends ModelApi> = {
-  [K in keyof Api as K extends `$$${string}`
-    ? never
-    : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+  [
+    K in keyof Api as K extends `$$${string}`
       ? never
-      : NormalizeViewKey<string & K>]: ComponentUnitValue<Api[K]>;
+      : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+        ? never
+        : NormalizeViewKey<string & K>
+  ]: ComponentUnitValue<Api[K]>;
 } & {
-  [K in keyof Api as K extends `$$${string}`
-    ? never
-    : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
-      ? ViewHandlerName<string & K>
-      : never]: UnitHandler<Api[K]>;
+  [
+    K in keyof Api as K extends `$$${string}`
+      ? never
+      : Api[K] extends Event<any> | EventCallable<any> | Effect<any, any, any>
+        ? ViewHandlerName<string & K>
+        : never
+  ]: UnitHandler<Api[K]>;
 };
 
 export type ComponentViewEntity<T extends Model<any, any>> = {

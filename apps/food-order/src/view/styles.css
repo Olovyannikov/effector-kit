@@ -6,11 +6,7 @@
   --muted: #77736b;
   --line: #e2dfd7;
   --accent: #2f6f4f;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 16px;
   line-height: 1.45;
 }
