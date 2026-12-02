@@ -785,10 +785,13 @@ function resolveRefValue(
           return null;
         }
 
-        return {
-          ...resolveEntity(variantModel, item.id, data, scope),
-          variant: item.key,
-        };
+        // Keep the resolved entity object itself: a spread drops its
+        // non-enumerable "resolved" marker, the entity then goes through
+        // `transformToView` again and handlers turn into `onOnXxx`.
+        return Object.assign(
+          resolveEntity(variantModel, item.id, data, scope),
+          { variant: item.key },
+        );
       })
       .filter(isDefined);
   }
