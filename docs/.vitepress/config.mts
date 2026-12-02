@@ -5,20 +5,17 @@ const repository = 'https://github.com/Olovyannikov/effector-kit';
 interface Labels {
   guide: string;
   examples: string;
-  introduction: string;
   gettingStarted: string;
   why: string;
-  core: string;
   models: string;
   lenses: string;
   composition: string;
-  react: string;
   useModel: string;
   component: string;
-  advanced: string;
   testing: string;
   caveats: string;
-  next: string;
+  current: string;
+  legacy: string;
   keyedModels: string;
   keyedTutorial: string;
   keyedMigration: string;
@@ -29,7 +26,7 @@ function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
   return [
     {
       text: labels.guide,
-      link: `${prefix}/guide/getting-started`,
+      link: `${prefix}/guide/keyed-models`,
       activeMatch: '/guide/',
     },
     { text: labels.examples, link: `${prefix}/examples` },
@@ -44,36 +41,8 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
 
   return [
     {
-      text: labels.introduction,
-      items: [
-        page(labels.why, 'why'),
-        page(labels.gettingStarted, 'getting-started'),
-      ],
-    },
-    {
-      text: labels.core,
-      items: [
-        page(labels.models, 'models'),
-        page(labels.lenses, 'lenses'),
-        page(labels.composition, 'composition'),
-      ],
-    },
-    {
-      text: labels.react,
-      items: [
-        page(labels.useModel, 'use-model'),
-        page(labels.component, 'component'),
-      ],
-    },
-    {
-      text: labels.advanced,
-      items: [
-        page(labels.testing, 'testing'),
-        page(labels.caveats, 'caveats'),
-      ],
-    },
-    {
-      text: labels.next,
+      // The package developed and published from this repository.
+      text: labels.current,
       items: [
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
@@ -82,27 +51,40 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       ],
     },
     { text: labels.examples, link: `${prefix}/examples` },
+    {
+      // The original runtime: kept for reference, published from upstream.
+      text: labels.legacy,
+      collapsed: true,
+      items: [
+        page(labels.why, 'why'),
+        page(labels.gettingStarted, 'getting-started'),
+        page(labels.models, 'models'),
+        page(labels.lenses, 'lenses'),
+        page(labels.composition, 'composition'),
+        page(labels.useModel, 'use-model'),
+        page(labels.component, 'component'),
+        page(labels.testing, 'testing'),
+        page(labels.caveats, 'caveats'),
+      ],
+    },
   ];
 }
 
 const en: Labels = {
   guide: 'Guide',
   examples: 'Examples',
-  introduction: 'Introduction',
   gettingStarted: 'Getting started',
   why: 'Why dynamic models',
-  core: 'Models',
   models: 'Models and contracts',
   lenses: 'Lenses',
   composition: 'Child, ref, union',
-  react: 'React',
   useModel: 'useModel',
   component: 'component',
-  advanced: 'More',
   testing: 'Scope, tests and SSR',
   caveats: 'Status and caveats',
-  next: 'Next generation',
-  keyedModels: 'Keyed models',
+  current: 'effector-models',
+  legacy: 'Original runtime: @effector-kit/models',
+  keyedModels: 'Overview and reference',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
@@ -111,21 +93,18 @@ const en: Labels = {
 const ru: Labels = {
   guide: 'Руководство',
   examples: 'Примеры',
-  introduction: 'Введение',
   gettingStarted: 'Быстрый старт',
   why: 'Зачем нужны динамические модели',
-  core: 'Модели',
   models: 'Модели и контракты',
   lenses: 'Линзы',
   composition: 'Child, ref, union',
-  react: 'React',
   useModel: 'useModel',
   component: 'component',
-  advanced: 'Дополнительно',
   testing: 'Scope, тесты и SSR',
   caveats: 'Статус и ограничения',
-  next: 'Следующее поколение',
-  keyedModels: 'Модели с ключами',
+  current: 'effector-models',
+  legacy: 'Исходный рантайм: @effector-kit/models',
+  keyedModels: 'Обзор и справочник',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',

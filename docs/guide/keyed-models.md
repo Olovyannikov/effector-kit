@@ -1,7 +1,10 @@
 # Keyed models
 
-`@olovyannikov/effector-models` is the next generation of the same idea,
-redesigned around one goal: **behave like ordinary Effector units**.
+Effector units are static: they are created once, at module level. Lists of
+cards, tabs, chats or form rows need the same logic many times, with a
+lifetime that follows data. `@olovyannikov/effector-models` gives that logic
+a home and is designed around one goal: **behave like ordinary Effector
+units**.
 
 A model is a collection of instances addressed by id. Every instance is plain
 immutable data, and instance events are pure reducers. There is no runtime
@@ -17,9 +20,9 @@ context and no patching of Effector internals — only stores, events and
 | React                             | subscribes to the whole model graph     | subscribes to one instance                 |
 | Side effects                      | inside the model                        | outside, as usual in Effector              |
 
-Both packages live in the same repository. Choose keyed models when instance
-logic fits into reducers; the full guide of this site describes
-`@effector-kit/models`.
+`@effector-kit/models` is the original runtime this project started from. It
+has [its own section](./getting-started) of the documentation; coming from
+it, see the [migration guide](./keyed-migration).
 
 ## Installation
 

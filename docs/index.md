@@ -2,40 +2,43 @@
 layout: home
 
 hero:
-  name: effector-kit
+  name: effector-models
   text: Dynamic models for Effector
   tagline: Describe a piece of logic once. Create and delete as many independent instances as your data needs.
   actions:
     - theme: brand
       text: Get started
-      link: /guide/getting-started
-    - theme: alt
-      text: Why dynamic models
-      link: /guide/why
-    - theme: alt
-      text: Keyed models
       link: /guide/keyed-models
+    - theme: alt
+      text: Tutorial
+      link: /guide/keyed-tutorial
     - theme: alt
       text: Examples
       link: /examples
 
 features:
-  - title: Plain Effector inside
-    details: A model is written with createEvent, createStore and sample. No new operators to learn for the logic itself.
-  - title: Lenses instead of ids
-    details: Select instances with where, ids, first or single and target, watch or delete them declaratively.
-  - title: Composition
-    details: child for owned collections, ref for tracked instances, union to treat several models as one.
-  - title: React bindings
-    details: useModel creates, keeps or selects instances. Stores come as values, events as onXxx handlers.
+  - title: Plain data, pure reducers
+    details: An instance is an immutable object, an instance event is a reducer. Nothing new to learn for the logic itself.
+  - title: Only the public Effector API
+    details: Stores, events and sample. One store with a sid per model, so fork, serialize and hydration work as with any other store.
+  - title: Relations
+    details: child for owned collections and trees, ref for fields with ids, union to treat several models as one. Integrity is kept for you.
+    link: /guide/keyed-models#relations
+  - title: Aliases
+    details: One instance reachable by several ids — a draft id next to the server id. Everything that takes an id takes an alias.
+    link: /guide/keyed-models#aliases
+  - title: One hook in React
+    details: useModel gives the state, the events and what is needed from the children. Every component subscribes to its own instance.
+    link: /guide/keyed-models#react
   - title: Scope first
-    details: Works with fork, allSettled and Provider, so models are testable without a UI.
-  - title: Next generation
-    details: Keyed models — instances as plain immutable data, reducers instead of graphs, only the public Effector API. Trees, relations and aliases included.
-    link: /guide/keyed-models
+    details: Works with fork, allSettled and Provider, so models are tested without a UI.
+  - title: Ready for AI agents
+    details: An agent skill and llms-full.txt teach coding agents the rules of the library.
+    link: /guide/agents
   - title: Live examples
-    details: Every example runs right in the documentation, in both generations of the library.
+    details: Every example runs right in the documentation.
     link: /examples
-  - title: Experimental
-    details: The API is still changing and the runtime relies on Effector internals. Pin exact versions.
+  - title: Original runtime
+    details: The documentation of @effector-kit/models, the runtime this project started from, is kept in its own section.
+    link: /guide/getting-started
 ---
