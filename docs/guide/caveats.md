@@ -26,7 +26,8 @@ relying on it.
 
 ## Not supported yet
 
-- **Recursive models**: a model cannot be a `child` of itself.
+- **Recursive models**: a model cannot be a `child` of itself. Trees are
+  available in [keyed models](./keyed-models#child).
 - **Fine-grained subscriptions**: `useModel` subscribes to the whole graph of
   a model, so a change in one instance rerenders every component that uses
   the model. Returned entities and handlers are referentially stable, which

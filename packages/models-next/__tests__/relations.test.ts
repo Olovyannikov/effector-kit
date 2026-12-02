@@ -1,4 +1,4 @@
-import { allSettled, fork, type Scope } from 'effector';
+import { allSettled, fork, serialize, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 
 import { child, model, ref, union } from '../lib';
@@ -433,5 +433,83 @@ describe('child: совпадающие id в разных моделях', () =
     await allSettled(Parents.delete, { scope, params: 'p1' });
 
     expect(Object.keys(scope.getState(Kids.$instances))).toEqual(['k2']);
+  });
+});
+
+describe('ref внутри одной модели', () => {
+  test('ссылки на экземпляры той же модели чистятся при удалении', async () => {
+    const Notes = model({
+      name: 'self-ref-notes',
+      defaults: { title: '', related: [] as string[] },
+    });
+
+    ref({ from: Notes, field: 'related', to: Notes });
+
+    const scope = fork();
+
+    await allSettled(Notes.create, {
+      scope,
+      params: [
+        { id: 'a', data: { related: ['b', 'c'] } },
+        { id: 'b', data: { related: ['a'] } },
+        { id: 'c' },
+      ],
+    });
+
+    await allSettled(Notes.delete, { scope, params: 'b' });
+
+    expect(scope.getState(Notes.$instances)).toEqual({
+      a: { title: '', related: ['c'] },
+      c: { title: '', related: [] },
+    });
+
+    await allSettled(Notes.rename, { scope, params: { from: 'c', to: 'd' } });
+
+    expect(scope.getState(Notes.$instances)).toEqual({
+      a: { title: '', related: ['d'] },
+      d: { title: '', related: [] },
+    });
+  });
+});
+
+describe('связи и scope', () => {
+  test('каскад работает в своём scope и не трогает другой', async () => {
+    const todos = createTodos('scopes');
+    const first = await seedTodos(todos);
+    const second = await seedTodos(todos);
+
+    await allSettled(todos.Todos.delete, { scope: first, params: 'a' });
+
+    expect(Object.keys(first.getState(todos.Subtasks.$instances))).toEqual([
+      'b1',
+    ]);
+    expect(Object.keys(second.getState(todos.Subtasks.$instances))).toEqual([
+      'a1',
+      'b1',
+      'a2',
+    ]);
+  });
+
+  test('состояние со связями засевается через fork({ values }) и сериализуется', async () => {
+    const todos = createTodos('serialize');
+    const scope = fork({
+      values: [
+        [todos.Todos.$instances, { a: { title: 'A' } }],
+        [
+          todos.Subtasks.$instances,
+          { a1: { todoId: 'a', title: 'a1', done: false } },
+        ],
+      ],
+    });
+
+    // Индекс — производный стор: он строится из засеянных данных.
+    expect(scope.getState(todos.subtasks.$idsByParent)).toEqual({ a: ['a1'] });
+
+    await allSettled(todos.Todos.delete, { scope, params: 'a' });
+
+    expect(serialize(scope)).toEqual({
+      'effector-models:serialize-todos': {},
+      'effector-models:serialize-subtasks': {},
+    });
   });
 });
