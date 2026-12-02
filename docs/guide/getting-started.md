@@ -5,6 +5,17 @@ The API is still changing and the runtime relies on Effector internals.
 Pin exact versions. See [Status and caveats](./caveats).
 :::
 
+::: tip Which package to install
+This page describes `@effector-kit/models`, the original runtime. The
+versions on npm are published from the
+[upstream repository](https://github.com/movpushmov/effector-kit) and do not
+include the fixes made in this one.
+
+The package developed and published here is
+[`@olovyannikov/effector-models`](./keyed-models) — start with it:
+`pnpm add @olovyannikov/effector-models effector`.
+:::
+
 ## Installation
 
 ::: code-group

@@ -321,6 +321,10 @@ const Slides = () =>
 - `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
+## AI agents
+
+An [agent skill](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models) and [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt) teach coding agents the rules of the library. See [Working with AI agents](https://olovyannikov.github.io/effector-kit/guide/agents).
+
 ## Releasing
 
 Bump `version` in `package.json`, describe the changes in `CHANGELOG.md` and merge into `main`. The `models-next` workflow checks the package, installs the packed tarball into an empty project and publishes the version if it is not on npm yet: a prerelease gets the dist-tag `next`, a stable version gets `latest`.

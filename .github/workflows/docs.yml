@@ -9,6 +9,8 @@ on:
       - 'apps/**'
       - 'packages/**'
       - 'scripts/docs/**'
+      # The site serves the agent skill.
+      - 'skills/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/docs.yml'

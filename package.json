@@ -11,7 +11,7 @@
     "lint": "oxfmt --check && oxlint",
     "changeset": "changeset",
     "docs:dev": "vitepress dev docs",
-    "docs:build": "pnpm docs:demos && vitepress build docs",
+    "docs:build": "pnpm docs:demos && pnpm docs:llms && vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "release:targets": "node ./scripts/release/run.mjs list",
     "release:build": "node ./scripts/release/run.mjs build",
@@ -21,6 +21,7 @@
     "release:version": "changeset version && pnpm install",
     "release:publish": "pnpm release:verify && node ./scripts/release/publish.mjs",
     "docs:demos": "node ./scripts/docs/build-demos.mjs",
+    "docs:llms": "node ./scripts/docs/build-llms.mjs",
     "release:smoke:models-next": "node ./scripts/release/smoke-models-next.mjs"
   },
   "dependencies": {

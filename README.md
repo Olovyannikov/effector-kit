@@ -37,6 +37,20 @@ pnpm add @effector-kit/react effector-react react
 
 Requires `effector` 23.5 or newer and React 18 or newer.
 
+The `@effector-kit/*` versions on npm are published from the
+[upstream repository](https://github.com/movpushmov/effector-kit) and do not
+include the fixes made in this fork. The package published from here is
+`@olovyannikov/effector-models`:
+
+```bash
+pnpm add @olovyannikov/effector-models effector
+```
+
+Working with coding agents: an
+[agent skill](./skills/effector-models/SKILL.md) and
+[`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt),
+see [the guide](https://olovyannikov.github.io/effector-kit/guide/agents).
+
 ## Quick look
 
 Describe the model: a contract for the instance data and a function that
