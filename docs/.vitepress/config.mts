@@ -11,6 +11,7 @@ interface Labels {
   keyedMigration: string;
   agents: string;
   forms: string;
+  design: string;
   formsGroup: string;
   formsReference: string;
   formsTutorial: string;
@@ -45,6 +46,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       items: [
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
+        page(labels.design, 'design'),
         page(labels.keyedMigration, 'keyed-migration'),
       ],
     },
@@ -72,6 +74,7 @@ const en: Labels = {
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
   forms: 'Forms',
+  design: 'How it works: concepts',
   formsGroup: 'effector-forms',
   formsReference: 'Overview and reference',
   formsTutorial: 'Tutorial: order form',
@@ -87,6 +90,7 @@ const ru: Labels = {
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',
   forms: 'Формы',
+  design: 'Как устроено: концепции',
   formsGroup: 'effector-forms',
   formsReference: 'Обзор и справочник',
   formsTutorial: 'Учебник: форма заказа',
