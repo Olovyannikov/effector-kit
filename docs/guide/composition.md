@@ -50,7 +50,8 @@ const orderModel = model({
 
 ::: warning No recursion yet
 A model cannot be a child of itself. Trees have to be modeled with a fixed
-depth or with ids and a `ref`.
+depth or with ids and a `ref` — or with [keyed models](./keyed-models#child),
+where a model can be its own child.
 :::
 
 ## ref {#ref}
