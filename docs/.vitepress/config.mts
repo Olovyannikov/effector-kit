@@ -78,7 +78,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
 const en: Labels = {
   guide: 'Guide',
   examples: 'Examples',
-  current: 'effector-models',
+  current: '@effector-tools/models',
   keyedModels: 'Overview',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
@@ -86,7 +86,7 @@ const en: Labels = {
   forms: 'Forms',
   design: 'How it works: concepts',
   lenses: 'Tutorial: lenses',
-  formsGroup: 'effector-forms',
+  formsGroup: '@effector-tools/forms',
   formsReference: 'Overview',
   formsTutorial: 'Tutorial: order form',
   api: 'API reference',
@@ -96,7 +96,7 @@ const en: Labels = {
 const ru: Labels = {
   guide: 'Руководство',
   examples: 'Примеры',
-  current: 'effector-models',
+  current: '@effector-tools/models',
   keyedModels: 'Обзор',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
@@ -104,7 +104,7 @@ const ru: Labels = {
   forms: 'Формы',
   design: 'Как устроено: концепции',
   lenses: 'Учебник: линзы',
-  formsGroup: 'effector-forms',
+  formsGroup: '@effector-tools/forms',
   formsReference: 'Обзор',
   formsTutorial: 'Учебник: форма заказа',
   api: 'Справочник по API',
@@ -113,7 +113,7 @@ const ru: Labels = {
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
-  title: 'effector-kit',
+  title: 'effector-tools',
   // GitHub Pages serves a project site from /<repository>/.
   base: process.env.DOCS_BASE ?? '/effector-kit/',
   cleanUrls: true,

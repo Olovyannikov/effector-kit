@@ -1,4 +1,4 @@
-# effector-kit
+# effector-tools
 
 Dynamic models for [Effector](https://effector.dev): describe a piece of logic
 once, then create and delete as many independent instances of it as you need
