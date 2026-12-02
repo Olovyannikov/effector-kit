@@ -25,14 +25,18 @@ function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
     {
       text: labels.guide,
       link: `${prefix}/guide/keyed-models`,
-      activeMatch: '/guide/(?!forms)',
+      activeMatch: '/guide/(?!forms|examples)',
     },
     {
       text: labels.forms,
       link: `${prefix}/guide/forms`,
-      activeMatch: '/guide/forms',
+      activeMatch: '/guide/forms(?!-examples)',
     },
-    { text: labels.examples, link: `${prefix}/examples` },
+    {
+      text: labels.examples,
+      link: `${prefix}/guide/examples`,
+      activeMatch: '/guide/(forms-)?examples',
+    },
   ];
 }
 
@@ -52,6 +56,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.lenses, 'lenses'),
         page(labels.design, 'design'),
         page(labels.keyedMigration, 'keyed-migration'),
+        page(labels.examples, 'examples'),
       ],
     },
     {
@@ -60,13 +65,13 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.formsReference, 'forms'),
         page(labels.api, 'forms-api'),
         page(labels.formsTutorial, 'forms-tutorial'),
+        page(labels.examples, 'forms-examples'),
       ],
     },
     {
       text: labels.more,
       items: [page(labels.agents, 'agents')],
     },
-    { text: labels.examples, link: `${prefix}/examples` },
   ];
 }
 

@@ -384,7 +384,7 @@ serialize(scope);
 
 ## Examples
 
-The [examples](../examples) of this site are complete applications with
+The [examples](./examples) of this site are complete applications with
 model tests and a UI test:
 
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`

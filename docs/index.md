@@ -17,7 +17,7 @@ hero:
       link: /guide/forms
     - theme: alt
       text: Examples
-      link: /examples
+      link: /guide/examples
 
 features:
   - title: Plain data, pure reducers
@@ -43,5 +43,5 @@ features:
     link: /guide/agents
   - title: Live examples
     details: Every example runs right in the documentation.
-    link: /examples
+    link: /guide/examples
 ---

@@ -1,7 +1,7 @@
 # Tutorial: a todo list on keyed models
 
 We will build the todo list with subtasks from the
-[examples](../examples): models, a relation, derived data, React. The
+[examples](./examples): models, a relation, derived data, React. The
 finished application is
 [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
 
