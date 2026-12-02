@@ -148,6 +148,13 @@ Runnable applications live in [`apps`](./apps):
 | [`food-order`](./apps/food-order)       | instances retained by id, `child`, effects next to models |
 | [`tickets-order`](./apps/tickets-order) | `union`, `ref`, `lens.match`, a `single()` lens           |
 
+The same applications are also built on `@olovyannikov/effector-models`
+([`todo-next`](./apps/todo-next), [`food-next`](./apps/food-next),
+[`tickets-next`](./apps/tickets-next)), plus a tree of any depth
+([`tree-todo-next`](./apps/tree-todo-next)). All of them run on the
+[examples page](https://olovyannikov.github.io/effector-kit/examples) of the
+documentation.
+
 ```bash
 pnpm install
 pnpm --filter @effector-kit/todo-list-app dev

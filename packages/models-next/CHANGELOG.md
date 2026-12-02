@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-alpha.2
+
+### Added
+
+- **Aliases**: `aliases(model)` — one instance reachable by several ids:
+  `$aliases`, `add`, `remove`, and `resolved(event)` to write through an
+  alias. Aliases follow `delete`, `clear` and `rename` of the instances.
+  `resolveAlias(aliases, id)` is exported for use in `sample`.
+- **React**: `useResolvedId(aliases, id)` — the real id for an id that may
+  be an alias.
+
 ## 1.0.0-alpha.1
 
 ### Added
@@ -15,11 +26,8 @@
   - `union({ ... })` — several models as one collection addressed by
     `{ kind, id }`, with `create`, `upsert` and `delete` routed to the model
     of the kind. `ref` accepts a union as a target.
-- **Aliases**: `aliases(model)` — one instance reachable by several ids:
-  `$aliases`, `add`, `remove`, and `resolved(event)` to write through an
-  alias. Aliases follow `delete`, `clear` and `rename` of the instances.
 - **React hooks**: `useChildIds`, `useChildren` (the children of one parent
-  or an aggregate over them), `useUnionInstance` and `useResolvedId`.
+  or an aggregate over them) and `useUnionInstance`.
 
 ### Changed
 

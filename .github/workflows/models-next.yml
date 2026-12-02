@@ -16,9 +16,9 @@ on:
         type: boolean
         default: false
       tag:
-        description: 'npm dist-tag'
+        description: 'npm dist-tag (empty: next for a prerelease, latest otherwise)'
         type: string
-        default: next
+        default: ''
 
 permissions:
   contents: read
@@ -44,8 +44,35 @@ jobs:
       - run: pnpm build
       # Installs the packed tarball into an empty project: ESM, CJS and types.
       - run: node ../../scripts/release/smoke-models-next.mjs
+      # Publishes on every push to main when the version from package.json is
+      # not on npm yet, so a release is "bump the version and merge".
+      # A manual run with `publish: true` does the same with an explicit tag.
       - name: Publish
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
-        run: pnpm publish --access public --tag "${{ inputs.tag }}" --provenance --no-git-checks
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish)
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already published, nothing to do"
+            exit 0
+          fi
+
+          # A prerelease goes to `next`, a stable version to `latest`.
+          case "$version" in
+            *-*) tag=next ;;
+            *) tag=latest ;;
+          esac
+
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          fi
+
+          echo "Publishing $name@$version with the dist-tag $tag"
+          pnpm publish --access public --tag "$tag" --provenance --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # Set only for a manual run.
+          INPUT_TAG: ${{ inputs.tag }}

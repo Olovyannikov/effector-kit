@@ -13,6 +13,9 @@ hero:
       text: Зачем это нужно
       link: /ru/guide/why
     - theme: alt
+      text: Модели с ключами
+      link: /ru/guide/keyed-models
+    - theme: alt
       text: Примеры
       link: /ru/examples
 
@@ -27,6 +30,12 @@ features:
     details: useModel создаёт, удерживает или выбирает экземпляры. Сторы приходят значениями, события — хендлерами onXxx.
   - title: Scope с самого начала
     details: Работает с fork, allSettled и Provider, поэтому модели тестируются без UI.
+  - title: Следующее поколение
+    details: Модели с ключами — экземпляры как обычные иммутабельные данные, редьюсеры вместо графов, только публичный API Effector. Деревья, связи и алиасы в комплекте.
+    link: /ru/guide/keyed-models
+  - title: Живые примеры
+    details: Каждый пример работает прямо в документации, в обоих поколениях библиотеки.
+    link: /ru/examples
   - title: Экспериментальный статус
     details: API ещё меняется, а рантайм опирается на внутренности Effector. Фиксируйте точные версии.
 ---

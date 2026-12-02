@@ -226,6 +226,10 @@ const Slides = () =>
 - `useResolvedId(aliases, id)` — the real id for an id that may be an alias: `useInstance(Chats, useResolvedId(chatAliases, routeId))`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
+## Releasing
+
+Bump `version` in `package.json`, describe the changes in `CHANGELOG.md` and merge into `main`. The `models-next` workflow checks the package, installs the packed tarball into an empty project and publishes the version if it is not on npm yet: a prerelease gets the dist-tag `next`, a stable version gets `latest`.
+
 ## License
 
 MIT. Original work © movpushmov.
