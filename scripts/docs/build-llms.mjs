@@ -40,6 +40,12 @@ const pages = [
     about: 'a form with rules, sending, a server error and a list, step by step',
   },
   {
+    file: 'docs/guide/lenses.md',
+    url: `${site}/guide/lenses`,
+    title: 'Tutorial: lenses',
+    about: 'selections of instances with lens: reading, writing, composition',
+  },
+  {
     file: 'docs/guide/design.md',
     url: `${site}/guide/design`,
     title: 'How it works: concepts and decisions',

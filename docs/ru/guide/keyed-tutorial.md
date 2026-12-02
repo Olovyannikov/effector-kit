@@ -31,8 +31,6 @@ export const Todos = model({
   defaults: { title: '', completed: false } as Todo,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
-    completedSet: (todo, completed: boolean) =>
-      todo.completed === completed ? todo : { ...todo, completed },
   },
 });
 
@@ -44,9 +42,6 @@ export const Subtasks = model({
   },
 });
 ```
-
-`completedSet` возвращает тот же объект, когда менять нечего: стор не
-обновляется и никто не перерисовывается.
 
 ## 2. Связь
 
@@ -103,10 +98,13 @@ sample({ clock: Todos.create, target: $draft.reinit });
 
 ## 4. Производные данные и массовые действия
 
-`$instances` — обычный стор, поэтому фильтры и счётчики — это простые `map` и
-`combine`. Событие экземпляра принимает один id или список.
+«Все задачи», «выполненные», «активные» — выборки с собственным смыслом.
+[Линза](./lenses) даёт такой выборке имя один раз и отдаёт её сторы и
+события.
 
 ```ts
+import { lens } from '@olovyannikov/effector-models';
+
 export type Filter = 'all' | 'active' | 'completed';
 
 export const filterChanged = createEvent<Filter>();
@@ -115,33 +113,27 @@ export const completedCleared = createEvent();
 
 export const $filter = createStore<Filter>('all');
 
-export const $visibleIds = combine(Todos.$instances, $filter, (todos, filter) =>
-  Object.entries(todos)
-    .filter(
-      ([, todo]) =>
-        filter === 'all' || (filter === 'completed') === todo.completed,
-    )
-    .map(([id]) => id),
+const all = lens(Todos);
+const completed = all.where(todo => todo.completed);
+const active = all.where(todo => !todo.completed);
+
+export const $visibleIds = combine(
+  {
+    filter: $filter,
+    all: all.$ids,
+    active: active.$ids,
+    completed: completed.$ids,
+  },
+  ({ filter, ...ids }) => ids[filter],
 );
 
 sample({ clock: filterChanged, target: $filter });
 
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, payload: completed }),
-  target: Todos.events.completedSet,
-});
+// Записать `completed` каждой задаче.
+sample({ clock: allToggled, target: all.field('completed').set });
 
-sample({
-  clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos =>
-    Object.entries(todos)
-      .filter(([, todo]) => todo.completed)
-      .map(([id]) => id),
-  target: Todos.delete,
-});
+// Удалить то, что линза выбирает в момент записи.
+sample({ clock: completedCleared, target: completed.delete });
 ```
 
 Удаление выполненных задач удаляет и их подзадачи: это связь из шага 2.

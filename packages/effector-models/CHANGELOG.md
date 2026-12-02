@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.4
+
+### Added
+
+- **Lenses**: `lens(Model)` describes a selection of instances.
+  - Narrowing: `where(predicate)`, `only(ids)`, `first()`, `last()`.
+  - Reading: `$ids`, `$items`, `$count` — derived stores that update only
+    when the selection really changes.
+  - Writing: `update`, `delete` and `events.<name>` act on what is selected
+    at the moment of the write, so they go into `target` as they are.
+  - `field(key)` — a lens on a field of the selected instances: `$values`,
+    `set`, `over`.
+
+  Stores and events are properties created on first access; there is nothing
+  to call.
+
 ## 0.2.3
 
 ### Added

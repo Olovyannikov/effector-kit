@@ -12,6 +12,7 @@ interface Labels {
   agents: string;
   forms: string;
   design: string;
+  lenses: string;
   formsGroup: string;
   formsReference: string;
   formsTutorial: string;
@@ -46,6 +47,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       items: [
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
+        page(labels.lenses, 'lenses'),
         page(labels.design, 'design'),
         page(labels.keyedMigration, 'keyed-migration'),
       ],
@@ -75,6 +77,7 @@ const en: Labels = {
   agents: 'Working with AI agents',
   forms: 'Forms',
   design: 'How it works: concepts',
+  lenses: 'Tutorial: lenses',
   formsGroup: 'effector-forms',
   formsReference: 'Overview and reference',
   formsTutorial: 'Tutorial: order form',
@@ -91,6 +94,7 @@ const ru: Labels = {
   agents: 'Работа с ИИ-агентами',
   forms: 'Формы',
   design: 'Как устроено: концепции',
+  lenses: 'Учебник: линзы',
   formsGroup: 'effector-forms',
   formsReference: 'Обзор и справочник',
   formsTutorial: 'Учебник: форма заказа',

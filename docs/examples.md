@@ -14,8 +14,8 @@ A todo list with subtasks.
 - a todo is a model instance, an instance event is a pure reducer
 - subtasks are a [`child`](./guide/keyed-models#child) relation: they are
   deleted together with their todo
-- "mark all" and "clear completed" are one `update` and one `delete` with a
-  list of ids
+- filters, counters, "mark all" and "clear completed" are
+  [lenses](./guide/lenses)
 - every item is one [`useModel`](./guide/keyed-models#react) and subscribes
   to its own instance
 

@@ -32,8 +32,6 @@ export const Todos = model({
   defaults: { title: '', completed: false } as Todo,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
-    completedSet: (todo, completed: boolean) =>
-      todo.completed === completed ? todo : { ...todo, completed },
   },
 });
 
@@ -45,9 +43,6 @@ export const Subtasks = model({
   },
 });
 ```
-
-`completedSet` returns the same object when nothing changes: the store is
-not updated and nobody rerenders.
 
 ## 2. A relation
 
@@ -104,10 +99,13 @@ Fields that are not passed in `data` are taken from `defaults`.
 
 ## 4. Derived data and bulk actions
 
-`$instances` is an ordinary store, so filters and counters are plain `map`
-and `combine`. An instance event accepts one id or a list.
+"All todos", "completed", "active" are selections with a meaning of their
+own. A [lens](./lenses) names such a selection once and gives its stores and
+events.
 
 ```ts
+import { lens } from '@olovyannikov/effector-models';
+
 export type Filter = 'all' | 'active' | 'completed';
 
 export const filterChanged = createEvent<Filter>();
@@ -116,33 +114,27 @@ export const completedCleared = createEvent();
 
 export const $filter = createStore<Filter>('all');
 
-export const $visibleIds = combine(Todos.$instances, $filter, (todos, filter) =>
-  Object.entries(todos)
-    .filter(
-      ([, todo]) =>
-        filter === 'all' || (filter === 'completed') === todo.completed,
-    )
-    .map(([id]) => id),
+const all = lens(Todos);
+const completed = all.where(todo => todo.completed);
+const active = all.where(todo => !todo.completed);
+
+export const $visibleIds = combine(
+  {
+    filter: $filter,
+    all: all.$ids,
+    active: active.$ids,
+    completed: completed.$ids,
+  },
+  ({ filter, ...ids }) => ids[filter],
 );
 
 sample({ clock: filterChanged, target: $filter });
 
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, payload: completed }),
-  target: Todos.events.completedSet,
-});
+// Set `completed` on every todo.
+sample({ clock: allToggled, target: all.field('completed').set });
 
-sample({
-  clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos =>
-    Object.entries(todos)
-      .filter(([, todo]) => todo.completed)
-      .map(([id]) => id),
-  target: Todos.delete,
-});
+// Delete what the lens selects at the moment of the write.
+sample({ clock: completedCleared, target: completed.delete });
 ```
 
 Deleting the completed todos also deletes their subtasks: that is the

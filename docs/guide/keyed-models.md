@@ -80,7 +80,7 @@ update and no rerender.
 
 Writes are synchronous: a `sample` in the same tick already sees the result. Every
 write is a reducer of `$state`, so commands launched one after another in the
-same tick are applied in order and none is lost.
+same tick are applied in the order Effector delivers them and none is lost.
 
 With `autoCreate: true` an instance is created on the first write: `update`
 and instance events addressed to a missing id are applied to `defaults`
@@ -196,6 +196,43 @@ const Bookings = model({
 
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
+
+## Lenses
+
+A lens describes a selection of instances; its stores and events are taken
+from it. The [tutorial](./lenses) explains when lenses are worth using.
+
+```ts
+import { lens } from '@olovyannikov/effector-models';
+
+const completed = lens(Todos).where(todo => todo.completed);
+
+sample({ clock: completedCleared, target: completed.delete });
+sample({ clock: allToggled, target: lens(Todos).field('completed').set });
+```
+
+| Step | Selects |
+| --- | --- |
+| `lens(Model)` | all instances, in the order of the model |
+| `.where((state, id) => boolean)` | those for which the predicate is true |
+| `.only(ids)` | those with the given ids |
+| `.first()` / `.last()` | the first or the last of the selected |
+
+| Property | Type | Behaviour |
+| --- | --- | --- |
+| `$ids` | `Store<string[]>` | updates only when the set or the order changes |
+| `$items` | `Store<State[]>` | updates only when one of the selected changes |
+| `$count` | `Store<number>` | |
+| `update` | `EventCallable<Partial<State> \| (state) => State>` | for every selected instance |
+| `delete` | `EventCallable<void>` | deletes the selected |
+| `events.<name>` | `EventCallable<payload>` | an instance event for every selected |
+| `field(key).$values` | `Store<Value[]>` | the field of the selected |
+| `field(key).set` | `EventCallable<Value>` | writes the field of every selected |
+| `field(key).over` | `EventCallable<(value) => Value>` | applies a function to it |
+
+The selection is computed at the moment of the write, inside the reducer of
+the model. Stores and events are created on first access, so declare lenses
+at module level. A predicate sees only its own model.
 
 ## Aliases
 

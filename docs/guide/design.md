@@ -2,8 +2,8 @@
 
 This page is an explanation, not a reference. What problem the models solve,
 which well-known ideas they are built from, what was given up and why —
-including what lenses are, which the first version of the library had, and
-where they went.
+including what lenses are, how they looked in the first version of the
+library and what they became.
 
 ## The problem: a static graph and dynamic data
 
@@ -196,8 +196,8 @@ aliases are deleted together with the instance.
 ## Lenses
 
 In the first version of the library lenses were the central notion. The
-current one does not have them, but the idea is still there in another form.
-It is worth looking at what they are.
+current one has them too, built differently. It is worth looking at what
+they are and what changed.
 
 ### What a lens is
 
@@ -265,29 +265,47 @@ units (an event to write, an event of a change, an event to delete), and
 which one is needed had to be said with a call. And every call created units
 — so lenses ran into the static graph again.
 
-### Where the lenses went
+### Lenses now
 
-In a normalized model the same roles are played by simpler things.
+In a normalized model most of these roles are played by simpler things, and
+a lens is needed less often.
 
 | Role | Optic | In the current package |
 | --- | --- | --- |
 | Address one instance | a lens by key | an id |
 | Read a part of an instance | `get` | a selector in `useInstance(model, id, selector)` |
 | Change a part of an instance | `set` / `over` | `update({ id, data })`, an instance event |
-| Select several instances | a traversal | a list of ids: `update({ id: ids, data })` |
-| Select by a condition | a filtered traversal | an ordinary `map` over `$instances` that gives ids |
 | A variant of a union | a prism | `kind` in a reference `{ kind, id }` |
 | The children of an instance | a traversal along a relation | `child.$idsByParent` |
+| Select by a condition | a filtered traversal | `lens(Model).where(...)` |
+| A field of the selected | a traversal composed with a lens | `lens(Model).field(key)` |
 
-The laws of lenses hold by themselves: `update` with a field and a read of
-that field are a write and a read by key in an immutable dictionary.
+The last two rows are [`lens`](./lenses): a description of a selection that
+is narrowed step by step. What changed compared with the first version is how
+a description becomes units.
 
-Giving up a separate language of selections is a deliberate trade-off.
-Brevity is lost: "all completed todos" is now two lines with `map` instead of
-one with `where`. Three things are gained. A selection is data (a list of
-ids), not a function: it can be serialized, logged and passed to an effect.
-`target` holds ordinary events of the model, with no calls. And there is no
-need for a runtime that turns descriptions into units.
+```ts
+const completed = lens(Todos).where(todo => todo.completed);
+
+sample({ clock: completedCleared, target: completed.delete });
+sample({ clock: allToggled, target: lens(Todos).field('completed').set });
+```
+
+There are no calls at the end. The events and stores of a lens are its
+properties, created once on first access. This became possible because of
+how writes work now: an event of a lens is one more reducer of the model's
+store, and the selection is computed inside it, from the state at the moment
+of the write. In the first version a selection had to be turned into a
+subgraph of units; here it stays a plain function that a reducer calls.
+
+The same decision gives the laws for free. `field(key).set` followed by a
+read of `$values` returns what was written, and setting the value that is
+already there returns the same state object — the reducer sees that nothing
+changed.
+
+One restriction remains from the nature of the approach: a predicate sees
+only its own model. A reducer cannot read another store, so "subtasks of the
+completed todos" is two steps, not one composed lens.
 
 ## Subscriptions in React
 
@@ -317,7 +335,7 @@ new.
 | Referential integrity | SQL | `child`, `ref` |
 | Sum type | algebraic data types | `union` |
 | Logical clocks | distributed systems | the order between models |
-| Optics | functional programming | ids, selectors, `update` |
+| Optics | functional programming | `lens`, ids, selectors, `update` |
 | Selectors with an equality check | Redux, Reselect | the hooks |
 
 Its own contribution is in how they are combined with Effector: everything is
