@@ -8,7 +8,7 @@ What it shows:
 - one order per restaurant: `upsert` keeps an existing order when the
   restaurant is opened again
 - `child(...)` — order lines are deleted together with the placed order
-- `useChildIds` + `useInstance` — changing an amount rerenders one line
+- `useChildIds` + `useModel` — changing an amount rerenders one line
 - regular effector units (`$route`, `submitOrderFx`) next to models
 
 ```bash
