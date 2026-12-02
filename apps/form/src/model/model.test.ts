@@ -76,7 +76,11 @@ describe('order form model', () => {
 
     expect(sent).toEqual([values]);
     expect(scope.getState($placed)).toEqual(values);
-    expect(stateOf(scope)).toBe(order.initialState);
+    // the form is back to its initial values, without rows
+    expect(order.getValues(stateOf(scope))).toEqual(
+      order.getValues(order.initialState),
+    );
+    expect(order.isDirty(stateOf(scope))).toBe(false);
   });
 
   test('a server error lands in the field and the form keeps its values', async () => {

@@ -41,6 +41,8 @@ export interface FormView<V extends Values, L extends ListsShape> {
   readonly isValid: boolean;
   readonly isDirty: boolean;
   readonly submitCount: number;
+  /** Ошибка всей формы — ошибка схемы, которая не относится ни к полю, ни к списку. */
+  readonly error: string | undefined;
   readonly submit: () => void;
   readonly validate: () => void;
   /** Без аргументов — к начальному состоянию; с ними — загрузить новые начальные значения. */
@@ -54,7 +56,7 @@ export interface FormView<V extends Values, L extends ListsShape> {
 
 /**
  * Состояние формы в целом и её действия. Перерисовывает, только когда меняются
- * `isValid`, `isDirty` или `submitCount`, — не на каждое нажатие клавиши.
+ * `isValid`, `isDirty`, `submitCount` или ошибка формы, — не на каждое нажатие клавиши.
  */
 export function useForm<V extends Values, L extends ListsShape>(
   form: Form<V, L>,
@@ -65,6 +67,7 @@ export function useForm<V extends Values, L extends ListsShape>(
       isValid: form.isValid(state),
       isDirty: form.isDirty(state),
       submitCount: state.submitCount,
+      error: state.formError,
     }),
     [form],
   );
@@ -124,7 +127,10 @@ export function useField<
     [field],
   );
   const snapshot = useFormState(form, id, select, shallowEqual);
-  const bound = useUnit({ change: form.change, blur: form.blur }) as {
+  const bound = useUnit({
+    change: form.change,
+    blur: form.blur,
+  }) as unknown as {
     change: (params: { id: string; field: string; value: unknown }) => void;
     blur: (params: { id: string; field: string }) => void;
   };
@@ -143,6 +149,8 @@ export function useField<
 export interface ListView<Row extends Values> {
   /** Id строк в порядке отображения. */
   readonly rowIds: string[];
+  /** Ошибка самого списка от схемы формы — например, «нужна хотя бы одна строка». */
+  readonly error: string | undefined;
   readonly append: (values?: Partial<Row>) => void;
   readonly remove: (row: string) => void;
   readonly move: (row: string, to: number) => void;
@@ -155,22 +163,26 @@ export function useList<
   K extends keyof L & string,
 >(form: Form<V, L>, list: K, id: string = DEFAULT_FORM_ID): ListView<L[K]> {
   const select = useCallback(
-    (state: FormState<V, L>) => state.lists[list].ids,
+    (state: FormState<V, L>) => ({
+      rowIds: state.lists[list].ids,
+      error: state.lists[list].error,
+    }),
     [list],
   );
-  const rowIds = useFormState(form, id, select, Object.is);
+  const { rowIds, error } = useFormState(form, id, select, shallowEqual);
   const { append, remove, move } = form.lists[list];
   const bound = useUnit({ append, remove, move });
 
   return useMemo(
     () => ({
       rowIds,
+      error,
       append: values =>
         bound.append(values === undefined ? { id } : { id, values }),
       remove: row => bound.remove({ id, row }),
       move: (row, to) => bound.move({ id, row, to }),
     }),
-    [id, rowIds, bound],
+    [id, rowIds, error, bound],
   );
 }
 
@@ -212,7 +224,7 @@ export function useListField<
   );
   const snapshot = useFormState(form, id, select, shallowEqual);
   const { change, blur } = form.lists[list];
-  const bound = useUnit({ change, blur }) as {
+  const bound = useUnit({ change, blur }) as unknown as {
     change: (params: {
       id: string;
       row: string;
@@ -233,21 +245,32 @@ export function useListField<
   );
 }
 
-/** Значения формы целиком — для превью или отладки. Перерисовывает при любом изменении значений. */
+// Значения формы собираются из состояния заново, поэтому сравниваются по содержимому:
+// поля — по ссылке, списки — построчно. Значения строк сохраняют ссылки, пока не изменились.
+const sameValues = (next: object, prev: object): boolean => {
+  const keys = Object.keys(next);
+
+  return (
+    keys.length === Object.keys(prev).length &&
+    keys.every(key => {
+      const a = (next as Record<string, unknown>)[key];
+      const b = (prev as Record<string, unknown>)[key];
+
+      return (
+        Object.is(a, b) ||
+        (Array.isArray(a) &&
+          Array.isArray(b) &&
+          a.length === b.length &&
+          a.every((item, index) => Object.is(item, b[index])))
+      );
+    })
+  );
+};
+
+/** Значения формы целиком — для превью или отладки. Перерисовывает, только когда меняются значения. */
 export function useFormValues<V extends Values, L extends ListsShape>(
   form: Form<V, L>,
   id: string = DEFAULT_FORM_ID,
 ): FormValues<V, L> {
-  // Значения собираются из состояния заново, поэтому сравниваются их источники.
-  const select = useCallback(
-    (state: FormState<V, L>) => ({ values: state.values, lists: state.lists }),
-    [],
-  );
-  const source = useFormState(form, id, select, shallowEqual);
-
-  return useMemo(
-    () =>
-      form.getValues({ ...form.initialState, ...source } as FormState<V, L>),
-    [form, source],
-  );
+  return useFormState(form, id, form.getValues, sameValues);
 }

@@ -243,3 +243,75 @@ describe('хуки формы', () => {
     expect(b.result.current.items).toEqual([{ title: 'Tea', qty: 1 }]);
   });
 });
+
+describe('ошибки формы и списка в хуках', () => {
+  const basket = form({
+    name: 'react-basket',
+    initial: { promo: '' },
+    lists: { items: { initial: { title: '' } } },
+    schema: {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: value => {
+          const { promo, items } = value as {
+            promo: string;
+            items: unknown[];
+          };
+          const issues: { message: string; path?: string[] }[] = [];
+
+          if (items.length === 0) {
+            issues.push({ message: 'Add at least one item', path: ['items'] });
+          }
+
+          if (promo === 'expired') {
+            issues.push({ message: 'The promo code cannot be applied' });
+          }
+
+          return issues.length > 0 ? { issues } : { value };
+        },
+      },
+    },
+  });
+
+  test('useForm.error и useList.error показывают ошибки схемы без поля', async () => {
+    const scope = fork();
+    const { result } = renderHook(
+      () => ({ form: useForm(basket), items: useList(basket, 'items') }),
+      { wrapper: wrapperFor(scope) },
+    );
+
+    await act(async () => {
+      await allSettled(basket.change, {
+        scope,
+        params: { field: 'promo', value: 'expired' },
+      });
+    });
+    expect(result.current.form.error).toBeUndefined();
+
+    act(() => {
+      result.current.form.submit();
+    });
+    expect(result.current.form).toMatchObject({
+      isValid: false,
+      error: 'The promo code cannot be applied',
+    });
+    expect(result.current.items.error).toBe('Add at least one item');
+
+    act(() => {
+      result.current.items.append();
+    });
+    expect(result.current.items.error).toBeUndefined();
+
+    await act(async () => {
+      await allSettled(basket.change, {
+        scope,
+        params: { field: 'promo', value: '' },
+      });
+    });
+    expect(result.current.form).toMatchObject({
+      isValid: true,
+      error: undefined,
+    });
+  });
+});

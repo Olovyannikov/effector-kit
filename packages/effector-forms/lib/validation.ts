@@ -1,16 +1,18 @@
-/** Значения полей: обычный объект «имя поля → значение». */
-export type Values = Record<string, unknown>;
+/** Значения полей: объект «имя поля → значение». */
+export type Values = object;
 
 /** Ошибки полей: у поля без ошибки ключа нет. */
 export type FieldErrors<V> = { [K in keyof V]?: string };
 
 /**
  * Правило-функция: текст ошибки или пустое значение, если всё в порядке.
- * Вторым аргументом приходят все значения — для правил, зависящих от других полей.
+ * `values` — значения того же набора полей (формы или строки списка),
+ * `form` — значения всей формы: для поля формы это то же самое, что `values`.
  */
-export type Validator<Value, All> = (
+export type Validator<Value, All, Root = All> = (
   value: Value,
   values: All,
+  form: Root,
 ) => string | null | undefined | false;
 
 interface StandardIssue {
@@ -34,54 +36,81 @@ export interface StandardSchema {
     readonly vendor: string;
     readonly validate: (
       value: unknown,
-    ) => StandardResult | Promise<StandardResult>;
+    ) => StandardResult | PromiseLike<StandardResult>;
   };
 }
 
 /** Правило поля: функция или схема. */
-export type Rule<Value, All> = Validator<Value, All> | StandardSchema;
+export type Rule<Value, All, Root = All> =
+  | Validator<Value, All, Root>
+  | StandardSchema;
 
 /** Правила по полям: одно правило или список — срабатывает первое нарушенное. */
-export type Rules<V, All = V> = {
-  [K in keyof V]?: Rule<V[K], All> | readonly Rule<V[K], All>[];
+export type Rules<V, All = V, Root = All> = {
+  [K in keyof V]?: Rule<V[K], All, Root> | readonly Rule<V[K], All, Root>[];
 };
 
+/** Ошибка схемы с путём, приведённым к строкам. */
+export interface SchemaIssue {
+  path: string[];
+  message: string;
+}
+
 const ASYNC_SCHEMA = 'Async schemas are not supported';
+
+// Исключение в правиле не должно молча обрывать запись: оно становится текстом ошибки.
+const messageOf = (error: unknown): string =>
+  error instanceof Error && error.message !== ''
+    ? error.message
+    : 'Validation failed';
 
 function issuesOf(
   schema: StandardSchema,
   value: unknown,
 ): ReadonlyArray<StandardIssue> {
-  const result = schema['~standard'].validate(value);
+  try {
+    const result = schema['~standard'].validate(value);
 
-  // Редьюсер синхронный: дождаться результата негде. Ошибка видна сразу в поле.
-  if (result instanceof Promise) {
-    return [{ message: ASYNC_SCHEMA }];
+    // Редьюсер синхронный: дождаться результата негде.
+    if (typeof (result as PromiseLike<unknown>).then === 'function') {
+      return [{ message: ASYNC_SCHEMA }];
+    }
+
+    return (result as StandardResult).issues ?? [];
+  } catch (error) {
+    return [{ message: messageOf(error) }];
   }
-
-  return result.issues ?? [];
 }
 
 function runRule(
-  rule: Rule<unknown, unknown>,
+  rule: Rule<unknown, unknown, unknown>,
   value: unknown,
   values: unknown,
+  form: unknown,
 ): string | undefined {
-  if (typeof rule === 'function') {
-    return rule(value, values) || undefined;
+  if (typeof rule !== 'function') {
+    return issuesOf(rule, value)[0]?.message;
   }
 
-  return issuesOf(rule, value)[0]?.message;
+  try {
+    return rule(value, values, form) || undefined;
+  } catch (error) {
+    return messageOf(error);
+  }
 }
 
 /** Первая ошибка поля по его правилам. */
 export function fieldError(
-  rules: Rules<Values, unknown> | undefined,
+  rules: Record<string, unknown> | undefined,
   field: string,
   value: unknown,
   values: unknown,
+  form: unknown,
 ): string | undefined {
-  const rule = rules?.[field];
+  const rule =
+    rules !== undefined && Object.hasOwn(rules, field)
+      ? rules[field]
+      : undefined;
 
   if (rule === undefined) {
     return undefined;
@@ -89,11 +118,12 @@ export function fieldError(
 
   const list = (Array.isArray(rule) ? rule : [rule]) as readonly Rule<
     unknown,
+    unknown,
     unknown
   >[];
 
   for (const item of list) {
-    const error = runRule(item, value, values);
+    const error = runRule(item, value, values, form);
 
     if (error !== undefined) {
       return error;
@@ -103,41 +133,29 @@ export function fieldError(
   return undefined;
 }
 
-/**
- * Ошибки схемы всей формы по путям: `name` для поля, `items.0.title` для поля строки списка.
- * Ошибка без пути относится ко всей форме и лежит под пустым ключом.
- */
-export function schemaErrors(
+/** Ошибки схемы всей формы; путь — строками: `['items', '0', 'title']`. */
+export function schemaIssues(
   schema: StandardSchema | undefined,
   values: unknown,
-): Map<string, string> {
-  const errors = new Map<string, string>();
-
+): SchemaIssue[] {
   if (schema === undefined) {
-    return errors;
+    return [];
   }
 
-  for (const issue of issuesOf(schema, values)) {
-    const path = (issue.path ?? [])
-      .map(segment =>
-        String(
-          typeof segment === 'object' && segment !== null
-            ? segment.key
-            : segment,
-        ),
-      )
-      .join('.');
-
-    if (!errors.has(path)) {
-      errors.set(path, issue.message);
-    }
-  }
-
-  return errors;
+  return issuesOf(schema, values).map(issue => ({
+    message: issue.message,
+    path: (issue.path ?? []).map(segment =>
+      String(
+        typeof segment === 'object' && segment !== null ? segment.key : segment,
+      ),
+    ),
+  }));
 }
 
 /** Готовое правило: значение должно быть заполнено. */
-export function required(message = 'Required'): Validator<unknown, unknown> {
+export function required(
+  message = 'Required',
+): Validator<unknown, unknown, unknown> {
   return value => {
     const empty =
       value === undefined ||

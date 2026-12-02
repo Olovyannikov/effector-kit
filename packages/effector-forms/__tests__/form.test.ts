@@ -539,3 +539,122 @@ describe('Standard Schema', () => {
     expect(stateOf(scope, profile).errors.nick).toMatch(/not supported/);
   });
 });
+
+describe('после ревью 0.1.0', () => {
+  test('режим change: проверяется изменённое поле, нетронутые поля ошибок не показывают', async () => {
+    const login = createLogin('change');
+    const scope = fork();
+
+    await allSettled(login.change, {
+      scope,
+      params: { field: 'email', value: 'x' },
+    });
+
+    expect(stateOf(scope, login).errors).toEqual({ email: 'Invalid email' });
+
+    // вернули начальное значение — поле всё равно проверяется
+    await allSettled(login.change, {
+      scope,
+      params: { field: 'email', value: '' },
+    });
+    expect(stateOf(scope, login).errors).toEqual({ email: 'Enter an email' });
+  });
+
+  test('ручная ошибка держится при blur и чужих изменениях, снимается изменением поля и проверкой целиком', async () => {
+    const login = createLogin('blur');
+    const scope = fork();
+
+    await allSettled(login.reset, {
+      scope,
+      params: { values: { email: 'a@b.c', password: 'secret' } },
+    });
+    await allSettled(login.setErrors, {
+      scope,
+      params: { errors: { email: 'Already taken', unknown: 'x' } as never },
+    });
+    expect(stateOf(scope, login).errors).toEqual({ email: 'Already taken' });
+    expect(stateOf(scope, login).manual).toEqual({ email: true });
+
+    await allSettled(login.blur, { scope, params: { field: 'email' } });
+    await allSettled(login.change, {
+      scope,
+      params: { field: 'password', value: 'secret2' },
+    });
+    expect(stateOf(scope, login).errors).toEqual({ email: 'Already taken' });
+
+    await allSettled(login.validate, { scope, params: {} });
+    expect(stateOf(scope, login).errors).toEqual({});
+    expect(stateOf(scope, login).manual).toEqual({});
+  });
+
+  test('список: добавили и удалили строку — форма снова чистая; move с дробным и нечисловым to', async () => {
+    const order = form({
+      name: uniq('dirty-order'),
+      initial: { customer: '' },
+      lists: { items: { initial: { title: '' } } },
+    });
+    const { items } = order.lists;
+    const scope = fork();
+
+    await allSettled(items.append, { scope, params: {} });
+    expect(order.isDirty(stateOf(scope, order))).toBe(true);
+    await allSettled(items.remove, { scope, params: { row: 'r1' } });
+    expect(order.isDirty(stateOf(scope, order))).toBe(false);
+
+    await allSettled(order.reset, {
+      scope,
+      params: { lists: { items: [{ title: 'A' }, { title: 'B' }] } },
+    });
+    const before = stateOf(scope, order);
+
+    await allSettled(items.move, {
+      scope,
+      params: { row: 'r2', to: Number.NaN },
+    });
+    await allSettled(items.move, { scope, params: { row: 'r3', to: 1.9 } });
+    expect(stateOf(scope, order)).toBe(before);
+
+    await allSettled(items.move, { scope, params: { row: 'r3', to: 0.5 } });
+    expect(stateOf(scope, order).lists.items.ids).toEqual(['r3', 'r2']);
+    expect(order.isDirty(stateOf(scope, order))).toBe(true);
+
+    await allSettled(items.move, { scope, params: { row: 'r2', to: 0 } });
+    expect(order.isDirty(stateOf(scope, order))).toBe(false);
+  });
+
+  test('правило строки видит значения всей формы третьим аргументом', async () => {
+    const order = form({
+      name: uniq('row-root'),
+      initial: { limit: 2 },
+      lists: {
+        items: {
+          initial: { qty: 1 },
+          validate: {
+            qty: (value, row, all) =>
+              value <= all.limit && row.qty === value
+                ? null
+                : `At most ${all.limit}`,
+          },
+        },
+      },
+      validateOn: 'change',
+    });
+    const scope = fork();
+
+    await allSettled(order.lists.items.append, { scope, params: {} });
+    await allSettled(order.lists.items.change, {
+      scope,
+      params: { row: 'r1', field: 'qty', value: 5 },
+    });
+    expect(stateOf(scope, order).lists.items.rows.r1?.errors).toEqual({
+      qty: 'At most 2',
+    });
+
+    // изменили поле формы — ошибка строки пересчиталась
+    await allSettled(order.change, {
+      scope,
+      params: { field: 'limit', value: 10 },
+    });
+    expect(stateOf(scope, order).lists.items.rows.r1?.errors).toEqual({});
+  });
+});
