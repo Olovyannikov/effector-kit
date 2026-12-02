@@ -8,7 +8,6 @@ const config: UserConfig = defineConfig({
   deps: {
     neverBundle: [
       'effector',
-      'effector-action',
       'effector-react',
       'react',
       'react/jsx-runtime',

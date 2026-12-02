@@ -26,11 +26,11 @@ not published.
 ## Installation
 
 ```bash
-pnpm add @effector-kit/models effector effector-action
+pnpm add @effector-kit/models effector
 pnpm add @effector-kit/react effector-react react
 ```
 
-Requires `effector` 23.4.4 or newer and React 18 or newer.
+Requires `effector` 23.5 or newer and React 18 or newer.
 
 ## Quick look
 

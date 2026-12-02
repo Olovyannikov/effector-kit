@@ -1,7 +1,11 @@
-import { launch, type EventCallable, type StoreWritable } from 'effector';
+import {
+  launch,
+  perform,
+  type EventCallable,
+  type StoreWritable,
+} from 'effector';
 import { getContext } from './context';
 import type { Model, BaseInstance } from '../models';
-import { createAction } from 'effector-action';
 
 let entityIdCounter = 0;
 const reservedStores = new Set<StoreWritable<any>>();
@@ -75,10 +79,10 @@ export function modifyStore(
     },
   });
 
-  createAction({
+  perform({
     clock: $store,
     target: {},
-    fn: (_: unknown, value: unknown) => {
+    action: (_: unknown, value: unknown) => {
       const ctx = getContext();
 
       if (!ctx.current) {
@@ -162,10 +166,10 @@ export function modifyRefsStore(
     },
   });
 
-  createAction({
+  perform({
     clock: $store,
     target: {},
-    fn: (_: unknown, value: unknown) => {
+    action: (_: unknown, value: unknown) => {
       const ctx = getContext();
 
       if (!ctx.current) {
@@ -235,10 +239,10 @@ export function modifyChildStore(
     },
   });
 
-  createAction({
+  perform({
     clock: $store,
     target: {},
-    fn: (_: unknown, value: unknown) => {
+    action: (_: unknown, value: unknown) => {
       const ctx = getContext();
 
       if (!ctx.current) {
@@ -308,10 +312,10 @@ export function modifyChildAliasesStore(
     },
   });
 
-  createAction({
+  perform({
     clock: $store,
     target: {},
-    fn: (_: unknown, value: unknown) => {
+    action: (_: unknown, value: unknown) => {
       const ctx = getContext();
 
       if (!ctx.current) {

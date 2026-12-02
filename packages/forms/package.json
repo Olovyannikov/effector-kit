@@ -57,7 +57,7 @@
   },
   "peerDependencies": {
     "@withease/contracts": ">=1.1.0 <2",
-    "effector": ">=23.4.4",
+    "effector": ">=23.5.0 <24",
     "patronum": ">=2.2.0 <3",
     "zod": ">=4"
   },
