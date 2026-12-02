@@ -164,3 +164,157 @@ describe('после второго ревью', () => {
     expect(scope.getState(C.$instances)).toEqual({});
   });
 });
+
+describe('связь между двумя моделями и команды того же такта', () => {
+  const createBoard = () => {
+    const Lists = model({ name: uniq('lists'), defaults: { title: '' } });
+    const Cards = model({
+      name: uniq('cards'),
+      defaults: { listId: '', title: '' },
+    });
+    const Boards = model({
+      name: uniq('boards'),
+      defaults: {
+        active: null as string | null,
+        pinned: [] as string[],
+        title: '',
+      },
+    });
+    child({ parent: Lists, model: Cards, key: 'listId' });
+    ref({ from: Boards, field: 'active', to: Lists });
+    ref({ from: Boards, field: 'pinned', to: Lists });
+
+    return { Lists, Cards, Boards };
+  };
+
+  const seedBoard = async ({
+    Lists,
+    Cards,
+    Boards,
+  }: ReturnType<typeof createBoard>) => {
+    const scope = fork();
+
+    await allSettled(Lists.create, {
+      scope,
+      params: [{ id: 'inbox' }, { id: 'done' }],
+    });
+    await allSettled(Cards.create, {
+      scope,
+      params: [
+        { id: 'old-1', data: { listId: 'inbox' } },
+        { id: 'old-2', data: { listId: 'done' } },
+      ],
+    });
+    await allSettled(Boards.create, {
+      scope,
+      params: { id: 'b', data: { active: 'inbox', pinned: ['inbox', 'done'] } },
+    });
+
+    return scope;
+  };
+
+  test('перезагрузка данных одним sample: новые дети и ссылки не страдают от удаления старых', async () => {
+    const board = createBoard();
+    const { Lists, Cards, Boards } = board;
+    const reloaded = createEvent();
+
+    // Сервер вернул те же id списков — всё пересоздаётся одним sample.
+    sample({
+      clock: reloaded,
+      target: [
+        Lists.clear,
+        Lists.create.prepend(() => [{ id: 'inbox' }, { id: 'done' }]),
+        Cards.create.prepend(() => [
+          { id: 'new-1', data: { listId: 'inbox' } },
+          { id: 'new-2', data: { listId: 'done' } },
+        ]),
+        Boards.create.prepend(() => ({
+          id: 'b',
+          data: { active: 'done', pinned: ['inbox'] },
+        })),
+      ],
+    });
+
+    const scope = await seedBoard(board);
+
+    await allSettled(reloaded, { scope });
+
+    // старые карточки ушли каскадом, новые на месте
+    expect(scope.getState(Cards.$ids)).toEqual(['new-1', 'new-2']);
+    expect(scope.getState(Boards.$instances).b).toEqual({
+      active: 'done',
+      pinned: ['inbox'],
+      title: '',
+    });
+  });
+
+  test('delete и create родителя с новым ребёнком в одном такте', async () => {
+    const board = createBoard();
+    const { Lists, Cards } = board;
+    const go = createEvent();
+
+    sample({
+      clock: go,
+      target: [
+        Lists.delete.prepend(() => 'inbox'),
+        Lists.create.prepend(() => ({ id: 'inbox' })),
+        Cards.create.prepend(() => ({ id: 'new', data: { listId: 'inbox' } })),
+      ],
+    });
+
+    const scope = await seedBoard(board);
+
+    await allSettled(go, { scope });
+
+    expect(scope.getState(Cards.$ids)).toEqual(['old-2', 'new']);
+  });
+
+  test('ссылка, не тронутая после удаления цели, очищается, даже если экземпляр меняли', async () => {
+    const board = createBoard();
+    const { Lists, Boards } = board;
+    const go = createEvent();
+
+    sample({
+      clock: go,
+      target: [
+        Lists.delete.prepend(() => 'inbox'),
+        // запись в другое поле не делает ссылку «новой»
+        Boards.update.prepend(() => ({ id: 'b', data: { title: 'Renamed' } })),
+      ],
+    });
+
+    const scope = await seedBoard(board);
+
+    await allSettled(go, { scope });
+
+    expect(scope.getState(Boards.$instances).b).toEqual({
+      active: null,
+      pinned: ['done'],
+      title: 'Renamed',
+    });
+  });
+
+  test('rename родителя и новый ребёнок со старым id в одном такте', async () => {
+    const board = createBoard();
+    const { Lists, Cards } = board;
+    const go = createEvent();
+
+    sample({
+      clock: go,
+      target: [
+        Lists.rename.prepend(() => ({ from: 'inbox', to: 'archive' })),
+        Lists.create.prepend(() => ({ id: 'inbox' })),
+        Cards.create.prepend(() => ({ id: 'new', data: { listId: 'inbox' } })),
+      ],
+    });
+
+    const scope = await seedBoard(board);
+
+    await allSettled(go, { scope });
+
+    expect(scope.getState(Cards.$instances)).toMatchObject({
+      'old-1': { listId: 'archive' },
+      new: { listId: 'inbox' },
+    });
+  });
+});
