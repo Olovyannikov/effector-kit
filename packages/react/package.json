@@ -28,13 +28,20 @@
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "publishConfig": {
@@ -52,10 +59,8 @@
     "release:version": "pnpm -w release:version",
     "release:publish": "pnpm -w release:publish"
   },
-  "dependencies": {
-    "@effector-kit/models": "workspace:*"
-  },
   "devDependencies": {
+    "@effector-kit/models": "workspace:^",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -67,8 +72,10 @@
     "react-test-renderer": "^19.3.1"
   },
   "peerDependencies": {
-    "effector": ">=23.4.4",
-    "effector-react": ">=23.3.0",
+    "@effector-kit/models": "workspace:^",
+    "effector": ">=23.4.4 <24",
+    "effector-action": ">=1.2.2",
+    "effector-react": ">=23.3.0 <24",
     "react": ">=18"
   },
   "packageManager": "pnpm@10.10.0"

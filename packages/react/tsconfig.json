@@ -43,6 +43,12 @@
     "isolatedDeclarations": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
-    "skipLibCheck": true
+    "skipLibCheck": true,
+
+    // Resolve the sibling package from sources: typecheck and tests must not
+    // depend on a previous build.
+    "paths": {
+      "@effector-kit/models": ["../models/lib/index.ts"]
+    }
   }
 }

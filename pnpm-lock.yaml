@@ -215,10 +215,13 @@ importers:
 
   packages/react:
     dependencies:
-      '@effector-kit/models':
-        specifier: workspace:*
-        version: link:../models
+      effector-action:
+        specifier: '>=1.2.2'
+        version: 1.2.2(effector@23.5.2)(patronum@2.3.0(effector@23.5.2))
     devDependencies:
+      '@effector-kit/models':
+        specifier: workspace:^
+        version: link:../models
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2

@@ -28,17 +28,20 @@
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
-    },
-    "./react": {
-      "import": "./dist/react.mjs",
-      "require": "./dist/react.cjs"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "publishConfig": {
@@ -61,7 +64,7 @@
     "effector-action": "1.2.2"
   },
   "peerDependencies": {
-    "effector": ">=23.4.4",
+    "effector": ">=23.4.4 <24",
     "effector-action": ">=1.2.2"
   },
   "packageManager": "pnpm@10.10.0"

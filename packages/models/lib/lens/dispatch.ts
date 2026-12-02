@@ -95,7 +95,10 @@ export function createTarget(
         setContext(baseContext);
 
         if (Object.keys(instances).length === 0) {
-          return Promise.reject();
+          // Nothing is selected: targeting an empty lens is a no-op, not a
+          // failure.
+          setContext({});
+          return;
         }
 
         let capturedScope: any = undefined;

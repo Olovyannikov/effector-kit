@@ -5,7 +5,9 @@ const config: UserConfig = defineConfig({
   entry: ['./lib/index.ts'],
   dts: true,
   format: ['esm', 'cjs'],
-  external: ['effector', 'effector-action'],
+  deps: {
+    neverBundle: ['effector', 'effector-action'],
+  },
   plugins: [swc.rolldown()],
 });
 
