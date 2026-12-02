@@ -330,4 +330,4 @@ test('an invalid form is not sent', async () => {
 
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — the order form from the top of this page: rules, rows, an error from the
-server, tests.
+server, tests. It runs on the [examples page](./forms-examples).

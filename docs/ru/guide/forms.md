@@ -330,4 +330,4 @@ test('an invalid form is not sent', async () => {
 
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — форма заказа с начала этой страницы: правила, строки, ошибка с сервера,
-тесты.
+тесты. Она работает на [странице примеров](./forms-examples).

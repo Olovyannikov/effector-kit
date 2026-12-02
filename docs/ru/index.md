@@ -17,7 +17,7 @@ hero:
       link: /ru/guide/forms
     - theme: alt
       text: Примеры
-      link: /ru/examples
+      link: /ru/guide/examples
 
 features:
   - title: Обычные данные, чистые редьюсеры
@@ -43,5 +43,5 @@ features:
     link: /ru/guide/agents
   - title: Живые примеры
     details: Каждый пример работает прямо в документации.
-    link: /ru/examples
+    link: /ru/guide/examples
 ---

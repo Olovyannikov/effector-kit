@@ -172,7 +172,7 @@ teach coding agents the rules of the library. See
 ## Examples
 
 Runnable applications live in [`apps`](./apps). All of them run on the
-[examples page](https://olovyannikov.github.io/effector-kit/examples) of the
+[examples page](https://olovyannikov.github.io/effector-kit/guide/examples) of the
 documentation.
 
 | App                             | Shows                                                    |

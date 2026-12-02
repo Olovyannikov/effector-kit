@@ -2,7 +2,7 @@
 
 This page maps the concepts of `@effector-kit/models` to
 [keyed models](./keyed-models). Every snippet comes from the
-[examples](../examples): each application exists in both versions with the
+[examples](./examples): each application exists in both versions with the
 same interface and the same UI test.
 
 ## The main difference
