@@ -346,6 +346,55 @@ order.reset({
 });
 ```
 
+## Groups
+
+Fields that belong together — an address, a passport — are a nested object
+in the values. Mark it with `group` in `initial`; every field of the group
+is addressed by its path:
+
+```ts
+import { form, group, required } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {
+    customer: '',
+    address: group({ city: '', zip: '' }),
+  },
+  validate: {
+    'address.city': required('Enter a city'),
+    // a rule reads the whole form, nested as well
+    'address.zip': (value, values) =>
+      values.address.city === 'Moscow' && value.length !== 6
+        ? 'Six digits'
+        : null,
+  },
+});
+
+order.change({ field: 'address.zip', value: '101000' });
+order.submitted; // values: { customer, address: { city, zip } }
+```
+
+```tsx
+const city = useField(order, 'address.city');
+```
+
+- A path is checked by types: `'address.street'` is an error, and the value
+  has the type of that field.
+- Every field of a group has its own error, `touched`, `dirty`, rules —
+  ordinary and asynchronous — and its own subscription in React.
+- Groups nest to any depth: `'address.geo.lat'`.
+- An issue of the schema of the form with the path `['address', 'city']`
+  goes to that field.
+- `reset` takes nested values, also a part of a group:
+  `reset({ values: { address: { zip: '101000' } } })`.
+- An object that is not marked stays one value of one field — a date range,
+  coordinates.
+
+The values are nested on the way out: in `submitted`, `getValues` and
+`useFormValues`. The state of the form keeps fields by path —
+`state.values['address.city']`, `state.errors['address.city']`.
+
 ## Several instances
 
 A form description can have many independent instances: an edit form for
@@ -396,8 +445,7 @@ test('an invalid form is not sent', async () => {
 
 ## What is not here yet
 
-- nested objects as fields — a field holds any value, but its parts are not
-  validated or tracked separately
+- groups inside the rows of a list — the fields of a row are flat
 
 ## Example
 

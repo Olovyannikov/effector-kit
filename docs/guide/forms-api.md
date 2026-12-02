@@ -6,7 +6,7 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/forms` | [`form`](#form), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
+| `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
 | `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
 
 ## form {#form}
@@ -39,7 +39,7 @@ const order = form({
 | Option | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | required and unique: the sid of the state is `effector-models:form:<name>` |
-| `initial` | `V` | the initial values of the fields |
+| `initial` | `V` | the initial values of the fields. A nested object marked with [`group`](#group) is a group of fields |
 | `validate` | `Rules<V, FormValues<V, L>>` | rules by field: one [rule](#rules) or a list of them |
 | `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [asynchronous rules](#async-rules) by field: one per field |
 | `lists` | `{ [name]: { initial, validate?, validateAsync? } }` | lists of rows: the values of a new row and the rules of its fields. The name of a list must differ from the names of the fields |
@@ -116,8 +116,8 @@ const $values = $order.map(order.getValues);
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `values` | `V` | the current values of the fields |
-| `initial` | `V` | the values `isDirty` compares with |
+| `values` | `FieldsOf<V>` | the current values of the fields. The fields of a [group](#group) are stored by path: `values['address.city']` |
+| `initial` | `FieldsOf<V>` | the values `isDirty` compares with |
 | `errors` | `{ [field]?: string }` | a field without an error has no key |
 | `touched` | `{ [field]?: true }` | the fields the user touched |
 | `checked` | `{ [field]?: true }` | the fields that were already checked |
@@ -214,6 +214,34 @@ function required(message?: string): Validator<unknown, unknown, unknown>;
 A ready rule: the value must be filled in. Empty values are `undefined`,
 `null`, `false`, a string of whitespace and an empty array. The default
 message is `'Required'`.
+
+## group {#group}
+
+```ts
+function group<Fields extends object>(fields: Fields): Group<Fields>;
+```
+
+Marks a nested object in `initial` as a group of fields. A field of a group
+is named by its path — `'address.city'` — in `validate`, `validateAsync`,
+`change`, `blur`, `setErrors` and `useField`.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '', address: group({ city: '', zip: '' }) },
+  validate: { 'address.city': required('Enter a city') },
+});
+```
+
+- Groups nest to any depth; a path is checked by types.
+- The values are nested where the form gives them out — `submitted`,
+  `getValues`, `useFormValues`, the second argument of a rule — and in what
+  `reset` takes. The state keeps fields flat, by path.
+- An issue of `schema` goes to the field named by the longest beginning of
+  its path: `['address', 'city']` to `'address.city'`.
+- An object without the mark is one value of one field.
+- The name of a list must differ from the names of groups, as from the
+  names of fields. Rows of a list cannot contain groups.
 
 ## DEFAULT_FORM_ID {#default-form-id}
 
@@ -330,6 +358,10 @@ any value changes.
 | `FieldErrors<V>` | `{ [field]?: string }` |
 | `Flags<V>` | `{ [field]?: true }` |
 | `Values` | `object`: the values of a set of fields |
+| `Group<Fields>` | the result of `group` |
+| `FieldsOf<V>` | the fields of a form by path: `{ customer: string; 'address.city': string }`. Without groups — `V` itself |
+| `ValuesIn<V>` | the values of the fields, nested: `V` without the marks of groups |
+| `ResetValues<V>` | what `reset` takes as `values`: any part of the values, groups partially too |
 | `FormView`, `FieldView`, `ListView` | the results of the hooks; exported from `/react` |
 
 `ValuesOf` gives the type an effect receives from `submitted`:

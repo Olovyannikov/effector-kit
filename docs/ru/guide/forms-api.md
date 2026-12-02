@@ -6,7 +6,7 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/forms` | [`form`](#form), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
+| `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
 | `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
 
 ## form {#form}
@@ -39,7 +39,7 @@ const order = form({
 | Параметр | Тип | Описание |
 | --- | --- | --- |
 | `name` | `string` | обязательное уникальное имя: sid состояния — `effector-models:form:<name>` |
-| `initial` | `V` | начальные значения полей |
+| `initial` | `V` | начальные значения полей. Вложенный объект, помеченный [`group`](#group), — группа полей |
 | `validate` | `Rules<V, FormValues<V, L>>` | правила по полям: одно [правило](#rules) или список |
 | `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [асинхронные правила](#async-rules) по полям: по одному на поле |
 | `lists` | `{ [имя]: { initial, validate?, validateAsync? } }` | списки строк: значения новой строки и правила её полей. Имя списка не должно совпадать с именем поля |
@@ -116,8 +116,8 @@ const $values = $order.map(order.getValues);
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
-| `values` | `V` | текущие значения полей |
-| `initial` | `V` | значения, с которыми сравнивает `isDirty` |
+| `values` | `FieldsOf<V>` | текущие значения полей. Поля [группы](#group) лежат по путям: `values['address.city']` |
+| `initial` | `FieldsOf<V>` | значения, с которыми сравнивает `isDirty` |
 | `errors` | `{ [поле]?: string }` | у поля без ошибки ключа нет |
 | `touched` | `{ [поле]?: true }` | поля, которых коснулся пользователь |
 | `checked` | `{ [поле]?: true }` | поля, которые уже проверялись |
@@ -213,6 +213,34 @@ function required(message?: string): Validator<unknown, unknown, unknown>;
 Готовое правило: значение должно быть заполнено. Пустыми считаются
 `undefined`, `null`, `false`, строка из пробелов и пустой массив. Сообщение
 по умолчанию — `'Required'`.
+
+## group {#group}
+
+```ts
+function group<Fields extends object>(fields: Fields): Group<Fields>;
+```
+
+Помечает вложенный объект в `initial` как группу полей. Поле группы названо
+путём — `'address.city'` — в `validate`, `validateAsync`, `change`, `blur`,
+`setErrors` и `useField`.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '', address: group({ city: '', zip: '' }) },
+  validate: { 'address.city': required('Enter a city') },
+});
+```
+
+- Группы вкладываются на любую глубину; путь проверяется типами.
+- Значения вложены там, где форма их отдаёт, — в `submitted`, `getValues`,
+  `useFormValues`, во втором аргументе правила — и в том, что принимает
+  `reset`. Состояние хранит поля плоско, по путям.
+- Замечание `schema` попадает в поле, названное самым длинным началом его
+  пути: `['address', 'city']` — в `'address.city'`.
+- Объект без пометки — одно значение одного поля.
+- Имя списка не должно совпадать с именами групп, как и с именами полей.
+  В строках списка групп быть не может.
 
 ## DEFAULT_FORM_ID {#default-form-id}
 
@@ -329,6 +357,10 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `FieldErrors<V>` | `{ [поле]?: string }` |
 | `Flags<V>` | `{ [поле]?: true }` |
 | `Values` | `object`: значения набора полей |
+| `Group<Fields>` | результат `group` |
+| `FieldsOf<V>` | поля формы по путям: `{ customer: string; 'address.city': string }`. Без групп — сам `V` |
+| `ValuesIn<V>` | значения полей, вложенные: `V` без пометок групп |
+| `ResetValues<V>` | то, что `reset` принимает как `values`: любая часть значений, группы — тоже частично |
 | `FormView`, `FieldView`, `ListView` | результаты хуков; экспортируются из `/react` |
 
 `ValuesOf` даёт тип, который эффект получает из `submitted`:

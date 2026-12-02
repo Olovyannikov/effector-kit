@@ -107,7 +107,8 @@ for it.
 A schema of the whole form may transform the values: `submitted` carries
 `values` as entered and `output`, the result of the schema.
 
-Not here yet: nested objects as fields.
+Nested fields are a `group` in `initial`: `address: group({ city: '', zip:
+'' })`, addressed by path — `useField(order, 'address.city')`.
 
 ## AI agents
 

@@ -9,6 +9,7 @@ import {
   type FormValues,
   type ListsShape,
 } from './form';
+import type { FieldsOf, ResetValues } from './group';
 import type { Values } from './validation';
 
 const shallowEqual = <T extends object>(next: T, prev: T): boolean => {
@@ -51,7 +52,7 @@ export interface FormView<V extends Values, L extends ListsShape<L>> {
   readonly validate: () => void;
   /** Без аргументов — к начальному состоянию; с ними — загрузить новые начальные значения. */
   readonly reset: (params?: {
-    values?: Partial<V>;
+    values?: ResetValues<V>;
     lists?: { [K in keyof L]?: Partial<L[K]>[] };
   }) => void;
   /** Для `<form onSubmit>`: отменяет отправку браузером и отправляет форму. */
@@ -149,12 +150,12 @@ interface FieldSnapshot {
 export function useField<
   V extends Values,
   L extends ListsShape<L>,
-  K extends keyof V & string,
+  K extends keyof FieldsOf<V> & string,
 >(
   form: Form<V, L, any>,
   field: K,
   id: string = DEFAULT_FORM_ID,
-): FieldView<V[K]> {
+): FieldView<FieldsOf<V>[K]> {
   const select = useCallback(
     (state: FormState<V, L>): FieldSnapshot => snapshotOf(state, field),
     [field],
@@ -174,7 +175,7 @@ export function useField<
         ...snapshot,
         change: (value: unknown) => bound.change({ id, field, value }),
         blur: () => bound.blur({ id, field }),
-      }) as FieldView<V[K]>,
+      }) as FieldView<FieldsOf<V>[K]>,
     [id, field, snapshot, bound],
   );
 }

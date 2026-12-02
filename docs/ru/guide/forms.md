@@ -344,6 +344,54 @@ order.reset({
 });
 ```
 
+## Группы
+
+Поля, которые относятся друг к другу, — адрес, паспорт — в значениях
+образуют вложенный объект. Пометьте его в `initial` функцией `group`; каждое
+поле группы адресуется путём:
+
+```ts
+import { form, group, required } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {
+    customer: '',
+    address: group({ city: '', zip: '' }),
+  },
+  validate: {
+    'address.city': required('Enter a city'),
+    // правило видит всю форму, тоже вложенной
+    'address.zip': (value, values) =>
+      values.address.city === 'Moscow' && value.length !== 6
+        ? 'Six digits'
+        : null,
+  },
+});
+
+order.change({ field: 'address.zip', value: '101000' });
+order.submitted; // values: { customer, address: { city, zip } }
+```
+
+```tsx
+const city = useField(order, 'address.city');
+```
+
+- Путь проверяется типами: `'address.street'` — ошибка, а у значения тип
+  этого поля.
+- У каждого поля группы своя ошибка, `touched`, `dirty`, правила — обычные и
+  асинхронные — и своя подписка в React.
+- Группы вкладываются на любую глубину: `'address.geo.lat'`.
+- Замечание схемы формы с путём `['address', 'city']` попадает в это поле.
+- `reset` принимает вложенные значения, в том числе часть группы:
+  `reset({ values: { address: { zip: '101000' } } })`.
+- Объект без пометки остаётся одним значением одного поля — диапазон дат,
+  координаты.
+
+Вложенными значения становятся на выходе: в `submitted`, `getValues` и
+`useFormValues`. Состояние формы хранит поля по путям —
+`state.values['address.city']`, `state.errors['address.city']`.
+
 ## Несколько экземпляров
 
 У одного описания формы может быть много независимых экземпляров: форма
@@ -395,8 +443,7 @@ test('an invalid form is not sent', async () => {
 
 ## Чего пока нет
 
-- вложенные объекты как поля — поле хранит любое значение, но его части не
-  проверяются и не отслеживаются отдельно
+- группы внутри строк списка — поля строки плоские
 
 ## Пример
 
