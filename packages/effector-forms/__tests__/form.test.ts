@@ -658,3 +658,102 @@ describe('после ревью 0.1.0', () => {
     expect(stateOf(scope, order).lists.items.rows.r1?.errors).toEqual({});
   });
 });
+
+describe('после ревью 0.2.0', () => {
+  const createOrder = (validateOn: 'submit' | 'blur' | 'change') =>
+    form({
+      name: uniq('reset-order'),
+      initial: { customer: '' },
+      lists: { items: { initial: { title: '' } } },
+      validateOn,
+      schema: {
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate: value =>
+            (value as { items: unknown[] }).items.length === 0
+              ? { issues: [{ message: 'Add an item', path: ['items'] }] }
+              : { value },
+        },
+      },
+    });
+
+  test('reset() возвращает загруженные данные, включая удалённые строки; reset({ values: {} }) очищает', async () => {
+    const order = createOrder('submit');
+    const { items } = order.lists;
+    const scope = fork();
+
+    await allSettled(order.reset, {
+      scope,
+      params: {
+        values: { customer: 'Ann' },
+        lists: { items: [{ title: 'Tea' }, { title: 'Milk' }] },
+      },
+    });
+    await allSettled(order.change, {
+      scope,
+      params: { field: 'customer', value: 'Bob' },
+    });
+    await allSettled(items.change, {
+      scope,
+      params: { row: 'r1', field: 'title', value: 'Coffee' },
+    });
+    await allSettled(items.remove, { scope, params: { row: 'r2' } });
+    await allSettled(items.append, { scope, params: {} });
+    await allSettled(order.reset, { scope, params: {} });
+
+    const restored = stateOf(scope, order);
+
+    expect(order.getValues(restored)).toEqual({
+      customer: 'Ann',
+      items: [{ title: 'Tea' }, { title: 'Milk' }],
+    });
+    expect(restored.lists.items.ids).toEqual(['r1', 'r2']);
+    expect(order.isDirty(restored)).toBe(false);
+
+    // новые строки не берут id удалённой r3
+    await allSettled(items.append, { scope, params: {} });
+    expect(stateOf(scope, order).lists.items.ids).toEqual(['r1', 'r2', 'r4']);
+
+    await allSettled(order.reset, { scope, params: { values: {} } });
+    expect(order.getValues(stateOf(scope, order))).toEqual({
+      customer: '',
+      items: [],
+    });
+  });
+
+  test('ошибка списка не появляется от первого нажатия клавиши, только после отправки', async () => {
+    const order = createOrder('change');
+    const scope = fork();
+
+    await allSettled(order.change, {
+      scope,
+      params: { field: 'customer', value: 'A' },
+    });
+    expect(stateOf(scope, order).lists.items.error).toBeUndefined();
+
+    await allSettled(order.submit, { scope, params: {} });
+    expect(stateOf(scope, order).lists.items.error).toBe('Add an item');
+
+    await allSettled(order.lists.items.append, { scope, params: {} });
+    expect(stateOf(scope, order).lists.items.error).toBeUndefined();
+  });
+
+  test('после validate() поле перепроверяется и в режиме submit', async () => {
+    const login = createLogin();
+    const scope = fork();
+
+    await allSettled(login.validate, { scope, params: {} });
+    await allSettled(login.change, {
+      scope,
+      params: { field: 'password', value: 'secret' },
+    });
+    expect(stateOf(scope, login).errors.password).toBeUndefined();
+
+    await allSettled(login.change, {
+      scope,
+      params: { field: 'password', value: 'x' },
+    });
+    expect(stateOf(scope, login).errors.password).toBe('Too short');
+  });
+});

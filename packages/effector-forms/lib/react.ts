@@ -21,7 +21,7 @@ const shallowEqual = <T extends object>(next: T, prev: T): boolean => {
 };
 
 // Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
-function useFormState<V extends Values, L extends ListsShape, Selected>(
+function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   form: Form<V, L>,
   id: string,
   select: (state: FormState<V, L>) => Selected,
@@ -35,7 +35,7 @@ function useFormState<V extends Values, L extends ListsShape, Selected>(
   return useInstance(form.model, id, selector, isEqual);
 }
 
-export interface FormView<V extends Values, L extends ListsShape> {
+export interface FormView<V extends Values, L extends ListsShape<L>> {
   /** Id экземпляра формы. */
   readonly id: string;
   readonly isValid: boolean;
@@ -58,7 +58,7 @@ export interface FormView<V extends Values, L extends ListsShape> {
  * Состояние формы в целом и её действия. Перерисовывает, только когда меняются
  * `isValid`, `isDirty`, `submitCount` или ошибка формы, — не на каждое нажатие клавиши.
  */
-export function useForm<V extends Values, L extends ListsShape>(
+export function useForm<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L>,
   id: string = DEFAULT_FORM_ID,
 ): FormView<V, L> {
@@ -104,6 +104,22 @@ export interface FieldView<Value> {
   readonly blur: () => void;
 }
 
+// Собственное свойство: имя поля может совпасть с ключом `Object.prototype`.
+const own = (record: object, key: string): unknown =>
+  Object.hasOwn(record, key)
+    ? (record as Record<string, unknown>)[key]
+    : undefined;
+
+const snapshotOf = (
+  fields: { values: object; initial: object; errors: object; touched: object },
+  field: string,
+): FieldSnapshot => ({
+  value: own(fields.values, field),
+  error: own(fields.errors, field) as string | undefined,
+  touched: own(fields.touched, field) === true,
+  dirty: !Object.is(own(fields.values, field), own(fields.initial, field)),
+});
+
 interface FieldSnapshot {
   value: unknown;
   error: string | undefined;
@@ -114,16 +130,11 @@ interface FieldSnapshot {
 /** Одно поле формы. Перерисовывает, только когда меняется это поле. */
 export function useField<
   V extends Values,
-  L extends ListsShape,
+  L extends ListsShape<L>,
   K extends keyof V & string,
 >(form: Form<V, L>, field: K, id: string = DEFAULT_FORM_ID): FieldView<V[K]> {
   const select = useCallback(
-    (state: FormState<V, L>): FieldSnapshot => ({
-      value: state.values[field],
-      error: state.errors[field],
-      touched: state.touched[field] === true,
-      dirty: state.values[field] !== state.initial[field],
-    }),
+    (state: FormState<V, L>): FieldSnapshot => snapshotOf(state, field),
     [field],
   );
   const snapshot = useFormState(form, id, select, shallowEqual);
@@ -159,7 +170,7 @@ export interface ListView<Row extends Values> {
 /** Список строк формы. Перерисовывает, только когда меняется набор или порядок строк. */
 export function useList<
   V extends Values,
-  L extends ListsShape,
+  L extends ListsShape<L>,
   K extends keyof L & string,
 >(form: Form<V, L>, list: K, id: string = DEFAULT_FORM_ID): ListView<L[K]> {
   const select = useCallback(
@@ -189,7 +200,7 @@ export function useList<
 /** Одно поле одной строки списка. Перерисовывает, только когда меняется это поле. */
 export function useListField<
   V extends Values,
-  L extends ListsShape,
+  L extends ListsShape<L>,
   K extends keyof L & string,
   F extends keyof L[K] & string,
 >(
@@ -213,12 +224,7 @@ export function useListField<
         };
       }
 
-      return {
-        value: fields.values[field],
-        error: fields.errors[field],
-        touched: fields.touched[field] === true,
-        dirty: fields.values[field] !== fields.initial[field],
-      };
+      return snapshotOf(fields, field);
     },
     [form, list, row, field],
   );
@@ -268,7 +274,7 @@ const sameValues = (next: object, prev: object): boolean => {
 };
 
 /** Значения формы целиком — для превью или отладки. Перерисовывает, только когда меняются значения. */
-export function useFormValues<V extends Values, L extends ListsShape>(
+export function useFormValues<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L>,
   id: string = DEFAULT_FORM_ID,
 ): FormValues<V, L> {

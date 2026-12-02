@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.3.0
+
+A second review, of the rewritten 0.2.0.
+
+### Breaking
+
+- `FieldsState` has `checked`; `ListState` has `initialRows`. State
+  serialized by 0.2.0 does not hydrate.
+- `reset()` without arguments returns to the values loaded with the last
+  `reset({ values, lists })`, rows included, instead of the empty form. To
+  clear a form completely, pass empty values: `reset({ values: {} })`.
+- The errors of a list and of the form appear with the first submit or
+  `validate()`; in `change` mode they used to appear on the first keystroke
+  anywhere.
+
+### Fixed
+
+- **A callable schema as a field rule** (arktype) was run as a rule function:
+  a valid value became its own error and the form could never be submitted.
+- **A field stopped being rechecked** in `change` mode once it was back at
+  its initial value with no error, and in `submit` mode after `validate()`.
+  The form now remembers which fields have been checked.
+- **An error set with `setErrors` was replaced by a rule error** when another
+  field changed. It now stays until its own field changes or the whole form
+  is checked, as documented.
+- A list or a field named like an `Object.prototype` key (`constructor`,
+  `toString`) made `form()` throw or gave `useField().error` a function.
+- Lists described with an `interface` were rejected by the types when the
+  generic parameters were given explicitly.
+- `NaN` values: a pristine form with a `NaN` initial value was always dirty,
+  and writing `NaN` over `NaN` produced a new state.
+- `validate()` on an already validated form returned a new state object and
+  fired `applied` for nothing.
+- A schema path with an empty segment (`['items', '', 'title']`) was read as
+  row 0.
+
 ## 0.2.0
 
 A review of 0.1.0 found that an invalid form could reach `submitted`. The

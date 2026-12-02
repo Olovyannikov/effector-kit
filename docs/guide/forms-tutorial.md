@@ -249,7 +249,8 @@ them together with the fields.
 ## 7. Saved data
 
 To edit a saved order, pass it to `reset`. The values become the new initial
-ones, so the form is not "dirty" until the user changes something.
+ones, so the form is not "dirty" until the user changes something — and a
+later `reset()` returns to them, not to an empty form.
 
 ```ts
 sample({
