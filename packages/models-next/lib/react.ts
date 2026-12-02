@@ -105,7 +105,7 @@ const noIds: string[] = [];
 
 /** Id детей одного родителя; перерисовывает, только когда меняется их набор или порядок. */
 export function useChildIds(
-  relation: Child,
+  relation: Pick<Child, '$idsByParent'>,
   parentId: string | null | undefined,
 ): string[] {
   return useStoreMap({
@@ -158,4 +158,60 @@ export function useUnionInstance<Models extends UnionModels>(
         : ({ kind, id, state } as UnionInstance<Models>),
     [kind, id, state],
   );
+}
+
+const sameItems = <T>(next: readonly T[], prev: readonly T[]) =>
+  next.length === prev.length &&
+  next.every((item, index) => item === prev[index]);
+
+/**
+ * Дети одного родителя (или выбранное из них значение — сумма, счётчик).
+ * Без селектора массив сохраняет ссылку, пока не поменялся ни один ребёнок;
+ * с селектором перерисовка происходит только при смене выбранного значения.
+ */
+export function useChildren<State extends object>(
+  relation: Child<State>,
+  parentId: string | null | undefined,
+): State[];
+export function useChildren<State extends object, Selected>(
+  relation: Child<State>,
+  parentId: string | null | undefined,
+  selector: (children: State[]) => Selected,
+  isEqual?: (next: Selected, prev: Selected) => boolean,
+): Selected;
+export function useChildren<State extends object, Selected>(
+  relation: Child<State>,
+  parentId: string | null | undefined,
+  selector?: (children: State[]) => Selected,
+  isEqual?: (next: Selected, prev: Selected) => boolean,
+): Selected | State[] {
+  const ids = useChildIds(relation, parentId);
+  const boxed = useStoreMap({
+    store: relation.model.$instances,
+    keys: [ids, selector, isEqual],
+    fn: (instances, [currentIds, select]): Boxed<Selected | State[]> => {
+      const children = currentIds.flatMap(id => {
+        const child = instances[id];
+
+        return child === undefined ? [] : [child];
+      });
+
+      return { value: select ? select(children) : children };
+    },
+    updateFilter: (
+      next: Boxed<Selected | State[]>,
+      prev: Boxed<Selected | State[]>,
+    ) => {
+      if (selector) {
+        return !(isEqual ?? Object.is)(
+          next.value as Selected,
+          prev.value as Selected,
+        );
+      }
+
+      return !sameItems(next.value as State[], prev.value as State[]);
+    },
+  });
+
+  return boxed.value;
 }

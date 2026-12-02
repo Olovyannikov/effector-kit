@@ -199,6 +199,7 @@ function TodoList() {
 | `useInstanceIds(model)`            | id; перерисовка при смене их набора или порядка         |
 | `useInstanceEvents(model, id)`     | события экземпляра, привязанные к id и scope            |
 | `useChildIds(relation, parentId)`  | id детей одного родителя                                |
+| `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
 
 ## Тесты и SSR

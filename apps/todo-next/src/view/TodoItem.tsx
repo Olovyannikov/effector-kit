@@ -1,23 +1,26 @@
 import { useState, type FormEvent } from 'react';
-import { useStoreMap, useUnit } from 'effector-react';
+import { useUnit } from 'effector-react';
 import {
   useChildIds,
+  useChildren,
   useInstance,
   useInstanceEvents,
 } from '@olovyannikov/effector-models/react';
-import { subtaskAdded, Subtasks, subtasks, Todos } from '../model';
+import {
+  subtaskAdded,
+  Subtasks,
+  subtasks,
+  Todos,
+  type Subtask,
+} from '../model';
 
 export function TodoItem({ id }: { id: string }) {
   // Rerenders only when this todo changes.
   const todo = useInstance(Todos, id);
   const { toggled } = useInstanceEvents(Todos, id);
   const subtaskIds = useChildIds(subtasks, id);
-  const done = useStoreMap({
-    store: Subtasks.$instances,
-    keys: [subtaskIds],
-    fn: (instances, [ids]) =>
-      ids.filter(subtaskId => instances[subtaskId]?.completed).length,
-  });
+  // An aggregate over the children: rerenders only when the number changes.
+  const done = useChildren(subtasks, id, countCompleted);
   const { onRemove, onSubtaskAdd } = useUnit({
     onRemove: Todos.delete,
     onSubtaskAdd: subtaskAdded,
@@ -106,4 +109,8 @@ function SubtaskItem({ id }: { id: string }) {
       </button>
     </li>
   );
+}
+
+function countCompleted(children: Subtask[]): number {
+  return children.filter(subtask => subtask.completed).length;
 }

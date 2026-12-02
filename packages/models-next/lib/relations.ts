@@ -96,7 +96,9 @@ export interface ChildConfig<Parent extends object, State extends object> {
   key: KeysOf<State, string>;
 }
 
-export interface Child {
+export interface Child<State extends object = object> {
+  /** Модель дочерних экземпляров. */
+  readonly model: ModelLike<State>;
   /** Id дочерних экземпляров по id родителя, в порядке создания. */
   readonly $idsByParent: Store<Record<string, string[]>>;
 }
@@ -107,7 +109,7 @@ export interface Child {
  */
 export function child<Parent extends object, State extends object>(
   config: ChildConfig<Parent, State>,
-): Child {
+): Child<State> {
   const { parent, model, key } = config;
   const parentOf = (state: State): unknown =>
     (state as Record<string, unknown>)[key];
@@ -166,7 +168,7 @@ export function child<Parent extends object, State extends object>(
     target: model.update,
   });
 
-  return { $idsByParent };
+  return { model, $idsByParent };
 }
 
 // --- ref ---------------------------------------------------------------------

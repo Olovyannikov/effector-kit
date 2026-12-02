@@ -183,6 +183,7 @@ const Slides = () =>
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
 - `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
+- `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
 ## License

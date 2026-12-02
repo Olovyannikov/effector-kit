@@ -77,5 +77,12 @@ const source = computed(
   display: block;
   width: 100%;
   border: 0;
+  /* `prefers-color-scheme` inside a frame follows the color scheme of the
+     frame element, so the demos switch together with the site theme. */
+  color-scheme: light;
+}
+
+:global(.dark) .demo-frame {
+  color-scheme: dark;
 }
 </style>
