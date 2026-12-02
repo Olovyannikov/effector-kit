@@ -68,6 +68,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `$ids`          | —                                                  | `string[]` in creation order; updates only when the set or the order changes                |
 | `create`        | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                                 |
 | `upsert`        | `{ id, data? }` or array                           | merges into existing or creates with defaults                                               |
+| `set`           | array of `{ id, data? }`                           | replaces the collection: deletes the missing, creates the new, replaces the rest            |
 | `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                               |
 | `delete`        | `id` or `id[]`                                     |                                                                                             |
 | `rename`        | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                                  |
@@ -75,6 +76,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `events.<name>` | `{ id \| id[], payload }`                          | applies reducer synchronously                                                               |
 | `missed`        | `{ action, ids }`                                  | writes addressed to instances that do not exist                                             |
 | `applied`       | `{ action, changes }`                              | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }` |
+| `created`       | `string[]`                                         | fact: ids of the instances that did not exist before the write                              |
 | `deleted`       | `string[]`                                         | fact: real ids of deleted instances, then their aliases                                     |
 | `renamed`       | `{ from, to }`                                     | fact: the instance moved, `from` is the real id                                             |
 | `$aliases`      | —                                                  | `Record<alias, id>`, has a sid; see [aliases](#aliases--one-instance-several-ids)           |
