@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.2
+
+### Fixed
+
+- **Relations between two models and commands of the same tick.** The
+  limitation from 0.2.1 is gone. A relation reacts to a `deleted` or
+  `renamed` fact after the commands already launched in that tick, so it used
+  to reach data written after the fact: reloading lists and their cards in
+  one `sample` (`clear`, `create`, `create`) deleted the new cards and
+  cleared the new references. The model now remembers when a field used by a
+  relation was written, and a relation skips what was written after the
+  fact.
+
+### Known limitation
+
+- A list of references rewritten after the fact is kept as a whole, also
+  when the new list still contains the deleted id.
+
+### Internal
+
+- The package folder is `packages/effector-models`; `repository.directory`
+  and the release workflow follow.
+
 ## 0.2.1
 
 A second review of the rewritten core.

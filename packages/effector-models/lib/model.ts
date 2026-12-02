@@ -143,6 +143,8 @@ export interface Model<
    * Для связей: реакция на факт модели `source`. Если это сама модель (дерево, ссылка на себя),
    * реакция выполняется внутри той же записи — команды того же такта не вклиниваются между ними.
    */
+  /** Для связей: запоминать момент записи поля, на которое опирается связь. */
+  readonly '~track': (field: string) => void;
   readonly '~react': <Type extends 'deleted' | 'renamed'>(
     source: { readonly [K in Type]: Event<FactPayload[K]> },
     fact: Type,
@@ -296,11 +298,32 @@ function commit<State>(
   return result;
 }
 
+// Порядок записей. Связь между двумя моделями реагирует на факт позже команд, которые уже
+// стоят в очереди того же такта, — к этому времени в модель могли записать новые данные.
+// Чтобы реакция их не тронула, запоминается, когда поле со ссылкой было записано,
+// и когда случился факт: записанное после факта к нему не относится.
+let now = 0;
+const writtenAt = new WeakMap<object, Record<string, number>>();
+const factAt = new WeakMap<object, number>();
+
+/** Поле экземпляра записано после факта (payload события `deleted` или `renamed`). */
+export function writtenAfter(
+  instance: object,
+  field: string,
+  fact: object,
+): boolean {
+  const at = factAt.get(fact);
+
+  // Факт ещё в той же записи (связь модели с собой) — всё существующее записано до него.
+  return at !== undefined && (writtenAt.get(instance)?.[field] ?? 0) > at;
+}
+
 // Применяет функцию к существующим экземплярам. Ссылка на словарь меняется, только если поменялся экземпляр.
 function applyTo<State>(
   state: ModelState<State>,
   action: string,
   ids: Ids,
+  onWrite: (prev: State, next: State) => void,
   fn: (state: State) => State,
 ): ModelState<State> {
   const { instances, aliases } = state;
@@ -325,6 +348,7 @@ function applyTo<State>(
       }
 
       setOwn(next, id, updated);
+      onWrite(current, updated);
     }
   }
 
@@ -447,7 +471,15 @@ export function model<
     }
 
     if (seen.length > 0) {
-      factsOf.set(current, mergeFacts(seen));
+      const merged = mergeFacts(seen);
+
+      for (const fact of merged) {
+        if (fact.type !== 'missed') {
+          factAt.set(fact.payload, now);
+        }
+      }
+
+      factsOf.set(current, merged);
     }
 
     return current;
@@ -457,9 +489,33 @@ export function model<
     clock: Event<Payload>,
     reducer: (state: ModelState<State>, payload: Payload) => ModelState<State>,
   ): void => {
-    $state.on(clock, (state, payload) =>
-      settle(state, reducer(state, payload)),
-    );
+    $state.on(clock, (state, payload) => {
+      now += 1;
+
+      return settle(state, reducer(state, payload));
+    });
+  };
+
+  // Поля, на которые опираются связи: для них запоминается момент записи.
+  const tracked = new Set<string>();
+  const stamp = (prev: State | undefined, next: State): void => {
+    if (tracked.size === 0) {
+      return;
+    }
+
+    const before = prev === undefined ? undefined : writtenAt.get(prev);
+    const record: Record<string, number> = {};
+
+    for (const field of tracked) {
+      const unchanged =
+        prev !== undefined &&
+        (prev as Record<string, unknown>)[field] ===
+          (next as Record<string, unknown>)[field];
+
+      record[field] = unchanged ? (before?.[field] ?? 0) : now;
+    }
+
+    writtenAt.set(next, record);
   };
 
   const create = createEvent<CreateParams<State> | CreateParams<State>[]>({
@@ -484,7 +540,10 @@ export function model<
         added.push(id);
       }
 
-      setOwn(instances, id, { ...defaults, ...data });
+      const instance = { ...defaults, ...data };
+
+      setOwn(instances, id, instance);
+      stamp(undefined, instance);
     }
 
     // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
@@ -522,10 +581,11 @@ export function model<
         added.push(id);
       }
 
-      setOwn(instances, id, {
-        ...(exists ? instances[id] : defaults),
-        ...data,
-      } as State);
+      const prev = exists ? instances[id] : undefined;
+      const instance = { ...(prev ?? defaults), ...data } as State;
+
+      setOwn(instances, id, instance);
+      stamp(prev, instance);
     }
 
     return commit(state, {
@@ -537,7 +597,7 @@ export function model<
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
   on(update, (state, { id, data }) =>
-    applyTo(state, 'update', id, instance =>
+    applyTo(state, 'update', id, stamp, instance =>
       typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
@@ -675,10 +735,28 @@ export function model<
         );
       }
 
-      case 'patch':
-        return commit(state, {
-          instances: target.fn(payload)(state.instances),
-        });
+      case 'patch': {
+        const instances = target.fn(payload)(state.instances);
+
+        if (instances !== state.instances) {
+          for (const id of state.ids) {
+            const prev = state.instances[id]!;
+            const next = instances[id]!;
+
+            // Правка от связи не считается новой записью поля: иначе следующий факт
+            // того же такта принял бы поправленную ссылку за свежую и пропустил её.
+            if (next !== prev) {
+              const record = writtenAt.get(prev);
+
+              if (record) {
+                writtenAt.set(next, record);
+              }
+            }
+          }
+        }
+
+        return commit(state, { instances });
+      }
     }
   };
 
@@ -720,7 +798,7 @@ export function model<
       name: `${name}/${action}`,
     });
     on(event, (state, { id, payload }) =>
-      applyTo(state, action, id, instance =>
+      applyTo(state, action, id, stamp, instance =>
         (reducer as (state: State, payload: unknown) => State)(
           instance,
           payload,
@@ -751,5 +829,8 @@ export function model<
     missed,
     '~link': link,
     '~react': react,
+    '~track': (field: string) => {
+      tracked.add(field);
+    },
   };
 }

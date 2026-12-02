@@ -1,6 +1,12 @@
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
 
-import { type Instances, type Model, resolveAlias, setOwn } from './model';
+import {
+  type Instances,
+  type Model,
+  resolveAlias,
+  setOwn,
+  writtenAfter,
+} from './model';
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type ModelLike<State extends object> = Pick<
@@ -18,6 +24,7 @@ export type ModelLike<State extends object> = Pick<
   | 'update'
   | '~link'
   | '~react'
+  | '~track'
 >;
 
 type AnyModel = ModelLike<any>;
@@ -230,34 +237,40 @@ export function child<Parent extends object, State extends object>(
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
   // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
   // когда удалять нечего, факта нет — каскад останавливается.
+  model['~track'](key);
+
   model['~react'](parent, 'deleted', {
     to: 'deleteWhere',
     fn: ids => state => {
       const parentId = parentOf(state);
 
-      return typeof parentId === 'string' && ids.includes(parentId);
+      return (
+        typeof parentId === 'string' &&
+        ids.includes(parentId) &&
+        // Ребёнок, записанный уже после удаления, относится к новому родителю с тем же id.
+        !writtenAfter(state, key, ids)
+      );
     },
   });
 
   model['~react'](parent, 'renamed', {
     to: 'patch',
-    fn:
-      ({ from, to }) =>
-      instances => {
-        let next = instances;
+    fn: fact => instances => {
+      const { from, to } = fact;
+      let next = instances;
 
-        for (const [id, state] of Object.entries(instances)) {
-          if (parentOf(state) === from) {
-            if (next === instances) {
-              next = { ...instances };
-            }
-
-            setOwn<State>(next, id, { ...state, [key]: to });
+      for (const [id, state] of Object.entries(instances)) {
+        if (parentOf(state) === from && !writtenAfter(state, key, fact)) {
+          if (next === instances) {
+            next = { ...instances };
           }
-        }
 
-        return next;
-      },
+          setOwn<State>(next, id, { ...state, [key]: to });
+        }
+      }
+
+      return next;
+    },
   });
 
   return { model, parent: { $aliases: parent.$aliases }, $idsByParent };
@@ -318,13 +331,21 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
   config: RefConfig<State, Target>,
 ): void {
   const { from, field } = config;
+  from['~track'](field);
+
   const rewrite = (
     instances: Instances<State>,
+    fact: object,
     change: (value: unknown) => unknown,
   ): Instances<State> => {
     let next = instances;
 
     for (const [id, state] of Object.entries(instances)) {
+      // Ссылка, записанная уже после факта, указывает на новый экземпляр с тем же id.
+      if (writtenAfter(state, field, fact)) {
+        continue;
+      }
+
       const current = (state as Record<string, unknown>)[field];
       const updated = change(current);
 
@@ -353,7 +374,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
           return id !== undefined && deleted.includes(id);
         };
 
-        return rewrite(instances, value => {
+        return rewrite(instances, deleted, value => {
           if (Array.isArray(value)) {
             return value.some(isRemoved)
               ? value.filter(item => !isRemoved(item))
@@ -367,24 +388,23 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
 
     from['~react'](target, 'renamed', {
       to: 'patch',
-      fn:
-        ({ from: before, to }) =>
-        instances => {
-          const replace = (item: unknown) =>
-            read(item) === before ? move(item, to) : item;
+      fn: fact => instances => {
+        const { from: before, to } = fact;
+        const replace = (item: unknown) =>
+          read(item) === before ? move(item, to) : item;
 
-          return rewrite(instances, value => {
-            if (Array.isArray(value)) {
-              const replaced = value.map(replace);
+        return rewrite(instances, fact, value => {
+          if (Array.isArray(value)) {
+            const replaced = value.map(replace);
 
-              return replaced.some((item, index) => item !== value[index])
-                ? replaced
-                : value;
-            }
+            return replaced.some((item, index) => item !== value[index])
+              ? replaced
+              : value;
+          }
 
-            return value === null ? value : replace(value);
-          });
-        },
+          return value === null ? value : replace(value);
+        });
+      },
     });
   }
 }

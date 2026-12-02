@@ -95,13 +95,15 @@ sample({
 A reference is an ordinary field with an id. A relation only keeps those
 fields consistent.
 
-A relation inside one model — a tree, a reference to itself — is applied as
-part of the same write. A relation between two models reacts to the fact of
-the other model, so it runs after the commands already launched in the same
-tick. This matters only when one `sample` deletes an instance and re-creates
-it with new children or references through `target: [...]`: the reaction to
-the delete would reach the new data. Launch such commands from separate
-`sample`s.
+A relation reacts to data as it was at the moment of the fact. If one
+`sample` deletes a list and creates it again with new cards — reloading data
+from a server, for example — the cascade removes the old cards and leaves the
+new ones, although it runs after both commands. The same holds for
+references: a reference written after its target was deleted points to the
+new instance with that id and is kept.
+
+One case is approximate: a list of references rewritten after the fact is
+kept as a whole, also when the new list still contains the deleted id.
 
 ### child
 
