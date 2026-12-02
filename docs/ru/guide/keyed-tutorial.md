@@ -224,11 +224,14 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-Состояние можно и засеять напрямую, как любой стор:
+Состояние можно и засеять напрямую, как любой стор, — `modelState` из
+`@olovyannikov/effector-models` собирает его из словаря экземпляров:
 
 ```ts
 const scope = fork({
-  values: [[Todos.$instances, { a: { title: 'A', completed: true } }]],
+  values: [
+    [Todos.$state, modelState({ a: { title: 'A', completed: true } })],
+  ],
 });
 ```
 

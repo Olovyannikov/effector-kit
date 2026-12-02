@@ -10,7 +10,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Instance data                                       | mutated in place, `$instances` keeps its reference                     | immutable; untouched instances keep their reference        |
 | `map` / `combine` / `useStoreMap` over `$instances` | miss writes                                                            | just work                                                  |
 | Runtime                                             | global context, writes into `scope.reg`                                | public Effector API only                                   |
-| `fork({ values })` / `serialize`                    | `$instances` read-only in types, instance stores `serialize: 'ignore'` | one `$instances` store with sid `effector-models:<name>`   |
+| `fork({ values })` / `serialize`                    | `$instances` read-only in types, instance stores `serialize: 'ignore'` | one `$state` store with sid `effector-models:<name>`       |
 | Contract defaults on `create`                       | not applied                                                            | applied                                                    |
 | `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                         |
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
@@ -42,7 +42,7 @@ interface Document {
 const defaults: Document = { documentId: null, pending: null, failed: false };
 
 export const DocumentModel = model({
-  name: 'document', // unique: sid of $instances is `effector-models:document`
+  name: 'document', // unique: sid of the state is `effector-models:document`
   defaults,
   events: {
     patched: (doc, patch: Patch) => ({
@@ -61,14 +61,15 @@ A reducer returning the same object means "nothing changed": no store update, no
 
 | Unit            | Payload                                            | Behaviour                                                                         |
 | --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `$instances`    | —                                                  | `Record<id, State>`, writable, has sid                                            |
-| `$ids`          | —                                                  | `string[]`                                                                        |
+| `$state`        | —                                                  | `{ ids, instances, aliases }`: the single writable store, has a sid               |
+| `$instances`    | —                                                  | `Record<id, State>`, derived from `$state`                                        |
+| `$ids`          | —                                                  | `string[]` in creation order; updates only when the set or the order changes      |
 | `create`        | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                       |
 | `upsert`        | `{ id, data? }` or array                           | merges into existing or creates with defaults                                     |
 | `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                     |
 | `delete`        | `id` or `id[]`                                     |                                                                                   |
 | `rename`        | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                        |
-| `clear`         | —                                                  |                                                                                   |
+| `clear`         | —                                                  | deletes everything; the ids are reported in `deleted`                             |
 | `events.<name>` | `{ id \| id[], payload }`                          | applies reducer synchronously                                                     |
 | `missed`        | `{ action, ids }`                                  | writes addressed to instances that do not exist                                   |
 | `deleted`       | `string[]`                                         | fact: real ids of deleted instances, then their aliases                           |
@@ -93,7 +94,7 @@ sample({
 });
 ```
 
-Tests seed instances like any store: `fork({ values: [[DocumentModel.$instances, { a: { ... } }]] })`.
+Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, modelState({ a: { ... } })]] })`.
 
 ## Relations
 
@@ -188,7 +189,7 @@ and follow the life of instances.
 
 ```ts
 Chats.alias({ alias: 'route-id', id: 'server-id' });
-Chats.$aliases; // Store<Record<alias, id>>, has a sid
+Chats.$aliases; // Store<Record<alias, id>>
 
 // Everything that takes an id takes an alias.
 Chats.events.renamed({ id: 'route-id', payload: 'New title' });

@@ -39,7 +39,7 @@ A single screen-level piece of state is an ordinary store, not a model.
 4. **`name` is unique per model.** The sid of the store is built from it
    (`effector-models:<name>`), so `serialize` / `fork({ values })` work without
    a Babel/SWC plugin.
-5. **Never mutate an instance or `$instances`.** Write through `create`,
+5. **Never mutate an instance or write to `$state` directly.** Write through `create`,
    `upsert`, `update`, `delete`, `rename`, `clear` and `events.<name>`.
 6. **Ids are strings and come from the caller.** Generate them outside the
    reducer (a counter store, `crypto.randomUUID()` in an effect, a server id).
@@ -75,23 +75,26 @@ export const Todos = model({
 });
 ```
 
-| Unit                           | Payload                     | Behaviour                                                        |
-| ------------------------------ | --------------------------- | ---------------------------------------------------------------- |
-| `$instances`                   | —                           | `Record<id, State>`, writable store with a sid                   |
-| `$ids`                         | —                           | `string[]`                                                       |
-| `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                   |
-| `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                      |
-| `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only |
-| `delete`                       | `id` or `id[]`              |                                                                  |
-| `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                        |
-| `clear`                        | —                           | deletes everything                                               |
-| `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                |
-| `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases          |
-| `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                  |
-| `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created        |
-| `$aliases`, `alias`, `unalias` | see Aliases                 |                                                                  |
+| Unit                           | Payload                     | Behaviour                                                                    |
+| ------------------------------ | --------------------------- | ---------------------------------------------------------------------------- |
+| `$state`                       | —                           | `{ ids, instances, aliases }`: the single writable store, has a sid          |
+| `$instances`                   | —                           | `Record<id, State>`, derived from `$state`                                   |
+| `$ids`                         | —                           | `string[]` in creation order; updates only when the set or the order changes |
+| `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                               |
+| `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                                  |
+| `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only             |
+| `delete`                       | `id` or `id[]`              |                                                                              |
+| `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                                    |
+| `clear`                        | —                           | deletes everything; the ids are reported in `deleted`                        |
+| `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                            |
+| `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases                      |
+| `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                              |
+| `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created                    |
+| `$aliases`, `alias`, `unalias` | see Aliases                 |                                                                              |
 
-Writes are synchronous: a `sample` in the same tick already sees the result.
+Writes are synchronous: a `sample` in the same tick already sees the result. Every
+write is a reducer of `$state`, so commands launched one after another in the
+same tick are applied in order and none is lost.
 `$instances` is an ordinary store — derived data is a plain `map` / `combine`.
 
 ```ts
@@ -244,6 +247,7 @@ own events) are bound with `useUnit` as usual.
 
 ```ts
 import { allSettled, fork, serialize } from 'effector';
+import { modelState } from '@olovyannikov/effector-models';
 
 test('subtasks are deleted with their todo', async () => {
   const scope = fork();
@@ -260,9 +264,10 @@ test('subtasks are deleted with their todo', async () => {
 
 // Seed and hydrate like any store.
 const scope = fork({
-  values: [[Todos.$instances, { a: { title: 'A', completed: true } }]],
+  values: [[Todos.$state, modelState({ a: { title: 'A', completed: true } })]],
 });
-const values = serialize(scope); // { 'effector-models:todos': { ... } }
+const values = serialize(scope);
+// { 'effector-models:todos': { ids, instances, aliases } }
 ```
 
 Mock effects with `fork({ handlers: [[saveNoteFx, handler]] })`. In React

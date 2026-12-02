@@ -226,11 +226,14 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-State can also be seeded directly, like any store:
+State can also be seeded directly, like any store — `modelState` from
+`@olovyannikov/effector-models` builds it from a dictionary of instances:
 
 ```ts
 const scope = fork({
-  values: [[Todos.$instances, { a: { title: 'A', completed: true } }]],
+  values: [
+    [Todos.$state, modelState({ a: { title: 'A', completed: true } })],
+  ],
 });
 ```
 

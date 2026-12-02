@@ -67,7 +67,7 @@ const Todos = model({
 
 :::
 
-`name` is required: it becomes the sid of `$instances`, so the collection is
+`name` is required: it becomes the sid of the model's state, so the collection is
 serialized and seeded like any store.
 
 ## Bulk actions

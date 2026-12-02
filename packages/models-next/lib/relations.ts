@@ -4,7 +4,6 @@ import {
   type Event,
   type EventCallable,
   merge,
-  sample,
   type Store,
 } from 'effector';
 
@@ -14,6 +13,7 @@ import { type Instances, type Model, resolveAlias } from './model';
 export type ModelLike<State extends object> = Pick<
   Model<State, Record<never, unknown>>,
   | '$instances'
+  | '$ids'
   | '$aliases'
   | 'create'
   | 'upsert'
@@ -23,6 +23,7 @@ export type ModelLike<State extends object> = Pick<
   | 'rename'
   | 'renamed'
   | 'update'
+  | '~link'
 >;
 
 type AnyModel = ModelLike<any>;
@@ -31,6 +32,21 @@ type StateOf<M> = M extends ModelLike<infer State> ? State : never;
 /** Ключи состояния, значение которых подходит под `Value`. */
 type KeysOf<State, Value> = {
   [K in keyof State]-?: [State[K]] extends [Value] ? K : never;
+}[keyof State] &
+  string;
+
+/**
+ * Поля под ссылку: список или одна ссылка. Одиночное поле обязано допускать `null` —
+ * им заменяется ссылка на удалённый экземпляр.
+ */
+type RefKeys<State, Item> = {
+  [K in keyof State]-?: [State[K]] extends [readonly Item[]]
+    ? K
+    : null extends State[K]
+      ? [State[K]] extends [Item | null]
+        ? K
+        : never
+      : never;
 }[keyof State] &
   string;
 
@@ -109,30 +125,38 @@ export function union<Models extends UnionModels>(
       .filter(item => item.kind === kind)
       .map(({ id, data }) => (data === undefined ? { id } : { id, data }));
 
+  const refsOf = (refs: UnionRef<Models> | UnionRef<Models>[], kind: string) =>
+    (Array.isArray(refs) ? refs : [refs])
+      .filter(item => item.kind === kind)
+      .map(item => item.id);
+
+  // Модели подписаны на события объединения напрямую: вызовы подряд в одном такте не теряются.
   for (const [kind, member] of Object.entries(models)) {
-    sample({
-      clock: create,
-      filter: params => paramsOf(params, kind).length > 0,
-      fn: params => paramsOf(params, kind),
-      target: member.create,
+    member['~link'](create, {
+      to: 'create',
+      fn: params => {
+        const own = paramsOf(params, kind);
+
+        return own.length > 0 ? own : undefined;
+      },
     });
 
-    sample({
-      clock: upsert,
-      filter: params => paramsOf(params, kind).length > 0,
-      fn: params => paramsOf(params, kind),
-      target: member.upsert,
+    member['~link'](upsert, {
+      to: 'upsert',
+      fn: params => {
+        const own = paramsOf(params, kind);
+
+        return own.length > 0 ? own : undefined;
+      },
     });
 
-    sample({
-      clock: remove,
-      filter: refs =>
-        (Array.isArray(refs) ? refs : [refs]).some(ref => ref.kind === kind),
-      fn: refs =>
-        (Array.isArray(refs) ? refs : [refs])
-          .filter(ref => ref.kind === kind)
-          .map(ref => ref.id),
-      target: member.delete,
+    member['~link'](remove, {
+      to: 'delete',
+      fn: refs => {
+        const own = refsOf(refs, kind);
+
+        return own.length > 0 ? own : undefined;
+      },
     });
   }
 
@@ -184,13 +208,15 @@ export function child<Parent extends object, State extends object>(
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
   const $idsByParent = combine(
+    model.$ids,
     model.$instances,
     parent.$aliases,
-    (instances, aliases) => {
+    (ids, instances, aliases) => {
       const index: Record<string, string[]> = {};
 
-      for (const [id, state] of Object.entries(instances)) {
-        const parentId = parentOf(state);
+      for (const id of ids) {
+        const state = instances[id];
+        const parentId = state === undefined ? undefined : parentOf(state);
 
         if (typeof parentId === 'string') {
           (index[resolveAlias(aliases, parentId)] ??= []).push(id);
@@ -201,78 +227,37 @@ export function child<Parent extends object, State extends object>(
     },
   );
 
-  const childrenOf = (
-    instances: Instances<State>,
-    match: (parentId: string) => boolean,
-  ): string[] =>
-    Object.entries(instances)
-      .filter(([, state]) => {
-        const parentId = parentOf(state);
-
-        return typeof parentId === 'string' && match(parentId);
-      })
-      .map(([id]) => id);
-
-  // Модель может быть дочерней для самой себя — так получается дерево.
-  const isTree =
-    (parent.$instances as unknown) === (model.$instances as unknown);
-
-  const descendantsOf = (
-    instances: Instances<State>,
-    ids: readonly string[],
-  ): string[] => {
-    const found = new Set<string>();
-    let level = new Set(ids);
-
-    // В дереве удаляется вся ветка; у обычной связи ровно один уровень:
-    // id ребёнка может совпасть с id другого родителя, и идти глубже нельзя.
-    while (level.size > 0) {
-      const next = new Set<string>();
-
-      for (const id of childrenOf(instances, parentId => level.has(parentId))) {
-        if (!found.has(id)) {
-          found.add(id);
-          next.add(id);
-        }
-      }
-
-      level = isTree ? next : new Set();
-    }
-
-    return [...found];
-  };
-
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
-  // Пустые списки отсекаются: в дереве `model.delete` — это и есть `parent.delete`,
-  // без фильтра каскад запускал бы сам себя бесконечно.
-  sample({
-    clock: parent.deleted,
-    source: model.$instances,
-    filter: (instances, ids) => descendantsOf(instances, ids).length > 0,
-    fn: (instances, ids) => descendantsOf(instances, ids),
-    target: model.delete,
+  // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
+  // когда удалять нечего, факта нет — каскад останавливается.
+  model['~link'](parent.deleted, {
+    to: 'deleteWhere',
+    fn: ids => state => {
+      const parentId = parentOf(state);
+
+      return typeof parentId === 'string' && ids.includes(parentId);
+    },
   });
 
-  if (!isTree) {
-    sample({
-      clock: parent.clear,
-      source: model.$instances,
-      filter: instances => childrenOf(instances, () => true).length > 0,
-      fn: instances => childrenOf(instances, () => true),
-      target: model.delete,
-    });
-  }
+  model['~link'](parent.renamed, {
+    to: 'patch',
+    fn:
+      ({ from, to }) =>
+      instances => {
+        let next = instances;
 
-  sample({
-    clock: parent.renamed,
-    source: model.$instances,
-    filter: (instances, { from }) =>
-      childrenOf(instances, parentId => parentId === from).length > 0,
-    fn: (instances, { from, to }) => ({
-      id: childrenOf(instances, parentId => parentId === from),
-      data: { [key]: to } as Partial<State>,
-    }),
-    target: model.update,
+        for (const [id, state] of Object.entries(instances)) {
+          if (parentOf(state) === from) {
+            if (next === instances) {
+              next = { ...instances };
+            }
+
+            next[id] = { ...state, [key]: to };
+          }
+        }
+
+        return next;
+      },
   });
 
   return { model, parent: { $aliases: parent.$aliases }, $idsByParent };
@@ -289,7 +274,7 @@ export interface RefConfig<
 > {
   from: ModelLike<State>;
   /** Поле со ссылкой: одна (`item | null`) или список. */
-  field: KeysOf<State, RefItem<Target> | null | readonly RefItem<Target>[]>;
+  field: RefKeys<State, RefItem<Target>>;
   to: Target;
 }
 
@@ -306,15 +291,12 @@ function modelSignals(
   read: (item: unknown) => string | undefined,
 ): TargetSignals {
   return {
-    removed: merge([
-      // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
-      target.deleted.map(deleted => (item: unknown) => {
-        const id = read(item);
+    // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
+    removed: target.deleted.map(deleted => (item: unknown) => {
+      const id = read(item);
 
-        return id !== undefined && deleted.includes(id);
-      }),
-      target.clear.map(() => (item: unknown) => read(item) !== undefined),
-    ]),
+      return id !== undefined && deleted.includes(id);
+    }),
     replaced: target.renamed.map(
       ({ from, to }) =>
         (item: unknown) =>
@@ -384,10 +366,9 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
     return next;
   };
 
-  sample({
-    clock: signals.removed,
-    source: from.$instances,
-    fn: (instances, isRemoved) =>
+  from['~link'](signals.removed, {
+    to: 'patch',
+    fn: isRemoved => instances =>
       rewrite(instances, value => {
         if (Array.isArray(value)) {
           return value.some(isRemoved)
@@ -397,13 +378,11 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
 
         return value !== null && isRemoved(value) ? null : value;
       }),
-    target: from.$instances,
   });
 
-  sample({
-    clock: signals.replaced,
-    source: from.$instances,
-    fn: (instances, replace) =>
+  from['~link'](signals.replaced, {
+    to: 'patch',
+    fn: replace => instances =>
       rewrite(instances, value => {
         if (Array.isArray(value)) {
           const replaced = value.map(replace);
@@ -415,6 +394,5 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
 
         return value === null ? value : replace(value);
       }),
-    target: from.$instances,
   });
 }

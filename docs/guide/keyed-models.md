@@ -16,7 +16,7 @@ context and no patching of Effector internals — only stores, events and
 | Instance logic                    | arbitrary graph inside `fn`             | pure reducers                              |
 | Instance data                     | mutable object, context identity        | immutable, untouched instances keep identity |
 | Runtime                           | patches Effector internals              | public Effector API only                   |
-| `fork({ values })` / `serialize`  | not supported for instances             | one `$instances` store with a sid          |
+| `fork({ values })` / `serialize`  | not supported for instances             | one `$state` store with a sid              |
 | React                             | subscribes to the whole model graph     | subscribes to one instance                 |
 | Side effects                      | inside the model                        | outside, as usual in Effector              |
 
@@ -43,7 +43,7 @@ interface Todo {
 }
 
 export const Todos = model({
-  name: 'todos', // unique: the sid of $instances is `effector-models:todos`
+  name: 'todos', // unique: the sid of the state is `effector-models:todos`
   defaults: { title: '', completed: false } as Todo,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
@@ -58,23 +58,26 @@ update and no rerender.
 
 | Unit            | Payload                          | Behaviour                                   |
 | --------------- | -------------------------------- | ------------------------------------------- |
-| `$instances`    | —                                | `Record<id, State>`, writable, has a sid    |
-| `$ids`          | —                                | `string[]`                                  |
+| `$state` | — | `{ ids, instances, aliases }`: the single writable store, has a sid |
+| `$instances` | — | `Record<id, State>`, derived from `$state` |
+| `$ids` | — | `string[]` in creation order; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
 | `update`        | `{ id, data }`                   | existing instances only                     |
 | `delete`        | `id` or `id[]`                   |                                             |
 | `rename`        | `{ from, to }`                   | moves an instance to a new id in one step   |
-| `clear`         | —                                |                                             |
+| `clear` | — | deletes everything; the ids are reported in `deleted` |
 | `events.<name>` | `{ id, payload }`                | applies the reducer synchronously           |
 | `missed`        | `{ action, ids }`                | writes addressed to missing instances       |
 | `deleted` | `string[]` | fact: real ids of deleted instances, then their aliases |
 | `renamed` | `{ from, to }` | fact: the instance moved, `from` is the real id |
-| `$aliases` | — | `Record<alias, id>`, has a sid; see [aliases](#aliases) |
+| `$aliases` | — | `Record<alias, id>`; see [aliases](#aliases) |
 | `alias` | `{ alias, id }` or an array | adds aliases to existing instances |
 | `unalias` | `alias` or `alias[]` | removes aliases, instances stay |
 
-Writes are synchronous: a `sample` in the same tick already sees the result.
+Writes are synchronous: a `sample` in the same tick already sees the result. Every
+write is a reducer of `$state`, so commands launched one after another in the
+same tick are applied in order and none is lost.
 
 ```ts
 sample({
@@ -184,7 +187,7 @@ and follow the life of instances.
 
 ```ts
 Chats.alias({ alias: 'route-id', id: 'server-id' });
-Chats.$aliases; // Store<Record<alias, id>>, has a sid
+Chats.$aliases; // Store<Record<alias, id>>
 
 // Everything that takes an id takes an alias.
 Chats.events.renamed({ id: 'route-id', payload: 'New title' });
@@ -305,13 +308,19 @@ subscribe to a single field.
 
 ## Tests and SSR
 
-`$instances` is an ordinary store with a sid, so it is seeded and serialized
-like any other:
+The whole model lives in one ordinary store with a sid, `$state`, so it is
+seeded and serialized like any other. `modelState` builds its value from a
+dictionary of instances:
 
 ```ts
+import { modelState } from '@olovyannikov/effector-models';
+
 const scope = fork({
-  values: [[Todos.$instances, { a: { title: 'A', completed: false } }]],
+  values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],
 });
+
+serialize(scope);
+// { 'effector-models:todos': { ids: ['a'], instances: { a: { ... } }, aliases: {} } }
 ```
 
 ## Examples
