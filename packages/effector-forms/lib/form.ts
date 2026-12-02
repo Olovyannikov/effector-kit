@@ -1,4 +1,4 @@
-import { type Model, model } from '@olovyannikov/effector-models';
+import { type Model, model } from '@effector-tools/models';
 import type { Event, EventCallable } from 'effector';
 
 import {

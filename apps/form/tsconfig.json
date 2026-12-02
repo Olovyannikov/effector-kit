@@ -15,16 +15,12 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@olovyannikov/effector-forms": [
-        "../../packages/effector-forms/lib/index.ts"
-      ],
-      "@olovyannikov/effector-forms/react": [
+      "@effector-tools/forms": ["../../packages/effector-forms/lib/index.ts"],
+      "@effector-tools/forms/react": [
         "../../packages/effector-forms/lib/react.ts"
       ],
-      "@olovyannikov/effector-models": [
-        "../../packages/effector-models/lib/index.ts"
-      ],
-      "@olovyannikov/effector-models/react": [
+      "@effector-tools/models": ["../../packages/effector-models/lib/index.ts"],
+      "@effector-tools/models/react": [
         "../../packages/effector-models/lib/react.ts"
       ]
     }

@@ -2,7 +2,7 @@
 
 Юниты Effector статичны: они создаются один раз, на уровне модуля. Спискам
 карточек, вкладок, чатов или строк формы одна и та же логика нужна много раз,
-а время её жизни определяется данными. `@olovyannikov/effector-models` даёт
+а время её жизни определяется данными. `@effector-tools/models` даёт
 такой логике место и спроектирован ради одной цели: **вести себя как обычные
 юниты Effector**.
 
@@ -11,7 +11,7 @@
 контекста рантайма, ни патчинга внутренностей Effector — только сторы,
 события и `sample`.
 
-|                                  | `@effector-kit/models`                    | `@olovyannikov/effector-models`                 |
+|                                  | `@effector-kit/models`                    | `@effector-tools/models`                 |
 | -------------------------------- | ----------------------------------------- | ----------------------------------------------- |
 | Логика экземпляра                | произвольный граф внутри `fn`             | чистые редьюсеры                                |
 | Данные экземпляра                | изменяемый объект, идентичность — контекст | иммутабельны, нетронутые экземпляры сохраняют ссылку |
@@ -30,15 +30,18 @@
 ## Установка
 
 ```bash
-pnpm add @olovyannikov/effector-models effector
+pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
 
+До версии 0.2.4 включительно пакет публиковался как `@olovyannikov/effector-models`; API
+тот же, изменилось только имя.
+
 ## Модель
 
 ```ts
-import { model } from '@olovyannikov/effector-models';
+import { model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
@@ -120,7 +123,7 @@ id и сохраняется.
 Дети хранят id родителя и удаляются вместе с ним.
 
 ```ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export const Subtasks = model({
   name: 'subtasks',
@@ -160,7 +163,7 @@ const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
 список (`string[]`).
 
 ```ts
-import { ref } from '@olovyannikov/effector-models';
+import { ref } from '@effector-tools/models';
 
 const Dashboards = model({
   name: 'dashboards',
@@ -180,7 +183,7 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@olovyannikov/effector-models';
+import { ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -204,7 +207,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 Когда линзы стоит использовать, рассказано в [учебнике](./lenses).
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -286,7 +289,7 @@ import {
   childrenOf,
   useInstanceIds,
   useModel,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // Один хук на один экземпляр: состояние, события, запись и его дети.
@@ -368,7 +371,7 @@ if (passenger?.kind === 'kid') {
 значение из словаря экземпляров:
 
 ```ts
-import { modelState } from '@olovyannikov/effector-models';
+import { modelState } from '@effector-tools/models';
 
 const scope = fork({
   values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],

@@ -29,7 +29,7 @@ solutions.
 The first version of the library (`@effector-kit/models`, which this project
 grew out of) took the first path: an instance was a small graph, and to make
 a graph of instances live with scopes the runtime replaced Effector
-internals. `@olovyannikov/effector-models` takes the third path. The rest of
+internals. `@effector-tools/models` takes the third path. The rest of
 the page is why, and what follows from it.
 
 ## Normalized state

@@ -1,5 +1,5 @@
 {
-  "name": "@olovyannikov/effector-forms",
+  "name": "@effector-tools/forms",
   "version": "0.3.0",
   "private": false,
   "description": "Forms for Effector on top of keyed models: pure reducers, sync validation, field lists, scope-safe",
@@ -56,7 +56,7 @@
     "prepublishOnly": "pnpm build"
   },
   "devDependencies": {
-    "@olovyannikov/effector-models": "workspace:^",
+    "@effector-tools/models": "workspace:^",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -68,7 +68,7 @@
     "react-dom": "^19.3.1"
   },
   "peerDependencies": {
-    "@olovyannikov/effector-models": "workspace:^",
+    "@effector-tools/models": "workspace:^",
     "effector": ">=23.4.4 <24",
     "effector-react": ">=23.3.0 <24",
     "react": ">=18"

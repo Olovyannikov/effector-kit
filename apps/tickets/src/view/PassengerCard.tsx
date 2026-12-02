@@ -1,8 +1,5 @@
 import { useUnit } from 'effector-react';
-import {
-  useModel,
-  type UnionModelView,
-} from '@olovyannikov/effector-models/react';
+import { useModel, type UnionModelView } from '@effector-tools/models/react';
 import {
   calculatePrice,
   passengerRemoved,

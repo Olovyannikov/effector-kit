@@ -2,6 +2,12 @@
 
 ## 0.2.4
 
+The package is renamed: **`@effector-tools/models`** instead of
+`@olovyannikov/effector-models`. The API is the same; replace the name in
+`package.json` and in the imports. This version is the last one published
+under the old name as well; later ones come out only as
+`@effector-tools/models`.
+
 ### Added
 
 - **Lenses**: `lens(Model)` describes a selection of instances.

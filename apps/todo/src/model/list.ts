@@ -1,4 +1,4 @@
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 import { Subtasks, Todos } from './todos';
 

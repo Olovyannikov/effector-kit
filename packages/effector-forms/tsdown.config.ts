@@ -7,8 +7,8 @@ const config: UserConfig = defineConfig({
   format: ['esm', 'cjs'],
   deps: {
     neverBundle: [
-      '@olovyannikov/effector-models',
-      '@olovyannikov/effector-models/react',
+      '@effector-tools/models',
+      '@effector-tools/models/react',
       'effector',
       'effector-react',
       'react',

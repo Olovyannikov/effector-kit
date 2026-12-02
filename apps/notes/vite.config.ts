@@ -10,11 +10,11 @@ export default defineConfig({
     // Resolve the package from sources: no build is needed to run the app.
     alias: [
       {
-        find: '@olovyannikov/effector-models/react',
+        find: '@effector-tools/models/react',
         replacement: fromRoot('packages/effector-models/lib/react.ts'),
       },
       {
-        find: '@olovyannikov/effector-models',
+        find: '@effector-tools/models',
         replacement: fromRoot('packages/effector-models/lib/index.ts'),
       },
     ],

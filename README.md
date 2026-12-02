@@ -14,10 +14,10 @@ Documentation (English and Russian):
 
 Two packages are developed and published from this repository:
 
-| Package                                                       | Description                                                             |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`@olovyannikov/effector-models`](./packages/effector-models) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks |
-| [`@olovyannikov/effector-forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks  |
+| Package                                                | Description                                                             |
+| ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| [`@effector-tools/models`](./packages/effector-models) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks |
+| [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks  |
 
 Instances are plain immutable data, instance events are pure reducers, and
 only the public Effector API is used.
@@ -31,7 +31,7 @@ repository; coming from them, see the
 ## Installation
 
 ```bash
-pnpm add @olovyannikov/effector-models effector
+pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
@@ -44,7 +44,7 @@ A model is a collection of instances addressed by id. Describe the shape of
 one instance and its events as reducers:
 
 ```ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export const Todos = model({
   name: 'todos',
@@ -87,7 +87,7 @@ Render in React. A list renders ids; every item is one hook and subscribes to
 its own instance:
 
 ```tsx
-import { useInstanceIds, useModel } from '@olovyannikov/effector-models/react';
+import { useInstanceIds, useModel } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   const todo = useModel(Todos, id, { subtaskIds: subtasks });
@@ -131,15 +131,15 @@ function TodoList() {
 - **Scope support** — one store with a sid per model: `fork`, `allSettled`,
   `serialize` and hydration work as with any other store
 
-Full API: [`@olovyannikov/effector-models`](./packages/effector-models/README.md).
+Full API: [`@effector-tools/models`](./packages/effector-models/README.md).
 
 ## Forms
 
-`@olovyannikov/effector-forms` describes a form the same way: once, at module
+`@effector-tools/forms` describes a form the same way: once, at module
 level, with pure rules.
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order',
@@ -175,14 +175,14 @@ Runnable applications live in [`apps`](./apps). All of them run on the
 [examples page](https://olovyannikov.github.io/effector-kit/examples) of the
 documentation.
 
-| App                             | Shows                                                      |
-| ------------------------------- | ---------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                               |
-| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children   |
-| [`tickets`](./apps/tickets)     | `union`, `ref`, `useModel` with a union                    |
-| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself        |
-| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts              |
-| [`form`](./apps/form)           | `@olovyannikov/effector-forms`: rules, rows, server errors |
+| App                             | Shows                                                    |
+| ------------------------------- | -------------------------------------------------------- |
+| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                             |
+| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children |
+| [`tickets`](./apps/tickets)     | `union`, `ref`, `useModel` with a union                  |
+| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself      |
+| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts            |
+| [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors      |
 
 ```bash
 pnpm install

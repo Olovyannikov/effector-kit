@@ -4,7 +4,7 @@ This page builds an order form step by step: fields, rules, sending to a
 server, an error that comes back, and a list of items. The result runs
 below; its code is in [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form).
 
-<Demo app="form" title="Order form · @olovyannikov/effector-forms" :height="640" />
+<Demo app="form" title="Order form · @effector-tools/forms" :height="640" />
 
 ## 1. A form
 
@@ -13,7 +13,7 @@ their types, `name` must be unique: the state is stored under it.
 
 ```ts
 // order.ts
-import { form } from '@olovyannikov/effector-forms';
+import { form } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order',
@@ -30,7 +30,7 @@ write and lives in the scope, like any Effector store.
 own field: typing a name rerenders neither the form nor the other fields.
 
 ```tsx
-import { useField } from '@olovyannikov/effector-forms/react';
+import { useField } from '@effector-tools/forms/react';
 import { order } from './order';
 
 interface Props {
@@ -66,7 +66,7 @@ value is fine. A field takes one rule or a list; the first broken one wins.
 `required` is a ready-made rule.
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order',
@@ -98,7 +98,7 @@ with the values; otherwise `rejected` does and the errors are shown. The
 sending itself is an ordinary effect.
 
 ```ts
-import { type ValuesOf } from '@olovyannikov/effector-forms';
+import { type ValuesOf } from '@effector-tools/forms';
 import { createEffect, sample } from 'effector';
 
 export type OrderValues = ValuesOf<typeof order>;
@@ -121,7 +121,7 @@ In React `useForm` gives the handler for `<form>` and the flags of the form.
 It rerenders when a flag changes, not on every keystroke.
 
 ```tsx
-import { useForm } from '@olovyannikov/effector-forms/react';
+import { useForm } from '@effector-tools/forms/react';
 import { useUnit } from 'effector-react';
 
 export function OrderForm() {
@@ -199,7 +199,7 @@ one field of one row. Row ids are given by the form and are never reused, so
 they are safe as keys.
 
 ```tsx
-import { useList, useListField } from '@olovyannikov/effector-forms/react';
+import { useList, useListField } from '@effector-tools/forms/react';
 
 function Items() {
   const items = useList(order, 'items');

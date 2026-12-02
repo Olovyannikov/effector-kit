@@ -1,5 +1,5 @@
-// Installs the packed `@olovyannikov/effector-models` and
-// `@olovyannikov/effector-forms` into an empty project and checks what a
+// Installs the packed `@effector-tools/models` and
+// `@effector-tools/forms` into an empty project and checks what a
 // consumer gets: ESM and CJS entry points and the types
 // under both `node16` and `bundler` module resolution.
 import { execFileSync } from 'node:child_process';
@@ -115,10 +115,10 @@ if (submitted?.values.items[0].title !== 'Tea') {
   writeFileSync(
     join(dir, 'esm.mjs'),
     `import { allSettled, createWatch, fork } from 'effector';
-import { child, model, ref, union } from '@olovyannikov/effector-models';
-import * as react from '@olovyannikov/effector-models/react';
-import { form, required } from '@olovyannikov/effector-forms';
-import * as formsReact from '@olovyannikov/effector-forms/react';
+import { child, model, ref, union } from '@effector-tools/models';
+import * as react from '@effector-tools/models/react';
+import { form, required } from '@effector-tools/forms';
+import * as formsReact from '@effector-tools/forms/react';
 
 if (typeof formsReact.useField !== 'function') {
   throw new Error('forms react entry is broken');
@@ -137,10 +137,10 @@ console.log('esm ok');
   writeFileSync(
     join(dir, 'cjs.cjs'),
     `const { allSettled, createWatch, fork } = require('effector');
-const { child, model } = require('@olovyannikov/effector-models');
-const react = require('@olovyannikov/effector-models/react');
-const { form, required } = require('@olovyannikov/effector-forms');
-const formsReact = require('@olovyannikov/effector-forms/react');
+const { child, model } = require('@effector-tools/models');
+const react = require('@effector-tools/models/react');
+const { form, required } = require('@effector-tools/forms');
+const formsReact = require('@effector-tools/forms/react');
 
 if (typeof formsReact.useForm !== 'function') {
   throw new Error('forms react entry is broken');
@@ -160,9 +160,9 @@ if (typeof react.useChildren !== 'function') {
   );
   writeFileSync(
     join(dir, 'types.ts'),
-    `import { child, model, union, type UnionRef } from '@olovyannikov/effector-models';
-import { form, required } from '@olovyannikov/effector-forms';
-import { useField, useListField } from '@olovyannikov/effector-forms/react';
+    `import { child, model, union, type UnionRef } from '@effector-tools/models';
+import { form, required } from '@effector-tools/forms';
+import { useField, useListField } from '@effector-tools/forms/react';
 
 const order = form({
   name: 't-order',
@@ -186,7 +186,7 @@ import {
   useChildren,
   useInstance,
   useUnionInstance,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 const Adults = model({ name: 't-adults', defaults: { passport: '' } });
 const Kids = model({

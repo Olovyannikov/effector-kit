@@ -37,7 +37,7 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       # The forms package depends on the core, so this installs both.
-      - run: pnpm install --frozen-lockfile --filter @olovyannikov/effector-forms...
+      - run: pnpm install --frozen-lockfile --filter @effector-tools/forms...
       - run: pnpm --filter "./packages/*" typecheck
       - run: pnpm --filter "./packages/*" test
       - run: pnpm --filter "./packages/*" build
@@ -74,7 +74,19 @@ jobs:
             fi
 
             echo "Publishing $name@$version with the dist-tag $tag"
-            pnpm publish --access public --tag "$tag" --provenance --no-git-checks
+
+            if ! pnpm publish --access public --tag "$tag" --provenance --no-git-checks; then
+              # Two merges in a row: a parallel run may have published this
+              # version while the registry was not showing it yet.
+              sleep 30
+
+              if npm view "$name@$version" version >/dev/null 2>&1; then
+                echo "$name@$version was published by another run"
+                continue
+              fi
+
+              exit 1
+            fi
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

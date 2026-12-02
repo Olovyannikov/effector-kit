@@ -1,4 +1,4 @@
-# @olovyannikov/effector-models
+# @effector-tools/models
 
 Keyed models for [Effector](https://effector.dev): a collection of instances addressed by id, where every instance is plain immutable data and instance events are pure reducers.
 
@@ -23,15 +23,17 @@ Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.
 ## Install
 
 ```sh
-pnpm add @olovyannikov/effector-models effector
+pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
 
+Up to 0.2.4 the package was published as `@olovyannikov/effector-models`; the API is the same, only the name changed.
+
 ## Model
 
 ```ts
-import { model } from '@olovyannikov/effector-models';
+import { model } from '@effector-tools/models';
 
 interface Document {
   documentId: string | null;
@@ -112,7 +114,7 @@ One case is approximate: a list of references rewritten after the fact is kept a
 Children store the id of their parent in a field and are deleted together with it.
 
 ```ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 const Todos = model({ name: 'todos', defaults: { title: '' } });
 const Subtasks = model({
@@ -149,7 +151,7 @@ const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
 A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).
 
 ```ts
-import { ref } from '@olovyannikov/effector-models';
+import { ref } from '@effector-tools/models';
 
 const Dashboards = model({
   name: 'dashboards',
@@ -169,7 +171,7 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 An instance is addressed by `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@olovyannikov/effector-models';
+import { ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -193,7 +195,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 A lens describes which instances are meant, without listing them. Its stores and events are properties, created on first access.
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
@@ -264,7 +266,7 @@ import {
   childrenOf,
   useInstanceIds,
   useModel,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // One hook for one instance: state, events, writes and its children.
@@ -333,7 +335,7 @@ import {
   useInstance,
   useInstanceEvents,
   useInstanceIds,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 const Slide = ({ id }: { id: string }) => {
   const title = useInstance(SlideModel, id, slide => slide?.title);

@@ -1,5 +1,5 @@
 import { createEvent, sample } from 'effector';
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 import type { Dish } from './menu';
 
 interface Order {

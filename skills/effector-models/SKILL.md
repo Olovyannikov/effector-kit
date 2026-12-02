@@ -1,9 +1,9 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @olovyannikov/effector-models — keyed models for Effector (model, child, ref, union, aliases) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
 ---
 
-# @olovyannikov/effector-models
+# @effector-tools/models
 
 Keyed models for [Effector](https://effector.dev). A model is a collection of
 instances addressed by id. An instance is plain immutable data; an instance
@@ -13,12 +13,12 @@ event is a pure reducer. Only the public Effector API is used: stores, events,
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
 ```bash
-pnpm add @olovyannikov/effector-models effector
+pnpm add @effector-tools/models effector
 pnpm add effector-react react   # for the React hooks
 ```
 
-Entry points: `@olovyannikov/effector-models` (core) and
-`@olovyannikov/effector-models/react` (hooks). Requires `effector` 23.4.4+
+Entry points: `@effector-tools/models` (core) and
+`@effector-tools/models/react` (hooks). Requires `effector` 23.4.4+
 (23.x), React 18+.
 
 ## When to use it
@@ -58,7 +58,7 @@ A single screen-level piece of state is an ordinary store, not a model.
 ## Model
 
 ```ts
-import { model } from '@olovyannikov/effector-models';
+import { model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
@@ -106,7 +106,7 @@ To react to an instance event with the resulting state, use `applied` — it
 fires for every call. A `sample` with `source: Model.$instances` keeps only
 the last call of a tick.
 
-Forms are a separate package on this core, `@olovyannikov/effector-forms`:
+Forms are a separate package on this core, `@effector-tools/forms`:
 <https://olovyannikov.github.io/effector-kit/guide/forms>.
 
 ```ts
@@ -123,7 +123,7 @@ sample({
 ## Relations
 
 ```ts
-import { child, ref, union } from '@olovyannikov/effector-models';
+import { child, ref, union } from '@effector-tools/models';
 
 // Children store the parent id in `key`; they are deleted with the parent
 // and follow its rename. `subtasks.$idsByParent` is the index.
@@ -154,7 +154,7 @@ meaning of its own ("completed", "overdue"); with an id in hand, plain
 `update({ id })` is shorter.
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
@@ -227,7 +227,7 @@ import {
   childrenOf,
   useInstanceIds,
   useModel,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   const todo = useModel(Todos, id, {
@@ -286,7 +286,7 @@ own events) are bound with `useUnit` as usual.
 
 ```ts
 import { allSettled, fork, serialize } from 'effector';
-import { modelState } from '@olovyannikov/effector-models';
+import { modelState } from '@effector-tools/models';
 
 test('subtasks are deleted with their todo', async () => {
   const scope = fork();

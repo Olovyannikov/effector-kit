@@ -1,24 +1,24 @@
 ---
 name: effector-forms
-description: Use when writing, reviewing or refactoring forms built with @olovyannikov/effector-forms — forms for Effector on top of @olovyannikov/effector-models. Covers describing a form (form, initial, validate, lists, schema, validateOn), validation with rule functions and Standard Schema (zod, valibot, arktype), submitting through an effect, server errors (setErrors), lists of rows, several instances of one form, the React hooks (useForm, useField, useList, useListField, useFormValues) and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring forms built with @effector-tools/forms — forms for Effector on top of @effector-tools/models. Covers describing a form (form, initial, validate, lists, schema, validateOn), validation with rule functions and Standard Schema (zod, valibot, arktype), submitting through an effect, server errors (setErrors), lists of rows, several instances of one form, the React hooks (useForm, useField, useList, useListField, useFormValues) and tests with fork/allSettled.
 ---
 
-# @olovyannikov/effector-forms
+# @effector-tools/forms
 
 Forms for [Effector](https://effector.dev) on top of
-`@olovyannikov/effector-models`. A form is a keyed model: the state of a form
+`@effector-tools/models`. A form is a keyed model: the state of a form
 is one immutable object, every action is a pure reducer, validation is
 synchronous.
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
 ```bash
-pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react   # for the React hooks
 ```
 
-Entry points: `@olovyannikov/effector-forms` (core) and
-`@olovyannikov/effector-forms/react` (hooks).
+Entry points: `@effector-tools/forms` (core) and
+`@effector-tools/forms/react` (hooks).
 
 ## Rules
 
@@ -48,7 +48,7 @@ Entry points: `@olovyannikov/effector-forms` (core) and
 ## A form
 
 ```ts
-import { form, required, type ValuesOf } from '@olovyannikov/effector-forms';
+import { form, required, type ValuesOf } from '@effector-tools/forms';
 import { createEffect, sample } from 'effector';
 
 export const order = form({
@@ -166,7 +166,7 @@ import {
   useForm,
   useList,
   useListField,
-} from '@olovyannikov/effector-forms/react';
+} from '@effector-tools/forms/react';
 
 function EmailField() {
   const { value, error, change, blur } = useField(order, 'email');

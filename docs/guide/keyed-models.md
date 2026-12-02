@@ -2,7 +2,7 @@
 
 Effector units are static: they are created once, at module level. Lists of
 cards, tabs, chats or form rows need the same logic many times, with a
-lifetime that follows data. `@olovyannikov/effector-models` gives that logic
+lifetime that follows data. `@effector-tools/models` gives that logic
 a home and is designed around one goal: **behave like ordinary Effector
 units**.
 
@@ -11,7 +11,7 @@ immutable data, and instance events are pure reducers. There is no runtime
 context and no patching of Effector internals — only stores, events and
 `sample`.
 
-|                                   | `@effector-kit/models`                  | `@olovyannikov/effector-models`            |
+|                                   | `@effector-kit/models`                  | `@effector-tools/models`            |
 | --------------------------------- | --------------------------------------- | ------------------------------------------ |
 | Instance logic                    | arbitrary graph inside `fn`             | pure reducers                              |
 | Instance data                     | mutable object, context identity        | immutable, untouched instances keep identity |
@@ -29,15 +29,18 @@ is explained in [How it works](./design).
 ## Installation
 
 ```bash
-pnpm add @olovyannikov/effector-models effector
+pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
 
+Up to 0.2.4 the package was published as `@olovyannikov/effector-models`;
+the API is the same, only the name changed.
+
 ## Model
 
 ```ts
-import { model } from '@olovyannikov/effector-models';
+import { model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
@@ -119,7 +122,7 @@ kept as a whole, also when the new list still contains the deleted id.
 Children store the id of their parent and are deleted together with it.
 
 ```ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export const Subtasks = model({
   name: 'subtasks',
@@ -159,7 +162,7 @@ A field that points to instances of another model: one id
 (`string | null`) or a list (`string[]`).
 
 ```ts
-import { ref } from '@olovyannikov/effector-models';
+import { ref } from '@effector-tools/models';
 
 const Dashboards = model({
   name: 'dashboards',
@@ -179,7 +182,7 @@ Several models as one collection. An instance is addressed by
 `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@olovyannikov/effector-models';
+import { ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -203,7 +206,7 @@ A lens describes a selection of instances; its stores and events are taken
 from it. The [tutorial](./lenses) explains when lenses are worth using.
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -286,7 +289,7 @@ import {
   childrenOf,
   useInstanceIds,
   useModel,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // One hook for one instance: state, events, writes and its children.
@@ -368,7 +371,7 @@ seeded and serialized like any other. `modelState` builds its value from a
 dictionary of instances:
 
 ```ts
-import { modelState } from '@olovyannikov/effector-models';
+import { modelState } from '@effector-tools/models';
 
 const scope = fork({
   values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],

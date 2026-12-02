@@ -1,8 +1,5 @@
 import { useUnit } from 'effector-react';
-import {
-  useInstanceIds,
-  useResolvedId,
-} from '@olovyannikov/effector-models/react';
+import { useInstanceIds, useResolvedId } from '@effector-tools/models/react';
 import { $selectedId, noteAdded, Notes } from '../model';
 import { Editor } from './Editor';
 import { NoteRow } from './NoteRow';

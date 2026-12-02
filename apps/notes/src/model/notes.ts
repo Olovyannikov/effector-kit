@@ -1,4 +1,4 @@
-import { model } from '@olovyannikov/effector-models';
+import { model } from '@effector-tools/models';
 
 export interface Note {
   title: string;

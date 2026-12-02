@@ -10,19 +10,19 @@ export default defineConfig({
     // Resolve the packages from sources: no build is needed to run the app.
     alias: [
       {
-        find: '@olovyannikov/effector-forms/react',
+        find: '@effector-tools/forms/react',
         replacement: fromRoot('packages/effector-forms/lib/react.ts'),
       },
       {
-        find: '@olovyannikov/effector-forms',
+        find: '@effector-tools/forms',
         replacement: fromRoot('packages/effector-forms/lib/index.ts'),
       },
       {
-        find: '@olovyannikov/effector-models/react',
+        find: '@effector-tools/models/react',
         replacement: fromRoot('packages/effector-models/lib/react.ts'),
       },
       {
-        find: '@olovyannikov/effector-models',
+        find: '@effector-tools/models',
         replacement: fromRoot('packages/effector-models/lib/index.ts'),
       },
     ],

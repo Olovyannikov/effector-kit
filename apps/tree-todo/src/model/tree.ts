@@ -1,5 +1,5 @@
 import { createEvent, createStore, sample } from 'effector';
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export interface Todo {
   /** `null` for a root todo. */

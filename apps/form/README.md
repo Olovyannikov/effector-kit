@@ -1,4 +1,4 @@
-# Order form on `@olovyannikov/effector-forms`
+# Order form on `@effector-tools/forms`
 
 An order form with a list of items, validation and an error that comes from
 the server.

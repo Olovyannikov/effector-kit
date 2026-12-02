@@ -1,4 +1,4 @@
-# Tickets order on `@olovyannikov/effector-models`
+# Tickets order on `@effector-tools/models`
 
 A booking with adults and children that have different documents.
 

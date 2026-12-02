@@ -1,7 +1,7 @@
-# @olovyannikov/effector-forms
+# @effector-tools/forms
 
 Forms for [Effector](https://effector.dev) on top of
-[`@olovyannikov/effector-models`](https://www.npmjs.com/package/@olovyannikov/effector-models).
+[`@effector-tools/models`](https://www.npmjs.com/package/@effector-tools/models).
 A form is a keyed model: its state is one immutable object, every action is a
 pure reducer, validation is synchronous.
 
@@ -10,15 +10,17 @@ Documentation: <https://olovyannikov.github.io/effector-kit/guide/forms>
 ## Install
 
 ```bash
-pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+pnpm add @effector-tools/forms @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
 
+Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
+
 ## Quick look
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 import { sample } from 'effector';
 
 export const order = form({
@@ -46,7 +48,7 @@ sample({
 ```
 
 ```tsx
-import { useField, useForm, useList } from '@olovyannikov/effector-forms/react';
+import { useField, useForm, useList } from '@effector-tools/forms/react';
 
 function CustomerField() {
   // Rerenders only when this field changes.

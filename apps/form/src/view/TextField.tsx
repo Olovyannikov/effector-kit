@@ -1,4 +1,4 @@
-import { useField } from '@olovyannikov/effector-forms/react';
+import { useField } from '@effector-tools/forms/react';
 import { order } from '../model';
 
 interface Props {
