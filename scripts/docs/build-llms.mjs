@@ -62,11 +62,11 @@ function clean(markdown) {
       .replace(/^:::[^\n]*\n?/gm, '')
       // Heading anchors: `## Title {#id}`.
       .replace(/^(#{1,6} [^\n]*?)\s*\{#[^}]+\}$/gm, '$1')
-      // Relative links to other pages become absolute.
+      // Relative links become absolute: the pages live in `guide/`.
       .replace(
-        /\]\(\.\.?\/([^)#\s]*)(#[^)\s]*)?\)/g,
-        (_, path, hash = '') =>
-          `](${site}/${path.startsWith('guide/') ? path : `guide/${path}`}${hash})`,
+        /\]\((\.\.?)\/([^)#\s]*)(#[^)\s]*)?\)/g,
+        (_, dots, path, hash = '') =>
+          `](${site}/${dots === '..' ? '' : 'guide/'}${path}${hash})`,
       )
       .replace(/\n{3,}/g, '\n\n')
       .trim()
