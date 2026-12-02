@@ -11,6 +11,10 @@ interface Labels {
   keyedMigration: string;
   agents: string;
   forms: string;
+  formsGroup: string;
+  formsReference: string;
+  formsTutorial: string;
+  more: string;
 }
 
 function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
@@ -18,7 +22,12 @@ function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
     {
       text: labels.guide,
       link: `${prefix}/guide/keyed-models`,
-      activeMatch: '/guide/',
+      activeMatch: '/guide/(?!forms)',
+    },
+    {
+      text: labels.forms,
+      link: `${prefix}/guide/forms`,
+      activeMatch: '/guide/forms',
     },
     { text: labels.examples, link: `${prefix}/examples` },
   ];
@@ -36,10 +45,19 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       items: [
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
-        page(labels.forms, 'forms'),
         page(labels.keyedMigration, 'keyed-migration'),
-        page(labels.agents, 'agents'),
       ],
+    },
+    {
+      text: labels.formsGroup,
+      items: [
+        page(labels.formsReference, 'forms'),
+        page(labels.formsTutorial, 'forms-tutorial'),
+      ],
+    },
+    {
+      text: labels.more,
+      items: [page(labels.agents, 'agents')],
     },
     { text: labels.examples, link: `${prefix}/examples` },
   ];
@@ -54,6 +72,10 @@ const en: Labels = {
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
   forms: 'Forms',
+  formsGroup: 'effector-forms',
+  formsReference: 'Overview and reference',
+  formsTutorial: 'Tutorial: order form',
+  more: 'More',
 };
 
 const ru: Labels = {
@@ -65,6 +87,10 @@ const ru: Labels = {
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',
   forms: 'Формы',
+  formsGroup: 'effector-forms',
+  formsReference: 'Обзор и справочник',
+  formsTutorial: 'Учебник: форма заказа',
+  more: 'Дополнительно',
 };
 
 // https://vitepress.dev/reference/site-config

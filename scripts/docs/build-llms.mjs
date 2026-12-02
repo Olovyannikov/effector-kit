@@ -34,6 +34,12 @@ const pages = [
       '@olovyannikov/effector-forms: fields, validation, lists of rows, React hooks',
   },
   {
+    file: 'docs/guide/forms-tutorial.md',
+    url: `${site}/guide/forms-tutorial`,
+    title: 'Tutorial: an order form',
+    about: 'a form with rules, sending, a server error and a list, step by step',
+  },
+  {
     file: 'docs/guide/keyed-migration.md',
     url: `${site}/guide/keyed-migration`,
     title: 'Migrating from @effector-kit/models',

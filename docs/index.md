@@ -13,6 +13,9 @@ hero:
       text: Tutorial
       link: /guide/keyed-tutorial
     - theme: alt
+      text: Forms
+      link: /guide/forms
+    - theme: alt
       text: Examples
       link: /examples
 
