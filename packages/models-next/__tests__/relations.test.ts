@@ -300,4 +300,26 @@ describe('union', () => {
       passengers: [{ kind: 'adult', id: 'server-p1' }],
     });
   });
+
+  test('create и upsert уходят в свою модель', async () => {
+    const booking = createBooking('create');
+    const scope = fork();
+
+    await allSettled(booking.passengers.create, {
+      scope,
+      params: [
+        { kind: 'adult', id: 'p1', data: { name: 'Ann' } },
+        { kind: 'kid', id: 'p1' },
+      ],
+    });
+    await allSettled(booking.passengers.upsert, {
+      scope,
+      params: { kind: 'adult', id: 'p1', data: { passport: '42' } },
+    });
+
+    expect(scope.getState(booking.passengers.$instances)).toEqual({
+      adult: { p1: { name: 'Ann', passport: '42' } },
+      kid: { p1: { name: '', age: 5 } },
+    });
+  });
 });

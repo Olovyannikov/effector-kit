@@ -13,7 +13,7 @@ import type { Ids, Instances, Model } from './model';
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type ModelLike<State extends object> = Pick<
   Model<State, Record<never, unknown>>,
-  '$instances' | 'delete' | 'clear' | 'rename' | 'update'
+  '$instances' | 'create' | 'upsert' | 'delete' | 'clear' | 'rename' | 'update'
 >;
 
 type AnyModel = ModelLike<any>;
@@ -41,11 +41,28 @@ export type UnionInstances<Models extends UnionModels> = {
   [K in keyof Models]: Instances<StateOf<Models[K]>>;
 };
 
+/** Параметры создания экземпляра одной из моделей объединения. */
+export type UnionCreateParams<Models extends UnionModels> = {
+  [K in keyof Models & string]: {
+    kind: K;
+    id: string;
+    data?: Partial<StateOf<Models[K]>>;
+  };
+}[keyof Models & string];
+
 export interface Union<Models extends UnionModels> {
   readonly '~kind': 'union';
   readonly models: Models;
   /** Экземпляры всех моделей по ключам объединения. */
   readonly $instances: Store<UnionInstances<Models>>;
+  /** Создаёт экземпляры: каждый уходит в `create` своей модели. */
+  readonly create: EventCallable<
+    UnionCreateParams<Models> | UnionCreateParams<Models>[]
+  >;
+  /** Дополняет или создаёт экземпляры: каждый уходит в `upsert` своей модели. */
+  readonly upsert: EventCallable<
+    UnionCreateParams<Models> | UnionCreateParams<Models>[]
+  >;
   /** Удаляет экземпляры по ссылкам: каждая уходит в свою модель. */
   readonly delete: EventCallable<UnionRef<Models> | UnionRef<Models>[]>;
 }
@@ -64,8 +81,36 @@ export function union<Models extends UnionModels>(
     UnionInstances<Models>
   >;
   const remove = createEvent<UnionRef<Models> | UnionRef<Models>[]>();
+  const create = createEvent<
+    UnionCreateParams<Models> | UnionCreateParams<Models>[]
+  >();
+  const upsert = createEvent<
+    UnionCreateParams<Models> | UnionCreateParams<Models>[]
+  >();
+
+  const paramsOf = (
+    params: UnionCreateParams<Models> | UnionCreateParams<Models>[],
+    kind: string,
+  ) =>
+    (Array.isArray(params) ? params : [params])
+      .filter(item => item.kind === kind)
+      .map(({ id, data }) => (data === undefined ? { id } : { id, data }));
 
   for (const [kind, member] of Object.entries(models)) {
+    sample({
+      clock: create,
+      filter: params => paramsOf(params, kind).length > 0,
+      fn: params => paramsOf(params, kind),
+      target: member.create,
+    });
+
+    sample({
+      clock: upsert,
+      filter: params => paramsOf(params, kind).length > 0,
+      fn: params => paramsOf(params, kind),
+      target: member.upsert,
+    });
+
     sample({
       clock: remove,
       filter: refs =>
@@ -78,7 +123,14 @@ export function union<Models extends UnionModels>(
     });
   }
 
-  return { '~kind': 'union', models, $instances, delete: remove };
+  return {
+    '~kind': 'union',
+    models,
+    $instances,
+    create,
+    upsert,
+    delete: remove,
+  };
 }
 
 function isUnion(

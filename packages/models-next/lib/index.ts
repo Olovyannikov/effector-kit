@@ -21,6 +21,7 @@ export {
   type RefConfig,
   union,
   type Union,
+  type UnionCreateParams,
   type UnionInstances,
   type UnionModels,
   type UnionRef,

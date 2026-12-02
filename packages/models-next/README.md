@@ -147,6 +147,7 @@ import { ref, union } from '@olovyannikov/effector-models';
 const passengers = union({ adult: Adults, kid: Kids });
 
 passengers.$instances; // Store<{ adult: Record<id, Adult>; kid: Record<id, Kid> }>
+passengers.create({ kind: 'adult', id: 'p2', data: { name: 'Ann' } }); // routed to Adults.create
 passengers.delete({ kind: 'kid', id: 'p1' }); // routed to Kids.delete
 
 type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };

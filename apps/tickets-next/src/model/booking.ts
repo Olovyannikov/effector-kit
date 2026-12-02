@@ -76,19 +76,8 @@ sample({
   target: $lastPassengerId,
 });
 
-sample({
-  clock: passengerCreated,
-  filter: passenger => passenger.kind === 'adult',
-  fn: ({ id }) => ({ id }),
-  target: Adults.create,
-});
-
-sample({
-  clock: passengerCreated,
-  filter: passenger => passenger.kind === 'child',
-  fn: ({ id }) => ({ id }),
-  target: Children.create,
-});
+// The union routes the instance to the model of its kind.
+sample({ clock: passengerCreated, target: passengers.create });
 
 sample({
   clock: passengerCreated,
