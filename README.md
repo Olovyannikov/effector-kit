@@ -127,6 +127,9 @@ function TodoList() {
 - **`component`** — a model and its view declared together
 - **Scope support** — works with `fork`, `allSettled` and `Provider`
 
+Documentation (English and Russian):
+<https://olovyannikov.github.io/effector-kit/>
+
 Full API: [`@effector-kit/models`](./packages/models/README.md),
 [`@effector-kit/react`](./packages/react/README.md).
 
