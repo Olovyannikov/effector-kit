@@ -1724,4 +1724,17 @@ function transformToView(value: unknown, isRoot = false): unknown {
   return result;
 }
 
+export function isResolvedEntity(value: unknown): boolean {
+  return isObject(value) && resolvedViewEntityMarker in value;
+}
+
+export function markResolvedEntity<T extends object>(value: T): T {
+  Object.defineProperty(value, resolvedViewEntityMarker, {
+    value: true,
+    enumerable: false,
+  });
+
+  return value;
+}
+
 export { isLens, isSingleLens, isCreatedModel };

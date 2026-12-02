@@ -13,8 +13,10 @@ import {
   isLens,
   isSingleLens,
   isReactModelHandle,
+  isResolvedEntity,
   launchManagedModel,
   launchUnmountManagedModel,
+  markResolvedEntity,
   resolveLensEntity,
   resolveHandleEntity,
   resolveHandleInstance,
@@ -96,6 +98,11 @@ function wrapPreviewEntity<T>(
 
   for (const [key, item] of Object.entries(value)) {
     next[key] = wrapPreviewEntity(item, onHandlerCalled, seen);
+  }
+
+  // The copy must stay recognizable as a resolved entity.
+  if (isResolvedEntity(value)) {
+    markResolvedEntity(next);
   }
 
   return next as T;
@@ -585,12 +592,19 @@ export function useModel<T extends Model<any, any>>(
     }
   };
 
-  const lens = isLens(lensOrOptions) ? lensOrOptions : null;
+  // An entity that a parent has already resolved (an owned created model
+  // passed down as a prop) is returned as is: the parent rerenders it.
+  const resolvedInput = isResolvedEntity(input)
+    ? (input as unknown as ReactModelEntity<T>)
+    : null;
+  const lens = !resolvedInput && isLens(lensOrOptions) ? lensOrOptions : null;
   let handle: ReactModelHandle<T> | null = null;
   let mounted: Record<string, unknown> = {};
   let retain = false;
 
-  if (isReactModelHandle(input) || isCreatedModel(input)) {
+  if (resolvedInput) {
+    // Nothing to manage.
+  } else if (isReactModelHandle(input) || isCreatedModel(input)) {
     handle = isReactModelHandle(input) ? input : getCreatedModelHandle(input);
     mounted =
       (lensOrOptions as { mounted?: Record<string, unknown> } | undefined)
@@ -644,7 +658,7 @@ export function useModel<T extends Model<any, any>>(
     ? isSingleLens(lens)
       ? resolveLensEntity(input as T, lens as SingleLens<T>, lensScope)
       : resolveLensEntities(input as T, lens, lensScope)
-    : entity;
+    : (resolvedInput ?? entity);
 
   return useStableValue(resolved);
 }

@@ -85,6 +85,21 @@ function ChatScreen() {
 }
 ```
 
+### Instance lifetime
+
+- Several hooks with the same `id` share one instance. It is deleted when the
+  last of them unmounts.
+- An instance that already existed when the hook mounted (created by the
+  application) is only borrowed: the hook neither resets nor deletes it.
+- With `retain: true` the instance is never deleted by the hook.
+- A `Suspense` boundary hiding an already mounted subtree does not destroy
+  the instance: it is released only when the component really unmounts.
+- Without an explicit `id` the hook derives one from React `useId`, so
+  server and client renders agree.
+- Handlers keep their identity between renders, and the returned entity is
+  the same object while nothing in it has changed: both are safe for `memo`
+  and dependency arrays.
+
 ## 2. `useModel(model, lens)`
 
 Returns already existing instances selected by the lens.

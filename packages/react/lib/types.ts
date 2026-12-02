@@ -251,7 +251,9 @@ export type ComponentProps<
   Mounted extends object | void = void,
 > = Partial<ContractData<T['~contract']>> &
   MountedProps<Mounted> & {
-    model?: ReactModelHandle<T> | CreatedModelInput<T>;
+    // A created model, or its already resolved entity: the value a parent
+    // view receives for `Component.create(...)` returned from its model.
+    model?: ReactModelHandle<T> | CreatedModelInput<T> | ComponentViewEntity<T>;
   };
 
 export type ModelComponent<
