@@ -112,6 +112,18 @@ subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>
 - `parent.delete` and `parent.clear` delete the children
 - `parent.rename` moves the children to the new parent id
 
+A model can be a child of itself — that is a tree of any depth. The key is
+`null` for a root, and deleting a node deletes its whole branch:
+
+```ts
+const Nodes = model({
+  name: 'nodes',
+  defaults: { parentId: null as string | null, title: '' },
+});
+
+const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+```
+
 ### ref
 
 A field that points to instances of another model: one id
@@ -221,3 +233,4 @@ package. Each one passes the UI test of its counterpart unchanged:
 - [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, per-instance hooks
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
+- [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — a tree: a model as a `child` of itself

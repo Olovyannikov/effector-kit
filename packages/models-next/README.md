@@ -117,6 +117,18 @@ subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>, in creation order
 - `parent.rename` moves the children to the new parent id
 - children are created like any other instance: `Subtasks.create({ id, data: { todoId } })`
 
+A model can be a child of itself — that is a tree of any depth. The key is
+`null` for a root, and deleting a node deletes its whole branch:
+
+```ts
+const Nodes = model({
+  name: 'nodes',
+  defaults: { parentId: null as string | null, title: '' },
+});
+
+const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+```
+
 ### `ref` — tracked instances
 
 A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).

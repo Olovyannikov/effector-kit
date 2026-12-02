@@ -13,6 +13,7 @@
     "@effector-kit/inspector",
     "@effector-kit/tickets-next-app",
     "@effector-kit/todo-next-app",
+    "@effector-kit/tree-todo-next-app",
     "@olovyannikov/effector-models"
   ]
 }

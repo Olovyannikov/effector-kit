@@ -57,6 +57,13 @@
 
 <Demo app="tickets-next" title="Заказ билетов · @olovyannikov/effector-models" :height="820" open-label="Открыть" source-label="Исходники" />
 
+## Дерево задач
+
+Задачи произвольной вложенности — только на моделях с ключами: модель
+является `child` самой себя, а удаление узла удаляет всю его ветку.
+
+<Demo app="tree-todo-next" title="Дерево задач · @olovyannikov/effector-models" :height="640" open-label="Открыть" source-label="Исходники" />
+
 ## Запуск локально
 
 ```bash

@@ -144,8 +144,8 @@ function isUnion(
 export interface ChildConfig<Parent extends object, State extends object> {
   parent: ModelLike<Parent>;
   model: ModelLike<State>;
-  /** Поле дочернего экземпляра с id родителя. */
-  key: KeysOf<State, string>;
+  /** Поле дочернего экземпляра с id родителя; `null` — у ребёнка нет родителя (корень дерева). */
+  key: KeysOf<State, string | null>;
 }
 
 export interface Child<State extends object = object> {
@@ -192,27 +192,61 @@ export function child<Parent extends object, State extends object>(
       })
       .map(([id]) => id);
 
+  // Модель может быть дочерней для самой себя — так получается дерево.
+  const isTree =
+    (parent.$instances as unknown) === (model.$instances as unknown);
+
+  const descendantsOf = (
+    instances: Instances<State>,
+    ids: readonly string[],
+  ): string[] => {
+    const found = new Set<string>();
+    let level = new Set(ids);
+
+    // В дереве удаляется вся ветка; у обычной связи ровно один уровень:
+    // id ребёнка может совпасть с id другого родителя, и идти глубже нельзя.
+    while (level.size > 0) {
+      const next = new Set<string>();
+
+      for (const id of childrenOf(instances, parentId => level.has(parentId))) {
+        if (!found.has(id)) {
+          found.add(id);
+          next.add(id);
+        }
+      }
+
+      level = isTree ? next : new Set();
+    }
+
+    return [...found];
+  };
+
+  // Пустые списки отсекаются: в дереве `model.delete` — это и есть `parent.delete`,
+  // без фильтра каскад запускал бы сам себя бесконечно.
   sample({
     clock: parent.delete,
     source: model.$instances,
-    fn: (instances, ids) => {
-      const deleted = toList(ids);
-
-      return childrenOf(instances, parentId => deleted.includes(parentId));
-    },
+    filter: (instances, ids) =>
+      descendantsOf(instances, toList(ids)).length > 0,
+    fn: (instances, ids) => descendantsOf(instances, toList(ids)),
     target: model.delete,
   });
 
-  sample({
-    clock: parent.clear,
-    source: model.$instances,
-    fn: instances => childrenOf(instances, () => true),
-    target: model.delete,
-  });
+  if (!isTree) {
+    sample({
+      clock: parent.clear,
+      source: model.$instances,
+      filter: instances => childrenOf(instances, () => true).length > 0,
+      fn: instances => childrenOf(instances, () => true),
+      target: model.delete,
+    });
+  }
 
   sample({
     clock: parent.rename,
     source: model.$instances,
+    filter: (instances, { from }) =>
+      childrenOf(instances, parentId => parentId === from).length > 0,
     fn: (instances, { from, to }) => ({
       id: childrenOf(instances, parentId => parentId === from),
       data: { [key]: to } as Partial<State>,

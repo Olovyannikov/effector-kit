@@ -58,6 +58,13 @@ passenger disappears from it by itself.
 
 <Demo app="tickets-next" title="Tickets order · @olovyannikov/effector-models" :height="820" />
 
+## Tree todo list
+
+Todos nested to any depth — only on keyed models: a model is a `child` of
+itself, and deleting a node deletes its whole branch.
+
+<Demo app="tree-todo-next" title="Tree todo list · @olovyannikov/effector-models" :height="640" />
+
 ## Run locally
 
 ```bash
