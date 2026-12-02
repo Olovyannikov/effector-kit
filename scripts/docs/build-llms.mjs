@@ -27,6 +27,13 @@ const pages = [
     about: 'a todo list with subtasks, step by step',
   },
   {
+    file: 'docs/guide/forms.md',
+    url: `${site}/guide/forms`,
+    title: 'Forms',
+    about:
+      '@olovyannikov/effector-forms: fields, validation, lists of rows, React hooks',
+  },
+  {
     file: 'docs/guide/keyed-migration.md',
     url: `${site}/guide/keyed-migration`,
     title: 'Migrating from @effector-kit/models',

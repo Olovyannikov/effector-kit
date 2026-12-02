@@ -1,0 +1,102 @@
+# @olovyannikov/effector-forms
+
+Forms for [Effector](https://effector.dev) on top of
+[`@olovyannikov/effector-models`](https://www.npmjs.com/package/@olovyannikov/effector-models).
+A form is a keyed model: its state is one immutable object, every action is a
+pure reducer, validation is synchronous.
+
+Documentation: <https://olovyannikov.github.io/effector-kit/guide/forms>
+
+## Install
+
+```bash
+pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+# React bindings
+pnpm add effector-react react
+```
+
+## Quick look
+
+```ts
+import { form, required } from '@olovyannikov/effector-forms';
+import { sample } from 'effector';
+
+export const order = form({
+  name: 'order',
+  initial: { customer: '', email: '' },
+  validate: {
+    customer: required('Enter a name'),
+    email: value => (value.includes('@') ? null : 'This is not an email'),
+  },
+  lists: {
+    items: {
+      initial: { title: '', qty: 1 },
+      validate: { title: required('Name the item') },
+    },
+  },
+  validateOn: 'blur',
+});
+
+// Fires only when the form is valid.
+sample({
+  clock: order.submitted,
+  fn: ({ values }) => values, // { customer, email, items: [{ title, qty }] }
+  target: placeOrderFx,
+});
+```
+
+```tsx
+import { useField, useForm, useList } from '@olovyannikov/effector-forms/react';
+
+function CustomerField() {
+  // Rerenders only when this field changes.
+  const { value, error, change, blur } = useField(order, 'customer');
+
+  return (
+    <label>
+      Name
+      <input
+        value={value}
+        onChange={event => change(event.target.value)}
+        onBlur={blur}
+      />
+      {error && <span role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function OrderForm() {
+  const { onSubmit } = useForm(order);
+  const items = useList(order, 'items');
+
+  return (
+    <form noValidate onSubmit={onSubmit}>
+      <CustomerField />
+      {items.rowIds.map(row => (
+        <ItemRow key={row} row={row} />
+      ))}
+      <button type="button" onClick={() => items.append()}>
+        Add item
+      </button>
+      <button type="submit">Place order</button>
+    </form>
+  );
+}
+```
+
+## What is inside
+
+- **Units**: `change`, `blur`, `setErrors`, `validate`, `reset`, `submit`;
+  facts `submitted` and `rejected`
+- **Validation**: rule functions, `required`, and any
+  [Standard Schema](https://standardschema.dev) (zod 4, valibot, arktype) as a
+  rule of a field or a schema of the whole form
+- **`validateOn`**: `'submit'` (default), `'blur'` or `'change'`
+- **Lists** of rows with their own fields and rules
+- **Several instances** of one form, addressed by `id`
+- **React**: `useForm`, `useField`, `useList`, `useListField`,
+  `useFormValues`
+- **Scope support**: the state is serialized and hydrated like any store
+
+Not here yet: nested objects as fields, asynchronous validation, values
+transformed by a schema.

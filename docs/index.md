@@ -32,6 +32,9 @@ features:
     link: /guide/keyed-models#react
   - title: Scope first
     details: Works with fork, allSettled and Provider, so models are tested without a UI.
+  - title: Forms
+    details: A form library on the same core. Fields, synchronous validation with functions or Standard Schema, lists of rows, per-field subscriptions.
+    link: /guide/forms
   - title: Ready for AI agents
     details: An agent skill and llms-full.txt teach coding agents the rules of the library.
     link: /guide/agents

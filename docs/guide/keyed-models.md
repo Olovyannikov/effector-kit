@@ -68,6 +68,7 @@ update and no rerender.
 | `clear` | — | deletes everything; the ids are reported in `deleted` |
 | `events.<name>` | `{ id, payload }`                | applies the reducer synchronously           |
 | `missed`        | `{ action, ids }`                | writes addressed to missing instances       |
+| `applied` | `{ action, changes }` | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }` |
 | `deleted` | `string[]` | fact: real ids of deleted instances, then their aliases |
 | `renamed` | `{ from, to }` | fact: the instance moved, `from` is the real id |
 | `$aliases` | — | `Record<alias, id>`; see [aliases](#aliases) |
@@ -77,6 +78,11 @@ update and no rerender.
 Writes are synchronous: a `sample` in the same tick already sees the result. Every
 write is a reducer of `$state`, so commands launched one after another in the
 same tick are applied in order and none is lost.
+
+With `autoCreate: true` an instance is created on the first write: `update`
+and instance events addressed to a missing id are applied to `defaults`
+instead of going to `missed`. It suits a model with one instance, or one whose
+instances appear by themselves.
 
 ```ts
 sample({

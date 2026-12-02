@@ -1,5 +1,6 @@
-// Installs the packed `@olovyannikov/effector-models` into an empty project
-// and checks what a consumer gets: ESM and CJS entry points and the types
+// Installs the packed `@olovyannikov/effector-models` and
+// `@olovyannikov/effector-forms` into an empty project and checks what a
+// consumer gets: ESM and CJS entry points and the types
 // under both `node16` and `bundler` module resolution.
 import { execFileSync } from 'node:child_process';
 import {
@@ -14,7 +15,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const packageDir = join(root, 'packages/effector-models');
+const packageDirs = ['effector-models', 'effector-forms'].map(name =>
+  join(root, 'packages', name),
+);
 const base = process.env.SMOKE_DIR ?? tmpdir();
 
 mkdirSync(base, { recursive: true });
@@ -24,10 +27,16 @@ const run = (command, args, cwd = dir) =>
   execFileSync(command, args, { cwd, stdio: 'inherit' });
 
 try {
-  run('pnpm', ['build'], packageDir);
-  run('pnpm', ['pack', '--pack-destination', dir], packageDir);
+  for (const packageDir of packageDirs) {
+    run('pnpm', ['build'], packageDir);
+    run('pnpm', ['pack', '--pack-destination', dir], packageDir);
+  }
 
-  const tarball = readdirSync(dir).find(name => name.endsWith('.tgz'));
+  // Both tarballs are installed together: the forms package depends on the
+  // version of the core that may not be on npm yet.
+  const tarballs = readdirSync(dir)
+    .filter(name => name.endsWith('.tgz'))
+    .map(name => `./${name}`);
 
   writeFileSync(
     join(dir, 'package.json'),
@@ -38,7 +47,7 @@ try {
     '--no-audit',
     '--no-fund',
     '--loglevel=error',
-    `./${tarball}`,
+    ...tarballs,
     'effector',
     'effector-react',
     'react',
@@ -78,13 +87,42 @@ await allSettled(Todos.delete, { scope, params: 'a' });
 if (Object.keys(scope.getState(Subtasks.$instances)).length !== 0) {
   throw new Error('children were not deleted with the parent');
 }
+
+const order = form({
+  name: 'smoke-order',
+  initial: { customer: '' },
+  validate: { customer: required() },
+  lists: { items: { initial: { title: '' } } },
+});
+let submitted;
+
+createWatch({ unit: order.submitted, scope, fn: payload => (submitted = payload) });
+await allSettled(order.submit, { scope, params: {} });
+
+if (scope.getState(order.model.$instances).default.errors.customer !== 'Required') {
+  throw new Error('the form was not validated');
+}
+
+await allSettled(order.change, { scope, params: { field: 'customer', value: 'Ann' } });
+await allSettled(order.lists.items.append, { scope, params: { values: { title: 'Tea' } } });
+await allSettled(order.submit, { scope, params: {} });
+
+if (submitted?.values.items[0].title !== 'Tea') {
+  throw new Error('the form was not submitted');
+}
 `;
 
   writeFileSync(
     join(dir, 'esm.mjs'),
-    `import { allSettled, fork } from 'effector';
+    `import { allSettled, createWatch, fork } from 'effector';
 import { child, model, ref, union } from '@olovyannikov/effector-models';
 import * as react from '@olovyannikov/effector-models/react';
+import { form, required } from '@olovyannikov/effector-forms';
+import * as formsReact from '@olovyannikov/effector-forms/react';
+
+if (typeof formsReact.useField !== 'function') {
+  throw new Error('forms react entry is broken');
+}
 
 if (typeof ref !== 'function' || typeof union !== 'function') {
   throw new Error('relations are not exported');
@@ -98,9 +136,15 @@ console.log('esm ok');
   );
   writeFileSync(
     join(dir, 'cjs.cjs'),
-    `const { allSettled, fork } = require('effector');
+    `const { allSettled, createWatch, fork } = require('effector');
 const { child, model } = require('@olovyannikov/effector-models');
 const react = require('@olovyannikov/effector-models/react');
+const { form, required } = require('@olovyannikov/effector-forms');
+const formsReact = require('@olovyannikov/effector-forms/react');
+
+if (typeof formsReact.useForm !== 'function') {
+  throw new Error('forms react entry is broken');
+}
 
 if (typeof react.useChildren !== 'function') {
   throw new Error('react entry is broken');
@@ -117,6 +161,27 @@ if (typeof react.useChildren !== 'function') {
   writeFileSync(
     join(dir, 'types.ts'),
     `import { child, model, union, type UnionRef } from '@olovyannikov/effector-models';
+import { form, required } from '@olovyannikov/effector-forms';
+import { useField, useListField } from '@olovyannikov/effector-forms/react';
+
+const order = form({
+  name: 't-order',
+  initial: { customer: '', urgent: false },
+  validate: { customer: required() },
+  lists: { items: { initial: { title: '', qty: 1 } } },
+});
+
+export function useFormChecks() {
+  const urgent: boolean = useField(order, 'urgent').value;
+  const qty: number = useListField(order, 'items', 'r1', 'qty').value;
+
+  // @ts-expect-error there is no such field
+  useField(order, 'missing');
+  // @ts-expect-error the value of \`urgent\` is a boolean
+  order.change({ field: 'urgent', value: 'yes' });
+
+  return { urgent, qty };
+}
 import {
   useChildren,
   useInstance,

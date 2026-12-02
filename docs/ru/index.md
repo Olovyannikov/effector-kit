@@ -32,6 +32,9 @@ features:
     link: /ru/guide/keyed-models#react
   - title: Scope с самого начала
     details: Работает с fork, allSettled и Provider, поэтому модели тестируются без UI.
+  - title: Формы
+    details: Библиотека форм на том же ядре. Поля, синхронная валидация функциями или Standard Schema, списки строк, подписка на каждое поле.
+    link: /ru/guide/forms
   - title: Готово к работе с ИИ-агентами
     details: Скилл и llms-full.txt объясняют агентам правила библиотеки.
     link: /ru/guide/agents

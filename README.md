@@ -12,8 +12,13 @@ creating units on the fly.
 Documentation (English and Russian):
 <https://olovyannikov.github.io/effector-kit/>
 
-`@olovyannikov/effector-models` is the package developed and published from
-this repository: [`packages/effector-models`](./packages/effector-models).
+Two packages are developed and published from this repository:
+
+| Package                                                       | Description                                                             |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [`@olovyannikov/effector-models`](./packages/effector-models) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks |
+| [`@olovyannikov/effector-forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks  |
+
 Instances are plain immutable data, instance events are pure reducers, and
 only the public Effector API is used.
 
@@ -126,6 +131,34 @@ function TodoList() {
 
 Full API: [`@olovyannikov/effector-models`](./packages/effector-models/README.md).
 
+## Forms
+
+`@olovyannikov/effector-forms` describes a form the same way: once, at module
+level, with pure rules.
+
+```ts
+import { form, required } from '@olovyannikov/effector-forms';
+
+export const order = form({
+  name: 'order',
+  initial: { customer: '', email: '' },
+  validate: { customer: required('Enter a name') },
+  lists: { items: { initial: { title: '', qty: 1 } } },
+});
+
+sample({
+  clock: order.submitted,
+  fn: ({ values }) => values,
+  target: placeOrderFx,
+});
+```
+
+```tsx
+const { value, error, change, blur } = useField(order, 'customer');
+```
+
+See the [forms guide](https://olovyannikov.github.io/effector-kit/guide/forms).
+
 ## AI agents
 
 An [agent skill](./skills/effector-models/SKILL.md) and
@@ -139,13 +172,14 @@ Runnable applications live in [`apps`](./apps). All of them run on the
 [examples page](https://olovyannikov.github.io/effector-kit/examples) of the
 documentation.
 
-| App                             | Shows                                                    |
-| ------------------------------- | -------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                             |
-| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children |
-| [`tickets`](./apps/tickets)     | `union`, `ref`, `useModel` with a union                  |
-| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself      |
-| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts            |
+| App                             | Shows                                                      |
+| ------------------------------- | ---------------------------------------------------------- |
+| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                               |
+| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children   |
+| [`tickets`](./apps/tickets)     | `union`, `ref`, `useModel` with a union                    |
+| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself        |
+| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts              |
+| [`form`](./apps/form)           | `@olovyannikov/effector-forms`: rules, rows, server errors |
 
 ```bash
 pnpm install
@@ -165,8 +199,8 @@ pnpm lint        # oxfmt --check && oxlint
 pnpm docs:build  # examples, llms.txt and the documentation site
 ```
 
-`@olovyannikov/effector-models` is released by bumping `version` in its
-`package.json` and merging into `main`; see
+A package is released by bumping `version` in its `package.json` and merging
+into `main`; see
 [Releasing](./packages/effector-models/README.md#releasing).
 
 ## License

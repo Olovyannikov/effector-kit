@@ -1,0 +1,253 @@
+import { useInstance } from '@olovyannikov/effector-models/react';
+import { useUnit } from 'effector-react';
+import { useCallback, useMemo } from 'react';
+
+import {
+  DEFAULT_FORM_ID,
+  type Form,
+  type FormState,
+  type FormValues,
+  type ListsShape,
+} from './form';
+import type { Values } from './validation';
+
+const shallowEqual = <T extends object>(next: T, prev: T): boolean => {
+  const keys = Object.keys(next) as (keyof T)[];
+
+  return (
+    keys.length === Object.keys(prev).length &&
+    keys.every(key => Object.is(next[key], prev[key]))
+  );
+};
+
+// Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
+function useFormState<V extends Values, L extends ListsShape, Selected>(
+  form: Form<V, L>,
+  id: string,
+  select: (state: FormState<V, L>) => Selected,
+  isEqual: (next: Selected, prev: Selected) => boolean,
+): Selected {
+  const selector = useCallback(
+    (state: FormState<V, L> | undefined) => select(state ?? form.initialState),
+    [form, select],
+  );
+
+  return useInstance(form.model, id, selector, isEqual);
+}
+
+export interface FormView<V extends Values, L extends ListsShape> {
+  /** Id экземпляра формы. */
+  readonly id: string;
+  readonly isValid: boolean;
+  readonly isDirty: boolean;
+  readonly submitCount: number;
+  readonly submit: () => void;
+  readonly validate: () => void;
+  /** Без аргументов — к начальному состоянию; с ними — загрузить новые начальные значения. */
+  readonly reset: (params?: {
+    values?: Partial<V>;
+    lists?: { [K in keyof L]?: Partial<L[K]>[] };
+  }) => void;
+  /** Для `<form onSubmit>`: отменяет отправку браузером и отправляет форму. */
+  readonly onSubmit: (event?: { preventDefault: () => void }) => void;
+}
+
+/**
+ * Состояние формы в целом и её действия. Перерисовывает, только когда меняются
+ * `isValid`, `isDirty` или `submitCount`, — не на каждое нажатие клавиши.
+ */
+export function useForm<V extends Values, L extends ListsShape>(
+  form: Form<V, L>,
+  id: string = DEFAULT_FORM_ID,
+): FormView<V, L> {
+  const select = useCallback(
+    (state: FormState<V, L>) => ({
+      isValid: form.isValid(state),
+      isDirty: form.isDirty(state),
+      submitCount: state.submitCount,
+    }),
+    [form],
+  );
+  const flags = useFormState(form, id, select, shallowEqual);
+  const bound = useUnit({
+    submit: form.submit,
+    validate: form.validate,
+    reset: form.reset,
+  });
+
+  return useMemo(
+    () => ({
+      id,
+      ...flags,
+      submit: () => bound.submit({ id }),
+      validate: () => bound.validate({ id }),
+      reset: params => bound.reset({ id, ...params }),
+      onSubmit: event => {
+        event?.preventDefault();
+        bound.submit({ id });
+      },
+    }),
+    [id, flags, bound],
+  );
+}
+
+export interface FieldView<Value> {
+  readonly value: Value;
+  readonly error: string | undefined;
+  readonly touched: boolean;
+  /** Значение отличается от начального. */
+  readonly dirty: boolean;
+  readonly change: (value: Value) => void;
+  readonly blur: () => void;
+}
+
+interface FieldSnapshot {
+  value: unknown;
+  error: string | undefined;
+  touched: boolean;
+  dirty: boolean;
+}
+
+/** Одно поле формы. Перерисовывает, только когда меняется это поле. */
+export function useField<
+  V extends Values,
+  L extends ListsShape,
+  K extends keyof V & string,
+>(form: Form<V, L>, field: K, id: string = DEFAULT_FORM_ID): FieldView<V[K]> {
+  const select = useCallback(
+    (state: FormState<V, L>): FieldSnapshot => ({
+      value: state.values[field],
+      error: state.errors[field],
+      touched: state.touched[field] === true,
+      dirty: state.values[field] !== state.initial[field],
+    }),
+    [field],
+  );
+  const snapshot = useFormState(form, id, select, shallowEqual);
+  const bound = useUnit({ change: form.change, blur: form.blur }) as {
+    change: (params: { id: string; field: string; value: unknown }) => void;
+    blur: (params: { id: string; field: string }) => void;
+  };
+
+  return useMemo(
+    () =>
+      ({
+        ...snapshot,
+        change: (value: unknown) => bound.change({ id, field, value }),
+        blur: () => bound.blur({ id, field }),
+      }) as FieldView<V[K]>,
+    [id, field, snapshot, bound],
+  );
+}
+
+export interface ListView<Row extends Values> {
+  /** Id строк в порядке отображения. */
+  readonly rowIds: string[];
+  readonly append: (values?: Partial<Row>) => void;
+  readonly remove: (row: string) => void;
+  readonly move: (row: string, to: number) => void;
+}
+
+/** Список строк формы. Перерисовывает, только когда меняется набор или порядок строк. */
+export function useList<
+  V extends Values,
+  L extends ListsShape,
+  K extends keyof L & string,
+>(form: Form<V, L>, list: K, id: string = DEFAULT_FORM_ID): ListView<L[K]> {
+  const select = useCallback(
+    (state: FormState<V, L>) => state.lists[list].ids,
+    [list],
+  );
+  const rowIds = useFormState(form, id, select, Object.is);
+  const { append, remove, move } = form.lists[list];
+  const bound = useUnit({ append, remove, move });
+
+  return useMemo(
+    () => ({
+      rowIds,
+      append: values =>
+        bound.append(values === undefined ? { id } : { id, values }),
+      remove: row => bound.remove({ id, row }),
+      move: (row, to) => bound.move({ id, row, to }),
+    }),
+    [id, rowIds, bound],
+  );
+}
+
+/** Одно поле одной строки списка. Перерисовывает, только когда меняется это поле. */
+export function useListField<
+  V extends Values,
+  L extends ListsShape,
+  K extends keyof L & string,
+  F extends keyof L[K] & string,
+>(
+  form: Form<V, L>,
+  list: K,
+  row: string,
+  field: F,
+  id: string = DEFAULT_FORM_ID,
+): FieldView<L[K][F]> {
+  const select = useCallback(
+    (state: FormState<V, L>): FieldSnapshot => {
+      const fields = state.lists[list].rows[row];
+
+      // Строку уже удалили: компонент дочитывает начальное значение до размонтирования.
+      if (fields === undefined) {
+        return {
+          value: form.lists[list].initial[field],
+          error: undefined,
+          touched: false,
+          dirty: false,
+        };
+      }
+
+      return {
+        value: fields.values[field],
+        error: fields.errors[field],
+        touched: fields.touched[field] === true,
+        dirty: fields.values[field] !== fields.initial[field],
+      };
+    },
+    [form, list, row, field],
+  );
+  const snapshot = useFormState(form, id, select, shallowEqual);
+  const { change, blur } = form.lists[list];
+  const bound = useUnit({ change, blur }) as {
+    change: (params: {
+      id: string;
+      row: string;
+      field: string;
+      value: unknown;
+    }) => void;
+    blur: (params: { id: string; row: string; field: string }) => void;
+  };
+
+  return useMemo(
+    () =>
+      ({
+        ...snapshot,
+        change: (value: unknown) => bound.change({ id, row, field, value }),
+        blur: () => bound.blur({ id, row, field }),
+      }) as FieldView<L[K][F]>,
+    [id, row, field, snapshot, bound],
+  );
+}
+
+/** Значения формы целиком — для превью или отладки. Перерисовывает при любом изменении значений. */
+export function useFormValues<V extends Values, L extends ListsShape>(
+  form: Form<V, L>,
+  id: string = DEFAULT_FORM_ID,
+): FormValues<V, L> {
+  // Значения собираются из состояния заново, поэтому сравниваются их источники.
+  const select = useCallback(
+    (state: FormState<V, L>) => ({ values: state.values, lists: state.lists }),
+    [],
+  );
+  const source = useFormState(form, id, select, shallowEqual);
+
+  return useMemo(
+    () =>
+      form.getValues({ ...form.initialState, ...source } as FormState<V, L>),
+    [form, source],
+  );
+}

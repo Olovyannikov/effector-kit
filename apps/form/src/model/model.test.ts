@@ -1,0 +1,99 @@
+import { allSettled, fork } from 'effector';
+import { describe, expect, test } from 'vitest';
+import {
+  $placed,
+  order,
+  placeOrderFx,
+  type OrderResult,
+  type OrderValues,
+} from './index';
+
+const stateOf = (scope: ReturnType<typeof fork>) =>
+  scope.getState(order.model.$instances).default ?? order.initialState;
+
+const answering = (result: OrderResult) => {
+  const sent: OrderValues[] = [];
+  const scope = fork({
+    handlers: [
+      [
+        placeOrderFx,
+        (values: OrderValues) => {
+          sent.push(values);
+
+          return result;
+        },
+      ],
+    ],
+  });
+
+  return { scope, sent };
+};
+
+async function fill(scope: ReturnType<typeof fork>, email: string) {
+  await allSettled(order.change, {
+    scope,
+    params: { field: 'customer', value: 'Ann' },
+  });
+  await allSettled(order.change, {
+    scope,
+    params: { field: 'email', value: email },
+  });
+  await allSettled(order.lists.items.append, {
+    scope,
+    params: { values: { title: 'Tea', qty: 2 } },
+  });
+}
+
+describe('order form model', () => {
+  test('an invalid form is not sent', async () => {
+    const { scope, sent } = answering({ emailError: null });
+
+    await allSettled(order.lists.items.append, { scope, params: {} });
+    await allSettled(order.submit, { scope, params: {} });
+
+    expect(sent).toEqual([]);
+    expect(stateOf(scope).errors).toEqual({
+      customer: 'Enter a name',
+      email: 'Enter an email',
+    });
+    expect(stateOf(scope).lists.items.rows.r1?.errors).toEqual({
+      title: 'Name the item',
+    });
+  });
+
+  test('a valid form is sent, remembered and reset', async () => {
+    const { scope, sent } = answering({ emailError: null });
+
+    await fill(scope, 'ann@example.com');
+    await allSettled(order.submit, { scope, params: {} });
+
+    const values = {
+      customer: 'Ann',
+      email: 'ann@example.com',
+      comment: '',
+      items: [{ title: 'Tea', qty: 2 }],
+    };
+
+    expect(sent).toEqual([values]);
+    expect(scope.getState($placed)).toEqual(values);
+    expect(stateOf(scope)).toBe(order.initialState);
+  });
+
+  test('a server error lands in the field and the form keeps its values', async () => {
+    const { scope } = answering({ emailError: 'Already has an order' });
+
+    await fill(scope, 'taken@example.com');
+    await allSettled(order.submit, { scope, params: {} });
+
+    expect(stateOf(scope).errors).toEqual({ email: 'Already has an order' });
+    expect(stateOf(scope).values.customer).toBe('Ann');
+    expect(scope.getState($placed)).toBeNull();
+
+    // the error is cleared when the field changes
+    await allSettled(order.change, {
+      scope,
+      params: { field: 'email', value: 'free@example.com' },
+    });
+    expect(stateOf(scope).errors).toEqual({});
+  });
+});

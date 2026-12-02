@@ -68,6 +68,18 @@ Create a note and start typing before it is saved.
 
 <Demo app="notes" title="Notes · @olovyannikov/effector-models" :height="560" />
 
+## Order form
+
+A form with a list of items on
+[`@olovyannikov/effector-forms`](./guide/forms).
+
+- rules are pure functions; an error appears when the field loses focus
+- rows of the form with their own fields and rules
+- an error from the server is put into the field — try `taken@example.com`
+- every field is its own subscription
+
+<Demo app="form" title="Order form · @olovyannikov/effector-forms" :height="640" />
+
 ## Run locally
 
 ```bash

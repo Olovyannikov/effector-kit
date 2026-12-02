@@ -65,6 +65,18 @@
 
 <Demo app="notes" title="Заметки · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
 
+## Форма заказа
+
+Форма со списком позиций на
+[`@olovyannikov/effector-forms`](./guide/forms).
+
+- правила — чистые функции; ошибка появляется, когда поле теряет фокус
+- строки формы со своими полями и правилами
+- ошибка с сервера попадает в поле — попробуйте `taken@example.com`
+- каждое поле — отдельная подписка
+
+<Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
+
 ## Запуск локально
 
 ```bash
