@@ -145,9 +145,53 @@ those that match", `first().where(...)` is "the first one, if it matches".
 | --- | --- |
 | `lens(Model)` | all instances, in the order of the model |
 | `.where(predicate)` | those for which the predicate is true |
+| `.where(source, predicate)` | the same, the predicate also sees the stores of the source |
 | `.only(ids)` | those with the given ids |
+| `.sortBy(compare)` | the same instances in the order of the comparator |
 | `.first()` / `.last()` | the first or the last of the selected |
 | `.field(key)` | one field of every selected instance |
+
+## A predicate with a source
+
+A predicate sees its own model. To filter by something else — a filter from
+the interface, the instances of another model — pass a store as a source.
+Its value comes as the second argument:
+
+```ts
+const $filter = createStore<'all' | 'active' | 'completed'>('all');
+
+const visible = lens(Todos).where(
+  $filter,
+  (todo, filter) =>
+    filter === 'all' || todo.completed === (filter === 'completed'),
+);
+
+visible.$ids; // follows both the model and the filter
+```
+
+A source can be an object of stores, as in `combine`. This is how a lens
+looks into another model — here, the todos whose subtasks are all done:
+
+```ts
+const finished = lens(Todos).where(
+  { byTodo: subtasks.$idsByParent, items: Subtasks.$instances },
+  (_, { byTodo, items }, id) => {
+    const own = byTodo[id] ?? [];
+
+    return own.length > 0 && own.every(subtask => items[subtask]?.completed);
+  },
+);
+```
+
+`sortBy` takes a source in the same way — for an order chosen in the
+interface: `sortBy($descending, (a, b, descending) => ...)`.
+
+Writing works as before: `visible.delete` deletes what is visible at the
+moment of the write. One difference comes from the nature of Effector: a
+reducer cannot read another store, so such a lens reads its sources the way
+a `sample` with `source` does. If the same event of the lens is called
+several times in one tick, it is applied once, with the last payload. Lenses
+without a source do not have this limit.
 
 ## Several writes in a row
 
@@ -225,9 +269,10 @@ Three limits to keep in mind:
 
 - **A lens is declared at module level**, like any unit: its stores and
   events are created on first access.
-- **The predicate sees only its own model.** "Subtasks of completed todos" is
-  two steps: the ids of the todos, then
-  [`child.$idsByParent`](./keyed-models#child).
+- **A lens selects instances of one model.** A predicate can look into
+  other stores through a [source](#a-predicate-with-a-source), but
+  "subtasks of completed todos" is a lens over the subtasks, not over the
+  todos.
 - **`where` runs over the selection on every write to the model.** For
   hundreds of instances this is unnoticeable; for tens of thousands, prefer
   an index you maintain yourself.

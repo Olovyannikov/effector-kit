@@ -265,6 +265,7 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 | --- | --- |
 | `lens(Model)` | all instances, in the order of the model |
 | `.where((state, id) => boolean)` | those for which the predicate is true |
+| `.where(source, (state, source, id) => boolean)` | the same; the predicate also sees a store or an object of stores |
 | `.only(ids)` | those with the given ids |
 | `.sortBy((a, b) => number)` | the same instances in the order of the comparator |
 | `.first()` / `.last()` | the first or the last of the selected |
@@ -283,7 +284,8 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 
 The selection is computed at the moment of the write, inside the reducer of
 the model. Stores and events are created on first access, so declare lenses
-at module level. A predicate sees only its own model.
+at module level. A lens with a source reads it the way a `sample` with
+`source` does.
 
 ## Aliases
 

@@ -175,7 +175,11 @@ sample({ clock: allToggled, target: all.field('completed').set });
 - stores: `$ids`, `$items`, `$count`, `field(key).$values`
 - events: `update`, `delete`, `events.<name>`, `field(key).set`, `field(key).over`
 - the selection is computed at the moment of the write — no `source` needed
-- declare lenses at module level; a predicate sees only its own model
+- declare lenses at module level
+- a predicate that needs another store takes it as a source:
+  `lens(Todos).where($filter, (todo, filter) => ...)`; the source may be an
+  object of stores. Writes through such a lens behave like a `sample` with
+  `source`
 
 ## Aliases
 

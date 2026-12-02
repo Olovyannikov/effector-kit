@@ -253,8 +253,9 @@ them; the methods below narrow the selection and return a new lens. See the
 | Method | Selects |
 | --- | --- |
 | `where((state, id) => boolean)` | the instances for which the predicate is true |
+| `where(source, (state, source, id) => boolean)` | the same, with the value of a source: a store or an object of stores, as in `combine` |
 | `only(ids)` | the instances with the given ids, in the order of the model |
-| `sortBy((a, b) => number)` | the same instances in the order of the comparator, as in `Array.prototype.sort`; equal ones stay in the order of the model. The model itself is not changed |
+| `sortBy((a, b) => number)` | the same instances in the order of the comparator, as in `Array.prototype.sort`; equal ones stay in the order of the model. The model itself is not changed. Takes a source too: `sortBy(source, (a, b, source) => number)` |
 | `first()` | the first of the selected |
 | `last()` | the last of the selected |
 
@@ -280,7 +281,9 @@ them; the methods below narrow the selection and return a new lens. See the
   `events.<name>`, with `'update'` for `update`, `set` and `over`.
 - `set` and `over` skip the instances whose field already has the value.
 - Stores and events are created on first access.
-- A predicate sees only its own model.
+- A lens with a source reads it the way a `sample` with `source` does: the
+  same event of such a lens called several times in one tick is applied
+  once, with the last payload.
 
 ## aliases {#aliases}
 
@@ -449,6 +452,7 @@ The real id for an id that may be an alias. Accepts anything with
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` for every key of the union |
 | `UnionInstances<Models>` | the value of `union.$instances` |
 | `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
+| `LensSource`, `LensSourceValue<Source>` | a source of a lens — a store or an object of stores — and its value |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
 
 `StateOf` gives the type of an instance without declaring it separately:

@@ -1,6 +1,32 @@
-import { createEvent, type EventCallable, type Store } from 'effector';
+import {
+  combine,
+  createEvent,
+  type EventCallable,
+  is,
+  sample,
+  type Store,
+} from 'effector';
 
-import type { InstanceEventParams, Model, ModelState } from './model';
+import type {
+  InstanceEventParams,
+  Model,
+  ModelLink,
+  ModelState,
+} from './model';
+
+/** Источник для условия линзы: стор или объект со сторами, как в `combine`. */
+export type LensSource = Store<any> | Record<string, Store<any>>;
+
+/** Значение источника: значение стора или объект значений. */
+export type LensSourceValue<Source> =
+  Source extends Store<infer Value>
+    ? Value
+    : {
+        // Не `K`: сборщик типов переименовывает совпадающие имена и ломает соседний mapped type.
+        [Name in keyof Source]: Source[Name] extends Store<infer Value>
+          ? Value
+          : never;
+      };
 
 /** Payload события выборки: тот же, что у события экземпляра, но без id. */
 type SelectionPayload<Payload> =
@@ -33,19 +59,40 @@ export interface Lens<
   State extends object,
   Payloads extends Record<string, unknown>,
 > {
-  /** Сужает выборку условием. */
-  readonly where: (
-    predicate: (state: State, id: string) => boolean,
-  ) => Lens<State, Payloads>;
+  /**
+   * Сужает выборку условием. С источником условие видит и другие сторы — фильтр из
+   * интерфейса, экземпляры другой модели:
+   *
+   * ```ts
+   * lens(Todos).where($filter, (todo, filter) => filter === 'all' || todo.completed);
+   * ```
+   *
+   * Запись через такую линзу читает источник как `sample` с `source`.
+   */
+  readonly where: {
+    (predicate: (state: State, id: string) => boolean): Lens<State, Payloads>;
+    <Source extends LensSource>(
+      source: Source,
+      predicate: (
+        state: State,
+        source: LensSourceValue<Source>,
+        id: string,
+      ) => boolean,
+    ): Lens<State, Payloads>;
+  };
   /** Сужает выборку перечисленными id; порядок остаётся порядком модели. */
   readonly only: (ids: readonly string[]) => Lens<State, Payloads>;
   /**
    * Упорядочивает выборку функцией сравнения, как `Array.prototype.sort`; экземпляры,
    * которые она считает равными, остаются в порядке модели. Сама модель не меняется.
    */
-  readonly sortBy: (
-    compare: (a: State, b: State) => number,
-  ) => Lens<State, Payloads>;
+  readonly sortBy: {
+    (compare: (a: State, b: State) => number): Lens<State, Payloads>;
+    <Source extends LensSource>(
+      source: Source,
+      compare: (a: State, b: State, source: LensSourceValue<Source>) => number,
+    ): Lens<State, Payloads>;
+  };
   /** Первый из выбранных. */
   readonly first: () => Lens<State, Payloads>;
   /** Последний из выбранных. */
@@ -73,7 +120,19 @@ export interface Lens<
   };
 }
 
-type Select<State> = (state: ModelState<State>) => string[];
+// Значения сторов-источников, в порядке их добавления.
+type Context = readonly unknown[];
+type Select<State> = (state: ModelState<State>, context: Context) => string[];
+
+interface Call<Payload> {
+  payload: Payload;
+  context: Context;
+}
+
+const noContext: Context = [];
+
+const toStore = (source: unknown): Store<unknown> =>
+  is.store(source) ? source : combine(source as Record<string, Store<unknown>>);
 
 const sameItems = (next: readonly unknown[], prev: readonly unknown[]) =>
   next.length === prev.length &&
@@ -119,90 +178,168 @@ function lazy<Target extends object, Key extends string, Value>(
 function createLens<
   State extends object,
   Payloads extends Record<string, unknown>,
->(model: Model<State, Payloads>, select: Select<State>): Lens<State, Payloads> {
+>(
+  model: Model<State, Payloads>,
+  select: Select<State>,
+  // Сторы, от которых зависит выборка: их значения приходят в `select` вторым аргументом.
+  deps: readonly Store<unknown>[],
+): Lens<State, Payloads> {
   const narrow = (
-    next: (ids: string[], state: ModelState<State>) => string[],
+    next: (
+      ids: string[],
+      state: ModelState<State>,
+      context: Context,
+    ) => string[],
+    dep?: Store<unknown>,
   ): Lens<State, Payloads> =>
-    createLens(model, state => next(select(state), state));
+    createLens(
+      model,
+      (state, context) => next(select(state, context), state, context),
+      dep === undefined ? deps : [...deps, dep],
+    );
+
+  // Значение источника, добавленного этим шагом: оно последнее среди своих.
+  const own = (context: Context) => context[deps.length];
+
+  // Производный стор выборки. Без источников зависит только от модели.
+  const derive = <Value>(
+    compute: (state: ModelState<State>, context: Context) => Value,
+  ): Store<Value> =>
+    deps.length === 0
+      ? model.$state.map(state => compute(state, noContext))
+      : combine([model.$state, ...deps], ([state, ...context]) =>
+          compute(state as ModelState<State>, context),
+        );
+
+  // Событие линзы и запись в модель по нему. Без источников событие подключено
+  // к модели напрямую — как её собственные команды. С источниками их значения
+  // читаются через `sample`: запись ведёт себя как `sample` с `source`.
+  const command = <Payload>(
+    to: 'applySelected' | 'deleteSelected',
+    fn: (call: Call<Payload>) => unknown,
+  ): EventCallable<Payload> => {
+    const event = createEvent<Payload>();
+
+    if (deps.length === 0) {
+      model['~link'](
+        event,
+        {
+          to,
+          fn: (payload: Payload) => fn({ payload, context: noContext }),
+        } as ModelLink<State, Payload>,
+        true,
+      );
+
+      return event;
+    }
+
+    const called = createEvent<Call<Payload>>();
+
+    sample({
+      clock: event,
+      source: combine([...deps]),
+      fn: (context, payload) => ({ payload, context }),
+      target: called,
+    });
+    model['~link'](called, { to, fn } as ModelLink<State, Call<Payload>>, true);
+
+    return event;
+  };
+
+  const applies = <Payload>(
+    action: string,
+    change: (payload: Payload) => (instance: State) => State,
+  ): EventCallable<Payload> =>
+    command<Payload>('applySelected', ({ payload, context }) => ({
+      action,
+      select: (state: ModelState<State>) => select(state, context),
+      change: change(payload),
+    }));
 
   const lens = {
-    where: predicate =>
-      narrow((ids, state) =>
-        ids.filter(id => predicate(state.instances[id]!, id)),
-      ),
+    where: (...args: unknown[]) => {
+      if (args.length === 1) {
+        const predicate = args[0] as (state: State, id: string) => boolean;
+
+        return narrow((ids, state) =>
+          ids.filter(id => predicate(state.instances[id]!, id)),
+        );
+      }
+
+      const predicate = args[1] as (
+        state: State,
+        source: unknown,
+        id: string,
+      ) => boolean;
+
+      return narrow(
+        (ids, state, context) =>
+          ids.filter(id => predicate(state.instances[id]!, own(context), id)),
+        toStore(args[0]),
+      );
+    },
     only: allowed => {
       const set = new Set(allowed);
 
       return narrow(ids => ids.filter(id => set.has(id)));
     },
-    sortBy: compare =>
-      narrow((ids, state) =>
-        [...ids].sort((a, b) =>
-          compare(state.instances[a]!, state.instances[b]!),
-        ),
-      ),
+    sortBy: (...args: unknown[]) => {
+      if (args.length === 1) {
+        const compare = args[0] as (a: State, b: State) => number;
+
+        return narrow((ids, state) =>
+          [...ids].sort((a, b) =>
+            compare(state.instances[a]!, state.instances[b]!),
+          ),
+        );
+      }
+
+      const compare = args[1] as (
+        a: State,
+        b: State,
+        source: unknown,
+      ) => number;
+
+      return narrow(
+        (ids, state, context) =>
+          [...ids].sort((a, b) =>
+            compare(state.instances[a]!, state.instances[b]!, own(context)),
+          ),
+        toStore(args[0]),
+      );
+    },
     first: () => narrow(ids => ids.slice(0, 1)),
     last: () => narrow(ids => ids.slice(-1)),
 
     field: key => {
       const focus = {} as FieldLens<State[typeof key]>;
+      const write = (instance: State, value: State[typeof key]): State =>
+        Object.is(instance[key], value)
+          ? instance
+          : { ...instance, [key]: value };
 
       lazy(focus, '$values', () => {
         const last = { value: [] as State[typeof key][] };
 
-        return model.$state.map(state =>
+        return derive((state, context) =>
           stable(
-            () => select(state).map(id => state.instances[id]![key]),
+            () => select(state, context).map(id => state.instances[id]![key]),
             last,
           ),
         );
       });
-      lazy(focus, 'set', () => {
-        const event = createEvent<State[typeof key]>();
-
-        model['~link'](
-          event,
-          {
-            to: 'applySelected',
-            fn: value => ({
-              action: 'update',
-              select,
-              change: instance =>
-                Object.is(instance[key], value)
-                  ? instance
-                  : { ...instance, [key]: value },
-            }),
-          },
-          true,
-        );
-
-        return event;
-      });
-      lazy(focus, 'over', () => {
-        const event =
-          createEvent<(value: State[typeof key]) => State[typeof key]>();
-
-        model['~link'](
-          event,
-          {
-            to: 'applySelected',
-            fn: change => ({
-              action: 'update',
-              select,
-              change: instance => {
-                const value = change(instance[key]);
-
-                return Object.is(instance[key], value)
-                  ? instance
-                  : { ...instance, [key]: value };
-              },
-            }),
-          },
-          true,
-        );
-
-        return event;
-      });
+      lazy(focus, 'set', () =>
+        applies<State[typeof key]>(
+          'update',
+          value => instance => write(instance, value),
+        ),
+      );
+      lazy(focus, 'over', () =>
+        applies<(value: State[typeof key]) => State[typeof key]>(
+          'update',
+          change => instance => write(instance, change(instance[key])),
+        ),
+      );
 
       return focus;
     },
@@ -211,68 +348,51 @@ function createLens<
   lazy(lens, '$ids', () => {
     const last = { value: [] as string[] };
 
-    return model.$state.map(state => stable(() => select(state), last));
+    return derive((state, context) =>
+      stable(() => select(state, context), last),
+    );
   });
   lazy(lens, '$items', () => {
     const last = { value: [] as State[] };
 
-    return model.$state.map(state =>
-      stable(() => select(state).map(id => state.instances[id]!), last),
+    return derive((state, context) =>
+      stable(
+        () => select(state, context).map(id => state.instances[id]!),
+        last,
+      ),
     );
   });
-  lazy(lens, '$count', () => model.$state.map(state => select(state).length));
+  lazy(lens, '$count', () =>
+    derive((state, context) => select(state, context).length),
+  );
 
-  lazy(lens, 'update', () => {
-    const event = createEvent<Partial<State> | ((state: State) => State)>();
-
-    model['~link'](
-      event,
-      {
-        to: 'applySelected',
-        fn: data => ({
-          action: 'update',
-          select,
-          change: instance =>
-            typeof data === 'function'
-              ? data(instance)
-              : { ...instance, ...data },
-        }),
-      },
-      true,
-    );
-
-    return event;
-  });
-  lazy(lens, 'delete', () => {
-    const event = createEvent<void>();
-
-    model['~link'](event, { to: 'deleteSelected', fn: () => select }, true);
-
-    return event;
-  });
+  lazy(lens, 'update', () =>
+    applies<Partial<State> | ((state: State) => State)>(
+      'update',
+      data => instance =>
+        typeof data === 'function' ? data(instance) : { ...instance, ...data },
+    ),
+  );
+  lazy(lens, 'delete', () =>
+    command<void>(
+      'deleteSelected',
+      ({ context }) =>
+        (state: ModelState<State>) =>
+          select(state, context),
+    ),
+  );
   lazy(lens, 'events', () => {
     const events: Record<string, EventCallable<unknown>> = {};
 
     for (const [action, reducer] of Object.entries(model['~reducers'])) {
-      const event = createEvent<unknown>();
-
-      model['~link'](
-        event,
-        {
-          to: 'applySelected',
-          fn: payload => ({
-            action,
-            select,
-            change: instance =>
-              (reducer as (state: State, payload: unknown) => State)(
-                instance,
-                payload,
-              ),
-          }),
-        },
-        true,
+      events[action] = applies<unknown>(
+        action,
+        payload => instance =>
+          (reducer as (state: State, payload: unknown) => State)(
+            instance,
+            payload,
+          ),
       );
-      events[action] = event;
     }
 
     return events;
@@ -298,5 +418,5 @@ export function lens<
   State extends object,
   Payloads extends Record<string, unknown>,
 >(model: Model<State, Payloads>): Lens<State, Payloads> {
-  return createLens(model, state => state.ids);
+  return createLens(model, state => state.ids, []);
 }
