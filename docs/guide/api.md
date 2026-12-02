@@ -66,6 +66,7 @@ alias works in place of an id — except in `create`.
 | --- | --- | --- |
 | `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position. An alias with this id is removed: a real id always wins |
 | `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
+| `set` | an array of `{ id, data? }` | replaces the collection with the list: instances that are not in it are deleted, new ones are created, the rest are replaced by `defaults` and `data`. An instance whose values did not change keeps its reference; the order of the ids becomes the order of the list. Ids are taken as they are, as in `create` |
 | `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
 | `delete` | `Ids` | deletes the instances and their aliases. Missing ids are ignored |
 | `rename` | `{ from, to }` | moves an instance to the id `to` in one step. It keeps its position, its aliases follow it, an instance that already lives under `to` is replaced. A missing `from` is reported in `missed` |
@@ -89,12 +90,14 @@ instead of the commands.
 
 | Fact | Payload | Fires when |
 | --- | --- | --- |
-| `deleted` | `string[]` | instances were removed by `delete`, `clear`, a lens or a cascade. Contains the real ids followed by their aliases — every id that stopped leading to an instance |
+| `created` | `string[]` | instances appeared: through `create`, `upsert`, `set` or the first write with `autoCreate`. Contains the ids that did not exist before the write; replacing an existing instance is not reported |
+| `deleted` | `string[]` | instances were removed by `delete`, `set`, `clear`, a lens or a cascade. Contains the real ids followed by their aliases — every id that stopped leading to an instance |
 | `renamed` | `{ from, to }` | `rename` moved an instance; `from` is the real id |
 | `applied` | `{ action, changes }` | `update` or an instance event changed at least one instance. `action` is `'update'` or the name of the event, `changes` is a list of `{ id, prev, next }` |
 | `missed` | `{ action, ids }` | `update`, `rename` or an instance event was addressed to missing instances |
 
-`create` and `upsert` report no fact. `applied` fires for every call — unlike
+Replacing or merging into an existing instance with `create`, `upsert` or
+`set` reports no fact. `applied` fires for every call — unlike
 a `sample` with `source`, which sees only the last call of a tick. One write
 gives at most one fact of each kind: a deletion together with its cascade
 inside the same model is a single `deleted`.

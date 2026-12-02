@@ -124,6 +124,18 @@ export interface Model<
   readonly create: EventCallable<CreateParams<State> | CreateParams<State>[]>;
   /** Дополняет существующий экземпляр или создаёт новый с defaults. */
   readonly upsert: EventCallable<CreateParams<State> | CreateParams<State>[]>;
+  /**
+   * Заменяет коллекцию списком: экземпляры, которых в списке нет, удаляются (факт `deleted`),
+   * новые создаются (факт `created`), остальные заменяются на `defaults` + `data`.
+   * Экземпляр, значения которого не поменялись, сохраняет ссылку; порядок id — порядок списка.
+   * Так в модель кладут свежие данные с сервера: ссылки на оставшиеся экземпляры не страдают.
+   */
+  readonly set: EventCallable<CreateParams<State>[]>;
+  /**
+   * Факт создания: id экземпляров, которых до записи не было, — через `create`, `upsert`,
+   * `set` или первую запись при `autoCreate`. Замена существующего экземпляра сюда не попадает.
+   */
+  readonly created: Event<string[]>;
   /** Дополняет поля или применяет функцию к существующим экземплярам. */
   readonly update: EventCallable<UpdateParams<State>>;
   readonly delete: EventCallable<Ids>;
@@ -261,6 +273,25 @@ const withoutAliases = (
   return next;
 };
 
+const createdFact = (ids: string[]): Fact[] =>
+  ids.length > 0 ? [{ type: 'created', payload: ids }] : [];
+
+const sameFields = (a: object, b: object): boolean => {
+  const keys = Object.keys(a);
+
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      key =>
+        Object.hasOwn(b, key) &&
+        Object.is(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+        ),
+    )
+  );
+};
+
 /**
  * Состояние модели из словаря экземпляров — для засева `$state` в тестах и при гидрации.
  * Порядок id берётся из порядка ключей.
@@ -273,6 +304,7 @@ export function modelState<State>(
 }
 
 type Fact =
+  | { type: 'created'; payload: string[] }
   | { type: 'deleted'; payload: string[] }
   | { type: 'renamed'; payload: RenameParams }
   | { type: 'missed'; payload: Missed }
@@ -293,11 +325,19 @@ function takeFacts(state: object): Fact[] {
 }
 
 // Несколько удалений одной записи (экземпляр и каскад по его ветке) — один факт.
-function mergeFacts(facts: Fact[]): Fact[] {
+// Созданное и тут же удалённое каскадом той же записи созданным не считается.
+function mergeFacts(facts: Fact[], instances: object): Fact[] {
   const merged: Fact[] = [];
+  const added = facts
+    .flatMap(fact => (fact.type === 'created' ? fact.payload : []))
+    .filter(id => Object.hasOwn(instances, id));
   const gone = facts.flatMap(fact =>
     fact.type === 'deleted' ? fact.payload : [],
   );
+
+  if (added.length > 0) {
+    merged.push({ type: 'created', payload: [...new Set(added)] });
+  }
 
   if (gone.length > 0) {
     merged.push({ type: 'deleted', payload: [...new Set(gone)] });
@@ -416,6 +456,10 @@ function applyTo<State>(
     facts.push({ type: 'applied', payload: { action, changes } });
   }
 
+  if (added.length > 0) {
+    facts.push({ type: 'created', payload: added });
+  }
+
   return commit(
     state,
     {
@@ -491,6 +535,7 @@ export function model<
           | undefined,
     );
 
+  const created = factOf('created');
   const deleted = factOf('deleted');
   const renamed = factOf('renamed');
   const missed = factOf('missed');
@@ -523,7 +568,7 @@ export function model<
 
       seen.push(fact);
 
-      if (fact.type === 'missed' || fact.type === 'applied') {
+      if (fact.type !== 'deleted' && fact.type !== 'renamed') {
         continue;
       }
 
@@ -538,7 +583,7 @@ export function model<
     }
 
     if (seen.length > 0) {
-      const merged = mergeFacts(seen);
+      const merged = mergeFacts(seen, current.instances);
 
       for (const fact of merged) {
         if (fact.type === 'deleted' || fact.type === 'renamed') {
@@ -614,13 +659,17 @@ export function model<
     }
 
     // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
-    return commit(state, {
-      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
-      instances,
-      aliases: withoutAliases(state.aliases, alias =>
-        items.some(item => item.id === alias),
-      ),
-    });
+    return commit(
+      state,
+      {
+        ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+        instances,
+        aliases: withoutAliases(state.aliases, alias =>
+          items.some(item => item.id === alias),
+        ),
+      },
+      createdFact(added),
+    );
   };
   on(create, reduceCreate);
 
@@ -655,12 +704,74 @@ export function model<
       stamp(prev, instance);
     }
 
-    return commit(state, {
-      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
-      instances,
-    });
+    return commit(
+      state,
+      {
+        ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+        instances,
+      },
+      createdFact(added),
+    );
   };
   on(upsert, reduceUpsert);
+
+  const set = createEvent<CreateParams<State>[]>({ name: `${name}/set` });
+  on(set, (state, items) => {
+    const instances: Instances<State> = {};
+    const ids: string[] = [];
+    let changed = false;
+
+    for (const { id, data } of items) {
+      const prev = Object.hasOwn(state.instances, id)
+        ? state.instances[id]
+        : undefined;
+      const next = { ...defaults, ...data };
+      // Те же значения — тот же объект: подписчики экземпляра не перерисовываются.
+      const instance =
+        prev !== undefined && sameFields(prev, next) ? prev : next;
+
+      // Повтор id в списке: остаётся последнее значение на первом месте.
+      if (!Object.hasOwn(instances, id)) {
+        ids.push(id);
+      }
+
+      setOwn(instances, id, instance);
+
+      if (instance !== prev) {
+        stamp(prev, instance);
+        changed = true;
+      }
+    }
+
+    const added = ids.filter(id => !Object.hasOwn(state.instances, id));
+    const gone = state.ids.filter(id => !Object.hasOwn(instances, id));
+    const goneAliases = Object.keys(state.aliases).filter(alias =>
+      gone.includes(state.aliases[alias]!),
+    );
+    const sameOrder =
+      ids.length === state.ids.length &&
+      ids.every((id, index) => id === state.ids[index]);
+    const facts: Fact[] = createdFact(added);
+
+    if (gone.length > 0) {
+      facts.push({ type: 'deleted', payload: [...gone, ...goneAliases] });
+    }
+
+    return commit(
+      state,
+      {
+        ids: sameOrder ? state.ids : ids,
+        instances: changed || gone.length > 0 ? instances : state.instances,
+        // Алиас уходит вместе со своим экземпляром; настоящий id вытесняет алиас с тем же именем.
+        aliases: withoutAliases(
+          state.aliases,
+          (alias, target) =>
+            gone.includes(target) || Object.hasOwn(instances, alias),
+        ),
+      },
+      facts,
+    );
+  });
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
   on(update, (state, { id, data }) =>
@@ -897,6 +1008,8 @@ export function model<
     unalias,
     create,
     upsert,
+    set,
+    created,
     update,
     delete: remove,
     deleted,

@@ -69,6 +69,7 @@ update and no rerender.
 | `$ids` | — | `string[]` in creation order; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
+| `set` | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest |
 | `update`        | `{ id, data }`                   | existing instances only                     |
 | `delete`        | `id` or `id[]`                   |                                             |
 | `rename`        | `{ from, to }`                   | moves an instance to a new id in one step   |
@@ -76,6 +77,7 @@ update and no rerender.
 | `events.<name>` | `{ id, payload }`                | applies the reducer synchronously           |
 | `missed`        | `{ action, ids }`                | writes addressed to missing instances       |
 | `applied` | `{ action, changes }` | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }` |
+| `created` | `string[]` | fact: ids of the instances that did not exist before the write |
 | `deleted` | `string[]` | fact: real ids of deleted instances, then their aliases |
 | `renamed` | `{ from, to }` | fact: the instance moved, `from` is the real id |
 | `$aliases` | — | `Record<alias, id>`; see [aliases](#aliases) |
@@ -90,6 +92,26 @@ With `autoCreate: true` an instance is created on the first write: `update`
 and instance events addressed to a missing id are applied to `defaults`
 instead of going to `missed`. It suits a model with one instance, or one whose
 instances appear by themselves.
+
+To put fresh data from a server into a model, use `set`. It compares the
+list with what is there: missing instances are deleted, new ones are
+created, the rest are replaced. Unlike `clear` followed by `create`, it
+reports in `deleted` only what is really gone, so references to the
+instances that stayed are kept, and an instance whose values did not change
+keeps its reference and rerenders nothing.
+
+```ts
+sample({
+  clock: loadTodosFx.doneData,
+  fn: todos => todos.map(({ id, ...data }) => ({ id, data })),
+  target: Todos.set,
+});
+
+// A fact, not a command: fires for `create`, `upsert`, `set` and `autoCreate`.
+sample({ clock: Todos.created, target: analyticsFx });
+```
+
+A selection is deleted with a `sample` or, shorter, with a [lens](#lenses):
 
 ```ts
 sample({

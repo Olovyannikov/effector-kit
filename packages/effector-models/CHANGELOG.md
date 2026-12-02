@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.5
+
+### Added
+
+- **`model.set(items)`** replaces the collection with a list. Instances that
+  are not in the list are deleted, new ones are created, the rest are
+  replaced by `defaults` and `data`; the order of the ids becomes the order
+  of the list.
+
+  This is the way to put fresh data from a server into a model. Unlike
+  `clear` followed by `create`, only what is really gone is reported in
+  `deleted`, so references to the instances that stayed are kept. An
+  instance whose values did not change keeps its reference.
+
+- **`model.created`** — a fact with the ids of the instances that did not
+  exist before the write. It fires for `create`, `upsert`, `set` and for the
+  first write with `autoCreate`; replacing an existing instance is not
+  reported.
+
 ## 0.2.4
 
 The package is renamed: **`@effector-tools/models`** instead of

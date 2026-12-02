@@ -82,11 +82,13 @@ export const Todos = model({
 | `$ids`                         | —                           | `string[]` in creation order; updates only when the set or the order changes                |
 | `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                                              |
 | `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                                                 |
+| `set`                          | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest            |
 | `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only                            |
 | `delete`                       | `id` or `id[]`              |                                                                                             |
 | `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                                                   |
 | `clear`                        | —                           | deletes everything; the ids are reported in `deleted`                                       |
 | `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                                           |
+| `created`                      | `string[]`                  | fact: ids of the instances that did not exist before the write                              |
 | `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases                                     |
 | `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                                             |
 | `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created                                   |
@@ -325,6 +327,7 @@ tests wrap the tree in `<Provider value={scope}>`.
 | `useUnit(Todos.$instances)` in every list item                                       | `useModel(Todos, id)`                                        |
 | an inline arrow as a selector on every render                                        | a module-level function                                      |
 | `update` to create an instance                                                       | `create` or `upsert`; `update` only reports `missed`         |
+| `clear` and `create` to load a fresh list from a server                              | `set`: only what is gone is deleted, references survive      |
 | `create` to patch an existing instance                                               | `update` or `upsert`; `create` replaces it with defaults     |
 | deleting and creating to change an id                                                | `rename`, plus `alias` if the old id is still held somewhere |
 | two models with the same `name`                                                      | unique names: the sid is built from the name                 |
