@@ -8,8 +8,10 @@
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
   "ignore": [
+    "@effector-kit/food-next-app",
     "@effector-kit/forms",
     "@effector-kit/inspector",
+    "@effector-kit/tickets-next-app",
     "@effector-kit/todo-next-app",
     "@olovyannikov/effector-models"
   ]
