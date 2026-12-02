@@ -15,7 +15,7 @@ pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react
 ```
 
-Before 0.3.0 the package was published as `@olovyannikov/effector-forms`.
+Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
 
 ## Quick look
 

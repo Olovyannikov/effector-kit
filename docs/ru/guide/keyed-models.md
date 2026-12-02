@@ -35,7 +35,7 @@ pnpm add @effector-tools/models effector
 pnpm add effector-react react
 ```
 
-До версии 0.2.4 пакет публиковался как `@olovyannikov/effector-models`; API
+До версии 0.2.4 включительно пакет публиковался как `@olovyannikov/effector-models`; API
 тот же, изменилось только имя.
 
 ## Модель
