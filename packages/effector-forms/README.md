@@ -100,3 +100,10 @@ function OrderForm() {
 
 Not here yet: nested objects as fields, asynchronous validation, values
 transformed by a schema.
+
+## AI agents
+
+An [agent skill](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-forms)
+and [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt)
+teach coding agents the rules of the library. See
+[Working with AI agents](https://olovyannikov.github.io/effector-kit/guide/agents).
