@@ -40,6 +40,13 @@ const pages = [
     about: 'a form with rules, sending, a server error and a list, step by step',
   },
   {
+    file: 'docs/guide/design.md',
+    url: `${site}/guide/design`,
+    title: 'How it works: concepts and decisions',
+    about:
+      'why the models are built this way: normalized state, facts, relations, lenses',
+  },
+  {
     file: 'docs/guide/keyed-migration.md',
     url: `${site}/guide/keyed-migration`,
     title: 'Migrating from @effector-kit/models',

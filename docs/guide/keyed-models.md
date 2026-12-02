@@ -23,6 +23,9 @@ context and no patching of Effector internals — only stores, events and
 [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) is the library this package grew out of.
 Coming from it, see the [migration guide](./keyed-migration).
 
+Why it is built this way — the ideas behind the design and the trade-offs —
+is explained in [How it works](./design).
+
 ## Installation
 
 ```bash
