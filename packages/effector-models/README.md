@@ -355,6 +355,7 @@ const Slides = () =>
 - `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
+- `useReferrerIds(ref, targetId)` — ids of the instances that refer to a target of a `ref`; the relation itself has `$idsByTarget`.
 - `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 

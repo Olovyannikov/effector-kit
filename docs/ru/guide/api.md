@@ -7,7 +7,7 @@
 | Точка входа | Экспорты |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (устарел) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -186,17 +186,22 @@ function ref<State extends object, Target>(config: {
   from: ModelLike<State>;
   field: keyof State; // поле с типом `Item | null` или `Item[]`
   to: Target; // модель или объединение
-}): void;
+}): Ref<Target>;
 ```
 
 Поддерживает целостность поля со ссылками. Поле остаётся обычными данными;
-`ref` ничего не возвращает.
+результат даёт обратный поиск.
 
 | Параметр | Описание |
 | --- | --- |
 | `from` | модель, в которой лежат ссылки |
 | `field` | поле: одна ссылка (`Item \| null`) или список (`Item[]`). Одиночная ссылка обязана допускать `null` |
 | `to` | цель: модель (`Item` — это `string`) или [объединение](#union) (`Item` — это `{ kind, id }`) |
+
+| Результат | Тип | Описание |
+| --- | --- | --- |
+| `to` | `Target` | цель в том виде, как её передали |
+| `$idsByTarget` | `Store<Record<string, string[]>>` | кто ссылается на цель: id экземпляров `from` по настоящему id цели, в порядке `from`. Для объединения — `Store<{ [kind]: Record<string, string[]> }>`. Создаётся при первом обращении |
 
 Поведение:
 
@@ -384,6 +389,17 @@ function useChildren(relation, parentId, selector, isEqual?): Selected;
 сохраняет ссылку, пока не поменялся ни один ребёнок; с селектором компонент
 перерисовывается, только когда меняется выбранное значение.
 
+### useReferrerIds {#usereferrerids}
+
+```ts
+function useReferrerIds(relation, targetId): string[];
+function useReferrerIds(relation, { kind, id }): string[]; // цель — объединение
+```
+
+Id экземпляров, которые ссылаются на цель связи [`ref`](#ref); пустой
+массив, когда таких нет. Перерисовывает, только когда меняется их набор или
+порядок.
+
 ### useUnionInstance {#useunioninstance}
 
 ```ts
@@ -424,7 +440,9 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
 | `Missed` | `{ action: string; ids: string[] }` |
 | `Child<State>`, `ChildConfig<Parent, State>` | результат и аргумент `child` |
-| `RefConfig<State, Target>` | аргумент `ref` |
+| `Ref<Target>`, `RefConfig<State, Target>` | результат и аргумент `ref` |
+| `Referrers` | `Record<string, string[]>`: id ссылающихся по id цели |
+| `StateOf<M>` | тип экземпляра модели: `StateOf<typeof Todos>` |
 | `Union<Models>`, `UnionModels` | результат и аргумент `union` |
 | `UnionRef<Models>` | `{ kind, id }` для каждого ключа объединения |
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` для каждого ключа объединения |
@@ -432,8 +450,8 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
 
-Тип состояния модели берётся из значений по умолчанию:
+`StateOf` даёт тип экземпляра, не объявляя его отдельно:
 
 ```ts
-type Todo = typeof Todos.defaults;
+type Todo = StateOf<typeof Todos>;
 ```

@@ -214,6 +214,15 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 A deleted instance disappears from lists and single references become
 `null`; a renamed instance is renamed in references.
 
+The result of `ref` answers the reverse question — who refers to an
+instance:
+
+```ts
+const selected = ref({ from: Dashboards, field: 'selected', to: Counters });
+
+selected.$idsByTarget; // Store<Record<counterId, dashboardId[]>>
+```
+
 ### union
 
 Several models as one collection. An instance is addressed by
@@ -401,6 +410,7 @@ subscribe to a single field.
 | `useChildIds(relation, parentId)`     | ids of the children of one parent                   |
 | `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |
+| `useReferrerIds(ref, targetId)` | ids of the instances that refer to a target of a `ref` |
 | `useResolvedId(model, id)` | the real id for an id that may be an alias |
 
 ## Tests and SSR

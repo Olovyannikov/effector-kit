@@ -216,6 +216,14 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 Удалённый экземпляр пропадает из списков, одиночная ссылка становится `null`;
 переименованный экземпляр переименовывается и в ссылках.
 
+Результат `ref` отвечает на обратный вопрос — кто ссылается на экземпляр:
+
+```ts
+const selected = ref({ from: Dashboards, field: 'selected', to: Counters });
+
+selected.$idsByTarget; // Store<Record<counterId, dashboardId[]>>
+```
+
 ### union
 
 Несколько моделей как одна коллекция. Экземпляр адресуется парой
@@ -402,6 +410,7 @@ if (passenger?.kind === 'kid') {
 | `useChildIds(relation, parentId)`  | id детей одного родителя                                |
 | `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
+| `useReferrerIds(ref, targetId)` | id экземпляров, которые ссылаются на цель связи `ref` |
 | `useResolvedId(model, id)` | настоящий id по id, который может быть алиасом |
 
 ## Тесты и SSR

@@ -280,6 +280,7 @@ Lower-level hooks, for a component that needs one thing only:
 | `useChildIds(relation, parentId)`                      | ids of the children of one parent              |
 | `useChildren(relation, parentId, selector?, isEqual?)` | the children or a value selected from them     |
 | `useUnionInstance(union, ref)`                         | `{ kind, id, state }` or `undefined`           |
+| `useReferrerIds(ref, targetId)`                        | who refers to a target of a `ref`              |
 | `useResolvedId(model, id)`                             | the real id for an id that may be an alias     |
 
 Model-level commands that are not tied to one instance (`Todos.create`, your
@@ -324,6 +325,8 @@ tests wrap the tree in `<Provider value={scope}>`.
 | a `sample` with `source: Todos.$instances` that filters ids to delete or update them | `lens(Todos).where(...)` and its `delete` / `update`         |
 | `sample({ clock: Todos.delete, ... })` to react to a deletion                        | `clock: Todos.deleted`                                       |
 | removing ids of deleted instances from another model by hand                         | `ref({ from, field, to })`                                   |
+| scanning `$instances` of another model to find who refers to an instance             | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`         |
+| `typeof Todos.defaults` or a separately declared interface for the state             | `StateOf<typeof Todos>`                                      |
 | deleting children in a `sample` on the parent's delete                               | `child({ parent, model, key })`                              |
 | `useUnit(Todos.$instances)` in every list item                                       | `useModel(Todos, id)`                                        |
 | an inline arrow as a selector on every render                                        | a module-level function                                      |
