@@ -211,8 +211,11 @@ const scope = fork({
 });
 ```
 
-## Example
+## Examples
 
-[`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next)
-is the todo list from the [examples](../examples) built on this package. It
-passes the same UI test.
+The three [examples](../examples) of this site are also built on this
+package. Each one passes the UI test of its counterpart unchanged:
+
+- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, per-instance hooks
+- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
+- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`

@@ -212,8 +212,11 @@ const scope = fork({
 });
 ```
 
-## Пример
+## Примеры
 
-[`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next)
-— список задач из [примеров](../examples), собранный на этом пакете. Он
-проходит тот же UI-тест.
+Три [примера](../examples) этого сайта собраны и на этом пакете. Каждый
+проходит UI-тест своего оригинала без изменений:
+
+- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, хуки на один экземпляр
+- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
+- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`

@@ -8,8 +8,16 @@ Small applications built with `@effector-kit/models` and `@effector-kit/react`.
 | [`food-order`](./food-order)       | retained instances by id, `child`, effects next to models      |
 | [`tickets-order`](./tickets-order) | `union`, `ref`, `lens.match`, `single()` lens                  |
 
-[`todo-next`](./todo-next) is the same todo list built on
-`@olovyannikov/effector-models` (`model`, `child`, per-instance hooks).
+## On `@olovyannikov/effector-models`
+
+The same three applications built on the keyed models package. Each one
+passes the UI test of its counterpart unchanged.
+
+| App                              | Shows                                                |
+| -------------------------------- | ---------------------------------------------------- |
+| [`todo-next`](./todo-next)       | `model`, `child`, per-instance hooks                 |
+| [`food-next`](./food-next)       | `upsert`, `child` with cascade delete, `useChildIds` |
+| [`tickets-next`](./tickets-next) | `union`, `ref`, `useUnionInstance`                   |
 
 Every app resolves the kit from sources (see `vite.config.ts` and
 `tsconfig.json`), so nothing has to be built first:
