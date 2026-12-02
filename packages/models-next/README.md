@@ -100,6 +100,8 @@ Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, model
 
 Relations connect models without changing what an instance is: a reference is an ordinary field with an id, and a relation only keeps those fields consistent.
 
+A relation inside one model — a tree, a reference to itself — is applied as part of the same write. A relation between two models reacts to the fact of the other model, so it runs after the commands already launched in the same tick. This matters only when one `sample` deletes an instance and re-creates it with new children or references through `target: [...]`: the reaction to the delete would reach the new data. Launch such commands from separate `sample`s.
+
 ### `child` — owned instances
 
 Children store the id of their parent in a field and are deleted together with it.

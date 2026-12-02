@@ -1,13 +1,6 @@
-import {
-  combine,
-  createEvent,
-  type Event,
-  type EventCallable,
-  merge,
-  type Store,
-} from 'effector';
+import { combine, createEvent, type EventCallable, type Store } from 'effector';
 
-import { type Instances, type Model, resolveAlias } from './model';
+import { type Instances, type Model, resolveAlias, setOwn } from './model';
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type ModelLike<State extends object> = Pick<
@@ -24,6 +17,7 @@ export type ModelLike<State extends object> = Pick<
   | 'renamed'
   | 'update'
   | '~link'
+  | '~react'
 >;
 
 type AnyModel = ModelLike<any>;
@@ -219,7 +213,13 @@ export function child<Parent extends object, State extends object>(
         const parentId = state === undefined ? undefined : parentOf(state);
 
         if (typeof parentId === 'string') {
-          (index[resolveAlias(aliases, parentId)] ??= []).push(id);
+          const real = resolveAlias(aliases, parentId);
+
+          if (!Object.hasOwn(index, real)) {
+            setOwn(index, real, []);
+          }
+
+          index[real]!.push(id);
         }
       }
 
@@ -230,7 +230,7 @@ export function child<Parent extends object, State extends object>(
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
   // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
   // когда удалять нечего, факта нет — каскад останавливается.
-  model['~link'](parent.deleted, {
+  model['~react'](parent, 'deleted', {
     to: 'deleteWhere',
     fn: ids => state => {
       const parentId = parentOf(state);
@@ -239,7 +239,7 @@ export function child<Parent extends object, State extends object>(
     },
   });
 
-  model['~link'](parent.renamed, {
+  model['~react'](parent, 'renamed', {
     to: 'patch',
     fn:
       ({ from, to }) =>
@@ -252,7 +252,7 @@ export function child<Parent extends object, State extends object>(
               next = { ...instances };
             }
 
-            next[id] = { ...state, [key]: to };
+            setOwn<State>(next, id, { ...state, [key]: to });
           }
         }
 
@@ -278,59 +278,35 @@ export interface RefConfig<
   to: Target;
 }
 
-interface TargetSignals {
-  /** Ссылки, подходящие под предикат, должны исчезнуть. */
-  removed: Event<(item: unknown) => boolean>;
-  /** Ссылки заменяются: возвращается та же ссылка, если менять нечего. */
-  replaced: Event<(item: unknown) => unknown>;
+interface RefTarget {
+  model: AnyModel;
+  /** Id экземпляра этой модели в элементе ссылки; `undefined` — элемент не про неё. */
+  read: (item: unknown) => string | undefined;
+  /** Тот же элемент с новым id: остальные его поля сохраняются. */
+  move: (item: unknown, to: string) => unknown;
 }
 
-function modelSignals(
-  target: AnyModel,
-  wrap: (id: string) => unknown,
-  read: (item: unknown) => string | undefined,
-): TargetSignals {
-  return {
-    // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
-    removed: target.deleted.map(deleted => (item: unknown) => {
-      const id = read(item);
-
-      return id !== undefined && deleted.includes(id);
-    }),
-    replaced: target.renamed.map(
-      ({ from, to }) =>
-        (item: unknown) =>
-          read(item) === from ? wrap(to) : item,
-    ),
-  };
-}
-
-function targetSignals(target: AnyModel | Union<UnionModels>): TargetSignals {
+function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
   if (!isUnion(target)) {
-    return modelSignals(
-      target,
-      id => id,
-      item => (typeof item === 'string' ? item : undefined),
-    );
+    return [
+      {
+        model: target,
+        read: item => (typeof item === 'string' ? item : undefined),
+        move: (_, to) => to,
+      },
+    ];
   }
 
-  const members = Object.entries(target.models).map(([kind, member]) =>
-    modelSignals(
-      member,
-      id => ({ kind, id }),
-      item =>
-        typeof item === 'object' &&
-        item !== null &&
-        (item as { kind?: unknown }).kind === kind
-          ? (item as { id: string }).id
-          : undefined,
-    ),
-  );
-
-  return {
-    removed: merge(members.map(member => member.removed)),
-    replaced: merge(members.map(member => member.replaced)),
-  };
+  return Object.entries(target.models).map(([kind, member]) => ({
+    model: member,
+    read: item =>
+      typeof item === 'object' &&
+      item !== null &&
+      (item as { kind?: unknown }).kind === kind
+        ? (item as { id: string }).id
+        : undefined,
+    move: (item, to) => ({ ...(item as object), id: to }),
+  }));
 }
 
 /**
@@ -342,8 +318,6 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
   config: RefConfig<State, Target>,
 ): void {
   const { from, field } = config;
-  const signals = targetSignals(config.to as AnyModel | Union<UnionModels>);
-
   const rewrite = (
     instances: Instances<State>,
     change: (value: unknown) => unknown,
@@ -359,40 +333,58 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
           next = { ...instances };
         }
 
-        next[id] = { ...state, [field]: updated };
+        setOwn<State>(next, id, { ...state, [field]: updated });
       }
     }
 
     return next;
   };
 
-  from['~link'](signals.removed, {
-    to: 'patch',
-    fn: isRemoved => instances =>
-      rewrite(instances, value => {
-        if (Array.isArray(value)) {
-          return value.some(isRemoved)
-            ? value.filter(item => !isRemoved(item))
-            : value;
-        }
+  for (const { model: target, read, move } of refTargets(
+    config.to as AnyModel | Union<UnionModels>,
+  )) {
+    // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
+    from['~react'](target, 'deleted', {
+      to: 'patch',
+      fn: deleted => instances => {
+        const isRemoved = (item: unknown) => {
+          const id = read(item);
 
-        return value !== null && isRemoved(value) ? null : value;
-      }),
-  });
+          return id !== undefined && deleted.includes(id);
+        };
 
-  from['~link'](signals.replaced, {
-    to: 'patch',
-    fn: replace => instances =>
-      rewrite(instances, value => {
-        if (Array.isArray(value)) {
-          const replaced = value.map(replace);
+        return rewrite(instances, value => {
+          if (Array.isArray(value)) {
+            return value.some(isRemoved)
+              ? value.filter(item => !isRemoved(item))
+              : value;
+          }
 
-          return replaced.some((item, index) => item !== value[index])
-            ? replaced
-            : value;
-        }
+          return value !== null && isRemoved(value) ? null : value;
+        });
+      },
+    });
 
-        return value === null ? value : replace(value);
-      }),
-  });
+    from['~react'](target, 'renamed', {
+      to: 'patch',
+      fn:
+        ({ from: before, to }) =>
+        instances => {
+          const replace = (item: unknown) =>
+            read(item) === before ? move(item, to) : item;
+
+          return rewrite(instances, value => {
+            if (Array.isArray(value)) {
+              const replaced = value.map(replace);
+
+              return replaced.some((item, index) => item !== value[index])
+                ? replaced
+                : value;
+            }
+
+            return value === null ? value : replace(value);
+          });
+        },
+    });
+  }
 }
