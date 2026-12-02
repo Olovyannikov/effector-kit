@@ -52,13 +52,14 @@ function transform(
 
 export function createApi<T extends Contract<any>>(
   contract: T,
+  touched?: EventCallable<void>,
 ): ContractApi<T> {
   const api = {} as ContractApi<T>;
 
   transform(contract.shape, api, {
     onStore: (defaultValue, { key }) => {
       const store = createStore(defaultValue, { serialize: 'ignore' });
-      modifyStore(store, key);
+      modifyStore(store, key, touched);
 
       return store;
     },

@@ -102,3 +102,103 @@ describe('child collections stay isolated per parent', () => {
     expect(childIds(scope, todoModel, 'b')).toEqual(['b1']);
   });
 });
+
+describe('child lens selected through a parent lens', () => {
+  function createListModel() {
+    const itemModel = model({
+      contract: contract({
+        title: define.store(define.schema<TString>(), ''),
+        completed: define.store(define.schema<TBoolean>(), false),
+      })(),
+      fn: ({ title, completed }) => {
+        const complete = createEvent<void>();
+
+        sample({ clock: complete, fn: () => true, target: completed });
+
+        return { title, completed, complete };
+      },
+    });
+
+    return model({
+      contract: contract({
+        title: define.store(define.schema<TString>(), ''),
+      })(),
+      fn: ({ title }) => {
+        const items = child(itemModel);
+        const addItem = createEvent<string>();
+
+        sample({
+          clock: addItem,
+          fn: id => ({ id, data: { title: id, completed: false } }),
+          target: items.create,
+        });
+
+        return { title, items, addItem };
+      },
+    });
+  }
+
+  async function seedList() {
+    const listModel = createListModel();
+    const scope = fork();
+
+    await allSettled(listModel.create, {
+      scope,
+      params: [
+        { id: 'a', data: { title: 'A' } },
+        { id: 'b', data: { title: 'B' } },
+      ],
+    });
+
+    for (const [parent, id] of [
+      ['a', 'x'],
+      ['a', 'y'],
+      ['b', 'x'],
+    ] as const) {
+      await allSettled(listModel.lens.ids(parent).addItem.target(), {
+        scope,
+        params: id,
+      });
+    }
+
+    const completed = (parent: string) => {
+      const instance = scope.getState(listModel.$instances)[parent] as any;
+      const children = Object.values(instance['~children'])[0] as Record<
+        string,
+        { completed: boolean }
+      >;
+
+      return Object.entries(children)
+        .filter(([, item]) => item.completed)
+        .map(([id]) => id);
+    };
+
+    return { listModel, scope, completed };
+  }
+
+  test('ids() matches children by their own id', async () => {
+    const { listModel, scope, completed } = await seedList();
+
+    await allSettled(listModel.lens.ids('a').items.ids('x').complete.target(), {
+      scope,
+    });
+
+    expect(completed('a')).toEqual(['x']);
+    expect(completed('b')).toEqual([]);
+  });
+
+  test('where() receives the own id of a child', async () => {
+    const { listModel, scope, completed } = await seedList();
+
+    await allSettled(
+      listModel.lens
+        .ids('a')
+        .items.where(item => item.id === 'y')
+        .complete.target(),
+      { scope },
+    );
+
+    expect(completed('a')).toEqual(['y']);
+    expect(completed('b')).toEqual([]);
+  });
+});

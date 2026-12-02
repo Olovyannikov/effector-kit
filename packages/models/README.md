@@ -616,6 +616,23 @@ selection.lens.match({
 });
 ```
 
+## Good to know
+
+- `id` is reserved for the instance id: it cannot be a contract field or a
+  top-level key returned from `fn`.
+- `lens.field.target()`, `.clock()` and `.delete()` declare Effector units.
+  Call them at module level (or inside `fn`), like any other declaration.
+  Repeated `target()` / `clock()` calls on the same lens return the same unit.
+- Instances are mutable objects: their identity is the instance context.
+  `$instances` gets a new collection reference whenever a store of any
+  instance changes, so `$instances.map(...)` and `combine` stay up to date,
+  while the instance objects inside keep their identity.
+- Children selected through a parent lens are addressed by their own ids:
+  `parent.lens.ids('a').items.ids('x')` and
+  `.items.where(item => item.id === 'x')`.
+- A `ref` forgets an instance when it is deleted with `model.delete`.
+- Targeting a lens that matches nothing is a no-op.
+
 ## Runtime helpers
 
 ### `is`

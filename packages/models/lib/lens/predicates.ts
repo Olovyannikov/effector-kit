@@ -1,5 +1,6 @@
 import type { LensPredicate } from './types';
 import type { UnionMap } from '../union';
+import { getLocalId, inheritLocalIds } from './local-ids';
 
 export function createMatchContext(entity: any, models: UnionMap) {
   return {
@@ -21,14 +22,14 @@ export function wherePredicate(
 
     for (const key in instances) {
       const instance = instances[key];
-      const entity = { id: key, ...instance };
+      const entity = { id: getLocalId(instances, key), ...instance };
 
       if (fn(entity, props)) {
         result[key] = instance;
       }
     }
 
-    return result;
+    return inheritLocalIds(result, instances);
   };
 }
 
@@ -36,14 +37,14 @@ export function firstPredicate(
   instances: Record<string | number, any>,
 ): Record<string | number, any> {
   const entry = Object.entries(instances)[0];
-  return entry ? { [entry[0]]: entry[1] } : {};
+  return inheritLocalIds(entry ? { [entry[0]]: entry[1] } : {}, instances);
 }
 
 export function lastPredicate(
   instances: Record<string | number, any>,
 ): Record<string | number, any> {
   const entry = Object.entries(instances).at(-1);
-  return entry ? { [entry[0]]: entry[1] } : {};
+  return inheritLocalIds(entry ? { [entry[0]]: entry[1] } : {}, instances);
 }
 
 export function singlePredicate(
@@ -57,26 +58,12 @@ export function singlePredicate(
 
   const [entry] = entries;
 
-  return entry ? { [entry[0]]: entry[1] } : {};
+  return inheritLocalIds(entry ? { [entry[0]]: entry[1] } : {}, instances);
 }
 
 export function idsPredicate(ids: string[]): LensPredicate {
   if (ids.length === 0) {
     return () => ({});
-  }
-
-  if (ids.length === 1) {
-    const id = ids[0];
-
-    return instances => {
-      if (id === undefined) {
-        return {};
-      }
-
-      const instance = instances[id];
-
-      return instance === undefined ? {} : { [id]: instance };
-    };
   }
 
   return instances => {
@@ -90,7 +77,15 @@ export function idsPredicate(ids: string[]): LensPredicate {
       }
     }
 
-    return result;
+    // Children selected through a parent lens are keyed by
+    // `parentId:childId`: also match them by their own id.
+    for (const key in instances) {
+      if (!(key in result) && ids.includes(getLocalId(instances, key))) {
+        result[key] = instances[key];
+      }
+    }
+
+    return inheritLocalIds(result, instances);
   };
 }
 

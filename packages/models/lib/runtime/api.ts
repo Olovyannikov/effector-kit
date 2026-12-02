@@ -1,4 +1,4 @@
-import type { StoreWritable } from 'effector';
+import { launch, type EventCallable, type StoreWritable } from 'effector';
 import { getContext } from './context';
 import type { Model, BaseInstance } from '../models';
 import { createAction } from 'effector-action';
@@ -37,7 +37,11 @@ function syncScopeStoreValue(
   }
 }
 
-export function modifyStore($store: StoreWritable<any>, key: string): void {
+export function modifyStore(
+  $store: StoreWritable<any>,
+  key: string,
+  touched?: EventCallable<void>,
+): void {
   const stateRef = ($store as any).graphite.meta.stateRef;
   let fallbackValue = stateRef.current;
   Object.defineProperty(stateRef, '~fallbackCurrent', {
@@ -82,6 +86,21 @@ export function modifyStore($store: StoreWritable<any>, key: string): void {
       }
 
       stateRef.current = value;
+
+      if (!touched) {
+        return;
+      }
+
+      // The instance object is updated in place, so `$instances` itself does
+      // not change. Ask the model to publish a new collection reference:
+      // otherwise stores derived from `$instances` never recompute.
+      // `launch` is used instead of a declared target on purpose: a graph
+      // link would pull `$instances` into the model region.
+      launch(
+        ctx.current.scope
+          ? { target: touched, params: undefined, scope: ctx.current.scope }
+          : { target: touched, params: undefined },
+      );
     },
   });
 }

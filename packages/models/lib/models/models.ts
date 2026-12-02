@@ -68,6 +68,12 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
   instances,
   aliases,
 }: ModelOptions<T, Api>): Model<T, Api> {
+  if ('id' in contract.shape) {
+    throw new Error(
+      '[effector-kit] "id" is reserved for the instance id and cannot be a contract field',
+    );
+  }
+
   const modelId = getEntityId();
   const $instances = instances ?? createStore<Instances<T>>({});
   const $aliases = aliases ?? createStore<Aliases>({});
@@ -80,10 +86,22 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
   const addAlias = createEvent<AddAliasPayload | AddAliasPayload[]>();
   const removeAlias = createEvent<string | string[]>();
 
+  // Fired after any store of an instance is written. Instances are mutable
+  // objects (their identity is the instance context), so the collection is
+  // republished with a new reference to notify everything derived from it.
+  const instancesTouched = createEvent<void>();
+
+  sample({
+    clock: instancesTouched,
+    source: $instances,
+    fn: (instances: Instances<T>): Instances<T> => ({ ...instances }),
+    target: $instances,
+  });
+
   const localStoreDefaults: Record<string, unknown> = {};
 
   const { result: modelApi, region } = modifyDeclarations(() => {
-    const api = createApi(contract);
+    const api = createApi(contract, instancesTouched);
     const previousDeclarationModelId = getDeclarationModelId();
     setDeclarationModelId(modelId);
     const result = (() => {
@@ -123,7 +141,7 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
           value: field,
           configurable: true,
         });
-        modifyStore(value, field);
+        modifyStore(value, field, instancesTouched);
         return;
       }
 
@@ -138,6 +156,12 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
       for (const [key, element] of Object.entries(value)) {
         registerLocalStores(element, [...path, key]);
       }
+    }
+
+    if (isPlainModelApiObject(result) && 'id' in result) {
+      throw new Error(
+        '[effector-kit] "id" is reserved for the instance id and cannot be returned from model fn',
+      );
     }
 
     registerLocalStores(result);
