@@ -81,7 +81,8 @@ export const Todos = model({
 
 Записи синхронны: `sample` на том же такте уже видит результат. Каждая
 запись — редьюсер стора `$state`, поэтому команды, запущенные подряд в одном
-такте, применяются по очереди и ни одна не теряется.
+такте, применяются в том порядке, в каком Effector их доставляет, и ни одна не
+теряется.
 
 С `autoCreate: true` экземпляр создаётся при первой записи: `update` и события
 экземпляра, адресованные отсутствующему id, применяются к `defaults`, а не
@@ -196,6 +197,43 @@ const Bookings = model({
 
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
+
+## Линзы
+
+Линза описывает выборку экземпляров; её сторы и события берутся из неё.
+Когда линзы стоит использовать, рассказано в [учебнике](./lenses).
+
+```ts
+import { lens } from '@olovyannikov/effector-models';
+
+const completed = lens(Todos).where(todo => todo.completed);
+
+sample({ clock: completedCleared, target: completed.delete });
+sample({ clock: allToggled, target: lens(Todos).field('completed').set });
+```
+
+| Шаг | Что выбирает |
+| --- | --- |
+| `lens(Model)` | все экземпляры, в порядке модели |
+| `.where((state, id) => boolean)` | те, для которых условие истинно |
+| `.only(ids)` | те, чьи id перечислены |
+| `.first()` / `.last()` | первый или последний из выбранных |
+
+| Свойство | Тип | Поведение |
+| --- | --- | --- |
+| `$ids` | `Store<string[]>` | обновляется, только когда меняется набор или порядок |
+| `$items` | `Store<State[]>` | обновляется, только когда меняется один из выбранных |
+| `$count` | `Store<number>` | |
+| `update` | `EventCallable<Partial<State> \| (state) => State>` | для каждого выбранного экземпляра |
+| `delete` | `EventCallable<void>` | удаляет выбранные |
+| `events.<имя>` | `EventCallable<payload>` | событие экземпляра для каждого выбранного |
+| `field(key).$values` | `Store<Value[]>` | поле у выбранных |
+| `field(key).set` | `EventCallable<Value>` | записывает поле каждого выбранного |
+| `field(key).over` | `EventCallable<(value) => Value>` | применяет к нему функцию |
+
+Выборка вычисляется в момент записи, внутри редьюсера модели. Сторы и события
+создаются при первом обращении, поэтому линзы объявляются на уровне модуля.
+Условие видит только свою модель.
 
 ## Алиасы
 

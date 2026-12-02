@@ -122,6 +122,8 @@ function TodoList() {
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed
 - **`union`** — several models as one collection addressed by `{ kind, id }`
+- **`lens`** — a named selection of instances ("completed", "the first
+  urgent") with its own stores and events
 - **aliases** — one instance reachable by several ids, for example a draft id
   next to the server id
 - **`useModel`** — the state, the events and what is needed from the children

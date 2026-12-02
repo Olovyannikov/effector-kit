@@ -188,6 +188,30 @@ const Bookings = model({
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
+### Lenses — selections of instances
+
+A lens describes which instances are meant, without listing them. Its stores and events are properties, created on first access.
+
+```ts
+import { lens } from '@olovyannikov/effector-models';
+
+const all = lens(Todos);
+const completed = all.where(todo => todo.completed);
+
+completed.$ids; // Store<string[]>
+completed.$count; // Store<number>
+
+sample({ clock: completedCleared, target: completed.delete });
+sample({ clock: allToggled, target: all.field('completed').set });
+```
+
+- narrowing: `where(predicate)`, `only(ids)`, `first()`, `last()`
+- reading: `$ids`, `$items`, `$count`; they update only when the selection really changes
+- writing: `update`, `delete`, `events.<name>` — the selection is computed at the moment of the write
+- `field(key)` — `$values`, `set`, `over` for one field of the selected instances
+
+See the [tutorial](https://olovyannikov.github.io/effector-kit/guide/lenses).
+
 ### Aliases — one instance, several ids
 
 One instance reachable by several ids — a route id next to the server id.

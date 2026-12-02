@@ -1,5 +1,6 @@
+import { lens } from '@olovyannikov/effector-models';
 import { combine, createEvent, createStore, sample } from 'effector';
-import { Subtasks, Todos, type Todo } from './todos';
+import { Subtasks, Todos } from './todos';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -15,9 +16,26 @@ export const $draft = createStore('');
 const $lastTodoId = createStore(0);
 const $lastSubtaskId = createStore(0);
 
-// `$instances` is an ordinary store: derived data is a plain `combine`.
-export const $visibleIds = combine(Todos.$instances, $filter, selectVisibleIds);
-export const $counters = Todos.$instances.map(countTodos);
+// A lens describes a selection of todos. It gives stores (what is selected
+// now) and events (what to do with the selected) — nothing has to be looped.
+const all = lens(Todos);
+const completed = all.where(todo => todo.completed);
+const active = all.where(todo => !todo.completed);
+
+export const $visibleIds = combine(
+  {
+    filter: $filter,
+    all: all.$ids,
+    active: active.$ids,
+    completed: completed.$ids,
+  },
+  ({ filter, ...ids }) => ids[filter],
+);
+export const $counters = combine({
+  total: all.$count,
+  completed: completed.$count,
+  active: active.$count,
+});
 
 sample({ clock: filterChanged, target: $filter });
 sample({ clock: draftChanged, target: $draft });
@@ -42,22 +60,11 @@ sample({
 
 sample({ clock: Todos.create, target: $draft.reinit });
 
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, payload: completed }),
-  target: Todos.events.completedSet,
-});
+// Set `completed` on every todo: a lens on a field of all instances.
+sample({ clock: allToggled, target: all.field('completed').set });
 
-sample({
-  clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos =>
-    Object.entries(todos)
-      .filter(([, todo]) => todo.completed)
-      .map(([id]) => id),
-  target: Todos.delete,
-});
+// Delete what the lens selects at the moment of the write.
+sample({ clock: completedCleared, target: completed.delete });
 
 sample({
   clock: subtaskAdded,
@@ -79,20 +86,4 @@ sample({
 
 function isFilled(value: string): boolean {
   return value.trim().length > 0;
-}
-
-function selectVisibleIds(todos: Record<string, Todo>, filter: Filter) {
-  return Object.entries(todos)
-    .filter(
-      ([, todo]) =>
-        filter === 'all' || (filter === 'completed') === todo.completed,
-    )
-    .map(([id]) => id);
-}
-
-function countTodos(todos: Record<string, Todo>) {
-  const all = Object.values(todos);
-  const completed = all.filter(todo => todo.completed).length;
-
-  return { total: all.length, completed, active: all.length - completed };
 }

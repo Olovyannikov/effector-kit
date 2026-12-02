@@ -17,8 +17,6 @@ export const Todos = model({
   defaults: { title: '', completed: false } as Todo,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
-    completedSet: (todo, completed: boolean) =>
-      todo.completed === completed ? todo : { ...todo, completed },
   },
 });
 

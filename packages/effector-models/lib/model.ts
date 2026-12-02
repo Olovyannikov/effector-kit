@@ -157,6 +157,8 @@ export interface Model<
   readonly '~link': <Payload>(
     clock: Event<Payload>,
     link: ModelLink<State, Payload>,
+    /** Событие создано специально для этой записи и больше нигде в модели не используется. */
+    own?: boolean,
   ) => void;
   /**
    * Для связей: реакция на факт модели `source`. Если это сама модель (дерево, ссылка на себя),
@@ -164,6 +166,8 @@ export interface Model<
    */
   /** Для связей: запоминать момент записи поля, на которое опирается связь. */
   readonly '~track': (field: string) => void;
+  /** Для линз: редьюсеры событий экземпляра. */
+  readonly '~reducers': Partial<Reducers<State, Payloads>>;
   readonly '~react': <Type extends 'deleted' | 'renamed'>(
     source: { readonly [K in Type]: Event<FactPayload[K]> },
     fact: Type,
@@ -187,6 +191,25 @@ export type ModelLink<State, Payload> =
       /** Удаляет экземпляры по условию — как `delete`, с фактом `deleted`. */
       to: 'deleteWhere';
       fn: (payload: Payload) => (state: State, id: string) => boolean;
+    }
+  | {
+      /**
+       * Удаляет экземпляры, выбранные из текущего состояния, — как `delete`, с фактом `deleted`.
+       */
+      to: 'deleteSelected';
+      fn: (payload: Payload) => (state: ModelState<State>) => string[];
+    }
+  | {
+      /**
+       * Применяет функцию к экземплярам, выбранным из текущего состояния, — как событие
+       * экземпляра: с фактом `applied` и отметкой о записи.
+       */
+      to: 'applySelected';
+      fn: (payload: Payload) => {
+        action: string;
+        select: (state: ModelState<State>) => string[];
+        change: (instance: State) => State;
+      };
     }
   | {
       /** Заменяет значения экземпляров, не меняя набор id. */
@@ -779,6 +802,15 @@ export function model<
         );
       }
 
+      case 'deleteSelected':
+        return removeFrom(state, target.fn(payload)(state));
+
+      case 'applySelected': {
+        const { action, select, change } = target.fn(payload);
+
+        return applyTo(state, action, select(state), stamp, undefined, change);
+      }
+
       case 'patch': {
         const instances = target.fn(payload)(state.instances);
 
@@ -807,12 +839,14 @@ export function model<
   const link = <Payload>(
     clock: Event<Payload>,
     target: ModelLink<State, Payload>,
+    own = false,
   ): void => {
     // Повторный `.on` с тем же событием заменил бы прежний обработчик, а связей
-    // на одно событие бывает несколько — каждой нужен свой юнит.
-    on(
-      clock.map(payload => payload),
-      (state, payload) => applyLink(state, target, payload),
+    // на одно событие бывает несколько — каждой нужен свой юнит. Собственное событие
+    // подключается напрямую: так оно доходит до стора за столько же шагов, сколько
+    // команды модели, и порядок записей одного такта совпадает с порядком вызовов.
+    on(own ? clock : clock.map(payload => payload), (state, payload) =>
+      applyLink(state, target, payload),
     );
   };
 
@@ -874,6 +908,7 @@ export function model<
     applied,
     '~link': link,
     '~react': react,
+    '~reducers': reducers,
     '~track': (field: string) => {
       tracked.add(field);
     },

@@ -147,6 +147,33 @@ export const passengers = union({ adult: Adults, kid: Kids });
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
+## Lenses
+
+A lens names a selection of instances once. Use it when a selection has a
+meaning of its own ("completed", "overdue"); with an id in hand, plain
+`update({ id })` is shorter.
+
+```ts
+import { lens } from '@olovyannikov/effector-models';
+
+const all = lens(Todos);
+const completed = all.where(todo => todo.completed);
+
+export const $counters = combine({
+  total: all.$count,
+  completed: completed.$count,
+});
+
+sample({ clock: completedCleared, target: completed.delete });
+sample({ clock: allToggled, target: all.field('completed').set });
+```
+
+- narrowing: `where((state, id) => boolean)`, `only(ids)`, `first()`, `last()`
+- stores: `$ids`, `$items`, `$count`, `field(key).$values`
+- events: `update`, `delete`, `events.<name>`, `field(key).set`, `field(key).over`
+- the selection is computed at the moment of the write — no `source` needed
+- declare lenses at module level; a predicate sees only its own model
+
 ## Aliases
 
 One instance reachable by several ids. Everything that takes an id takes an
@@ -287,16 +314,17 @@ tests wrap the tree in `<Provider value={scope}>`.
 
 ## Common mistakes
 
-| Mistake                                                                       | Do instead                                                   |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `model(...)` or `child(...)` inside a component or a factory called on render | declare at module level                                      |
-| a fetch, a timer or `Math.random()` inside a reducer                          | an effect plus `sample` into `update`                        |
-| `sample({ clock: Todos.delete, ... })` to react to a deletion                 | `clock: Todos.deleted`                                       |
-| removing ids of deleted instances from another model by hand                  | `ref({ from, field, to })`                                   |
-| deleting children in a `sample` on the parent's delete                        | `child({ parent, model, key })`                              |
-| `useUnit(Todos.$instances)` in every list item                                | `useModel(Todos, id)`                                        |
-| an inline arrow as a selector on every render                                 | a module-level function                                      |
-| `update` to create an instance                                                | `create` or `upsert`; `update` only reports `missed`         |
-| `create` to patch an existing instance                                        | `update` or `upsert`; `create` replaces it with defaults     |
-| deleting and creating to change an id                                         | `rename`, plus `alias` if the old id is still held somewhere |
-| two models with the same `name`                                               | unique names: the sid is built from the name                 |
+| Mistake                                                                              | Do instead                                                   |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `model(...)` or `child(...)` inside a component or a factory called on render        | declare at module level                                      |
+| a fetch, a timer or `Math.random()` inside a reducer                                 | an effect plus `sample` into `update`                        |
+| a `sample` with `source: Todos.$instances` that filters ids to delete or update them | `lens(Todos).where(...)` and its `delete` / `update`         |
+| `sample({ clock: Todos.delete, ... })` to react to a deletion                        | `clock: Todos.deleted`                                       |
+| removing ids of deleted instances from another model by hand                         | `ref({ from, field, to })`                                   |
+| deleting children in a `sample` on the parent's delete                               | `child({ parent, model, key })`                              |
+| `useUnit(Todos.$instances)` in every list item                                       | `useModel(Todos, id)`                                        |
+| an inline arrow as a selector on every render                                        | a module-level function                                      |
+| `update` to create an instance                                                       | `create` or `upsert`; `update` only reports `missed`         |
+| `create` to patch an existing instance                                               | `update` or `upsert`; `create` replaces it with defaults     |
+| deleting and creating to change an id                                                | `rename`, plus `alias` if the old id is still held somewhere |
+| two models with the same `name`                                                      | unique names: the sid is built from the name                 |
