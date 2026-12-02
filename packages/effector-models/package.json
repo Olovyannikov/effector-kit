@@ -1,6 +1,6 @@
 {
   "name": "@effector-tools/models",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": false,
   "description": "Keyed models for Effector: immutable instances, synchronous reducers, scope-safe",
   "keywords": [

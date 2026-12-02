@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.7
+
+### Added
+
+- **`ref(...)` returns the relation** with a reverse lookup:
+  `$idsByTarget` holds the ids of the instances that refer to every target,
+  by its real id and in the order of the model. For a union the index is
+  keyed by the kind first. The store is created on first access. `ref` used
+  to return nothing, so existing code is not affected.
+- **`useReferrerIds(ref, targetId)`** — the same in React; takes an alias,
+  and `{ kind, id }` when the target is a union.
+- **`StateOf<typeof Model>`** — the type of an instance of a model.
+
 ## 0.2.6
 
 ### Added

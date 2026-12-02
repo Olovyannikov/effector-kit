@@ -13,6 +13,8 @@ import {
 import type {
   Child,
   ModelLike,
+  Ref,
+  Referrers,
   Union,
   UnionInstances,
   UnionModels,
@@ -165,6 +167,57 @@ export function useChildIds(
     store: relation.$idsByParent,
     keys: [realId],
     fn: (index, [key]) => (key === null ? noIds : (index[key] ?? noIds)),
+    updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
+  });
+}
+
+/**
+ * Id экземпляров, которые ссылаются на цель связи `ref`: по id (или алиасу) цели,
+ * а для объединения — по ссылке `{ kind, id }`. Перерисовывает, только когда меняется их набор или порядок.
+ */
+export function useReferrerIds<Models extends UnionModels>(
+  relation: Ref<Union<Models>>,
+  target: UnionRef<Models> | null | undefined,
+): string[];
+export function useReferrerIds(
+  relation: Ref<ModelLike<any>>,
+  target: string | null | undefined,
+): string[];
+export function useReferrerIds(
+  relation: Ref<any>,
+  target: string | { kind: string; id: string } | null | undefined,
+): string[] {
+  const kind =
+    typeof target === 'object' && target !== null ? target.kind : null;
+  const given = typeof target === 'string' ? target : (target?.id ?? null);
+  const members = (value: unknown): Record<string, unknown> =>
+    (kind === null
+      ? value
+      : ((value as Record<string, unknown>)[kind] ?? {})) as Record<
+      string,
+      unknown
+    >;
+  const resolved = useStoreMap({
+    store: relation.to.$aliases as Store<unknown>,
+    keys: [kind, given],
+    fn: (aliases, [, id]): Boxed<string | null> => ({
+      value:
+        id === null
+          ? null
+          : resolveAlias(members(aliases) as Record<string, string>, id),
+    }),
+    updateFilter: (next: Boxed<string | null>, prev: Boxed<string | null>) =>
+      next.value !== prev.value,
+  });
+
+  return useStoreMap({
+    store: relation.$idsByTarget as Store<unknown>,
+    keys: [kind, resolved.value],
+    fn: (index, [, id]) => {
+      const byId = members(index) as Referrers;
+
+      return id === null || !Object.hasOwn(byId, id) ? noIds : byId[id]!;
+    },
     updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
   });
 }

@@ -28,7 +28,9 @@ export type ModelLike<State extends object> = Pick<
 >;
 
 type AnyModel = ModelLike<any>;
-type StateOf<M> = M extends ModelLike<infer State> ? State : never;
+
+/** Тип экземпляра модели: `StateOf<typeof Todos>`. */
+export type StateOf<M> = M extends ModelLike<infer State> ? State : never;
 
 /** Ключи состояния, значение которых подходит под `Value`. */
 type KeysOf<State, Value> = {
@@ -291,7 +293,27 @@ export interface RefConfig<
   to: Target;
 }
 
+/** Кто ссылается: id экземпляров `from` по настоящему id цели. */
+export type Referrers = Record<string, string[]>;
+
+export interface Ref<Target extends AnyModel | Union<any>> {
+  /** Цель ссылки — модель или объединение. */
+  readonly to: Target;
+  /**
+   * Обратный индекс: id экземпляров, которые ссылаются на цель, в порядке модели `from`.
+   * Для модели — по настоящему id цели, для объединения — по ключу модели и затем по id.
+   * Стор создаётся при первом обращении.
+   */
+  readonly $idsByTarget: Store<
+    Target extends Union<infer Models>
+      ? { [K in keyof Models]: Referrers }
+      : Referrers
+  >;
+}
+
 interface RefTarget {
+  /** Ключ модели в объединении; `undefined` — цель одна. */
+  kind: string | undefined;
   model: AnyModel;
   /** Id экземпляра этой модели в элементе ссылки; `undefined` — элемент не про неё. */
   read: (item: unknown) => string | undefined;
@@ -303,6 +325,7 @@ function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
   if (!isUnion(target)) {
     return [
       {
+        kind: undefined,
         model: target,
         read: item => (typeof item === 'string' ? item : undefined),
         move: (_, to) => to,
@@ -311,6 +334,7 @@ function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
   }
 
   return Object.entries(target.models).map(([kind, member]) => ({
+    kind,
     model: member,
     read: item =>
       typeof item === 'object' &&
@@ -329,9 +353,72 @@ function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
  */
 export function ref<State extends object, Target extends AnyModel | Union<any>>(
   config: RefConfig<State, Target>,
-): void {
+): Ref<Target> {
   const { from, field } = config;
+  const targets = refTargets(config.to as AnyModel | Union<UnionModels>);
   from['~track'](field);
+
+  const createIndex = () =>
+    combine(
+      [
+        from.$ids,
+        from.$instances,
+        ...targets.map(target => target.model.$aliases),
+      ] as const,
+      ([ids, instances, ...aliases]) => {
+        const byKind: Referrers[] = targets.map(() => ({}));
+
+        for (const id of ids) {
+          const state = instances[id];
+          const value =
+            state === undefined
+              ? null
+              : (state as Record<string, unknown>)[field];
+          const items = Array.isArray(value)
+            ? value
+            : value === null || value === undefined
+              ? []
+              : [value];
+
+          for (const item of items) {
+            targets.forEach((target, position) => {
+              const given = target.read(item);
+
+              if (given === undefined) {
+                return;
+              }
+
+              // Ссылка может хранить алиас цели — в индексе она лежит под настоящим id.
+              const real = resolveAlias(aliases[position]!, given);
+              const index = byKind[position]!;
+
+              if (!Object.hasOwn(index, real)) {
+                setOwn<string[]>(index, real, []);
+              }
+
+              // Одна цель дважды в одном списке — один ссылающийся.
+              if (index[real]!.at(-1) !== id) {
+                index[real]!.push(id);
+              }
+            });
+          }
+        }
+
+        if (targets.length === 1 && targets[0]!.kind === undefined) {
+          return byKind[0]!;
+        }
+
+        const result: Record<string, Referrers> = {};
+
+        targets.forEach((target, position) => {
+          setOwn(result, target.kind!, byKind[position]!);
+        });
+
+        return result;
+      },
+    );
+
+  let $idsByTarget: ReturnType<typeof createIndex> | undefined;
 
   const rewrite = (
     instances: Instances<State>,
@@ -361,9 +448,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
     return next;
   };
 
-  for (const { model: target, read, move } of refTargets(
-    config.to as AnyModel | Union<UnionModels>,
-  )) {
+  for (const { model: target, read, move } of targets) {
     // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
     from['~react'](target, 'deleted', {
       to: 'patch',
@@ -407,4 +492,13 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
       },
     });
   }
+
+  return {
+    to: config.to,
+    get $idsByTarget() {
+      $idsByTarget ??= createIndex();
+
+      return $idsByTarget as unknown as Ref<Target>['$idsByTarget'];
+    },
+  };
 }

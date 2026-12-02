@@ -7,7 +7,7 @@ parameters, the result and the edge cases. For an introduction read the
 | Entry point | Exports |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (deprecated) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -188,17 +188,22 @@ function ref<State extends object, Target>(config: {
   from: ModelLike<State>;
   field: keyof State; // a field typed `Item | null` or `Item[]`
   to: Target; // a model or a union
-}): void;
+}): Ref<Target>;
 ```
 
 Keeps a field with references consistent. The field stays ordinary data;
-`ref` returns nothing.
+the result gives the reverse lookup.
 
 | Option | Description |
 | --- | --- |
 | `from` | the model that stores the references |
 | `field` | the field: one reference (`Item \| null`) or a list (`Item[]`). A single reference must allow `null` |
 | `to` | the target: a model (`Item` is `string`) or a [union](#union) (`Item` is `{ kind, id }`) |
+
+| Result | Type | Description |
+| --- | --- | --- |
+| `to` | `Target` | the target as passed |
+| `$idsByTarget` | `Store<Record<string, string[]>>` | who refers to a target: the ids of the instances of `from` by the real id of the target, in the order of `from`. For a union — `Store<{ [kind]: Record<string, string[]> }>`. Created on first access |
 
 Behaviour:
 
@@ -385,6 +390,17 @@ selector the array keeps its reference until one of the children changes;
 with a selector the component rerenders only when the selected value
 changes.
 
+### useReferrerIds {#usereferrerids}
+
+```ts
+function useReferrerIds(relation, targetId): string[];
+function useReferrerIds(relation, { kind, id }): string[]; // a union target
+```
+
+The ids of the instances that refer to a target of a [`ref`](#ref)
+relation; an empty array when there are none. Rerenders only when their set
+or order changes.
+
 ### useUnionInstance {#useunioninstance}
 
 ```ts
@@ -425,7 +441,9 @@ The real id for an id that may be an alias. Accepts anything with
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
 | `Missed` | `{ action: string; ids: string[] }` |
 | `Child<State>`, `ChildConfig<Parent, State>` | the result and the argument of `child` |
-| `RefConfig<State, Target>` | the argument of `ref` |
+| `Ref<Target>`, `RefConfig<State, Target>` | the result and the argument of `ref` |
+| `Referrers` | `Record<string, string[]>`: referring ids by the id of the target |
+| `StateOf<M>` | the type of an instance of a model: `StateOf<typeof Todos>` |
 | `Union<Models>`, `UnionModels` | the result and the argument of `union` |
 | `UnionRef<Models>` | `{ kind, id }` for every key of the union |
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` for every key of the union |
@@ -433,8 +451,8 @@ The real id for an id that may be an alias. Accepts anything with
 | `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
 
-To get the state of a model as a type, take it from the defaults:
+`StateOf` gives the type of an instance without declaring it separately:
 
 ```ts
-type Todo = typeof Todos.defaults;
+type Todo = StateOf<typeof Todos>;
 ```
