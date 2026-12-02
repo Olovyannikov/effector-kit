@@ -155,12 +155,7 @@ one todo rerenders one component.
 
 ```tsx
 import { useUnit } from 'effector-react';
-import {
-  useChildIds,
-  useChildren,
-  useInstance,
-  useInstanceEvents,
-} from '@olovyannikov/effector-models/react';
+import { childrenOf, useModel } from '@olovyannikov/effector-models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -175,11 +170,12 @@ export function TodoList() {
 }
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useInstance(Todos, id);
-  const { toggled } = useInstanceEvents(Todos, id);
-  const subtaskIds = useChildIds(subtasks, id);
-  // An aggregate over the children: rerenders only when the number changes.
-  const done = useChildren(subtasks, id, countCompleted);
+  // One hook for one todo: its state, events and what is needed from the children.
+  // `done` is an aggregate: it rerenders only when the number changes.
+  const { state: todo, events, subtaskIds, done } = useModel(Todos, id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
 
   if (!todo) return null;
 
@@ -189,7 +185,7 @@ function TodoItem({ id }: { id: string }) {
         <input
           type="checkbox"
           checked={todo.completed}
-          onChange={() => toggled()}
+          onChange={() => events.toggled()}
         />
         {todo.title}
       </label>

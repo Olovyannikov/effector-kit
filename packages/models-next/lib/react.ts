@@ -276,3 +276,196 @@ export function useChildren<State extends object, Selected>(
 
   return boxed.value;
 }
+
+/** Описание данных о детях для `useModel`: сами дети или выбранное из них значение. */
+export interface ChildrenSpec<State extends object, Selected> {
+  readonly '~kind': 'children';
+  readonly relation: Child<State>;
+  readonly selector: ((children: State[]) => Selected) | undefined;
+  readonly isEqual: ((next: Selected, prev: Selected) => boolean) | undefined;
+}
+
+/**
+ * Для `useModel`: дети экземпляра (или выбранное из них значение — сумма, счётчик).
+ * Сама связь без `childrenOf` даёт только id детей.
+ */
+export function childrenOf<State extends object>(
+  relation: Child<State>,
+): ChildrenSpec<State, State[]>;
+export function childrenOf<State extends object, Selected>(
+  relation: Child<State>,
+  selector: (children: State[]) => Selected,
+  isEqual?: (next: Selected, prev: Selected) => boolean,
+): ChildrenSpec<State, Selected>;
+export function childrenOf<State extends object, Selected>(
+  relation: Child<State>,
+  selector?: (children: State[]) => Selected,
+  isEqual?: (next: Selected, prev: Selected) => boolean,
+): ChildrenSpec<State, Selected> {
+  return { '~kind': 'children', relation, selector, isEqual };
+}
+
+type RelatedSpec = Child<any> | ChildrenSpec<any, any>;
+
+/** Имена, занятые самим `useModel`: связям их давать нельзя. */
+type ReservedKeys = 'id' | 'exists' | 'state' | 'events' | 'update' | 'remove';
+
+type RelatedValues<Related> = {
+  readonly [K in keyof Related]: Related[K] extends ChildrenSpec<
+    any,
+    infer Selected
+  >
+    ? Selected
+    : string[];
+};
+
+export interface ModelView<
+  State extends object,
+  Payloads extends Record<string, unknown>,
+> {
+  /** Настоящий id экземпляра (если передан алиас — id, на который он указывает). */
+  readonly id: string | null;
+  readonly exists: boolean;
+  readonly state: State | undefined;
+  /** События экземпляра, привязанные к его id. */
+  readonly events: BoundEvents<Payloads>;
+  readonly update: (data: Partial<State> | ((state: State) => State)) => void;
+  readonly remove: () => void;
+}
+
+const isChildrenSpec = (spec: RelatedSpec): spec is ChildrenSpec<any, any> =>
+  '~kind' in spec;
+
+// Одно значение из связи: id детей, сами дети или выбранное из них.
+// Набор хуков одинаков для всех вариантов — вид связи может меняться между рендерами.
+function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
+  const full = isChildrenSpec(spec);
+  const relation: Child<any> = full ? spec.relation : spec;
+  const selector = full ? spec.selector : undefined;
+  const isEqual = full ? spec.isEqual : undefined;
+  const ids = useChildIds(relation, parentId);
+  const boxed = useStoreMap({
+    store: relation.model.$instances as Store<Instances<object>>,
+    keys: [ids, full, selector, isEqual],
+    fn: (instances, [currentIds, withChildren, select]): Boxed<unknown> => {
+      if (!withChildren) {
+        return { value: currentIds };
+      }
+
+      const children = currentIds.flatMap(id => {
+        const item = instances[id];
+
+        return item === undefined ? [] : [item];
+      });
+
+      return { value: select ? select(children) : children };
+    },
+    updateFilter: (next: Boxed<unknown>, prev: Boxed<unknown>) => {
+      if (!full) {
+        return next.value !== prev.value;
+      }
+
+      return selector
+        ? !(isEqual ?? Object.is)(next.value, prev.value)
+        : !sameItems(next.value as unknown[], prev.value as unknown[]);
+    },
+  });
+
+  return boxed.value;
+}
+
+const noRelated: Record<string, RelatedSpec> = {};
+
+/**
+ * Всё про один экземпляр одним хуком: состояние, события, запись и — по желанию — его дети.
+ *
+ * ```tsx
+ * const todo = useModel(Todos, id, {
+ *   subtaskIds: subtasks,
+ *   done: childrenOf(subtasks, countCompleted),
+ * });
+ *
+ * todo.state?.title; todo.events.toggled(); todo.remove();
+ * todo.subtaskIds; todo.done;
+ * ```
+ *
+ * Id может быть алиасом. Компонент перерисовывается, когда меняется сам экземпляр
+ * или запрошенное из связей. Набор ключей в `related` должен быть постоянным.
+ */
+export function useModel<
+  State extends object,
+  Payloads extends Record<string, unknown>,
+  Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
+>(
+  model: Model<State, Payloads>,
+  id: string | null | undefined,
+  related?: Related & { readonly [K in ReservedKeys]?: never },
+): ModelView<State, Payloads> & RelatedValues<Related> {
+  const given = id ?? null;
+  const realId = useResolvedId(model, given);
+  const state = useInstance(model, realId);
+  const bound = useUnit(model.events) as Record<
+    string,
+    (params: { id: Ids; payload?: unknown }) => void
+  >;
+  const { update, remove } = useUnit({
+    update: model.update,
+    remove: model.delete,
+  });
+
+  const specs: Record<string, RelatedSpec> = related ?? noRelated;
+  const keys = Object.keys(specs);
+  const values: unknown[] = [];
+
+  // Число хуков равно числу ключей — поэтому их набор должен быть постоянным.
+  for (const key of keys) {
+    values.push(useRelated(specs[key]!, realId));
+  }
+
+  // Действия не зависят от состояния: их ссылки стабильны, пока не сменился id.
+  const actions = useMemo(() => {
+    const events: Record<string, (payload?: unknown) => void> = {};
+
+    for (const [action, fire] of Object.entries(bound)) {
+      events[action] = payload => {
+        if (realId !== null) {
+          fire({ id: realId, payload });
+        }
+      };
+    }
+
+    return {
+      events: events as BoundEvents<Payloads>,
+      update: (data: Partial<State> | ((state: State) => State)) => {
+        if (realId !== null) {
+          update({ id: realId, data });
+        }
+      },
+      remove: () => {
+        if (realId !== null) {
+          remove(realId);
+        }
+      },
+    };
+  }, [bound, update, remove, realId]);
+
+  return useMemo(
+    () => {
+      const view: Record<string, unknown> = {
+        id: realId,
+        exists: state !== undefined,
+        state,
+        ...actions,
+      };
+
+      keys.forEach((key, index) => {
+        view[key] = values[index];
+      });
+
+      return view as unknown as ModelView<State, Payloads> &
+        RelatedValues<Related>;
+    },
+    // Ключи и значения связей сравниваем по содержимому
+    [realId, state, actions, keys.join('\u0000'), ...values],
+  );
+}

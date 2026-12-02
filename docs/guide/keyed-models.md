@@ -218,31 +218,35 @@ both ids must keep working.
 
 ## React
 
+`useModel` gathers everything a component needs about one instance:
+
 ```tsx
 import {
-  useChildIds,
-  useInstance,
-  useInstanceEvents,
+  childrenOf,
   useInstanceIds,
+  useModel,
 } from '@olovyannikov/effector-models/react';
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useInstance(Todos, id);
-  const { toggled } = useInstanceEvents(Todos, id);
-  const subtaskIds = useChildIds(subtasks, id);
+  // One hook for one instance: state, events, writes and its children.
+  const todo = useModel(Todos, id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
 
-  if (!todo) return null;
+  if (!todo.state) return null;
 
   return (
     <li>
       <label>
         <input
           type="checkbox"
-          checked={todo.completed}
-          onChange={() => toggled()}
+          checked={todo.state.completed}
+          onChange={() => todo.events.toggled()}
         />
-        {todo.title} ({subtaskIds.length})
+        {todo.state.title} ({todo.done}/{todo.subtaskIds.length})
       </label>
+      <button onClick={() => todo.remove()}>×</button>
     </li>
   );
 }
@@ -251,6 +255,25 @@ function TodoList() {
   return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
 }
 ```
+
+| Field | Value |
+| --- | --- |
+| `state` | the instance or `undefined` |
+| `exists` | whether the instance exists |
+| `id` | the real id, also when an alias was passed |
+| `events.<name>(payload)` | instance events bound to the id and the scope |
+| `update(data)` | a patch or a function, as in `model.update` |
+| `remove()` | deletes the instance |
+| your keys | a relation gives the ids of the children, `childrenOf(relation)` the children, `childrenOf(relation, selector, isEqual?)` a value selected from them |
+
+The component rerenders when the instance changes or when a requested value
+changes — an aggregate only when its result does. The actions keep their
+references while the id is the same. Keep the set of keys constant between
+renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
+
+The hooks below are the parts `useModel` is made of. Use them when a
+component needs one thing only — for example `useInstance` with a selector to
+subscribe to a single field.
 
 | Hook                                  | Returns                                             |
 | ------------------------------------- | --------------------------------------------------- |
@@ -279,7 +302,7 @@ const scope = fork({
 The three [examples](../examples) of this site are also built on this
 package. Each one passes the UI test of its counterpart unchanged:
 
-- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, per-instance hooks
+- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — a tree: a model as a `child` of itself

@@ -218,31 +218,35 @@ const messageIds = useChildIds(messages, routeId);
 
 ## React
 
+`useModel` собирает всё, что компоненту нужно про один экземпляр:
+
 ```tsx
 import {
-  useChildIds,
-  useInstance,
-  useInstanceEvents,
+  childrenOf,
   useInstanceIds,
+  useModel,
 } from '@olovyannikov/effector-models/react';
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useInstance(Todos, id);
-  const { toggled } = useInstanceEvents(Todos, id);
-  const subtaskIds = useChildIds(subtasks, id);
+  // Один хук на один экземпляр: состояние, события, запись и его дети.
+  const todo = useModel(Todos, id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
 
-  if (!todo) return null;
+  if (!todo.state) return null;
 
   return (
     <li>
       <label>
         <input
           type="checkbox"
-          checked={todo.completed}
-          onChange={() => toggled()}
+          checked={todo.state.completed}
+          onChange={() => todo.events.toggled()}
         />
-        {todo.title} ({subtaskIds.length})
+        {todo.state.title} ({todo.done}/{todo.subtaskIds.length})
       </label>
+      <button onClick={() => todo.remove()}>×</button>
     </li>
   );
 }
@@ -251,6 +255,25 @@ function TodoList() {
   return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
 }
 ```
+
+| Поле | Значение |
+| --- | --- |
+| `state` | экземпляр или `undefined` |
+| `exists` | существует ли экземпляр |
+| `id` | настоящий id, в том числе если передан алиас |
+| `events.<имя>(payload)` | события экземпляра, привязанные к id и scope |
+| `update(data)` | патч или функция, как в `model.update` |
+| `remove()` | удаляет экземпляр |
+| ваши ключи | связь даёт id детей, `childrenOf(relation)` — самих детей, `childrenOf(relation, selector, isEqual?)` — выбранное из них значение |
+
+Компонент перерисовывается, когда меняется экземпляр или запрошенное
+значение; агрегат — только когда меняется его результат. Действия сохраняют
+ссылки, пока id тот же. Набор ключей должен быть постоянным между рендерами,
+а селектор в `childrenOf` — стабильным, чтобы не переподписываться.
+
+Хуки ниже — части, из которых собран `useModel`. Используйте их, когда
+компоненту нужно что-то одно: например, `useInstance` с селектором, чтобы
+подписаться на единственное поле.
 
 | Хук                                | Возвращает                                              |
 | ---------------------------------- | ------------------------------------------------------- |
@@ -279,7 +302,7 @@ const scope = fork({
 Три [примера](../examples) этого сайта собраны и на этом пакете. Каждый
 проходит UI-тест своего оригинала без изменений:
 
-- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, хуки на один экземпляр
+- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — дерево: модель как `child` самой себя

@@ -9,8 +9,8 @@ What it shows:
 - `model({ name, defaults, events })` — todos and subtasks
 - `child(...)` — subtasks belong to a todo and are deleted with it
 - derived data as an ordinary `combine` over `$instances`
-- `useInstance`, `useInstanceEvents`, `useChildIds` — every item subscribes
-  to its own instance
+- `useModel` — one hook per item: its state, events and what it needs from
+  the subtasks; every item subscribes to its own instance
 
 ```bash
 pnpm --filter @effector-kit/todo-next-app dev

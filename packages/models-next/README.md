@@ -225,6 +225,63 @@ both ids must keep working.
 
 ## React
 
+`useModel` gathers everything a component needs about one instance:
+
+```tsx
+import {
+  childrenOf,
+  useInstanceIds,
+  useModel,
+} from '@olovyannikov/effector-models/react';
+
+function TodoItem({ id }: { id: string }) {
+  // One hook for one instance: state, events, writes and its children.
+  const todo = useModel(Todos, id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
+
+  if (!todo.state) return null;
+
+  return (
+    <li>
+      <label>
+        <input
+          type="checkbox"
+          checked={todo.state.completed}
+          onChange={() => todo.events.toggled()}
+        />
+        {todo.state.title} ({todo.done}/{todo.subtaskIds.length})
+      </label>
+      <button onClick={() => todo.remove()}>×</button>
+    </li>
+  );
+}
+
+function TodoList() {
+  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
+}
+```
+
+| Field                    | Value                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`                  | the instance or `undefined`                                                                                                                          |
+| `exists`                 | whether the instance exists                                                                                                                          |
+| `id`                     | the real id, also when an alias was passed                                                                                                           |
+| `events.<name>(payload)` | instance events bound to the id and the scope                                                                                                        |
+| `update(data)`           | a patch or a function, as in `model.update`                                                                                                          |
+| `remove()`               | deletes the instance                                                                                                                                 |
+| your keys                | a relation gives the ids of the children, `childrenOf(relation)` the children, `childrenOf(relation, selector, isEqual?)` a value selected from them |
+
+The component rerenders when the instance changes or when a requested value
+changes — an aggregate only when its result does. The actions keep their
+references while the id is the same. Keep the set of keys constant between
+renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
+
+The hooks below are the parts `useModel` is made of. Use them when a
+component needs one thing only — for example `useInstance` with a selector to
+subscribe to a single field.
+
 ```tsx
 import {
   useInstance,
