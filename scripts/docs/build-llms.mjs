@@ -60,6 +60,13 @@ const pages = [
     about: 'selections of instances with lens: reading, writing, composition',
   },
   {
+    file: 'docs/guide/recipes.md',
+    url: `${site}/guide/recipes`,
+    title: 'Recipes',
+    about:
+      'loading data (plain effect, Farfetched, effector-refetch), created, rollback, persistence, drag and drop',
+  },
+  {
     file: 'docs/guide/design.md',
     url: `${site}/guide/design`,
     title: 'How it works: concepts and decisions',

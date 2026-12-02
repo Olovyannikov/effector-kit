@@ -25,7 +25,8 @@ Coming from it, see the [migration guide](./keyed-migration).
 
 Why it is built this way — the ideas behind the design and the trade-offs —
 is explained in [How it works](./design). Every export with its signature
-and edge cases is listed in the [API reference](./api).
+and edge cases is listed in the [API reference](./api); typical tasks are
+in the [recipes](./recipes).
 
 ## Installation
 

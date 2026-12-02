@@ -17,6 +17,7 @@ interface Labels {
   formsReference: string;
   formsTutorial: string;
   api: string;
+  recipes: string;
   more: string;
 }
 
@@ -54,6 +55,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.api, 'api'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
         page(labels.lenses, 'lenses'),
+        page(labels.recipes, 'recipes'),
         page(labels.design, 'design'),
         page(labels.keyedMigration, 'keyed-migration'),
         page(labels.examples, 'examples'),
@@ -90,6 +92,7 @@ const en: Labels = {
   formsReference: 'Overview',
   formsTutorial: 'Tutorial: order form',
   api: 'API reference',
+  recipes: 'Recipes',
   more: 'More',
 };
 
@@ -108,6 +111,7 @@ const ru: Labels = {
   formsReference: 'Обзор',
   formsTutorial: 'Учебник: форма заказа',
   api: 'Справочник по API',
+  recipes: 'Рецепты',
   more: 'Дополнительно',
 };
 
