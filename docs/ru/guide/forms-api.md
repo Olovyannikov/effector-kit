@@ -41,7 +41,8 @@ const order = form({
 | `name` | `string` | обязательное уникальное имя: sid состояния — `effector-models:form:<name>` |
 | `initial` | `V` | начальные значения полей |
 | `validate` | `Rules<V, FormValues<V, L>>` | правила по полям: одно [правило](#rules) или список |
-| `lists` | `{ [имя]: { initial, validate? } }` | списки строк: значения новой строки и правила её полей. Имя списка не должно совпадать с именем поля |
+| `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [асинхронные правила](#async-rules) по полям: по одному на поле |
+| `lists` | `{ [имя]: { initial, validate?, validateAsync? } }` | списки строк: значения новой строки и правила её полей. Имя списка не должно совпадать с именем поля |
 | `schema` | `StandardSchema` | схема всей формы; её ошибки раскладываются по пути |
 | `validateOn` | `'submit' \| 'blur' \| 'change'` | когда поле проверяется впервые. По умолчанию `'submit'` |
 
@@ -60,7 +61,7 @@ const order = form({
 | `setErrors` | `{ errors, id? }` | ставит ошибки по полям; `null` снимает ошибку. Такая ошибка держится, пока значение поля не изменится или форму не проверят целиком |
 | `validate` | `{ id? }` или ничего | проверяет форму целиком; `touched` и `submitCount` не меняет |
 | `reset` | `{ values?, lists?, id? }` или ничего | с `values` или `lists` — загружает новые начальные значения, форма остаётся нетронутой. Без них — возвращает к значениям, загруженным в последний раз. `reset({ values: {} })` возвращает к `initial` из конфигурации. Ошибки, `touched` и `submitCount` сбрасываются |
-| `submit` | `{ id? }` или ничего | отмечает всё как тронутое, проверяет форму целиком и увеличивает `submitCount`; дальше срабатывает `submitted` или `rejected` |
+| `submit` | `{ id? }` или ничего | отмечает всё как тронутое, проверяет форму целиком и увеличивает `submitCount`; дальше срабатывает `submitted` или `rejected` — сразу или после асинхронных проверок, которых форма ждёт |
 
 | Факт | Payload | Когда срабатывает |
 | --- | --- | --- |
@@ -109,6 +110,7 @@ const $values = $order.map(order.getValues);
 | `getValues` | `(state) => FormValues<V, L>` | все значения: поля и строки списков в виде массивов |
 | `isValid` | `(state) => boolean` | ошибок нет: ни у полей, ни у строк, ни у списков, ни у формы |
 | `isDirty` | `(state) => boolean` | значение отличается от начального либо изменился набор или порядок строк |
+| `isValidating` | `(state) => boolean` | идёт хотя бы одна асинхронная проверка |
 
 `FormState` — состояние одного экземпляра:
 
@@ -120,16 +122,18 @@ const $values = $order.map(order.getValues);
 | `touched` | `{ [поле]?: true }` | поля, которых коснулся пользователь |
 | `checked` | `{ [поле]?: true }` | поля, которые уже проверялись |
 | `manual` | `{ [поле]?: true }` | поля, ошибка которых поставлена через `setErrors` |
+| `async` | `{ [поле]?: { value, pending, error } }` | асинхронные проверки: значение, для которого проверку запустили, идёт ли она и чем закончилась |
 | `lists` | `{ [имя]: ListState<Row> }` | списки строк |
 | `submitCount` | `number` | сколько раз форму отправляли |
 | `formError` | `string \| undefined` | ошибка схемы, которая не относится ни к полю, ни к списку |
+| `awaiting` | `boolean` | форму отправили, обычные правила она прошла и ждёт асинхронных проверок |
 
 `ListState` — состояние одного списка:
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
 | `ids` | `string[]` | id строк в порядке отображения |
-| `rows` | `Record<string, FieldsState<Row>>` | строки: `values`, `initial`, `errors`, `touched`, `checked`, `manual`, как у формы |
+| `rows` | `Record<string, FieldsState<Row>>` | строки: `values`, `initial`, `errors`, `touched`, `checked`, `manual`, `async`, как у формы |
 | `error` | `string \| undefined` | ошибка самого списка от схемы формы |
 | `nextId` | `number` | счётчик для id новых строк; `reset` его не сбрасывает |
 | `initialIds`, `initialRows` | `string[]`, `Record<string, Row>` | строки на момент последнего `reset`: с ними сравнивает `isDirty`, к ним возвращает `reset()` |
@@ -173,6 +177,32 @@ type Rule<Value, All, Root = All> = Validator<Value, All, Root> | StandardSchema
 | `['items']` | в список: `ListState.error` |
 | пути нет или он неизвестен | в форму: `FormState.formError` |
 
+## Асинхронные правила {#async-rules}
+
+```ts
+type AsyncValidator<Value, All, Root = All> = (
+  value: Value,
+  values: All,
+  form: Root,
+) => Promise<string | null | undefined | false | void>;
+```
+
+Аргументы те же, что у обычного правила. На поле одно правило — в
+`validateAsync` формы или списка.
+
+- Правило запускается, когда поле уже проверялось (см. `validateOn`), ошибки
+  у него нет и для текущего значения нет результата.
+- Результат хранится в `async[поле]` вместе со значением. Изменение поля его
+  убирает; ответ для другого значения игнорируется.
+- Строка в ответе — ошибка; всё остальное значит «ошибки нет». Отклонённый
+  промис становится ошибкой с текстом исключения.
+- Обычные правила и схема идут первыми: их ошибка скрывает результат
+  асинхронной проверки.
+- `submit` формы, прошедшей обычные правила, ждёт проверок, которых не
+  хватает или которые ещё идут. Изменение формы во время ожидания отменяет
+  отправку: не срабатывает ни `submitted`, ни `rejected`.
+- Запросы не откладываются и не отменяются.
+
 ## required {#required}
 
 ```ts
@@ -203,8 +233,8 @@ function useForm(form, id?): FormView;
 ```
 
 Состояние формы в целом и её действия. Перерисовывает, только когда меняются
-`isValid`, `isDirty`, `submitCount` или `error`, — не на каждое нажатие
-клавиши.
+`isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount` или
+`error`, — не на каждое нажатие клавиши.
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
@@ -213,6 +243,8 @@ function useForm(form, id?): FormView;
 | `isDirty` | `boolean` | форма отличается от начального состояния |
 | `submitCount` | `number` | сколько раз форму отправляли |
 | `error` | `string \| undefined` | ошибка всей формы |
+| `isValidating` | `boolean` | идёт хотя бы одна асинхронная проверка |
+| `isSubmitting` | `boolean` | форму отправили, и она ждёт асинхронных проверок |
 | `submit` | `() => void` | отправляет форму |
 | `validate` | `() => void` | проверяет форму целиком |
 | `reset` | `(params?: { values?, lists? }) => void` | как `form.reset` |
@@ -232,6 +264,7 @@ function useField(form, field, id?): FieldView<Value>;
 | `error` | `string \| undefined` | ошибка поля |
 | `touched` | `boolean` | пользователь коснулся поля |
 | `dirty` | `boolean` | значение отличается от начального |
+| `validating` | `boolean` | идёт асинхронная проверка этого поля |
 | `change` | `(value: Value) => void` | записывает значение |
 | `blur` | `() => void` | отмечает поле как тронутое |
 
@@ -287,6 +320,9 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `Validator<Value, All, Root>` | правило-функция |
 | `Rule<Value, All, Root>` | функция или схема |
 | `Rules<V, All, Root>` | правила по полям: одно или список |
+| `AsyncValidator<Value, All, Root>` | асинхронное правило |
+| `AsyncRules<V, All, Root>` | асинхронные правила по полям |
+| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
 | `StandardSchema` | часть Standard Schema, которой пользуется форма |
 | `FieldErrors<V>` | `{ [поле]?: string }` |
 | `Flags<V>` | `{ [поле]?: true }` |

@@ -148,6 +148,55 @@ values as they were entered, not the output of the schema; and asynchronous
 schemas are not supported: the field (or the form, for `schema`) shows an
 error saying so.
 
+### Asynchronous rules
+
+A check that needs a server — "this email is already taken" — goes into
+`validateAsync`. The rule returns a promise with an error message, or
+nothing when the value is fine:
+
+```ts
+const checkEmailFx = createEffect(async (email: string) => {
+  const { taken } = await api.checkEmail(email);
+
+  return taken ? 'This email is already taken' : null;
+});
+
+const signup = form({
+  name: 'signup',
+  initial: { email: '' },
+  validate: { email: required('Enter an email') },
+  validateAsync: { email: value => checkEmailFx(value) },
+  validateOn: 'blur',
+});
+```
+
+- An asynchronous rule starts when the field has passed the ordinary rules
+  and the schema, at the moment `validateOn` names — there is no request for
+  a value that is wrong anyway.
+- A result belongs to the value it was requested for. When the field
+  changes, the previous result is dropped, and a late answer is ignored.
+- A value that was already checked is not checked again.
+- A rejected promise becomes the error of the field.
+- Rows of a list have their own `validateAsync`, with the same arguments as
+  their ordinary rules.
+
+`submit` waits for the checks: if the form passed the ordinary rules,
+`submitted` or `rejected` fires when the last check finishes. Editing the
+form while it waits cancels the submit.
+
+```tsx
+const email = useField(signup, 'email');
+const { isValidating, isSubmitting } = useForm(signup);
+
+email.validating; // this field is being checked
+isValidating; // some field is being checked
+isSubmitting; // the form was submitted and waits for the checks
+```
+
+`isValid` does not know about the checks in flight — combine it with
+`isValidating` to disable a button. The form does not debounce or cancel
+requests: use `validateOn: 'blur'`, or do it in your effect.
+
 ## React
 
 ```tsx
@@ -186,8 +235,8 @@ function OrderForm() {
 
 | Hook | Returns | Rerenders when |
 | --- | --- | --- |
-| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `change`, `blur` | this field changes |
-| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
+| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `validating`, `change`, `blur` | this field changes |
+| `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | the set or the order of rows changes |
 | `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
 | `useFormValues(form)` | all the values | any value changes |
@@ -323,7 +372,6 @@ test('an invalid form is not sent', async () => {
 
 - nested objects as fields — a field holds any value, but its parts are not
   validated or tracked separately
-- asynchronous validation — do it with an effect and `setErrors`
 - values transformed by a schema
 
 ## Example

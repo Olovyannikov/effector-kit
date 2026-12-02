@@ -148,6 +148,55 @@ const order = form({
 поддерживаются: поле (или форма, если это `schema`) покажет ошибку с этим
 сообщением.
 
+### Асинхронные правила
+
+Проверка, которой нужен сервер, — «этот email уже занят» — описывается в
+`validateAsync`. Правило возвращает промис с текстом ошибки или с пустым
+значением, если всё в порядке:
+
+```ts
+const checkEmailFx = createEffect(async (email: string) => {
+  const { taken } = await api.checkEmail(email);
+
+  return taken ? 'This email is already taken' : null;
+});
+
+const signup = form({
+  name: 'signup',
+  initial: { email: '' },
+  validate: { email: required('Enter an email') },
+  validateAsync: { email: value => checkEmailFx(value) },
+  validateOn: 'blur',
+});
+```
+
+- Асинхронное правило запускается, когда поле прошло обычные правила и
+  схему, в момент, который задаёт `validateOn`: для заведомо неверного
+  значения запроса не будет.
+- Результат относится к значению, для которого его запросили. Когда поле
+  меняется, прежний результат отбрасывается, а опоздавший ответ игнорируется.
+- Уже проверенное значение повторно не проверяется.
+- Отклонённый промис становится ошибкой поля.
+- У строк списка свой `validateAsync`, с теми же аргументами, что у их
+  обычных правил.
+
+`submit` ждёт проверок: если форма прошла обычные правила, `submitted` или
+`rejected` сработает, когда закончится последняя проверка. Правка формы во
+время ожидания отменяет отправку.
+
+```tsx
+const email = useField(signup, 'email');
+const { isValidating, isSubmitting } = useForm(signup);
+
+email.validating; // это поле проверяется
+isValidating; // проверяется хотя бы одно поле
+isSubmitting; // форму отправили, и она ждёт проверок
+```
+
+`isValid` не знает о проверках, которые ещё идут, — чтобы отключить кнопку,
+сочетайте его с `isValidating`. Форма не откладывает и не отменяет запросы:
+используйте `validateOn: 'blur'` или делайте это в своём эффекте.
+
 ## React
 
 ```tsx
@@ -186,8 +235,8 @@ function OrderForm() {
 
 | Хук | Возвращает | Перерисовывает, когда |
 | --- | --- | --- |
-| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `change`, `blur` | меняется это поле |
-| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
+| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `validating`, `change`, `blur` | меняется это поле |
+| `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | меняется набор или порядок строк |
 | `useListField(form, list, row, field)` | то же, что `useField` | меняется это поле этой строки |
 | `useFormValues(form)` | все значения | меняется любое значение |
@@ -323,7 +372,6 @@ test('an invalid form is not sent', async () => {
 
 - вложенные объекты как поля — поле хранит любое значение, но его части не
   проверяются и не отслеживаются отдельно
-- асинхронная валидация — делается эффектом и `setErrors`
 - значения, преобразованные схемой
 
 ## Пример
