@@ -1,0 +1,306 @@
+# Формы
+
+`@olovyannikov/effector-forms` — библиотека форм поверх
+[моделей с ключами](./keyed-models). Форма — это модель, состояние формы —
+один иммутабельный объект, а каждое действие — чистый редьюсер. Валидация
+синхронная, поэтому `sample` на том же такте уже видит ошибки.
+
+<Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
+
+## Установка
+
+```bash
+pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+# биндинги для React
+pnpm add effector-react react
+```
+
+## Форма
+
+Форма описывается один раз, на уровне модуля: начальные значения и правила.
+
+```ts
+import { form, required } from '@olovyannikov/effector-forms';
+
+export const order = form({
+  name: 'order', // уникально: из имени строится sid состояния
+  initial: { customer: '', email: '', comment: '' },
+  validate: {
+    customer: required('Enter a name'),
+    email: [
+      required('Enter an email'),
+      value => (/^\S+@\S+\.\S+$/.test(value) ? null : 'This is not an email'),
+    ],
+  },
+  validateOn: 'blur',
+});
+```
+
+Поля типизированы по `initial`: `order.change({ field: 'email', value: 1 })`
+— ошибка типов.
+
+```ts
+order.change({ field: 'customer', value: 'Ann' });
+order.blur({ field: 'email' });
+order.submit();
+
+// Срабатывает, только если форма прошла проверку.
+sample({
+  clock: order.submitted,
+  fn: ({ values }) => values,
+  target: placeOrderFx,
+});
+
+// Ошибка с сервера попадает в поле как любая другая.
+sample({
+  clock: placeOrderFx.failData,
+  fn: error => ({ errors: { email: error.message } }),
+  target: order.setErrors,
+});
+```
+
+| Юнит | Payload | Поведение |
+| --- | --- | --- |
+| `change` | `{ field, value }` | записывает значение; проверяет согласно `validateOn` |
+| `blur` | `{ field }` | помечает поле как тронутое |
+| `setErrors` | `{ errors }` | ставит ошибки, `null` снимает; изменение поля снимает его ошибку |
+| `validate` | — | проверяет все поля, не меняя `touched` |
+| `reset` | `{ values?, lists? }` | к начальному состоянию; с аргументами — загружает новые начальные значения |
+| `submit` | — | помечает всё тронутым и проверяет форму |
+| `submitted` | `{ id, values }` | факт: форма отправлена и прошла проверку |
+| `rejected` | `{ id, state }` | факт: форму отправили с ошибками |
+
+`submitted` и `rejected` срабатывают на каждую отправку: две формы,
+отправленные в одном такте, дают два факта.
+
+## Валидация
+
+Правило — функция, которая возвращает текст ошибки или ничего, если значение
+в порядке. У поля одно правило или список; срабатывает первое нарушенное.
+Любая схема, реализующая [Standard Schema](https://standardschema.dev), тоже
+правило — без адаптеров и без зависимости от библиотеки.
+
+```ts
+const signup = form({
+  name: 'signup',
+  initial: { nick: '', password: '', repeat: '' },
+  validate: {
+    // функция
+    password: value => (value.length >= 8 ? null : 'At least 8 characters'),
+    // вторым аргументом приходят все значения формы
+    repeat: (value, values) =>
+      value === values.password ? null : 'Passwords differ',
+    // схема: zod 4, valibot, arktype — всё, что реализует Standard Schema
+    nick: z.string().min(3, 'At least 3 characters'),
+  },
+});
+```
+
+`validateOn` определяет, когда поле проверяется впервые:
+
+| Значение | Первая проверка | Дальше |
+| --- | --- | --- |
+| `'submit'` (по умолчанию) | при отправке | при каждом изменении |
+| `'blur'` | когда поле теряет фокус | при каждом изменении |
+| `'change'` | при каждом изменении | |
+
+Поле, у которого уже есть ошибка, перепроверяется при каждом изменении в
+любом режиме.
+
+Схема всей формы передаётся в `schema`. Её ошибки раскладываются по пути:
+`['customer']` — в поле, `['items', 0, 'title']` — в поле строки.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '' },
+  lists: { items: { initial: { title: '' } } },
+  schema: z.object({
+    customer: z.string().min(1, 'Enter a name'),
+    items: z.array(z.object({ title: z.string().min(1, 'Name the item') })),
+  }),
+});
+```
+
+Два ограничения этой версии: схема только проверяет — форма отправляет
+значения такими, какими их ввели, а не результат схемы; асинхронные схемы не
+поддерживаются, поле покажет ошибку с этим сообщением.
+
+## React
+
+```tsx
+import { useField, useForm } from '@olovyannikov/effector-forms/react';
+
+function EmailField() {
+  const { value, error, change, blur } = useField(order, 'email');
+
+  return (
+    <label>
+      Email
+      <input
+        value={value}
+        onChange={event => change(event.target.value)}
+        onBlur={blur}
+      />
+      {error && <span role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function OrderForm() {
+  const { onSubmit, isDirty, reset } = useForm(order);
+
+  return (
+    <form noValidate onSubmit={onSubmit}>
+      <EmailField />
+      <button type="button" disabled={!isDirty} onClick={() => reset()}>
+        Reset
+      </button>
+      <button type="submit">Place order</button>
+    </form>
+  );
+}
+```
+
+| Хук | Возвращает | Перерисовывает, когда |
+| --- | --- | --- |
+| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `change`, `blur` | меняется это поле |
+| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
+| `useList(form, list)` | `rowIds`, `append`, `remove`, `move` | меняется набор или порядок строк |
+| `useListField(form, list, row, field)` | то же, что `useField` | меняется это поле этой строки |
+| `useFormValues(form)` | все значения | меняется любое значение |
+
+Ввод в одно поле перерисовывает только это поле: ни форму, ни остальные поля.
+
+## Списки
+
+Список — это набор строк со своими полями и правилами: позиции заказа,
+телефоны контакта.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '' },
+  lists: {
+    items: {
+      initial: { title: '', qty: 1 },
+      validate: { title: required('Name the item') },
+    },
+  },
+});
+
+order.lists.items.append({ values: { title: 'Tea' } });
+order.lists.items.change({ row: 'r1', field: 'qty', value: 2 });
+order.lists.items.move({ row: 'r1', to: 0 });
+order.lists.items.remove({ row: 'r1' });
+```
+
+Id строк (`r1`, `r2`, …) выдаёт форма, и они не переиспользуются, поэтому
+годятся как ключи в React. В значениях формы строки лежат массивом:
+`{ customer, items: [{ title, qty }] }`.
+
+```tsx
+import { useList, useListField } from '@olovyannikov/effector-forms/react';
+
+function Items() {
+  const items = useList(order, 'items');
+
+  return (
+    <>
+      {items.rowIds.map(row => (
+        <Item key={row} row={row} onRemove={() => items.remove(row)} />
+      ))}
+      <button type="button" onClick={() => items.append()}>
+        Add item
+      </button>
+    </>
+  );
+}
+
+function Item({ row, onRemove }: { row: string; onRemove: () => void }) {
+  const title = useListField(order, 'items', row, 'title');
+
+  return (
+    <div>
+      <input
+        value={title.value}
+        onChange={event => title.change(event.target.value)}
+        onBlur={title.blur}
+      />
+      <button type="button" onClick={onRemove}>×</button>
+    </div>
+  );
+}
+```
+
+Чтобы загрузить сохранённые данные, передайте их в `reset`: форма останется
+«чистой».
+
+```ts
+order.reset({
+  values: { customer: 'Ann' },
+  lists: { items: [{ title: 'Tea', qty: 2 }] },
+});
+```
+
+## Несколько экземпляров
+
+У одного описания формы может быть много независимых экземпляров: форма
+редактирования для каждой карточки, форма в каждом открытом диалоге. Каждый
+юнит и каждый хук принимает необязательный `id`; без него они работают с
+экземпляром `'default'`.
+
+```ts
+// По форме на редактируемую карточку: id карточки — это id экземпляра.
+order.reset({ id: cardId, values: { customer: card.customer } });
+order.change({ id: cardId, field: 'customer', value: 'Ann' });
+order.submit({ id: cardId });
+
+order.submitted; // Event<{ id: string; values }>
+order.model.delete(cardId); // забыть экземпляр
+```
+
+```tsx
+const customer = useField(order, 'customer', cardId);
+```
+
+Экземпляр появляется при первой записи, создавать его не нужно. `form.model`
+— обычная [модель](./keyed-models): её состояние сериализуется и
+гидрируется как любое другое.
+
+## Тесты
+
+Форма тестируется без React: запускайте события в scope и читайте состояние.
+
+```ts
+import { allSettled, fork } from 'effector';
+
+test('an invalid form is not sent', async () => {
+  const sent: unknown[] = [];
+  const scope = fork({
+    handlers: [[placeOrderFx, (values: unknown) => sent.push(values)]],
+  });
+
+  await allSettled(order.submit, { scope, params: {} });
+
+  const state = scope.getState(order.model.$instances).default;
+
+  expect(state?.errors).toEqual({ customer: 'Enter a name' });
+  expect(sent).toEqual([]);
+});
+```
+
+Для событий без payload `allSettled` требует `params` — передавайте `{}`.
+
+## Чего пока нет
+
+- вложенные объекты как поля — поле хранит любое значение, но его части не
+  проверяются и не отслеживаются отдельно
+- асинхронная валидация — делается эффектом и `setErrors`
+- значения, преобразованные схемой
+
+## Пример
+
+[`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
+— форма заказа с начала этой страницы: правила, строки, ошибка с сервера,
+тесты.

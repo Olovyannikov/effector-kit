@@ -1,0 +1,305 @@
+# Forms
+
+`@olovyannikov/effector-forms` is a form library on top of
+[keyed models](./keyed-models). A form is a model, the state of a form is one
+immutable object, and every action is a pure reducer. Validation is
+synchronous, so a `sample` in the same tick already sees the errors.
+
+<Demo app="form" title="Order form · @olovyannikov/effector-forms" :height="640" />
+
+## Installation
+
+```bash
+pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+# React bindings
+pnpm add effector-react react
+```
+
+## A form
+
+Describe the form once, at module level: initial values and rules.
+
+```ts
+import { form, required } from '@olovyannikov/effector-forms';
+
+export const order = form({
+  name: 'order', // unique: the sid of the state is built from it
+  initial: { customer: '', email: '', comment: '' },
+  validate: {
+    customer: required('Enter a name'),
+    email: [
+      required('Enter an email'),
+      value => (/^\S+@\S+\.\S+$/.test(value) ? null : 'This is not an email'),
+    ],
+  },
+  validateOn: 'blur',
+});
+```
+
+Fields are typed by `initial`: `order.change({ field: 'email', value: 1 })`
+is a type error.
+
+```ts
+order.change({ field: 'customer', value: 'Ann' });
+order.blur({ field: 'email' });
+order.submit();
+
+// Fires only when the form is valid.
+sample({
+  clock: order.submitted,
+  fn: ({ values }) => values,
+  target: placeOrderFx,
+});
+
+// An error from the server is put into the field like any other.
+sample({
+  clock: placeOrderFx.failData,
+  fn: error => ({ errors: { email: error.message } }),
+  target: order.setErrors,
+});
+```
+
+| Unit | Payload | Behaviour |
+| --- | --- | --- |
+| `change` | `{ field, value }` | sets the value; validates according to `validateOn` |
+| `blur` | `{ field }` | marks the field as touched |
+| `setErrors` | `{ errors }` | sets errors, `null` clears one; a change of the field clears its error |
+| `validate` | — | checks every field without touching `touched` |
+| `reset` | `{ values?, lists? }` | back to the initial state; with arguments — loads new initial values |
+| `submit` | — | marks everything as touched and checks the form |
+| `submitted` | `{ id, values }` | fact: the form was submitted and is valid |
+| `rejected` | `{ id, state }` | fact: the form was submitted with errors |
+
+`submitted` and `rejected` fire for every submit — two forms submitted in one
+tick give two facts.
+
+## Validation
+
+A rule is a function that returns an error message, or nothing when the
+value is fine. A field takes one rule or a list; the first broken one wins.
+Any schema that implements [Standard Schema](https://standardschema.dev) is a
+rule too, with no adapter and no dependency on the library.
+
+```ts
+const signup = form({
+  name: 'signup',
+  initial: { nick: '', password: '', repeat: '' },
+  validate: {
+    // a function
+    password: value => (value.length >= 8 ? null : 'At least 8 characters'),
+    // the second argument is all the values of the form
+    repeat: (value, values) =>
+      value === values.password ? null : 'Passwords differ',
+    // a schema: zod 4, valibot, arktype — anything with Standard Schema
+    nick: z.string().min(3, 'At least 3 characters'),
+  },
+});
+```
+
+`validateOn` decides when a field is checked for the first time:
+
+| Value | First check | Then |
+| --- | --- | --- |
+| `'submit'` (default) | on submit | on every change |
+| `'blur'` | when the field loses focus | on every change |
+| `'change'` | on every change | |
+
+A field that already has an error is rechecked on every change in any mode.
+
+A schema for the whole form goes into `schema`. Its errors are distributed by
+path: `['customer']` to the field, `['items', 0, 'title']` to the field of a
+row.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '' },
+  lists: { items: { initial: { title: '' } } },
+  schema: z.object({
+    customer: z.string().min(1, 'Enter a name'),
+    items: z.array(z.object({ title: z.string().min(1, 'Name the item') })),
+  }),
+});
+```
+
+Two limits of this version: a schema only checks — the form submits the
+values as they were entered, not the output of the schema; and asynchronous
+schemas are not supported, the field shows an error saying so.
+
+## React
+
+```tsx
+import { useField, useForm } from '@olovyannikov/effector-forms/react';
+
+function EmailField() {
+  const { value, error, change, blur } = useField(order, 'email');
+
+  return (
+    <label>
+      Email
+      <input
+        value={value}
+        onChange={event => change(event.target.value)}
+        onBlur={blur}
+      />
+      {error && <span role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function OrderForm() {
+  const { onSubmit, isDirty, reset } = useForm(order);
+
+  return (
+    <form noValidate onSubmit={onSubmit}>
+      <EmailField />
+      <button type="button" disabled={!isDirty} onClick={() => reset()}>
+        Reset
+      </button>
+      <button type="submit">Place order</button>
+    </form>
+  );
+}
+```
+
+| Hook | Returns | Rerenders when |
+| --- | --- | --- |
+| `useField(form, field)` | `value`, `error`, `touched`, `dirty`, `change`, `blur` | this field changes |
+| `useForm(form)` | `isValid`, `isDirty`, `submitCount`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
+| `useList(form, list)` | `rowIds`, `append`, `remove`, `move` | the set or the order of rows changes |
+| `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
+| `useFormValues(form)` | all the values | any value changes |
+
+Typing in one field rerenders that field only: neither the form nor the
+other fields.
+
+## Lists
+
+A list is a set of rows with their own fields and rules — the items of an
+order, the phones of a contact.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '' },
+  lists: {
+    items: {
+      initial: { title: '', qty: 1 },
+      validate: { title: required('Name the item') },
+    },
+  },
+});
+
+order.lists.items.append({ values: { title: 'Tea' } });
+order.lists.items.change({ row: 'r1', field: 'qty', value: 2 });
+order.lists.items.move({ row: 'r1', to: 0 });
+order.lists.items.remove({ row: 'r1' });
+```
+
+Row ids (`r1`, `r2`, …) are given by the form and are never reused, so they
+are safe as React keys. The values of the form contain the rows as an array:
+`{ customer, items: [{ title, qty }] }`.
+
+```tsx
+import { useList, useListField } from '@olovyannikov/effector-forms/react';
+
+function Items() {
+  const items = useList(order, 'items');
+
+  return (
+    <>
+      {items.rowIds.map(row => (
+        <Item key={row} row={row} onRemove={() => items.remove(row)} />
+      ))}
+      <button type="button" onClick={() => items.append()}>
+        Add item
+      </button>
+    </>
+  );
+}
+
+function Item({ row, onRemove }: { row: string; onRemove: () => void }) {
+  const title = useListField(order, 'items', row, 'title');
+
+  return (
+    <div>
+      <input
+        value={title.value}
+        onChange={event => title.change(event.target.value)}
+        onBlur={title.blur}
+      />
+      <button type="button" onClick={onRemove}>×</button>
+    </div>
+  );
+}
+```
+
+To load saved data, pass it to `reset`: the form stays pristine.
+
+```ts
+order.reset({
+  values: { customer: 'Ann' },
+  lists: { items: [{ title: 'Tea', qty: 2 }] },
+});
+```
+
+## Several instances
+
+A form description can have many independent instances: an edit form for
+every card, a form in every open dialog. Every unit and every hook takes an
+optional `id`; without it they work with the instance `'default'`.
+
+```ts
+// One form per edited card: the id of the card is the id of the instance.
+order.reset({ id: cardId, values: { customer: card.customer } });
+order.change({ id: cardId, field: 'customer', value: 'Ann' });
+order.submit({ id: cardId });
+
+order.submitted; // Event<{ id: string; values }>
+order.model.delete(cardId); // forget the instance
+```
+
+```tsx
+const customer = useField(order, 'customer', cardId);
+```
+
+An instance appears on the first write and needs no creation. `form.model`
+is an ordinary [model](./keyed-models): its state is serialized and hydrated
+like any other.
+
+## Tests
+
+The form is tested without React: fire events in a scope, read the state.
+
+```ts
+import { allSettled, fork } from 'effector';
+
+test('an invalid form is not sent', async () => {
+  const sent: unknown[] = [];
+  const scope = fork({
+    handlers: [[placeOrderFx, (values: unknown) => sent.push(values)]],
+  });
+
+  await allSettled(order.submit, { scope, params: {} });
+
+  const state = scope.getState(order.model.$instances).default;
+
+  expect(state?.errors).toEqual({ customer: 'Enter a name' });
+  expect(sent).toEqual([]);
+});
+```
+
+`allSettled` requires `params` for the events without a payload — pass `{}`.
+
+## What is not here yet
+
+- nested objects as fields — a field holds any value, but its parts are not
+  validated or tracked separately
+- asynchronous validation — do it with an effect and `setErrors`
+- values transformed by a schema
+
+## Example
+
+[`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
+— the order form from the top of this page: rules, rows, an error from the
+server, tests.

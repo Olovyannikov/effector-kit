@@ -3,6 +3,7 @@ import {
   combine,
   createEvent,
   createStore,
+  createWatch,
   fork,
   sample,
   serialize,
@@ -328,5 +329,95 @@ describe('scope', () => {
         aliases: {},
       },
     });
+  });
+});
+
+describe('applied и autoCreate', () => {
+  test('applied сообщает действие и экземпляры до и после — на каждый вызов в такте', async () => {
+    const Counters = model({
+      name: 'applied-counters',
+      defaults: { n: 0 },
+      events: { added: (counter, by: number) => ({ n: counter.n + by }) },
+    });
+    const go = createEvent();
+
+    sample({
+      clock: go,
+      target: [
+        Counters.events.added.prepend(() => ({ id: 'a', payload: 1 })),
+        Counters.events.added.prepend(() => ({ id: ['a', 'b'], payload: 10 })),
+        Counters.update.prepend(() => ({ id: 'a', data: { n: 0 } })),
+        // ничего не меняет — факта нет
+        Counters.update.prepend(() => ({ id: 'a', data: state => state })),
+      ],
+    });
+
+    const scope = fork();
+    const seen: unknown[] = [];
+
+    createWatch({ unit: Counters.applied, scope, fn: fact => seen.push(fact) });
+    await allSettled(Counters.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
+    await allSettled(go, { scope });
+
+    expect(seen).toEqual([
+      {
+        action: 'added',
+        changes: [{ id: 'a', prev: { n: 0 }, next: { n: 1 } }],
+      },
+      {
+        action: 'added',
+        changes: [
+          { id: 'a', prev: { n: 1 }, next: { n: 11 } },
+          { id: 'b', prev: { n: 0 }, next: { n: 10 } },
+        ],
+      },
+      {
+        action: 'update',
+        changes: [{ id: 'a', prev: { n: 11 }, next: { n: 0 } }],
+      },
+    ]);
+  });
+
+  test('autoCreate: первая запись создаёт экземпляр из defaults', async () => {
+    const Counters = model({
+      name: 'auto-counters',
+      defaults: { n: 0 },
+      autoCreate: true,
+      events: {
+        added: (counter, by: number) =>
+          by === 0 ? counter : { n: counter.n + by },
+      },
+    });
+    const scope = fork();
+    const missed: unknown[] = [];
+
+    createWatch({
+      unit: Counters.missed,
+      scope,
+      fn: item => missed.push(item),
+    });
+    await allSettled(Counters.events.added, {
+      scope,
+      params: { id: 'b', payload: 2 },
+    });
+    await allSettled(Counters.update, {
+      scope,
+      params: { id: 'a', data: { n: 5 } },
+    });
+    // редьюсер ничего не поменял — экземпляр не создаётся
+    await allSettled(Counters.events.added, {
+      scope,
+      params: { id: 'c', payload: 0 },
+    });
+
+    expect(scope.getState(Counters.$ids)).toEqual(['b', 'a']);
+    expect(scope.getState(Counters.$instances)).toEqual({
+      b: { n: 2 },
+      a: { n: 5 },
+    });
+    expect(missed).toEqual([]);
   });
 });

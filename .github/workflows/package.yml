@@ -5,14 +5,15 @@ on:
     branches: [main]
     paths:
       - 'packages/effector-models/**'
+      - 'packages/effector-forms/**'
       - 'scripts/release/smoke.mjs'
       - '.github/workflows/package.yml'
   pull_request:
-    paths: ['packages/effector-models/**']
+    paths: ['packages/effector-models/**', 'packages/effector-forms/**']
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish @olovyannikov/effector-models to npm'
+        description: 'Publish the packages to npm'
         type: boolean
         default: false
       tag:
@@ -27,9 +28,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/effector-models
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -38,40 +36,46 @@ jobs:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile --filter @olovyannikov/effector-models...
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
-      # Installs the packed tarball into an empty project: ESM, CJS and types.
-      - run: node ../../scripts/release/smoke.mjs
-      # Publishes on every push to main when the version from package.json is
-      # not on npm yet, so a release is "bump the version and merge".
+      # The forms package depends on the core, so this installs both.
+      - run: pnpm install --frozen-lockfile --filter @olovyannikov/effector-forms...
+      - run: pnpm --filter "./packages/*" typecheck
+      - run: pnpm --filter "./packages/*" test
+      - run: pnpm --filter "./packages/*" build
+      # Installs the packed tarballs into an empty project: ESM, CJS and types.
+      - run: node scripts/release/smoke.mjs
+      # Publishes on every push to main every package whose version from
+      # package.json is not on npm yet, so a release is "bump the version and
+      # merge". The core goes first: the forms package depends on it.
       # A manual run with `publish: true` does the same with an explicit tag.
       - name: Publish
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
           (github.event_name == 'workflow_dispatch' && inputs.publish)
         run: |
-          name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
+          for dir in packages/effector-models packages/effector-forms; do
+            cd "$GITHUB_WORKSPACE/$dir"
 
-          if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name@$version is already published, nothing to do"
-            exit 0
-          fi
+            name=$(node -p "require('./package.json').name")
+            version=$(node -p "require('./package.json').version")
 
-          # A prerelease goes to `next`, a stable version to `latest`.
-          case "$version" in
-            *-*) tag=next ;;
-            *) tag=latest ;;
-          esac
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published, nothing to do"
+              continue
+            fi
 
-          if [ -n "$INPUT_TAG" ]; then
-            tag="$INPUT_TAG"
-          fi
+            # A prerelease goes to `next`, a stable version to `latest`.
+            case "$version" in
+              *-*) tag=next ;;
+              *) tag=latest ;;
+            esac
 
-          echo "Publishing $name@$version with the dist-tag $tag"
-          pnpm publish --access public --tag "$tag" --provenance --no-git-checks
+            if [ -n "$INPUT_TAG" ]; then
+              tag="$INPUT_TAG"
+            fi
+
+            echo "Publishing $name@$version with the dist-tag $tag"
+            pnpm publish --access public --tag "$tag" --provenance --no-git-checks
+          done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           # Set only for a manual run.

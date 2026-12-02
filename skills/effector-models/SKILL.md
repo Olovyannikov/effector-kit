@@ -75,27 +75,39 @@ export const Todos = model({
 });
 ```
 
-| Unit                           | Payload                     | Behaviour                                                                    |
-| ------------------------------ | --------------------------- | ---------------------------------------------------------------------------- |
-| `$state`                       | —                           | `{ ids, instances, aliases }`: the single writable store, has a sid          |
-| `$instances`                   | —                           | `Record<id, State>`, derived from `$state`                                   |
-| `$ids`                         | —                           | `string[]` in creation order; updates only when the set or the order changes |
-| `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                               |
-| `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                                  |
-| `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only             |
-| `delete`                       | `id` or `id[]`              |                                                                              |
-| `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                                    |
-| `clear`                        | —                           | deletes everything; the ids are reported in `deleted`                        |
-| `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                            |
-| `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases                      |
-| `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                              |
-| `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created                    |
-| `$aliases`, `alias`, `unalias` | see Aliases                 |                                                                              |
+| Unit                           | Payload                     | Behaviour                                                                                   |
+| ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------- |
+| `$state`                       | —                           | `{ ids, instances, aliases }`: the single writable store, has a sid                         |
+| `$instances`                   | —                           | `Record<id, State>`, derived from `$state`                                                  |
+| `$ids`                         | —                           | `string[]` in creation order; updates only when the set or the order changes                |
+| `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                                              |
+| `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                                                 |
+| `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only                            |
+| `delete`                       | `id` or `id[]`              |                                                                                             |
+| `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                                                   |
+| `clear`                        | —                           | deletes everything; the ids are reported in `deleted`                                       |
+| `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                                           |
+| `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases                                     |
+| `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                                             |
+| `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created                                   |
+| `applied`                      | `{ action, changes }`       | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }` |
+| `$aliases`, `alias`, `unalias` | see Aliases                 |                                                                                             |
 
 Writes are synchronous: a `sample` in the same tick already sees the result. Every
 write is a reducer of `$state`, so commands launched one after another in the
 same tick are applied in order and none is lost.
 `$instances` is an ordinary store — derived data is a plain `map` / `combine`.
+
+With `autoCreate: true` an instance is created on the first write: `update`
+and instance events addressed to a missing id are applied to `defaults`
+instead of going to `missed`.
+
+To react to an instance event with the resulting state, use `applied` — it
+fires for every call. A `sample` with `source: Model.$instances` keeps only
+the last call of a tick.
+
+Forms are a separate package on this core, `@olovyannikov/effector-forms`:
+<https://olovyannikov.github.io/effector-kit/guide/forms>.
 
 ```ts
 export const $counters = Todos.$instances.map(countTodos);

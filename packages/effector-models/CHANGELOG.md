@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.3
+
+### Added
+
+- `autoCreate: true` in `model(...)`: an instance is created on the first
+  write. `update` and instance events addressed to a missing id are applied
+  to `defaults` instead of going to `missed`.
+- `model.applied` — a fact of a write through `update` or an instance event:
+  `{ action, changes: [{ id, prev, next }] }`. It fires for every call that
+  changed something, unlike a `sample` with `source`, which keeps the last
+  call of a tick.
+
+Both are what `@olovyannikov/effector-forms` is built on.
+
 ## 0.2.2
 
 ### Fixed

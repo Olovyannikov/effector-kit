@@ -82,6 +82,19 @@ export interface ModelConfig<
   name: string;
   defaults: State;
   events?: Reducers<State, Payloads>;
+  /**
+   * Создавать экземпляр при первой записи: `update` и события экземпляра, адресованные
+   * отсутствующему id, применяются к `defaults`, а не уходят в `missed`.
+   * Удобно, когда экземпляр один или появляется сам собой — например, форма.
+   */
+  autoCreate?: boolean;
+}
+
+/** Факт записи: что `update` или событие экземпляра изменили. */
+export interface Applied<State> {
+  /** Имя события экземпляра или `update`. */
+  action: string;
+  changes: { id: string; prev: State; next: State }[];
 }
 
 export interface Model<
@@ -131,6 +144,12 @@ export interface Model<
     >;
   };
   readonly missed: Event<Missed>;
+  /**
+   * Факт записи через `update` или событие экземпляра: имя действия и экземпляры до и после.
+   * Срабатывает на каждый вызов, изменивший хотя бы один экземпляр, — в отличие от `sample`
+   * с `source`, который за такт помнит только последний вызов.
+   */
+  readonly applied: Event<Applied<State>>;
   /**
    * Для связей: запись в модель по чужому событию, минуя `sample`.
    * `sample` за такт срабатывает один раз и запомнил бы только последний из нескольких вызовов.
@@ -233,7 +252,8 @@ export function modelState<State>(
 type Fact =
   | { type: 'deleted'; payload: string[] }
   | { type: 'renamed'; payload: RenameParams }
-  | { type: 'missed'; payload: Missed };
+  | { type: 'missed'; payload: Missed }
+  | { type: 'applied'; payload: Applied<any> };
 
 // Факты, которыми сопровождается переход в новое состояние. Они не часть состояния
 // (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
@@ -260,7 +280,7 @@ function mergeFacts(facts: Fact[]): Fact[] {
     merged.push({ type: 'deleted', payload: [...new Set(gone)] });
   }
 
-  for (const type of ['renamed', 'missed'] as const) {
+  for (const type of ['renamed', 'missed', 'applied'] as const) {
     const found = facts.find(fact => fact.type === type);
 
     if (found) {
@@ -323,23 +343,29 @@ function applyTo<State>(
   state: ModelState<State>,
   action: string,
   ids: Ids,
-  onWrite: (prev: State, next: State) => void,
+  onWrite: (prev: State | undefined, next: State) => void,
+  // Если заданы — отсутствующий экземпляр создаётся из них при первой записи.
+  defaults: State | undefined,
   fn: (state: State) => State,
 ): ModelState<State> {
   const { instances, aliases } = state;
   let next = instances;
   const missing: string[] = [];
+  const added: string[] = [];
+  const changes: Applied<State>['changes'] = [];
 
   // Id и его алиас в одном списке — это одна запись, а не две.
   for (const id of new Set(
     toList(ids).map(item => resolveAlias(aliases, item)),
   )) {
-    if (!Object.hasOwn(instances, id)) {
+    const exists = Object.hasOwn(instances, id);
+
+    if (!exists && defaults === undefined) {
       missing.push(id);
       continue;
     }
 
-    const current = instances[id]!;
+    const current = exists ? instances[id]! : defaults!;
     const updated = fn(current);
 
     if (updated !== current) {
@@ -348,16 +374,32 @@ function applyTo<State>(
       }
 
       setOwn(next, id, updated);
-      onWrite(current, updated);
+      onWrite(exists ? current : undefined, updated);
+      changes.push({ id, prev: current, next: updated });
+
+      if (!exists) {
+        added.push(id);
+      }
     }
+  }
+
+  const facts: Fact[] = [];
+
+  if (missing.length > 0) {
+    facts.push({ type: 'missed', payload: { action, ids: missing } });
+  }
+
+  if (changes.length > 0) {
+    facts.push({ type: 'applied', payload: { action, changes } });
   }
 
   return commit(
     state,
-    { instances: next },
-    missing.length > 0
-      ? [{ type: 'missed', payload: { action, ids: missing } }]
-      : [],
+    {
+      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+      instances: next,
+    },
+    facts,
   );
 }
 
@@ -429,6 +471,8 @@ export function model<
   const deleted = factOf('deleted');
   const renamed = factOf('renamed');
   const missed = factOf('missed');
+  const applied = factOf('applied') as Event<Applied<State>>;
+  const implicit = config.autoCreate ? defaults : undefined;
 
   // Реакции модели на собственные факты (дерево, ссылка на себя).
   type Hook = (state: ModelState<State>, payload: never) => ModelState<State>;
@@ -456,7 +500,7 @@ export function model<
 
       seen.push(fact);
 
-      if (fact.type === 'missed') {
+      if (fact.type === 'missed' || fact.type === 'applied') {
         continue;
       }
 
@@ -474,7 +518,7 @@ export function model<
       const merged = mergeFacts(seen);
 
       for (const fact of merged) {
-        if (fact.type !== 'missed') {
+        if (fact.type === 'deleted' || fact.type === 'renamed') {
           factAt.set(fact.payload, now);
         }
       }
@@ -597,7 +641,7 @@ export function model<
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
   on(update, (state, { id, data }) =>
-    applyTo(state, 'update', id, stamp, instance =>
+    applyTo(state, 'update', id, stamp, implicit, instance =>
       typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
@@ -798,7 +842,7 @@ export function model<
       name: `${name}/${action}`,
     });
     on(event, (state, { id, payload }) =>
-      applyTo(state, action, id, stamp, instance =>
+      applyTo(state, action, id, stamp, implicit, instance =>
         (reducer as (state: State, payload: unknown) => State)(
           instance,
           payload,
@@ -827,6 +871,7 @@ export function model<
     clear,
     events: events as Model<State, Payloads>['events'],
     missed,
+    applied,
     '~link': link,
     '~react': react,
     '~track': (field: string) => {

@@ -1,17 +1,19 @@
 # Examples
 
 Small applications built on
-[`@olovyannikov/effector-models`](../packages/effector-models). All of them
+[`@olovyannikov/effector-models`](../packages/effector-models) and
+[`@olovyannikov/effector-forms`](../packages/effector-forms). All of them
 run on the [examples page](https://olovyannikov.github.io/effector-kit/examples)
 of the documentation.
 
-| App                        | Shows                                                    |
-| -------------------------- | -------------------------------------------------------- |
-| [`todo`](./todo)           | `model`, `child`, `useModel`                             |
-| [`food`](./food)           | `upsert`, cascade delete, an aggregate over the children |
-| [`tickets`](./tickets)     | `union`, `ref`, `useModel` with a union                  |
-| [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth      |
-| [`notes`](./notes)         | optimistic creation: `rename`, aliases, facts            |
+| App                        | Shows                                                      |
+| -------------------------- | ---------------------------------------------------------- |
+| [`todo`](./todo)           | `model`, `child`, `useModel`                               |
+| [`food`](./food)           | `upsert`, cascade delete, an aggregate over the children   |
+| [`tickets`](./tickets)     | `union`, `ref`, `useModel` with a union                    |
+| [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth        |
+| [`notes`](./notes)         | optimistic creation: `rename`, aliases, facts              |
+| [`form`](./form)           | `@olovyannikov/effector-forms`: rules, rows, server errors |
 
 Every app resolves the package from sources (see `vite.config.ts` and
 `tsconfig.json`), so nothing has to be built first:

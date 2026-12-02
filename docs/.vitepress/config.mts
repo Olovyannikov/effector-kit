@@ -10,6 +10,7 @@ interface Labels {
   keyedTutorial: string;
   keyedMigration: string;
   agents: string;
+  forms: string;
 }
 
 function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
@@ -35,6 +36,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       items: [
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
+        page(labels.forms, 'forms'),
         page(labels.keyedMigration, 'keyed-migration'),
         page(labels.agents, 'agents'),
       ],
@@ -51,6 +53,7 @@ const en: Labels = {
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
+  forms: 'Forms',
 };
 
 const ru: Labels = {
@@ -61,6 +64,7 @@ const ru: Labels = {
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',
+  forms: 'Формы',
 };
 
 // https://vitepress.dev/reference/site-config
