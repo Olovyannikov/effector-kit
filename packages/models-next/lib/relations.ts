@@ -1,10 +1,4 @@
-import {
-  combine,
-  createEvent,
-  type Event,
-  type EventCallable,
-  type Store,
-} from 'effector';
+import { combine, createEvent, type EventCallable, type Store } from 'effector';
 
 import { type Instances, type Model, resolveAlias, setOwn } from './model';
 
