@@ -174,13 +174,21 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
     target: $aliases,
   });
 
-  sample({
+  // `$instances` and `$aliases` are read as two plain sources on purpose.
+  // An object source (`source: { instances, aliases }`) goes through a combined
+  // store, which caches its value and knows nothing about the instance context:
+  // for child models it returned the collection of the last written parent and
+  // the delete then overwrote the current parent's children with it.
+  const deleteRequested = sample({
     clock: deleteInstance,
-    source: {
-      instances: $instances,
-      aliases: $aliases,
-    },
-    fn: ({ instances, aliases }, id: string | string[]): Instances<T> => {
+    source: $aliases,
+    fn: (aliases: Aliases, id: string | string[]) => ({ aliases, id }),
+  });
+
+  sample({
+    clock: deleteRequested,
+    source: $instances,
+    fn: (instances: Instances<T>, { aliases, id }): Instances<T> => {
       const toRemove = resolveDeleteIds(instances, aliases, id);
       const copy: Instances<T> = { ...instances };
 
@@ -200,13 +208,16 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
     target: $aliases,
   });
 
-  sample({
+  const aliasRequested = sample({
     clock: addAlias,
-    source: {
-      instances: $instances,
-      aliases: $aliases,
-    },
-    fn: ({ instances, aliases }, payload): Aliases => {
+    source: $instances,
+    fn: (instances: Instances<T>, payload) => ({ instances, payload }),
+  });
+
+  sample({
+    clock: aliasRequested,
+    source: $aliases,
+    fn: (aliases: Aliases, { instances, payload }): Aliases => {
       const ctx = getContext();
       const contextInstance =
         ctx.current?.model['~id'] === modelId
