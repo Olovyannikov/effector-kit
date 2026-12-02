@@ -8,7 +8,8 @@ synchronous, so a `sample` in the same tick already sees the errors.
 <Demo app="form" title="Order form · @effector-tools/forms" :height="640" />
 
 New to the package? Start with the [tutorial](./forms-tutorial): it builds
-this form step by step.
+this form step by step. Every export with its signature is listed in the
+[API reference](./forms-api).
 
 ## Installation
 

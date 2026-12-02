@@ -1,0 +1,434 @@
+# API reference: models
+
+Every export of `@effector-tools/models`, one by one: the signature, the
+parameters, the result and the edge cases. For an introduction read the
+[overview](./keyed-models) first; this page is for looking things up.
+
+| Entry point | Exports |
+| --- | --- |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (deprecated) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+
+Everything is created at module level, like any Effector unit. Properties
+whose name starts with `~` are internal and are not part of the public API.
+
+## model {#model}
+
+```ts
+function model<State extends object, Payloads = {}>(
+  config: ModelConfig<State, Payloads>,
+): Model<State, Payloads>;
+```
+
+Creates a collection of instances addressed by id.
+
+```ts
+const Todos = model({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+    renamed: (todo, title: string) =>
+      todo.title === title ? todo : { ...todo, title },
+  },
+});
+```
+
+### Config
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | required and unique: the sid of the state is `effector-models:<name>` |
+| `defaults` | `State` | the values of a new instance; `State` is inferred from it |
+| `events` | `Record<string, (state, payload) => State>` | instance events: pure reducers. The type of the payload is taken from the second argument |
+| `autoCreate` | `boolean` | `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. Default: `false` |
+
+A reducer that returns the same object means "nothing changed": no store
+update, no `applied` fact, no rerender. With `autoCreate` this also means
+that no instance is created.
+
+### Stores
+
+| Store | Type | Description |
+| --- | --- | --- |
+| `$state` | `StoreWritable<ModelState<State>>` | `{ ids, instances, aliases }`: the only writable store of the model, has a sid. Seed it with [`modelState`](#modelstate) |
+| `$instances` | `Store<Record<string, State>>` | instances by real id |
+| `$ids` | `Store<string[]>` | ids in creation order; updates only when the set or the order changes |
+| `$aliases` | `Store<Record<string, string>>` | alias → real id |
+
+### Commands
+
+Every command is an `EventCallable`. Wherever an id is accepted, an array of
+ids is accepted too (the type `Ids = string | readonly string[]`), and an
+alias works in place of an id — except in `create`.
+
+| Command | Payload | Behaviour |
+| --- | --- | --- |
+| `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position. An alias with this id is removed: a real id always wins |
+| `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
+| `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
+| `delete` | `Ids` | deletes the instances and their aliases. Missing ids are ignored |
+| `rename` | `{ from, to }` | moves an instance to the id `to` in one step. It keeps its position, its aliases follow it, an instance that already lives under `to` is replaced. A missing `from` is reported in `missed` |
+| `clear` | — | deletes all instances and aliases |
+| `alias` | `{ alias, id }` or an array | adds an alias; `id` may be another alias — the real id is stored. Skipped when the target does not exist or when an instance with the id `alias` exists. An existing alias is moved to the new target |
+| `unalias` | `Ids` | removes aliases; instances stay |
+| `events.<name>` | `{ id, payload }` | applies the reducer to every listed instance. `payload` is required when the reducer has a required second argument and may be omitted otherwise |
+
+A patch in `update` always produces a new instance object, also when the
+values are the same. To skip such writes, pass a function that returns the
+same object.
+
+Writes are synchronous. All of them are reducers of `$state`, so commands
+launched one after another in one tick are applied in order and none is
+lost.
+
+### Facts
+
+Facts are read-only events: they report what a write did. Subscribe to them
+instead of the commands.
+
+| Fact | Payload | Fires when |
+| --- | --- | --- |
+| `deleted` | `string[]` | instances were removed by `delete`, `clear`, a lens or a cascade. Contains the real ids followed by their aliases — every id that stopped leading to an instance |
+| `renamed` | `{ from, to }` | `rename` moved an instance; `from` is the real id |
+| `applied` | `{ action, changes }` | `update` or an instance event changed at least one instance. `action` is `'update'` or the name of the event, `changes` is a list of `{ id, prev, next }` |
+| `missed` | `{ action, ids }` | `update`, `rename` or an instance event was addressed to missing instances |
+
+`create` and `upsert` report no fact. `applied` fires for every call — unlike
+a `sample` with `source`, which sees only the last call of a tick. One write
+gives at most one fact of each kind: a deletion together with its cascade
+inside the same model is a single `deleted`.
+
+### Other properties
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | the name from the config |
+| `defaults` | `State` | the defaults from the config |
+
+## modelState {#modelstate}
+
+```ts
+function modelState<State>(
+  instances: Record<string, State>,
+  aliases?: Record<string, string>,
+): ModelState<State>;
+```
+
+Builds a value for `$state` from a dictionary of instances — for
+`fork({ values })` in tests and for hydration. The order of the ids is the
+order of the keys.
+
+```ts
+const scope = fork({
+  values: [
+    [Todos.$state, modelState({ a: { title: 'A', completed: false } })],
+  ],
+});
+```
+
+## resolveAlias {#resolvealias}
+
+```ts
+function resolveAlias(aliases: Record<string, string>, id: string): string;
+```
+
+The real id for an id that may be an alias; an id without an alias is
+returned as is. Useful inside `sample`:
+
+```ts
+sample({
+  clock: chatOpened,
+  source: Chats.$aliases,
+  fn: (aliases, routeId) => resolveAlias(aliases, routeId),
+  target: messagesRequested,
+});
+```
+
+## child {#child}
+
+```ts
+function child<Parent extends object, State extends object>(config: {
+  parent: ModelLike<Parent>;
+  model: ModelLike<State>;
+  key: keyof State; // a field typed `string` or `string | null`
+}): Child<State>;
+```
+
+Declares that the instances of `model` belong to the instances of `parent`.
+
+| Option | Description |
+| --- | --- |
+| `parent` | the model of the parents |
+| `model` | the model of the children; may be the same model — that is a tree |
+| `key` | the field of a child with the id (or an alias) of its parent. Its type must be `string` or `string \| null`; `null` means "no parent" |
+
+| Result | Type | Description |
+| --- | --- | --- |
+| `model` | `ModelLike<State>` | the model of the children |
+| `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in creation order |
+| `parent.$aliases` | `Store<Record<string, string>>` | the aliases of the parent; the hooks use them |
+
+Behaviour:
+
+- deleting or clearing parents deletes their children; in a tree the whole
+  branch goes
+- `parent.rename` rewrites the key of the children
+- a child written after the parent was deleted in the same tick is kept: it
+  belongs to the new parent with that id
+
+## ref {#ref}
+
+```ts
+function ref<State extends object, Target>(config: {
+  from: ModelLike<State>;
+  field: keyof State; // a field typed `Item | null` or `Item[]`
+  to: Target; // a model or a union
+}): void;
+```
+
+Keeps a field with references consistent. The field stays ordinary data;
+`ref` returns nothing.
+
+| Option | Description |
+| --- | --- |
+| `from` | the model that stores the references |
+| `field` | the field: one reference (`Item \| null`) or a list (`Item[]`). A single reference must allow `null` |
+| `to` | the target: a model (`Item` is `string`) or a [union](#union) (`Item` is `{ kind, id }`) |
+
+Behaviour:
+
+- a deleted target disappears from lists; a single reference becomes `null`
+- a renamed target is renamed in the references; the other fields of a union
+  reference are kept
+- a reference may store an alias of the target and is still cleaned up
+- a reference written after the fact in the same tick is kept. A list
+  rewritten after the fact is kept as a whole
+
+## union {#union}
+
+```ts
+function union<Models extends Record<string, ModelLike<any>>>(
+  models: Models,
+): Union<Models>;
+```
+
+Several models as one collection: an instance is addressed by
+`{ kind, id }`, where `kind` is a key of `models`.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `models` | `Models` | the models as passed |
+| `$instances` | `Store<{ [kind]: Record<string, State> }>` | the instances of every model |
+| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | the aliases of every model |
+| `create` | `EventCallable<{ kind, id, data? } \| Array>` | routed to `create` of the model of that kind |
+| `upsert` | `EventCallable<{ kind, id, data? } \| Array>` | routed to `upsert` |
+| `delete` | `EventCallable<{ kind, id } \| Array>` | routed to `delete` |
+
+A union has no state of its own. To update an instance or to call its
+events, use the model of its kind, or [`useModel`](#usemodel) in a
+component. A union is accepted by [`ref`](#ref) as a target.
+
+## lens {#lens}
+
+```ts
+function lens<State extends object, Payloads>(
+  model: Model<State, Payloads>,
+): Lens<State, Payloads>;
+```
+
+A lens describes a selection of instances. `lens(Model)` selects all of
+them; the methods below narrow the selection and return a new lens. See the
+[tutorial](./lenses).
+
+| Method | Selects |
+| --- | --- |
+| `where((state, id) => boolean)` | the instances for which the predicate is true |
+| `only(ids)` | the instances with the given ids, in the order of the model |
+| `first()` | the first of the selected |
+| `last()` | the last of the selected |
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `$ids` | `Store<string[]>` | the selected ids; updates only when the set or the order changes |
+| `$items` | `Store<State[]>` | the selected instances; updates only when one of them changes |
+| `$count` | `Store<number>` | how many are selected |
+| `update` | `EventCallable<Partial<State> \| ((state: State) => State)>` | a patch or a function for every selected instance |
+| `delete` | `EventCallable<void>` | deletes the selected; reported in `deleted` |
+| `events.<name>` | `EventCallable<Payload>` | the instance event for every selected; the payload is the payload of the reducer, without an id |
+| `field(key)` | `FieldLens<State[K]>` | a lens on one field of the selected |
+
+| `field(key)` | Type | Description |
+| --- | --- | --- |
+| `$values` | `Store<Value[]>` | the field of the selected, in their order |
+| `set` | `EventCallable<Value>` | writes the value into every selected instance |
+| `over` | `EventCallable<(value: Value) => Value>` | applies a function to the field |
+
+- The selection is computed at the moment of the write, from the current
+  state, so an event of a lens goes into `target` without `source`.
+- Writes are reported in `applied`: with the name of the event for
+  `events.<name>`, with `'update'` for `update`, `set` and `over`.
+- `set` and `over` skip the instances whose field already has the value.
+- Stores and events are created on first access.
+- A predicate sees only its own model.
+
+## aliases {#aliases}
+
+```ts
+/** @deprecated */
+function aliases(model): Aliases;
+```
+
+A wrapper kept for code written before aliases moved into the model. Use
+`model.$aliases`, `model.alias` and `model.unalias` instead.
+
+## React
+
+Import from `@effector-tools/models/react`. The hooks work with the scope
+from `Provider` of `effector-react`. Everywhere an id is accepted, an alias
+works too; `null` and `undefined` mean "no instance".
+
+### useModel {#usemodel}
+
+```ts
+function useModel(model, id, related?): ModelView & RelatedValues;
+function useModel(union, ref): UnionModelView | undefined;
+```
+
+Everything about one instance in one hook.
+
+| Argument | Description |
+| --- | --- |
+| `model` | a model |
+| `id` | `string \| null \| undefined` |
+| `related` | optional: an object whose values are a [`child`](#child) relation (gives the ids of the children) or [`childrenOf`](#childrenof) (gives the children or a value selected from them). The keys `id`, `exists`, `state`, `events`, `update` and `remove` are reserved. Keep the set of keys constant between renders |
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string \| null` | the real id, also when an alias was passed |
+| `exists` | `boolean` | whether the instance exists |
+| `state` | `State \| undefined` | the instance |
+| `events.<name>` | `(payload) => void` | instance events bound to the id and the scope |
+| `update` | `(data) => void` | a patch or a function, as in `model.update` |
+| `remove` | `() => void` | deletes the instance |
+| your keys | `string[]` or the selected value | the values requested in `related` |
+
+The component rerenders when the instance changes or when a requested value
+changes. The actions keep their references while the id is the same.
+
+With a union the second argument is a reference `{ kind, id }`, and the
+result is `undefined` when there is no such instance. Otherwise it is
+`{ kind, id, state, events, update, remove }`, narrowed by `kind`.
+
+### childrenOf {#childrenof}
+
+```ts
+function childrenOf(relation): ChildrenSpec<State, State[]>;
+function childrenOf(relation, selector, isEqual?): ChildrenSpec<State, Selected>;
+```
+
+For `related` of `useModel`: the children of the instance, or a value
+selected from them — a sum, a counter. Pass a stable `selector` (declared
+outside the component) to avoid re-subscribing.
+
+### useInstance {#useinstance}
+
+```ts
+function useInstance(model, id): State | undefined;
+function useInstance(model, id, selector, isEqual?): Selected;
+```
+
+One instance, or a value selected from it. The component is subscribed to
+its own instance only. `selector` receives `undefined` when the instance
+does not exist; `isEqual` defaults to `Object.is`.
+
+### useInstanceIds {#useinstanceids}
+
+```ts
+function useInstanceIds(model): string[];
+```
+
+The ids of the model. Rerenders only when their set or order changes.
+Accepts anything with `$ids` — a model or a [lens](#lens).
+
+### useInstanceEvents {#useinstanceevents}
+
+```ts
+function useInstanceEvents(model, id): { [name]: (payload) => void };
+```
+
+Instance events bound to the id (or to several ids) and to the scope.
+
+### useChildIds {#usechildids}
+
+```ts
+function useChildIds(relation, parentId): string[];
+```
+
+The ids of the children of one parent; an empty array when there are none or
+when `parentId` is `null`. Rerenders only when their set or order changes.
+
+### useChildren {#usechildren}
+
+```ts
+function useChildren(relation, parentId): State[];
+function useChildren(relation, parentId, selector, isEqual?): Selected;
+```
+
+The children of one parent, or a value selected from them. Without a
+selector the array keeps its reference until one of the children changes;
+with a selector the component rerenders only when the selected value
+changes.
+
+### useUnionInstance {#useunioninstance}
+
+```ts
+function useUnionInstance(union, ref): { kind, id, state } | undefined;
+```
+
+An instance by a reference `{ kind, id }`; `id` in the result is the real
+id. The type of `state` is narrowed by `kind`.
+
+### useResolvedId {#useresolvedid}
+
+```ts
+function useResolvedId(model, id: string): string;
+function useResolvedId(model, id: string | null | undefined): string | null;
+```
+
+The real id for an id that may be an alias. Accepts anything with
+`$aliases`.
+
+## Types
+
+| Type | Description |
+| --- | --- |
+| `Model<State, Payloads>` | the result of `model` |
+| `ModelConfig<State, Payloads>` | the argument of `model` |
+| `ModelLike<State>` | the part of a model the relations need: a model with any instance events fits |
+| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string> }` |
+| `Instances<State>` | `Record<string, State>` |
+| `Ids` | `string \| readonly string[]` |
+| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State` |
+| `Reducers<State, Payloads>` | reducers by the types of their payloads |
+| `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
+| `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |
+| `RenameParams` | `{ from: string; to: string }` |
+| `AliasParams` | `{ alias: string; id: string }` |
+| `InstanceEventParams<Payload>` | `{ id: Ids; payload: Payload }`; `payload` is optional when the reducer does not require it |
+| `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
+| `Missed` | `{ action: string; ids: string[] }` |
+| `Child<State>`, `ChildConfig<Parent, State>` | the result and the argument of `child` |
+| `RefConfig<State, Target>` | the argument of `ref` |
+| `Union<Models>`, `UnionModels` | the result and the argument of `union` |
+| `UnionRef<Models>` | `{ kind, id }` for every key of the union |
+| `UnionCreateParams<Models>` | `{ kind, id, data? }` for every key of the union |
+| `UnionInstances<Models>` | the value of `union.$instances` |
+| `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
+| `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
+
+To get the state of a model as a type, take it from the defaults:
+
+```ts
+type Todo = typeof Todos.defaults;
+```

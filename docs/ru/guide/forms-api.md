@@ -1,0 +1,308 @@
+# Справочник по API: формы
+
+Все экспорты `@effector-tools/forms` по порядку: сигнатура, параметры,
+результат и граничные случаи. Для знакомства сначала прочитайте
+[обзор](./forms); эта страница — чтобы быстро найти нужное.
+
+| Точка входа | Экспорты |
+| --- | --- |
+| `@effector-tools/forms` | [`form`](#form), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
+| `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
+
+## form {#form}
+
+```ts
+function form<V extends object, L = {}>(config: FormConfig<V, L>): Form<V, L>;
+```
+
+Описывает форму: её поля, списки строк и правила. `V` — тип полей, он
+выводится из `initial`; `L` сопоставляет имени списка значения одной строки
+и выводится из `lists`.
+
+```ts
+const order = form({
+  name: 'order',
+  initial: { customer: '', email: '' },
+  validate: { customer: required('Enter a name') },
+  lists: {
+    items: {
+      initial: { title: '', qty: 1 },
+      validate: { title: required('Name the item') },
+    },
+  },
+  validateOn: 'blur',
+});
+```
+
+### Конфигурация
+
+| Параметр | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | обязательное уникальное имя: sid состояния — `effector-models:form:<name>` |
+| `initial` | `V` | начальные значения полей |
+| `validate` | `Rules<V, FormValues<V, L>>` | правила по полям: одно [правило](#rules) или список |
+| `lists` | `{ [имя]: { initial, validate? } }` | списки строк: значения новой строки и правила её полей. Имя списка не должно совпадать с именем поля |
+| `schema` | `StandardSchema` | схема всей формы; её ошибки раскладываются по пути |
+| `validateOn` | `'submit' \| 'blur' \| 'change'` | когда поле проверяется впервые. По умолчанию `'submit'` |
+
+После первой проверки поле перепроверяется при каждом изменении формы.
+
+### Юниты
+
+Каждый юнит принимает необязательный `id` — id экземпляра формы. Без него
+юнит работает с экземпляром [`DEFAULT_FORM_ID`](#default-form-id). Экземпляр
+появляется при первой записи, создавать его не нужно.
+
+| Юнит | Payload | Поведение |
+| --- | --- | --- |
+| `change` | `{ field, value, id? }` | записывает значение поля. Ошибка, поставленная этому полю вручную, снимается |
+| `blur` | `{ field, id? }` | отмечает поле как тронутое |
+| `setErrors` | `{ errors, id? }` | ставит ошибки по полям; `null` снимает ошибку. Такая ошибка держится, пока значение поля не изменится или форму не проверят целиком |
+| `validate` | `{ id? }` или ничего | проверяет форму целиком; `touched` и `submitCount` не меняет |
+| `reset` | `{ values?, lists?, id? }` или ничего | с `values` или `lists` — загружает новые начальные значения, форма остаётся нетронутой. Без них — возвращает к значениям, загруженным в последний раз. `reset({ values: {} })` возвращает к `initial` из конфигурации. Ошибки, `touched` и `submitCount` сбрасываются |
+| `submit` | `{ id? }` или ничего | отмечает всё как тронутое, проверяет форму целиком и увеличивает `submitCount`; дальше срабатывает `submitted` или `rejected` |
+
+| Факт | Payload | Когда срабатывает |
+| --- | --- | --- |
+| `submitted` | `{ id, values }` | форму отправили, и она прошла проверку. `values` — поля вместе со строками списков в виде массивов |
+| `rejected` | `{ id, state }` | форму пытались отправить с ошибками |
+
+Оба факта срабатывают на каждую отправку: две формы, отправленные в одном
+такте, дают два факта.
+
+### Списки
+
+В `form.lists.<имя>` лежат юниты одного списка. Строка адресуется по id —
+`r1`, `r2`, … — его выдаёт форма и никогда не использует повторно.
+
+| Юнит | Payload | Поведение |
+| --- | --- | --- |
+| `append` | `{ values?, id? }` или ничего | добавляет строку в конец; `values` дополняют `initial` списка |
+| `remove` | `{ row, id? }` | удаляет строку |
+| `move` | `{ row, to, id? }` | переставляет строку на позицию `to` |
+| `change` | `{ row, field, value, id? }` | записывает значение поля строки |
+| `blur` | `{ row, field, id? }` | отмечает поле строки как тронутое |
+| `setErrors` | `{ row, errors, id? }` | ставит или снимает (`null`) ошибки полей строки |
+| `initial` | — | не юнит: значения новой строки из конфигурации |
+
+### Состояние
+
+Состояние каждого экземпляра живёт в `form.model` — обычной
+[модели](./api#model) с именем `form:<name>`. Читается оно из
+`form.model.$instances`; экземпляра, в который ещё не писали, там нет —
+вместо него берётся `form.initialState`.
+
+```ts
+const $order = order.model.$instances.map(
+  instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
+);
+
+const $canSubmit = $order.map(order.isValid);
+const $values = $order.map(order.getValues);
+```
+
+| Свойство | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | имя из конфигурации |
+| `model` | `Model<FormState<V, L>, {}>` | модель с экземплярами формы. `model.delete(id)` убирает экземпляр. Писать в неё напрямую не стоит: такая запись идёт в обход проверки |
+| `initialState` | `FormState<V, L>` | состояние экземпляра, в который ещё ничего не записали |
+| `getValues` | `(state) => FormValues<V, L>` | все значения: поля и строки списков в виде массивов |
+| `isValid` | `(state) => boolean` | ошибок нет: ни у полей, ни у строк, ни у списков, ни у формы |
+| `isDirty` | `(state) => boolean` | значение отличается от начального либо изменился набор или порядок строк |
+
+`FormState` — состояние одного экземпляра:
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `values` | `V` | текущие значения полей |
+| `initial` | `V` | значения, с которыми сравнивает `isDirty` |
+| `errors` | `{ [поле]?: string }` | у поля без ошибки ключа нет |
+| `touched` | `{ [поле]?: true }` | поля, которых коснулся пользователь |
+| `checked` | `{ [поле]?: true }` | поля, которые уже проверялись |
+| `manual` | `{ [поле]?: true }` | поля, ошибка которых поставлена через `setErrors` |
+| `lists` | `{ [имя]: ListState<Row> }` | списки строк |
+| `submitCount` | `number` | сколько раз форму отправляли |
+| `formError` | `string \| undefined` | ошибка схемы, которая не относится ни к полю, ни к списку |
+
+`ListState` — состояние одного списка:
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `ids` | `string[]` | id строк в порядке отображения |
+| `rows` | `Record<string, FieldsState<Row>>` | строки: `values`, `initial`, `errors`, `touched`, `checked`, `manual`, как у формы |
+| `error` | `string \| undefined` | ошибка самого списка от схемы формы |
+| `nextId` | `number` | счётчик для id новых строк; `reset` его не сбрасывает |
+| `initialIds`, `initialRows` | `string[]`, `Record<string, Row>` | строки на момент последнего `reset`: с ними сравнивает `isDirty`, к ним возвращает `reset()` |
+
+## Правила {#rules}
+
+Правило — функция или схема.
+
+```ts
+type Validator<Value, All, Root = All> = (
+  value: Value,
+  values: All,
+  form: Root,
+) => string | null | undefined | false;
+
+type Rule<Value, All, Root = All> = Validator<Value, All, Root> | StandardSchema;
+```
+
+| Аргумент | Для поля формы | Для поля строки |
+| --- | --- | --- |
+| `value` | значение поля | значение поля |
+| `values` | все значения формы | значения строки |
+| `form` | то же, что `values` | все значения формы |
+
+- Функция возвращает текст ошибки; `null`, `undefined`, `false` и пустая
+  строка означают «ошибки нет».
+- У поля одно правило или список; срабатывает первое нарушенное.
+- Исключение в правиле не ломает форму: текст исключения становится ошибкой.
+- Любой объект со свойством `~standard` считается схемой
+  [Standard Schema](https://standardschema.dev): zod 4, valibot, arktype.
+  Ошибкой становится её первое замечание. Схема только проверяет — форма
+  хранит значения такими, какими их ввели. Асинхронные схемы не
+  поддерживаются и дают ошибку с таким сообщением.
+
+Замечания `schema` всей формы раскладываются по пути:
+
+| Путь замечания | Куда попадает ошибка |
+| --- | --- |
+| `['customer']`, `['tags', 0]` | в поле `customer`, `tags` |
+| `['items', 0, 'title']` | в поле строки |
+| `['items']` | в список: `ListState.error` |
+| пути нет или он неизвестен | в форму: `FormState.formError` |
+
+## required {#required}
+
+```ts
+function required(message?: string): Validator<unknown, unknown, unknown>;
+```
+
+Готовое правило: значение должно быть заполнено. Пустыми считаются
+`undefined`, `null`, `false`, строка из пробелов и пустой массив. Сообщение
+по умолчанию — `'Required'`.
+
+## DEFAULT_FORM_ID {#default-form-id}
+
+```ts
+const DEFAULT_FORM_ID = 'default';
+```
+
+Id экземпляра, с которым работают юниты и хуки, когда `id` не передан.
+
+## React
+
+Импортируются из `@effector-tools/forms/react`. Каждый хук принимает
+необязательный последний аргумент `id` — id экземпляра формы.
+
+### useForm {#useform}
+
+```ts
+function useForm(form, id?): FormView;
+```
+
+Состояние формы в целом и её действия. Перерисовывает, только когда меняются
+`isValid`, `isDirty`, `submitCount` или `error`, — не на каждое нажатие
+клавиши.
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `id` | `string` | id экземпляра |
+| `isValid` | `boolean` | ошибок нет |
+| `isDirty` | `boolean` | форма отличается от начального состояния |
+| `submitCount` | `number` | сколько раз форму отправляли |
+| `error` | `string \| undefined` | ошибка всей формы |
+| `submit` | `() => void` | отправляет форму |
+| `validate` | `() => void` | проверяет форму целиком |
+| `reset` | `(params?: { values?, lists? }) => void` | как `form.reset` |
+| `onSubmit` | `(event?) => void` | для `<form onSubmit>`: вызывает `preventDefault` и отправляет форму |
+
+### useField {#usefield}
+
+```ts
+function useField(form, field, id?): FieldView<Value>;
+```
+
+Одно поле формы. Перерисовывает, только когда меняется это поле.
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `value` | `Value` | текущее значение |
+| `error` | `string \| undefined` | ошибка поля |
+| `touched` | `boolean` | пользователь коснулся поля |
+| `dirty` | `boolean` | значение отличается от начального |
+| `change` | `(value: Value) => void` | записывает значение |
+| `blur` | `() => void` | отмечает поле как тронутое |
+
+### useList {#uselist}
+
+```ts
+function useList(form, list, id?): ListView<Row>;
+```
+
+Список строк. Перерисовывает, только когда меняется набор или порядок строк.
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `rowIds` | `string[]` | id строк в порядке отображения; годятся как ключи React |
+| `error` | `string \| undefined` | ошибка самого списка |
+| `append` | `(values?: Partial<Row>) => void` | добавляет строку в конец |
+| `remove` | `(row: string) => void` | удаляет строку |
+| `move` | `(row: string, to: number) => void` | переставляет строку на позицию `to` |
+
+### useListField {#uselistfield}
+
+```ts
+function useListField(form, list, row, field, id?): FieldView<Value>;
+```
+
+Одно поле одной строки. Возвращает то же, что [`useField`](#usefield), и
+перерисовывает, только когда меняется это поле этой строки.
+
+### useFormValues {#useformvalues}
+
+```ts
+function useFormValues(form, id?): FormValues<V, L>;
+```
+
+Все значения формы — для превью или отладки. Перерисовывает, когда меняется
+любое значение.
+
+## Типы
+
+| Тип | Описание |
+| --- | --- |
+| `Form<V, L>` | результат `form` |
+| `FormConfig<V, L>` | аргумент `form` |
+| `ListConfig<Row, Root>` | описание одного списка: `{ initial, validate? }` |
+| `FormList<Row>` | юниты одного списка: `form.lists.<имя>` |
+| `FormState<V, L>` | состояние одного экземпляра формы |
+| `FieldsState<V>` | состояние набора полей: формы или одной строки |
+| `ListState<Row>` | состояние одного списка |
+| `FormValues<V, L>` | поля вместе со строками списков в виде массивов |
+| `ValuesOf<F>` | значения формы по её описанию: `ValuesOf<typeof order>` |
+| `ListsShape<L>` | ограничение на списки: имя списка → значения строки |
+| `ValidateOn` | `'submit' \| 'blur' \| 'change'` |
+| `Validator<Value, All, Root>` | правило-функция |
+| `Rule<Value, All, Root>` | функция или схема |
+| `Rules<V, All, Root>` | правила по полям: одно или список |
+| `StandardSchema` | часть Standard Schema, которой пользуется форма |
+| `FieldErrors<V>` | `{ [поле]?: string }` |
+| `Flags<V>` | `{ [поле]?: true }` |
+| `Values` | `object`: значения набора полей |
+| `FormView`, `FieldView`, `ListView` | результаты хуков; экспортируются из `/react` |
+
+`ValuesOf` даёт тип, который эффект получает из `submitted`:
+
+```ts
+const placeOrderFx = createEffect(async (values: ValuesOf<typeof order>) => {
+  // ...
+});
+
+sample({
+  clock: order.submitted,
+  fn: ({ values }) => values,
+  target: placeOrderFx,
+});
+```
