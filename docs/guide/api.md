@@ -53,7 +53,7 @@ that no instance is created.
 | --- | --- | --- |
 | `$state` | `StoreWritable<ModelState<State>>` | `{ ids, instances, aliases }`: the only writable store of the model, has a sid. Seed it with [`modelState`](#modelstate) |
 | `$instances` | `Store<Record<string, State>>` | instances by real id |
-| `$ids` | `Store<string[]>` | ids in creation order; updates only when the set or the order changes |
+| `$ids` | `Store<string[]>` | ids in the order of the model: creation order until `move` or `set` changes it. Updates only when the set or the order changes |
 | `$aliases` | `Store<Record<string, string>>` | alias → real id |
 
 ### Commands
@@ -70,6 +70,7 @@ alias works in place of an id — except in `create`.
 | `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
 | `delete` | `Ids` | deletes the instances and their aliases. Missing ids are ignored |
 | `rename` | `{ from, to }` | moves an instance to the id `to` in one step. It keeps its position, its aliases follow it, an instance that already lives under `to` is replaced. A missing `from` is reported in `missed` |
+| `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the model. `to` is the position counted without the instance itself; outside the list it means the start or the end. `before` and `after` take the id of another instance. A missing instance or anchor is reported in `missed` |
 | `clear` | — | deletes all instances and aliases |
 | `alias` | `{ alias, id }` or an array | adds an alias; `id` may be another alias — the real id is stored. Skipped when the target does not exist or when an instance with the id `alias` exists. An existing alias is moved to the new target |
 | `unalias` | `Ids` | removes aliases; instances stay |
@@ -94,7 +95,7 @@ instead of the commands.
 | `deleted` | `string[]` | instances were removed by `delete`, `set`, `clear`, a lens or a cascade. Contains the real ids followed by their aliases — every id that stopped leading to an instance |
 | `renamed` | `{ from, to }` | `rename` moved an instance; `from` is the real id |
 | `applied` | `{ action, changes }` | `update` or an instance event changed at least one instance. `action` is `'update'` or the name of the event, `changes` is a list of `{ id, prev, next }` |
-| `missed` | `{ action, ids }` | `update`, `rename` or an instance event was addressed to missing instances |
+| `missed` | `{ action, ids }` | `update`, `rename`, `move` or an instance event was addressed to missing instances |
 
 Replacing or merging into an existing instance with `create`, `upsert` or
 `set` reports no fact. `applied` fires for every call — unlike
@@ -169,7 +170,7 @@ Declares that the instances of `model` belong to the instances of `parent`.
 | Result | Type | Description |
 | --- | --- | --- |
 | `model` | `ModelLike<State>` | the model of the children |
-| `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in creation order |
+| `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in the order of the model of the children |
 | `parent.$aliases` | `Store<Record<string, string>>` | the aliases of the parent; the hooks use them |
 
 Behaviour:
@@ -248,6 +249,7 @@ them; the methods below narrow the selection and return a new lens. See the
 | --- | --- |
 | `where((state, id) => boolean)` | the instances for which the predicate is true |
 | `only(ids)` | the instances with the given ids, in the order of the model |
+| `sortBy((a, b) => number)` | the same instances in the order of the comparator, as in `Array.prototype.sort`; equal ones stay in the order of the model. The model itself is not changed |
 | `first()` | the first of the selected |
 | `last()` | the last of the selected |
 
@@ -417,6 +419,7 @@ The real id for an id that may be an alias. Accepts anything with
 | `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
 | `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |
 | `RenameParams` | `{ from: string; to: string }` |
+| `MoveParams` | `{ id: string }` with one of `to: number`, `before: string`, `after: string` |
 | `AliasParams` | `{ alias: string; id: string }` |
 | `InstanceEventParams<Payload>` | `{ id: Ids; payload: Payload }`; `payload` is optional when the reducer does not require it |
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |

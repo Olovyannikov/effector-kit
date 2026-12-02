@@ -53,7 +53,7 @@ const Todos = model({
 | --- | --- | --- |
 | `$state` | `StoreWritable<ModelState<State>>` | `{ ids, instances, aliases }`: единственный записываемый стор модели, у него есть sid. Засевается через [`modelState`](#modelstate) |
 | `$instances` | `Store<Record<string, State>>` | экземпляры по настоящему id |
-| `$ids` | `Store<string[]>` | id в порядке создания; обновляется, только когда меняется набор или порядок |
+| `$ids` | `Store<string[]>` | id в порядке модели: порядок создания, пока его не поменяли `move` или `set`. Обновляется, только когда меняется набор или порядок |
 | `$aliases` | `Store<Record<string, string>>` | алиас → настоящий id |
 
 ### Команды
@@ -70,6 +70,7 @@ const Todos = model({
 | `update` | `{ id, data }` | `data` — патч или функция `(state) => State`. Только существующие экземпляры; отсутствующие id сообщаются в `missed` |
 | `delete` | `Ids` | удаляет экземпляры и их алиасы. Отсутствующие id пропускаются |
 | `rename` | `{ from, to }` | переносит экземпляр на id `to` одним шагом. Он остаётся на своём месте, алиасы переезжают следом, экземпляр, который уже живёт под `to`, заменяется. Отсутствующий `from` сообщается в `missed` |
+| `move` | `{ id, to }`, `{ id, before }` или `{ id, after }` | переставляет экземпляр в порядке модели. `to` — позиция, считая без самого экземпляра; за пределами списка — начало или конец. `before` и `after` принимают id другого экземпляра. Отсутствующий экземпляр или ориентир сообщается в `missed` |
 | `clear` | — | удаляет все экземпляры и алиасы |
 | `alias` | `{ alias, id }` или массив | добавляет алиас; `id` может быть другим алиасом — хранится настоящий id. Пропускается, если цели нет или если существует экземпляр с id `alias`. Существующий алиас переносится на новую цель |
 | `unalias` | `Ids` | убирает алиасы; экземпляры остаются |
@@ -94,7 +95,7 @@ const Todos = model({
 | `deleted` | `string[]` | экземпляры удалены через `delete`, `set`, `clear`, линзу или каскад. Содержит настоящие id и следом их алиасы — все id, которые перестали вести к экземпляру |
 | `renamed` | `{ from, to }` | `rename` перенёс экземпляр; `from` — настоящий id |
 | `applied` | `{ action, changes }` | `update` или событие экземпляра изменили хотя бы один экземпляр. `action` — `'update'` или имя события, `changes` — список `{ id, prev, next }` |
-| `missed` | `{ action, ids }` | `update`, `rename` или событие экземпляра адресованы отсутствующим экземплярам |
+| `missed` | `{ action, ids }` | `update`, `rename`, `move` или событие экземпляра адресованы отсутствующим экземплярам |
 
 Замена или дополнение существующего экземпляра через `create`, `upsert` или
 `set` фактов не даёт. `applied` срабатывает на каждый вызов — в
@@ -168,7 +169,7 @@ function child<Parent extends object, State extends object>(config: {
 | Результат | Тип | Описание |
 | --- | --- | --- |
 | `model` | `ModelLike<State>` | модель детей |
-| `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке создания |
+| `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке модели детей |
 | `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
 
 Поведение:
@@ -247,6 +248,7 @@ function lens<State extends object, Payloads>(
 | --- | --- |
 | `where((state, id) => boolean)` | экземпляры, для которых условие истинно |
 | `only(ids)` | экземпляры с перечисленными id, в порядке модели |
+| `sortBy((a, b) => number)` | те же экземпляры в порядке функции сравнения, как в `Array.prototype.sort`; равные остаются в порядке модели. Сама модель не меняется |
 | `first()` | первый из выбранных |
 | `last()` | последний из выбранных |
 
@@ -416,6 +418,7 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
 | `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |
 | `RenameParams` | `{ from: string; to: string }` |
+| `MoveParams` | `{ id: string }` и одно из `to: number`, `before: string`, `after: string` |
 | `AliasParams` | `{ alias: string; id: string }` |
 | `InstanceEventParams<Payload>` | `{ id: Ids; payload: Payload }`; `payload` необязателен, когда редьюсер его не требует |
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |

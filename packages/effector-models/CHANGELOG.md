@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.6
+
+### Added
+
+- **`model.move`** changes the order of the instances: `{ id, to }` puts an
+  instance at a position, `{ id, before }` and `{ id, after }` — next to
+  another one. The id and the anchor may be aliases; a missing instance or
+  anchor is reported in `missed`. The order of the children in a `child`
+  relation follows.
+- **`lens(...).sortBy(compare)`** — the selection in a computed order. The
+  model is not changed; instances the comparator calls equal stay in the
+  order of the model.
+
 ## 0.2.5
 
 ### Added

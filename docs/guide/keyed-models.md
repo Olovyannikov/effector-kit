@@ -66,13 +66,14 @@ update and no rerender.
 | --------------- | -------------------------------- | ------------------------------------------- |
 | `$state` | — | `{ ids, instances, aliases }`: the single writable store, has a sid |
 | `$instances` | — | `Record<id, State>`, derived from `$state` |
-| `$ids` | — | `string[]` in creation order; updates only when the set or the order changes |
+| `$ids` | — | `string[]` in the order of the model; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
 | `set` | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest |
 | `update`        | `{ id, data }`                   | existing instances only                     |
 | `delete`        | `id` or `id[]`                   |                                             |
 | `rename`        | `{ from, to }`                   | moves an instance to a new id in one step   |
+| `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the model |
 | `clear` | — | deletes everything; the ids are reported in `deleted` |
 | `events.<name>` | `{ id, payload }`                | applies the reducer synchronously           |
 | `missed`        | `{ action, ids }`                | writes addressed to missing instances       |
@@ -109,6 +110,20 @@ sample({
 
 // A fact, not a command: fires for `create`, `upsert`, `set` and `autoCreate`.
 sample({ clock: Todos.created, target: analyticsFx });
+```
+
+The order of `$ids` is the order of creation until you change it. `move`
+puts an instance at a position, or next to another one — that is all a
+drag-and-drop needs. To show instances in a computed order without touching
+the model, sort a [lens](#lenses):
+
+```ts
+Todos.move({ id: 'c', to: 0 });
+Todos.move({ id: 'c', before: 'a' });
+Todos.move({ id: 'c', after: 'b' });
+
+const byTitle = lens(Todos).sortBy((a, b) => a.title.localeCompare(b.title));
+byTitle.$ids; // Store<string[]>
 ```
 
 A selection is deleted with a `sample` or, shorter, with a [lens](#lenses):
@@ -242,6 +257,7 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 | `lens(Model)` | all instances, in the order of the model |
 | `.where((state, id) => boolean)` | those for which the predicate is true |
 | `.only(ids)` | those with the given ids |
+| `.sortBy((a, b) => number)` | the same instances in the order of the comparator |
 | `.first()` / `.last()` | the first or the last of the selected |
 
 | Property | Type | Behaviour |

@@ -12,6 +12,7 @@ export {
   model,
   type ModelConfig,
   type ModelState,
+  type MoveParams,
   modelState,
   type Reducer,
   type Reducers,

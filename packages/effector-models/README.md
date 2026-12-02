@@ -72,6 +72,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                               |
 | `delete`        | `id` or `id[]`                                     |                                                                                             |
 | `rename`        | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                                  |
+| `move`          | `{ id, to }`, `{ id, before }` or `{ id, after }`  | moves an instance in the order of the model                                                 |
 | `clear`         | —                                                  | deletes everything; the ids are reported in `deleted`                                       |
 | `events.<name>` | `{ id \| id[], payload }`                          | applies reducer synchronously                                                               |
 | `missed`        | `{ action, ids }`                                  | writes addressed to instances that do not exist                                             |
