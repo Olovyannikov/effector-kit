@@ -68,7 +68,7 @@ sample({
 | `blur` | `{ field }` | marks the field as touched |
 | `setErrors` | `{ errors }` | sets errors, `null` clears one; such an error stays until the field changes or the whole form is checked |
 | `validate` | — | checks the whole form without touching `touched` |
-| `reset` | `{ values?, lists? }` | back to the initial state; with arguments — loads new initial values |
+| `reset` | `{ values?, lists? }` | with arguments — loads new initial values; without — returns to the ones loaded last |
 | `submit` | — | marks everything as touched and checks the form |
 | `submitted` | `{ id, values }` | fact: the form was submitted and is valid |
 | `rejected` | `{ id, state }` | fact: the form was submitted with errors |
@@ -125,7 +125,8 @@ path, to the closest known place:
 | no path, or an unknown one | the form: `useForm(form).error` |
 
 No error is dropped: a form with any of them is not valid and ends in
-`rejected`.
+`rejected`. The errors of a list and of the form appear with the first submit
+or `validate()`, and from then on follow every change.
 
 ```ts
 const order = form({
@@ -256,7 +257,9 @@ function Item({ row, onRemove }: { row: string; onRemove: () => void }) {
 }
 ```
 
-To load saved data, pass it to `reset`: the form stays pristine.
+To load saved data, pass it to `reset`: the form stays pristine. A later
+`reset()` without arguments returns to this data, rows included; to clear the
+form completely, pass empty values: `reset({ values: {} })`.
 
 ```ts
 order.reset({

@@ -88,7 +88,8 @@ function runRule(
   values: unknown,
   form: unknown,
 ): string | undefined {
-  if (typeof rule !== 'function') {
+  // Схему отличает свойство `~standard`, а не тип: схема arktype — вызываемая функция.
+  if ('~standard' in rule) {
     return issuesOf(rule, value)[0]?.message;
   }
 

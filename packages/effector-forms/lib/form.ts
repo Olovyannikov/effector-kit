@@ -26,6 +26,8 @@ export interface FieldsState<V> {
   manual: Flags<V>;
   /** Поля, которых коснулся пользователь. */
   touched: Flags<V>;
+  /** Поля, которые уже проверялись: дальше они перепроверяются при изменениях формы. */
+  checked: Flags<V>;
 }
 
 /** Список строк формы: у каждой строки свои поля. */
@@ -37,16 +39,23 @@ export interface ListState<Row> {
   nextId: number;
   /** Id строк на момент последнего `reset` — с ними сравнивается `dirty`. */
   initialIds: string[];
+  /** Значения этих строк: к ним возвращает `reset` без аргументов. */
+  initialRows: Record<string, Row>;
   /** Ошибка самого списка от схемы формы — например, «нужна хотя бы одна строка». */
   error: string | undefined;
 }
 
-/** Списки формы: имя списка → значения одной строки. */
-export type ListsShape = Record<string, Values>;
+/**
+ * Списки формы: имя списка → значения одной строки. Ограничение записано через сам тип
+ * (`L extends ListsShape<L>`), чтобы списки можно было описать и через `interface`.
+ */
+export type ListsShape<L = Record<string, Values>> = {
+  [K in keyof L]: Values;
+};
 
 export interface FormState<
   V extends Values,
-  L extends ListsShape,
+  L extends ListsShape<L>,
 > extends FieldsState<V> {
   lists: { [K in keyof L]: ListState<L[K]> };
   /** Сколько раз форму пытались отправить. */
@@ -56,7 +65,7 @@ export interface FormState<
 }
 
 /** Значения формы целиком: поля и списки строк. */
-export type FormValues<V extends Values, L extends ListsShape> = V & {
+export type FormValues<V extends Values, L extends ListsShape<L>> = V & {
   [K in keyof L]: L[K][];
 };
 
@@ -78,7 +87,7 @@ export interface ListConfig<Row extends Values, Root = unknown> {
   validate?: Rules<Row, Row, Root>;
 }
 
-export interface FormConfig<V extends Values, L extends ListsShape> {
+export interface FormConfig<V extends Values, L extends ListsShape<L>> {
   /** Уникальное имя: из него строится sid состояния формы. */
   name: string;
   initial: V;
@@ -112,7 +121,9 @@ type FieldChange<V> = {
 
 type ErrorsPatch<V> = { [K in keyof V]?: string | null };
 
-type ListsValues<L extends ListsShape> = { [K in keyof L]?: Partial<L[K]>[] };
+type ListsValues<L extends ListsShape<L>> = {
+  [K in keyof L]?: Partial<L[K]>[];
+};
 
 export interface FormList<Row extends Values> {
   /** Добавляет строку в конец; значения дополняют `initial` списка. */
@@ -130,7 +141,7 @@ export interface FormList<Row extends Values> {
   readonly initial: Row;
 }
 
-export interface Form<V extends Values, L extends ListsShape> {
+export interface Form<V extends Values, L extends ListsShape<L>> {
   readonly name: string;
   /**
    * Модель, в которой живут экземпляры формы: `model.delete(id)` убирает экземпляр,
@@ -183,6 +194,7 @@ interface AnyFields {
   errors: Record<string, string>;
   manual: Marks;
   touched: Marks;
+  checked: Marks;
 }
 
 interface AnyList {
@@ -190,6 +202,7 @@ interface AnyList {
   rows: Record<string, AnyFields>;
   nextId: number;
   initialIds: string[];
+  initialRows: Record<string, Dict>;
   error: string | undefined;
 }
 
@@ -219,6 +232,12 @@ interface Forced {
 }
 
 const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
+
+// Собственное свойство: имя поля или списка может совпасть с ключом `Object.prototype`.
+const own = <Value>(
+  record: Record<string, Value>,
+  key: string,
+): Value | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 
 const sameIds = (next: string[], prev: string[]): boolean =>
   next.length === prev.length && next.every((id, index) => id === prev[index]);
@@ -265,6 +284,7 @@ const emptyFields = (values: Dict): AnyFields => ({
   errors: {},
   manual: {},
   touched: {},
+  checked: {},
 });
 
 // Имена полей: из начальных значений и из правил — у необязательного поля
@@ -275,7 +295,7 @@ const namesOf = (initial: Dict, rules: AnyRules): string[] => [
 
 export function form<
   V extends Values,
-  L extends ListsShape = Record<never, Values>,
+  L extends ListsShape<L> = Record<never, Values>,
 >(config: FormConfig<V, L>): Form<V, L> {
   const mode: ValidateOn = config.validateOn ?? 'submit';
   const rules = config.validate as AnyRules;
@@ -308,6 +328,7 @@ export function form<
       rows: {},
       nextId,
       initialIds: [],
+      initialRows: {},
       error: undefined,
     };
 
@@ -322,6 +343,9 @@ export function form<
     }
 
     state.initialIds = [...state.ids];
+    state.initialRows = Object.fromEntries(
+      state.ids.map(id => [id, state.rows[id]!.values]),
+    );
 
     return state;
   };
@@ -335,7 +359,7 @@ export function form<
     lists: Object.fromEntries(
       listNames.map(list => [
         list,
-        listOf(list, lists[list], prev?.lists[list]?.nextId ?? 1),
+        listOf(list, own(lists, list), prev?.lists[list]?.nextId ?? 1),
       ]),
     ),
     submitCount: 0,
@@ -359,13 +383,18 @@ export function form<
   // Проверка формы целиком: правила полей и строк, затем схема формы.
   const inspect = (state: AnyForm): Report => {
     const all = getValues(state);
-    const report: Report = { fields: {}, rows: {}, lists: {}, form: undefined };
+    const report: Report = {
+      fields: {},
+      rows: {},
+      lists: Object.create(null) as Report['lists'],
+      form: undefined,
+    };
 
     for (const field of fieldNames) {
       report.fields[field] = fieldError(
         rules,
         field,
-        state.values[field],
+        own(state.values, field),
         all,
         all,
       );
@@ -384,7 +413,7 @@ export function form<
           found[field] = fieldError(
             listConfigs[list]!.validate,
             field,
-            row.values[field],
+            own(row.values, field),
             row.values,
             all,
           );
@@ -404,7 +433,9 @@ export function form<
         const rowId =
           index === undefined
             ? undefined
-            : state.lists[head]!.ids[Number(index)];
+            : /^\d+$/.test(index)
+              ? state.lists[head]!.ids[Number(index)]
+              : undefined;
         const found =
           rowId === undefined ? undefined : report.rows[head]![rowId];
 
@@ -434,9 +465,9 @@ export function form<
     field: string,
   ): boolean =>
     state.submitCount > 0 ||
+    fields.checked[field] === true ||
     Object.hasOwn(fields.errors, field) ||
-    (mode !== 'submit' && fields.touched[field] === true) ||
-    (mode === 'change' && fields.values[field] !== fields.initial[field]);
+    (mode !== 'submit' && fields.touched[field] === true);
 
   // Записывает найденные ошибки в набор полей. `isChecked` — какие поля проверять;
   // ошибка, поставленная вручную, уступает только найденной ошибке.
@@ -447,79 +478,95 @@ export function form<
     isChecked: (field: string) => boolean,
     keepManual: boolean,
   ): AnyFields => {
-    let { errors, manual } = fields;
+    let { errors, manual, checked } = fields;
 
     for (const field of names) {
       if (!isChecked(field)) {
         continue;
       }
 
-      const error = found[field];
+      checked = withEntry<true>(checked, field, true);
 
-      if (error === undefined && keepManual && manual[field] === true) {
+      // Ручная ошибка держится, пока поле не изменят или форму не проверят целиком.
+      if (keepManual && manual[field] === true) {
         continue;
       }
 
-      errors = withEntry(errors, field, error);
+      errors = withEntry(errors, field, found[field]);
       manual = withEntry<true>(manual, field, undefined);
     }
 
-    return errors === fields.errors && manual === fields.manual
+    return errors === fields.errors &&
+      manual === fields.manual &&
+      checked === fields.checked
       ? fields
-      : { ...fields, errors, manual };
+      : { ...fields, errors, manual, checked };
   };
 
   // Проверка целиком (`submit`, `validate`): результат заменяет все ошибки, включая ручные.
   const validateAll = (state: AnyForm): AnyForm => {
     const report = inspect(state);
-    const lists: Record<string, AnyList> = {};
+    let lists = state.lists;
 
     for (const list of listNames) {
       const current = state.lists[list]!;
-      const rows: Record<string, AnyFields> = {};
+      let rows = current.rows;
 
       for (const id of current.ids) {
-        rows[id] = applyTo(
-          current.rows[id]!,
+        const row = current.rows[id]!;
+        const next = applyTo(
+          row,
           rowNames[list]!,
           report.rows[list]![id]!,
           () => true,
           false,
         );
+
+        if (next !== row) {
+          rows = rows === current.rows ? { ...rows } : rows;
+          rows[id] = next;
+        }
       }
 
-      lists[list] = { ...current, rows, error: report.lists[list] };
+      const error = report.lists[list];
+
+      if (rows !== current.rows || error !== current.error) {
+        lists = lists === state.lists ? { ...lists } : lists;
+        lists[list] = { ...current, rows, error };
+      }
     }
 
-    return {
-      ...state,
-      ...applyTo(state, fieldNames, report.fields, () => true, false),
-      lists,
-      formError: report.form,
-    };
+    const fields = applyTo(state, fieldNames, report.fields, () => true, false);
+
+    // Повторная проверка без изменений возвращает то же состояние.
+    return fields === state &&
+      lists === state.lists &&
+      report.form === state.formError
+      ? state
+      : { ...state, ...fields, lists, formError: report.form };
   };
 
   // Есть ли в форме хоть что-то, что уже проверялось.
-  const hasActive = (state: AnyForm): boolean =>
-    mode === 'change' ||
-    state.submitCount > 0 ||
-    state.formError !== undefined ||
-    hasKeys(state.errors) ||
-    (mode !== 'submit' && hasKeys(state.touched)) ||
-    listNames.some(list => {
-      const current = state.lists[list]!;
+  const hasActive = (state: AnyForm): boolean => {
+    const active = (fields: AnyFields): boolean =>
+      hasKeys(fields.errors) ||
+      hasKeys(fields.checked) ||
+      (mode !== 'submit' && hasKeys(fields.touched));
 
-      return (
-        current.error !== undefined ||
-        current.ids.some(id => {
-          const row = current.rows[id]!;
+    return (
+      state.submitCount > 0 ||
+      state.formError !== undefined ||
+      active(state) ||
+      listNames.some(list => {
+        const current = state.lists[list]!;
 
-          return (
-            hasKeys(row.errors) || (mode !== 'submit' && hasKeys(row.touched))
-          );
-        })
-      );
-    });
+        return (
+          current.error !== undefined ||
+          current.ids.some(id => active(current.rows[id]!))
+        );
+      })
+    );
+  };
 
   // Перепроверка после изменения: только то, что уже проверялось. Проверяется всё такое
   // разом, а не одно изменённое поле, — правила, зависящие от других полей, не отстают.
@@ -529,7 +576,9 @@ export function form<
     }
 
     const report = inspect(state);
-    const wholeForm = state.submitCount > 0 || mode === 'change';
+    // Ошибки списка и формы появляются с первой отправки или проверки целиком —
+    // не от первого же нажатия клавиши в любом поле.
+    const wholeForm = state.submitCount > 0;
     let lists = state.lists;
 
     for (const list of listNames) {
@@ -603,7 +652,10 @@ export function form<
     });
 
   const isFieldsDirty = (fields: AnyFields, names: string[]): boolean =>
-    names.some(field => fields.values[field] !== fields.initial[field]);
+    names.some(
+      field =>
+        !Object.is(own(fields.values, field), own(fields.initial, field)),
+    );
 
   const isDirty = (state: AnyForm): boolean =>
     isFieldsDirty(state, fieldNames) ||
@@ -629,7 +681,10 @@ export function form<
     field: string,
     value: unknown,
   ): AnyFields => {
-    if (Object.hasOwn(fields.values, field) && fields.values[field] === value) {
+    if (
+      Object.hasOwn(fields.values, field) &&
+      Object.is(fields.values[field], value)
+    ) {
       return fields;
     }
 
@@ -758,15 +813,50 @@ export function form<
           lists?: Record<string, RowsInput>;
         },
       ) => {
-        const fresh =
-          params.values === undefined &&
-          params.lists === undefined &&
-          listNames.every(list => state.lists[list]!.nextId === 1);
+        if (params.values !== undefined || params.lists !== undefined) {
+          return stateOf(params.values, params.lists, state);
+        }
 
-        // Форма без строк возвращается к тому же объекту, что и начальное состояние.
-        return fresh
-          ? initialState
-          : stateOf(params.values, params.lists, state);
+        // Без аргументов — к значениям, с которыми форму сбросили в последний раз:
+        // загруженные данные остаются, правки пользователя уходят.
+        const untouched =
+          state.initial === initialState.initial &&
+          listNames.every(list => {
+            const current = state.lists[list]!;
+
+            return current.nextId === 1 && current.initialIds.length === 0;
+          });
+
+        // Форма, в которую ничего не загружали, возвращается к самому начальному состоянию.
+        if (untouched) {
+          return initialState;
+        }
+
+        return {
+          ...emptyFields(state.initial),
+          lists: Object.fromEntries(
+            listNames.map(list => {
+              const current = state.lists[list]!;
+
+              return [
+                list,
+                {
+                  ...current,
+                  ids: [...current.initialIds],
+                  rows: Object.fromEntries(
+                    current.initialIds.map(id => [
+                      id,
+                      emptyFields(current.initialRows[id]!),
+                    ]),
+                  ),
+                  error: undefined,
+                },
+              ];
+            }),
+          ),
+          submitCount: 0,
+          formError: undefined,
+        };
       },
 
       submitted: state =>
