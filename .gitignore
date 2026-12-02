@@ -4,3 +4,6 @@ dist
 .DS_Store
 .swc
 docs/public/demos
+docs/public/llms.txt
+docs/public/llms-full.txt
+docs/public/skills

@@ -9,7 +9,7 @@ What it shows:
   `{ kind, id }`
 - `ref(...)` — the booking keeps references; a deleted passenger disappears
   from it by itself
-- `useUnionInstance` — a card resolves its reference, `kind` narrows the type
+- `useModel` — a card resolves its reference, `kind` narrows the type
 - derived data (`$total`) as an ordinary `combine`
 
 ```bash

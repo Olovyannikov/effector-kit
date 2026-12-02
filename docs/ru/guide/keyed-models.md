@@ -271,6 +271,20 @@ function TodoList() {
 ссылки, пока id тот же. Набор ключей должен быть постоянным между рендерами,
 а селектор в `childrenOf` — стабильным, чтобы не переподписываться.
 
+Для [объединения](#union) вместо id передаётся ссылка. Результат сужается по
+`kind` — состояние и события принадлежат модели этого вида — и равен
+`undefined`, если такого экземпляра нет:
+
+```tsx
+const passenger = useModel(passengers, { kind: 'kid', id });
+
+if (passenger?.kind === 'kid') {
+  passenger.state.age;
+  passenger.events.aged(7);
+  passenger.remove();
+}
+```
+
 Хуки ниже — части, из которых собран `useModel`. Используйте их, когда
 компоненту нужно что-то одно: например, `useInstance` с селектором, чтобы
 подписаться на единственное поле.
@@ -304,6 +318,6 @@ const scope = fork({
 
 - [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
-- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
+- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useModel` с объединением
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — дерево: модель как `child` самой себя
 - [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`

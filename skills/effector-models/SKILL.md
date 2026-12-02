@@ -1,0 +1,285 @@
+---
+name: effector-models
+description: Use when writing, reviewing or refactoring code that uses @olovyannikov/effector-models — keyed models for Effector (model, child, ref, union, aliases) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+---
+
+# @olovyannikov/effector-models
+
+Keyed models for [Effector](https://effector.dev). A model is a collection of
+instances addressed by id. An instance is plain immutable data; an instance
+event is a pure reducer. Only the public Effector API is used: stores, events,
+`sample`.
+
+Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
+
+```bash
+pnpm add @olovyannikov/effector-models effector
+pnpm add effector-react react   # for the React hooks
+```
+
+Entry points: `@olovyannikov/effector-models` (core) and
+`@olovyannikov/effector-models/react` (hooks). Requires `effector` 23.4.4+
+(23.x), React 18+.
+
+## When to use it
+
+Use a model when the same logic is needed many times and the instances appear
+and disappear with data: list items, form rows, tabs, chats, tree nodes.
+A single screen-level piece of state is an ordinary store, not a model.
+
+## Rules
+
+1. **Create models, relations and every Effector unit at module level.** Never
+   inside a component, a hook, an effect handler or a reducer.
+2. **Reducers are pure and synchronous.** They return a new instance, or the
+   same reference when nothing changed. No side effects, no `Date.now()`, no
+   random ids, no reading other stores.
+3. **Side effects live outside the model**: an ordinary effect plus `sample`
+   that writes the result back with `update`, `upsert` or `rename`.
+4. **`name` is unique per model.** The sid of the store is built from it
+   (`effector-models:<name>`), so `serialize` / `fork({ values })` work without
+   a Babel/SWC plugin.
+5. **Never mutate an instance or `$instances`.** Write through `create`,
+   `upsert`, `update`, `delete`, `rename`, `clear` and `events.<name>`.
+6. **Ids are strings and come from the caller.** Generate them outside the
+   reducer (a counter store, `crypto.randomUUID()` in an effect, a server id).
+7. **A link between models is a plain field with an id.** Declare `child` or
+   `ref` so the library keeps such fields consistent; do not clean them up by
+   hand.
+8. **React to facts, not commands**: subscribe to `model.deleted` and
+   `model.renamed` (real ids, fire only when something really happened), not
+   to `model.delete` and `model.rename`.
+9. **In React use `useModel` for one instance** and render lists by ids, so
+   every item subscribes to its own instance. Do not read `$instances` with
+   `useUnit` in a list item.
+10. **Pass stable selectors** (module-level functions) to `useInstance`,
+    `useChildren` and `childrenOf`.
+
+## Model
+
+```ts
+import { model } from '@olovyannikov/effector-models';
+
+interface Todo {
+  title: string;
+  completed: boolean;
+}
+
+export const Todos = model({
+  name: 'todos',
+  defaults: { title: '', completed: false } as Todo,
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+    renamed: (todo, title: string) => ({ ...todo, title }),
+  },
+});
+```
+
+| Unit                           | Payload                     | Behaviour                                                        |
+| ------------------------------ | --------------------------- | ---------------------------------------------------------------- |
+| `$instances`                   | —                           | `Record<id, State>`, writable store with a sid                   |
+| `$ids`                         | —                           | `string[]`                                                       |
+| `create`                       | `{ id, data? }` or an array | creates with defaults, replaces an existing id                   |
+| `upsert`                       | `{ id, data? }` or an array | merges into an existing instance or creates                      |
+| `update`                       | `{ id \| id[], data }`      | `data` is a patch or `(state) => state`; existing instances only |
+| `delete`                       | `id` or `id[]`              |                                                                  |
+| `rename`                       | `{ from, to }`              | moves an instance to a new id in one step                        |
+| `clear`                        | —                           | deletes everything                                               |
+| `events.<name>`                | `{ id \| id[], payload }`   | applies the reducer synchronously                                |
+| `deleted`                      | `string[]`                  | fact: real ids of deleted instances, then their aliases          |
+| `renamed`                      | `{ from, to }`              | fact: the instance moved, `from` is the real id                  |
+| `missed`                       | `{ action, ids }`           | writes addressed to missing instances; nothing is created        |
+| `$aliases`, `alias`, `unalias` | see Aliases                 |                                                                  |
+
+Writes are synchronous: a `sample` in the same tick already sees the result.
+`$instances` is an ordinary store — derived data is a plain `map` / `combine`.
+
+```ts
+export const $counters = Todos.$instances.map(countTodos);
+
+sample({
+  clock: allToggled,
+  source: Todos.$ids,
+  fn: (ids, completed) => ({ id: ids, data: { completed } }),
+  target: Todos.update,
+});
+```
+
+## Relations
+
+```ts
+import { child, ref, union } from '@olovyannikov/effector-models';
+
+// Children store the parent id in `key`; they are deleted with the parent
+// and follow its rename. `subtasks.$idsByParent` is the index.
+export const subtasks = child({
+  parent: Todos,
+  model: Subtasks,
+  key: 'todoId',
+});
+
+// A tree: a model is a child of itself, the key is `string | null`.
+// Deleting a node deletes its whole branch.
+export const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+
+// A field with one id (`string | null`) or a list (`string[]`).
+// Deleted targets disappear from it, renamed ones are renamed.
+ref({ from: Boards, field: 'activeList', to: Lists });
+
+// Several models as one collection addressed by `{ kind, id }`.
+// `create`, `upsert`, `delete` are routed to the model of the kind.
+export const passengers = union({ adult: Adults, kid: Kids });
+ref({ from: Bookings, field: 'passengers', to: passengers });
+```
+
+## Aliases
+
+One instance reachable by several ids. Everything that takes an id takes an
+alias: `update`, `upsert`, `delete`, `rename`, instance events and all hooks.
+`create` does not — an instance created with the id of an alias displaces the
+alias.
+
+```ts
+Chats.alias({ alias: 'route-id', id: 'server-id' });
+Chats.events.renamed({ id: 'route-id', payload: 'New title' });
+Chats.unalias('route-id'); // the instance stays
+```
+
+Use `rename` when an instance simply moves to a new id; add an alias when
+both ids must keep working. Keep real ids in data when you can:
+`resolveAlias(aliases, id)` in a `sample`, `useResolvedId(model, id)` in React.
+
+### Optimistic creation with a server id
+
+```ts
+sample({
+  clock: draftRequested,
+  fn: id => ({ id, data: { title: 'New note' } }),
+  target: Notes.create,
+});
+sample({
+  clock: draftRequested,
+  fn: draftId => ({ draftId }),
+  target: saveNoteFx,
+});
+
+// The instance moves to the server id together with what was typed meanwhile.
+sample({
+  clock: saveNoteFx.doneData,
+  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
+  target: Notes.rename,
+});
+
+// The draft id stays valid for everything that still holds it.
+sample({
+  clock: Notes.renamed,
+  fn: ({ from, to }) => ({ alias: from, id: to }),
+  target: Notes.alias,
+});
+```
+
+## React
+
+```tsx
+import {
+  childrenOf,
+  useInstanceIds,
+  useModel,
+} from '@olovyannikov/effector-models/react';
+
+function TodoItem({ id }: { id: string }) {
+  const todo = useModel(Todos, id, {
+    subtaskIds: subtasks, // ids of the children
+    done: childrenOf(subtasks, countCompleted), // a value selected from them
+  });
+
+  if (!todo.state) return null;
+
+  return (
+    <li>
+      <input
+        type="checkbox"
+        checked={todo.state.completed}
+        onChange={() => todo.events.toggled()}
+      />
+      {todo.state.title} ({todo.done}/{todo.subtaskIds.length})
+      <button onClick={() => todo.remove()}>×</button>
+    </li>
+  );
+}
+
+function TodoList() {
+  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
+}
+
+function countCompleted(items: Subtask[]): number {
+  return items.filter(item => item.completed).length;
+}
+```
+
+`useModel(model, id, related?)` returns `state`, `exists`, the real `id`,
+`events`, `update(data)`, `remove()` and your keys from `related`. The keys
+`id`, `exists`, `state`, `events`, `update`, `remove` are reserved, and the
+set of keys must not change between renders.
+
+`useModel(union, { kind, id })` returns the same narrowed by `kind`, or
+`undefined` when there is no such instance.
+
+Lower-level hooks, for a component that needs one thing only:
+
+| Hook                                                   | Returns                                        |
+| ------------------------------------------------------ | ---------------------------------------------- |
+| `useInstance(model, id, selector?, isEqual?)`          | the instance or a selected value               |
+| `useInstanceIds(model)`                                | ids; rerenders when their set or order changes |
+| `useInstanceEvents(model, id)`                         | instance events bound to the id and the scope  |
+| `useChildIds(relation, parentId)`                      | ids of the children of one parent              |
+| `useChildren(relation, parentId, selector?, isEqual?)` | the children or a value selected from them     |
+| `useUnionInstance(union, ref)`                         | `{ kind, id, state }` or `undefined`           |
+| `useResolvedId(model, id)`                             | the real id for an id that may be an alias     |
+
+Model-level commands that are not tied to one instance (`Todos.create`, your
+own events) are bound with `useUnit` as usual.
+
+## Tests and SSR
+
+```ts
+import { allSettled, fork, serialize } from 'effector';
+
+test('subtasks are deleted with their todo', async () => {
+  const scope = fork();
+
+  await allSettled(Todos.create, { scope, params: { id: 'a' } });
+  await allSettled(Subtasks.create, {
+    scope,
+    params: { id: 'a1', data: { todoId: 'a' } },
+  });
+  await allSettled(Todos.delete, { scope, params: 'a' });
+
+  expect(scope.getState(Subtasks.$instances)).toEqual({});
+});
+
+// Seed and hydrate like any store.
+const scope = fork({
+  values: [[Todos.$instances, { a: { title: 'A', completed: true } }]],
+});
+const values = serialize(scope); // { 'effector-models:todos': { ... } }
+```
+
+Mock effects with `fork({ handlers: [[saveNoteFx, handler]] })`. In React
+tests wrap the tree in `<Provider value={scope}>`.
+
+## Common mistakes
+
+| Mistake                                                                       | Do instead                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `model(...)` or `child(...)` inside a component or a factory called on render | declare at module level                                      |
+| a fetch, a timer or `Math.random()` inside a reducer                          | an effect plus `sample` into `update`                        |
+| `sample({ clock: Todos.delete, ... })` to react to a deletion                 | `clock: Todos.deleted`                                       |
+| removing ids of deleted instances from another model by hand                  | `ref({ from, field, to })`                                   |
+| deleting children in a `sample` on the parent's delete                        | `child({ parent, model, key })`                              |
+| `useUnit(Todos.$instances)` in every list item                                | `useModel(Todos, id)`                                        |
+| an inline arrow as a selector on every render                                 | a module-level function                                      |
+| `update` to create an instance                                                | `create` or `upsert`; `update` only reports `missed`         |
+| `create` to patch an existing instance                                        | `update` or `upsert`; `create` replaces it with defaults     |
+| deleting and creating to change an id                                         | `rename`, plus `alias` if the old id is still held somewhere |
+| two models with the same `name`                                               | unique names: the sid is built from the name                 |

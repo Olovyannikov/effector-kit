@@ -1,7 +1,7 @@
 import { useStoreMap, useUnit } from 'effector-react';
 import { useMemo } from 'react';
 
-import { createStore, type Store } from 'effector';
+import { createStore, type EventCallable, type Store } from 'effector';
 
 import {
   type Ids,
@@ -12,6 +12,7 @@ import {
 } from './model';
 import type {
   Child,
+  ModelLike,
   Union,
   UnionInstances,
   UnionModels,
@@ -392,6 +393,106 @@ const noRelated: Record<string, RelatedSpec> = {};
  * Id может быть алиасом. Компонент перерисовывается, когда меняется сам экземпляр
  * или запрошенное из связей. Набор ключей в `related` должен быть постоянным.
  */
+type BoundFrom<Events> = {
+  readonly [K in keyof Events]: Events[K] extends EventCallable<infer Params>
+    ? Params extends { payload: infer Payload }
+      ? (payload: Payload) => void
+      : (payload?: undefined) => void
+    : never;
+};
+
+type MemberState<Member> =
+  Member extends ModelLike<infer State> ? State : never;
+
+/** Экземпляр объединения со всем, что нужно компоненту; по `kind` сужаются `state` и `events`. */
+export type UnionModelView<Models extends UnionModels> = {
+  [K in keyof Models & string]: {
+    readonly kind: K;
+    /** Настоящий id экземпляра. */
+    readonly id: string;
+    readonly state: MemberState<Models[K]>;
+    /** События модели этого вида, привязанные к id. */
+    readonly events: Models[K] extends { readonly events: infer Events }
+      ? BoundFrom<Events>
+      : Record<never, never>;
+    readonly update: (
+      data:
+        | Partial<MemberState<Models[K]>>
+        | ((state: MemberState<Models[K]>) => MemberState<Models[K]>),
+    ) => void;
+    readonly remove: () => void;
+  };
+}[keyof Models & string];
+
+const separator = '\u0000';
+
+function useUnionModel<Models extends UnionModels>(
+  union: Union<Models>,
+  ref: UnionRef<Models> | null | undefined,
+): UnionModelView<Models> | undefined {
+  const instance = useUnionInstance(union, ref);
+  // События всех моделей объединения одним плоским набором: число хуков не зависит от вида.
+  const shape = useMemo(() => {
+    const units: Record<string, EventCallable<any>> = {};
+
+    for (const [kind, member] of Object.entries(union.models)) {
+      units[`update${separator}${kind}`] = member.update;
+      units[`delete${separator}${kind}`] = member.delete;
+
+      const events =
+        (member as { events?: Record<string, EventCallable<any>> }).events ??
+        {};
+
+      for (const [action, event] of Object.entries(events)) {
+        units[`event${separator}${kind}${separator}${action}`] = event;
+      }
+    }
+
+    return units;
+  }, [union]);
+  const bound = useUnit(shape) as Record<string, (params: unknown) => void>;
+  const kind = instance?.kind;
+  const id = instance?.id;
+
+  const actions = useMemo(() => {
+    if (kind === undefined || id === undefined) {
+      return undefined;
+    }
+
+    const events: Record<string, (payload?: unknown) => void> = {};
+    const prefix = `event${separator}${kind}${separator}`;
+
+    for (const [key, fire] of Object.entries(bound)) {
+      if (key.startsWith(prefix)) {
+        events[key.slice(prefix.length)] = payload => fire({ id, payload });
+      }
+    }
+
+    return {
+      events,
+      update: (data: unknown) =>
+        bound[`update${separator}${kind}`]!({ id, data }),
+      remove: () => bound[`delete${separator}${kind}`]!(id),
+    };
+  }, [bound, kind, id]);
+
+  return useMemo(
+    () =>
+      instance === undefined || actions === undefined
+        ? undefined
+        : ({ ...instance, ...actions } as unknown as UnionModelView<Models>),
+    [instance, actions],
+  );
+}
+
+/**
+ * Экземпляр объединения по ссылке `{ kind, id }`: состояние, события своей модели, запись и удаление.
+ * `undefined`, если экземпляра нет.
+ */
+export function useModel<Models extends UnionModels>(
+  union: Union<Models>,
+  ref: UnionRef<Models> | null | undefined,
+): UnionModelView<Models> | undefined;
 export function useModel<
   State extends object,
   Payloads extends Record<string, unknown>,
@@ -400,6 +501,28 @@ export function useModel<
   model: Model<State, Payloads>,
   id: string | null | undefined,
   related?: Related & { readonly [K in ReservedKeys]?: never },
+): ModelView<State, Payloads> & RelatedValues<Related>;
+export function useModel(
+  target: Model<any, any> | Union<any>,
+  idOrRef: unknown,
+  related?: Record<string, RelatedSpec>,
+): unknown {
+  // Вид первого аргумента в одном месте вызова не меняется, так что набор хуков постоянен.
+  if ('~kind' in target) {
+    return useUnionModel(target, idOrRef as UnionRef<any> | null | undefined);
+  }
+
+  return useSingleModel(target, idOrRef as string | null | undefined, related);
+}
+
+function useSingleModel<
+  State extends object,
+  Payloads extends Record<string, unknown>,
+  Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
+>(
+  model: Model<State, Payloads>,
+  id: string | null | undefined,
+  related?: Related,
 ): ModelView<State, Payloads> & RelatedValues<Related> {
   const given = id ?? null;
   const realId = useResolvedId(model, given);

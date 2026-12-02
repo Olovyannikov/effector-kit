@@ -278,6 +278,20 @@ changes — an aggregate only when its result does. The actions keep their
 references while the id is the same. Keep the set of keys constant between
 renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
 
+A [union](#relations) takes a reference instead of an id. The result is narrowed
+by `kind` — the state and the events are those of the model of that kind —
+and is `undefined` when there is no such instance:
+
+```tsx
+const passenger = useModel(passengers, { kind: 'kid', id });
+
+if (passenger?.kind === 'kid') {
+  passenger.state.age;
+  passenger.events.aged(7);
+  passenger.remove();
+}
+```
+
 The hooks below are the parts `useModel` is made of. Use them when a
 component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.
@@ -306,6 +320,10 @@ const Slides = () =>
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
 - `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
+
+## AI agents
+
+An [agent skill](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models) and [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt) teach coding agents the rules of the library. See [Working with AI agents](https://olovyannikov.github.io/effector-kit/guide/agents).
 
 ## Releasing
 

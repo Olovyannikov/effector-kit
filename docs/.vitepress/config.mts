@@ -22,6 +22,7 @@ interface Labels {
   keyedModels: string;
   keyedTutorial: string;
   keyedMigration: string;
+  agents: string;
 }
 
 function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
@@ -77,6 +78,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.keyedModels, 'keyed-models'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
         page(labels.keyedMigration, 'keyed-migration'),
+        page(labels.agents, 'agents'),
       ],
     },
     { text: labels.examples, link: `${prefix}/examples` },
@@ -103,6 +105,7 @@ const en: Labels = {
   keyedModels: 'Keyed models',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
+  agents: 'Working with AI agents',
 };
 
 const ru: Labels = {
@@ -125,6 +128,7 @@ const ru: Labels = {
   keyedModels: 'Модели с ключами',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
+  agents: 'Работа с ИИ-агентами',
 };
 
 // https://vitepress.dev/reference/site-config
