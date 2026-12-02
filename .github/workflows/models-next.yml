@@ -3,7 +3,10 @@ name: models-next
 on:
   push:
     branches: [next, main]
-    paths: ['packages/models-next/**', '.github/workflows/models-next.yml']
+    paths:
+      - 'packages/models-next/**'
+      - 'scripts/release/smoke-models-next.mjs'
+      - '.github/workflows/models-next.yml'
   pull_request:
     paths: ['packages/models-next/**']
   workflow_dispatch:
@@ -39,6 +42,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Installs the packed tarball into an empty project: ESM, CJS and types.
+      - run: node ../../scripts/release/smoke-models-next.mjs
       - name: Publish
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         run: pnpm publish --access public --tag "${{ inputs.tag }}" --provenance --no-git-checks

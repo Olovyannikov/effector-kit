@@ -20,7 +20,8 @@
     "release:status": "changeset status --verbose",
     "release:version": "changeset version && pnpm install",
     "release:publish": "pnpm release:verify && node ./scripts/release/publish.mjs",
-    "docs:demos": "node ./scripts/docs/build-demos.mjs"
+    "docs:demos": "node ./scripts/docs/build-demos.mjs",
+    "release:smoke:models-next": "node ./scripts/release/smoke-models-next.mjs"
   },
   "dependencies": {
     "oxfmt": "^0.81.0",
