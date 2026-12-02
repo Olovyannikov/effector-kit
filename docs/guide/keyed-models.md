@@ -198,6 +198,7 @@ function TodoList() {
 | `useInstanceIds(model)`               | ids; rerenders when their set or order changes      |
 | `useInstanceEvents(model, id)`        | instance events bound to the id and the scope       |
 | `useChildIds(relation, parentId)`     | ids of the children of one parent                   |
+| `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |
 
 ## Tests and SSR

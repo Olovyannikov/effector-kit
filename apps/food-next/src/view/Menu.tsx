@@ -1,6 +1,7 @@
-import { useStoreMap, useUnit } from 'effector-react';
+import { useUnit } from 'effector-react';
 import {
   useChildIds,
+  useChildren,
   useInstance,
   useInstanceEvents,
 } from '@olovyannikov/effector-models/react';
@@ -24,12 +25,8 @@ export function Menu({ restaurant }: { restaurant: Restaurant }) {
     onDishAdd: dishAdded,
   });
   const lineIds = useChildIds(orderLines, restaurant.id);
-  const total = useStoreMap({
-    store: OrderLines.$instances,
-    keys: [lineIds],
-    fn: (lines, [ids]) =>
-      calculateTotal(ids.flatMap(id => (lines[id] ? [lines[id]] : []))),
-  });
+  // An aggregate over the children: rerenders only when the total changes.
+  const total = useChildren(orderLines, restaurant.id, calculateTotal);
 
   return (
     <section>

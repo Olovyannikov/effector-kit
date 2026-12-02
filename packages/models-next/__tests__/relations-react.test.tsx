@@ -7,7 +7,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { child, model, union } from '../lib';
-import { useChildIds, useUnionInstance } from '../lib/react';
+import { useChildIds, useChildren, useUnionInstance } from '../lib/react';
 
 const Todos = model({ name: 'rr-todos', defaults: { title: '' } });
 const Subtasks = model({
@@ -142,5 +142,100 @@ describe('useUnionInstance', () => {
     );
 
     expect(result.current).toBeUndefined();
+  });
+});
+
+describe('useChildren', () => {
+  const seed = async () => {
+    const scope = fork();
+
+    await allSettled(Subtasks.create, {
+      scope,
+      params: [
+        { id: 'a1', data: { todoId: 'a' } },
+        { id: 'a2', data: { todoId: 'a', done: true } },
+        { id: 'b1', data: { todoId: 'b' } },
+      ],
+    });
+
+    return scope;
+  };
+
+  test('отдаёт детей своего родителя и сохраняет ссылку, пока они не менялись', async () => {
+    const scope = await seed();
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+
+        return useChildren(subtasks, 'a');
+      },
+      { wrapper: wrapperFor(scope) },
+    );
+    const initial = result.current;
+
+    expect(initial).toEqual([
+      { todoId: 'a', done: false },
+      { todoId: 'a', done: true },
+    ]);
+
+    await act(async () => {
+      await allSettled(Subtasks.events.toggled, {
+        scope,
+        params: { id: 'b1' },
+      });
+    });
+
+    expect(renders).toBe(1);
+    expect(result.current).toBe(initial);
+
+    await act(async () => {
+      await allSettled(Subtasks.events.toggled, {
+        scope,
+        params: { id: 'a1' },
+      });
+    });
+
+    expect(result.current.map(subtask => subtask.done)).toEqual([true, true]);
+  });
+
+  test('селектор: перерисовка только при смене выбранного значения', async () => {
+    const scope = await seed();
+    const countDone = (children: Array<{ done: boolean }>) =>
+      children.filter(subtask => subtask.done).length;
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+
+        return useChildren(subtasks, 'a', countDone);
+      },
+      { wrapper: wrapperFor(scope) },
+    );
+
+    expect(result.current).toBe(1);
+
+    await act(async () => {
+      await allSettled(Subtasks.update, {
+        scope,
+        params: { id: 'a1', data: { todoId: 'a' } },
+      });
+      await allSettled(Subtasks.events.toggled, {
+        scope,
+        params: { id: 'b1' },
+      });
+    });
+
+    expect(renders).toBe(1);
+
+    await act(async () => {
+      await allSettled(Subtasks.events.toggled, {
+        scope,
+        params: { id: 'a1' },
+      });
+    });
+
+    expect(result.current).toBe(2);
+    expect(renders).toBe(2);
   });
 });
