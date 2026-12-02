@@ -2,9 +2,9 @@
 
 Соберём список задач с подзадачами из [примеров](../examples): модели, связь,
 производные данные, React. Готовое приложение —
-[`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next).
+[`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
 
-<Demo app="todo-next" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+<Demo app="todo" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## 1. Модели
 
@@ -272,12 +272,12 @@ sample({
 
 ## Что дальше
 
-- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next)
+- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes)
   — этот сценарий в виде приложения: печатайте, пока заметка сохраняется
 
 - [Модели с ключами](./keyed-models) — полный справочник: `upsert`, `rename`,
   `missed`, `ref` и `union`
-- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next)
+- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   и
-  [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next)
+  [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
   — `upsert`, `ref` и `union` в приложениях

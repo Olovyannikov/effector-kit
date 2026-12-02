@@ -12,7 +12,6 @@
     ".agents/**",
     "**/dist/**",
     "**/node_modules/**",
-    "**/docs/**",
-    "**/packages/forms/**"
+    "**/docs/**"
   ]
 }

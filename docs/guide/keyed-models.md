@@ -20,9 +20,8 @@ context and no patching of Effector internals — only stores, events and
 | React                             | subscribes to the whole model graph     | subscribes to one instance                 |
 | Side effects                      | inside the model                        | outside, as usual in Effector              |
 
-`@effector-kit/models` is the original runtime this project started from. It
-has [its own section](./getting-started) of the documentation; coming from
-it, see the [migration guide](./keyed-migration).
+[`@effector-kit/models`](https://github.com/movpushmov/effector-kit) is the library this package grew out of.
+Coming from it, see the [migration guide](./keyed-migration).
 
 ## Installation
 
@@ -333,11 +332,11 @@ serialize(scope);
 
 ## Examples
 
-The three [examples](../examples) of this site are also built on this
-package. Each one passes the UI test of its counterpart unchanged:
+The [examples](../examples) of this site are complete applications with
+model tests and a UI test:
 
-- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
-- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
-- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useModel` with a union
-- [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — a tree: a model as a `child` of itself
-- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — optimistic creation: `rename`, aliases, `renamed` and `deleted`
+- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
+- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — `upsert`, cascade delete, `useChildIds`
+- [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — `union`, `ref`, `useModel` with a union
+- [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — a tree: a model as a `child` of itself
+- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — optimistic creation: `rename`, aliases, `renamed` and `deleted`

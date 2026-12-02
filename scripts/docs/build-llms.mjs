@@ -39,8 +39,8 @@ const pages = [
     about: 'the skill, these files and what to check after an agent',
   },
   {
-    file: 'packages/models-next/CHANGELOG.md',
-    url: `${repository}/blob/main/packages/models-next/CHANGELOG.md`,
+    file: 'packages/effector-models/CHANGELOG.md',
+    url: `${repository}/blob/main/packages/effector-models/CHANGELOG.md`,
     title: 'Changelog',
     about: 'what changed in every version',
   },
@@ -93,7 +93,7 @@ const index = [
   '## Source',
   '',
   `- [Repository](${repository})`,
-  `- [Examples](${repository}/tree/main/apps): the applications ending with \`-next\``,
+  `- [Examples](${repository}/tree/main/apps): complete applications with tests`,
   '',
 ].join('\n');
 

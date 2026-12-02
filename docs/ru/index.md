@@ -38,7 +38,4 @@ features:
   - title: Живые примеры
     details: Каждый пример работает прямо в документации.
     link: /ru/examples
-  - title: Исходный рантайм
-    details: Документация @effector-kit/models — рантайма, с которого начался проект, — вынесена в отдельный раздел.
-    link: /ru/guide/getting-started
 ---

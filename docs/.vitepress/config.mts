@@ -5,17 +5,7 @@ const repository = 'https://github.com/Olovyannikov/effector-kit';
 interface Labels {
   guide: string;
   examples: string;
-  gettingStarted: string;
-  why: string;
-  models: string;
-  lenses: string;
-  composition: string;
-  useModel: string;
-  component: string;
-  testing: string;
-  caveats: string;
   current: string;
-  legacy: string;
   keyedModels: string;
   keyedTutorial: string;
   keyedMigration: string;
@@ -41,7 +31,6 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
 
   return [
     {
-      // The package developed and published from this repository.
       text: labels.current,
       items: [
         page(labels.keyedModels, 'keyed-models'),
@@ -51,39 +40,13 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       ],
     },
     { text: labels.examples, link: `${prefix}/examples` },
-    {
-      // The original runtime: kept for reference, published from upstream.
-      text: labels.legacy,
-      collapsed: true,
-      items: [
-        page(labels.why, 'why'),
-        page(labels.gettingStarted, 'getting-started'),
-        page(labels.models, 'models'),
-        page(labels.lenses, 'lenses'),
-        page(labels.composition, 'composition'),
-        page(labels.useModel, 'use-model'),
-        page(labels.component, 'component'),
-        page(labels.testing, 'testing'),
-        page(labels.caveats, 'caveats'),
-      ],
-    },
   ];
 }
 
 const en: Labels = {
   guide: 'Guide',
   examples: 'Examples',
-  gettingStarted: 'Getting started',
-  why: 'Why dynamic models',
-  models: 'Models and contracts',
-  lenses: 'Lenses',
-  composition: 'Child, ref, union',
-  useModel: 'useModel',
-  component: 'component',
-  testing: 'Scope, tests and SSR',
-  caveats: 'Status and caveats',
   current: 'effector-models',
-  legacy: 'Original runtime: @effector-kit/models',
   keyedModels: 'Overview and reference',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
@@ -93,17 +56,7 @@ const en: Labels = {
 const ru: Labels = {
   guide: 'Руководство',
   examples: 'Примеры',
-  gettingStarted: 'Быстрый старт',
-  why: 'Зачем нужны динамические модели',
-  models: 'Модели и контракты',
-  lenses: 'Линзы',
-  composition: 'Child, ref, union',
-  useModel: 'useModel',
-  component: 'component',
-  testing: 'Scope, тесты и SSR',
-  caveats: 'Статус и ограничения',
   current: 'effector-models',
-  legacy: 'Исходный рантайм: @effector-kit/models',
   keyedModels: 'Обзор и справочник',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',

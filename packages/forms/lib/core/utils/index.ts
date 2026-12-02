@@ -1,1 +1,0 @@
-export { readonly } from "./readonly";

@@ -1,32 +1,25 @@
 # Examples
 
-Small applications built with `@effector-kit/models` and `@effector-kit/react`.
+Small applications built on
+[`@olovyannikov/effector-models`](../packages/effector-models). All of them
+run on the [examples page](https://olovyannikov.github.io/effector-kit/examples)
+of the documentation.
 
-| App                                | Shows                                                          |
-| ---------------------------------- | -------------------------------------------------------------- |
-| [`todo-list`](./todo-list)         | `model`, `child`, lenses with `where` / `delete`, list by lens |
-| [`food-order`](./food-order)       | retained instances by id, `child`, effects next to models      |
-| [`tickets-order`](./tickets-order) | `union`, `ref`, `lens.match`, `single()` lens                  |
+| App                        | Shows                                                    |
+| -------------------------- | -------------------------------------------------------- |
+| [`todo`](./todo)           | `model`, `child`, `useModel`                             |
+| [`food`](./food)           | `upsert`, cascade delete, an aggregate over the children |
+| [`tickets`](./tickets)     | `union`, `ref`, `useModel` with a union                  |
+| [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth      |
+| [`notes`](./notes)         | optimistic creation: `rename`, aliases, facts            |
 
-## On `@olovyannikov/effector-models`
-
-The same three applications built on the keyed models package (each one
-passes the UI test of its counterpart unchanged) and a tree example that
-exists only here.
-
-| App                                  | Shows                                                |
-| ------------------------------------ | ---------------------------------------------------- |
-| [`todo-next`](./todo-next)           | `model`, `child`, per-instance hooks                 |
-| [`food-next`](./food-next)           | `upsert`, `child` with cascade delete, `useChildIds` |
-| [`tickets-next`](./tickets-next)     | `union`, `ref`, `useUnionInstance`                   |
-| [`tree-todo-next`](./tree-todo-next) | a model as a `child` of itself: a tree of any depth  |
-
-Every app resolves the kit from sources (see `vite.config.ts` and
+Every app resolves the package from sources (see `vite.config.ts` and
 `tsconfig.json`), so nothing has to be built first:
 
 ```bash
 pnpm install
-pnpm --filter @effector-kit/todo-list-app dev
+pnpm --filter @examples/todo dev
+pnpm --filter @examples/todo test
 ```
 
 Each app has model tests (`src/model/model.test.ts`, plain `fork` +
