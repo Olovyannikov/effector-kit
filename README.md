@@ -12,24 +12,16 @@ creating units on the fly.
 Documentation (English and Russian):
 <https://olovyannikov.github.io/effector-kit/>
 
-## Packages
-
-| Package                                                   | Description                                                                |
-| --------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [`@olovyannikov/effector-models`](./packages/models-next) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks    |
-| [`@effector-kit/models`](./packages/models)               | The original runtime: `model`, `contract`, lenses, `ref`, `child`, `union` |
-| [`@effector-kit/react`](./packages/react)                 | React bindings of the original runtime: `useModel` and `component`         |
-
 `@olovyannikov/effector-models` is the package developed and published from
-this repository. Instances are plain immutable data, instance events are pure
-reducers, and only the public Effector API is used.
+this repository: [`packages/effector-models`](./packages/effector-models).
+Instances are plain immutable data, instance events are pure reducers, and
+only the public Effector API is used.
 
-This repository is a fork of
-[movpushmov/effector-kit](https://github.com/movpushmov/effector-kit). The
-`@effector-kit/*` packages on npm are published from upstream and do not
-include the fixes made here; see [Original runtime](#original-runtime).
-`@effector-kit/forms` and `@effector-kit/inspector` are placeholders and are
-not published.
+The project started as a fork of
+[movpushmov/effector-kit](https://github.com/movpushmov/effector-kit) and grew into a
+separate library. The original `@effector-kit/*` packages live in that
+repository; coming from them, see the
+[migration guide](https://olovyannikov.github.io/effector-kit/guide/keyed-migration).
 
 ## Installation
 
@@ -132,7 +124,7 @@ function TodoList() {
 - **Scope support** — one store with a sid per model: `fork`, `allSettled`,
   `serialize` and hydration work as with any other store
 
-Full API: [`@olovyannikov/effector-models`](./packages/models-next/README.md).
+Full API: [`@olovyannikov/effector-models`](./packages/effector-models/README.md).
 
 ## AI agents
 
@@ -147,40 +139,18 @@ Runnable applications live in [`apps`](./apps). All of them run on the
 [examples page](https://olovyannikov.github.io/effector-kit/examples) of the
 documentation.
 
-| App                                       | Shows                                                    |
-| ----------------------------------------- | -------------------------------------------------------- |
-| [`todo-next`](./apps/todo-next)           | `model`, `child`, `useModel`                             |
-| [`food-next`](./apps/food-next)           | `upsert`, cascade delete, an aggregate over the children |
-| [`tickets-next`](./apps/tickets-next)     | `union`, `ref`, `useModel` with a union                  |
-| [`tree-todo-next`](./apps/tree-todo-next) | a tree of any depth: a model as a `child` of itself      |
-| [`notes-next`](./apps/notes-next)         | optimistic creation: `rename`, aliases, facts            |
+| App                             | Shows                                                    |
+| ------------------------------- | -------------------------------------------------------- |
+| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                             |
+| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children |
+| [`tickets`](./apps/tickets)     | `union`, `ref`, `useModel` with a union                  |
+| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself      |
+| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts            |
 
 ```bash
 pnpm install
-pnpm --filter @effector-kit/todo-next-app dev
+pnpm --filter @examples/todo dev
 ```
-
-The first three also exist on the original runtime with the same interface:
-[`todo-list`](./apps/todo-list), [`food-order`](./apps/food-order),
-[`tickets-order`](./apps/tickets-order).
-
-## Original runtime
-
-`@effector-kit/models` and `@effector-kit/react` are the runtime this project
-started from: a model is a function that wires arbitrary Effector logic per
-instance, addressed through lenses. It relies on Effector internals and is
-experimental.
-
-The sources here contain fixes that are not on npm: the published
-`@effector-kit/*` versions come from the
-[upstream repository](https://github.com/movpushmov/effector-kit). The
-packages are kept for reference and for comparison in the examples; new work
-goes into `@olovyannikov/effector-models`.
-
-API: [`@effector-kit/models`](./packages/models/README.md),
-[`@effector-kit/react`](./packages/react/README.md).
-Coming from it: the
-[migration guide](https://olovyannikov.github.io/effector-kit/guide/keyed-migration).
 
 ## Development
 
@@ -197,7 +167,7 @@ pnpm docs:build  # examples, llms.txt and the documentation site
 
 `@olovyannikov/effector-models` is released by bumping `version` in its
 `package.json` and merging into `main`; see
-[Releasing](./packages/models-next/README.md#releasing).
+[Releasing](./packages/effector-models/README.md#releasing).
 
 ## License
 

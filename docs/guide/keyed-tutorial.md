@@ -3,9 +3,9 @@
 We will build the todo list with subtasks from the
 [examples](../examples): models, a relation, derived data, React. The
 finished application is
-[`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next).
+[`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
 
-<Demo app="todo-next" title="Todo list · @olovyannikov/effector-models" :height="560" />
+<Demo app="todo" title="Todo list · @olovyannikov/effector-models" :height="560" />
 
 ## 1. Models
 
@@ -274,12 +274,12 @@ todo: `useInstance(Todos, draftId)` and
 
 ## What next
 
-- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next)
+- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes)
   — this flow as an application: type while the note is being saved
 
 - [Keyed models](./keyed-models) — the full reference: `upsert`, `rename`,
   `missed`, `ref` and `union`
-- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next)
+- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   and
-  [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next)
+  [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
   — `upsert`, `ref` and `union` in applications

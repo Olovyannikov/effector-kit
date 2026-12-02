@@ -20,9 +20,9 @@
 | React                            | подписка на весь граф модели              | подписка на один экземпляр                      |
 | Сайд-эффекты                     | внутри модели                             | снаружи, как обычно в Effector                  |
 
-`@effector-kit/models` — исходный рантайм, с которого начался проект. Его
-документация вынесена в [отдельный раздел](./getting-started); если вы
-переходите с него, смотрите [руководство по переходу](./keyed-migration).
+[`@effector-kit/models`](https://github.com/movpushmov/effector-kit) — библиотека, из которой вырос этот пакет.
+Если вы переходите с неё, смотрите
+[руководство по переходу](./keyed-migration).
 
 ## Установка
 
@@ -331,11 +331,11 @@ serialize(scope);
 
 ## Примеры
 
-Три [примера](../examples) этого сайта собраны и на этом пакете. Каждый
-проходит UI-тест своего оригинала без изменений:
+[Примеры](../examples) этого сайта — готовые приложения с тестами модели и
+UI-тестом:
 
-- [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
-- [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
-- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useModel` с объединением
-- [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — дерево: модель как `child` самой себя
-- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`
+- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
+- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — `upsert`, каскадное удаление, `useChildIds`
+- [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — `union`, `ref`, `useModel` с объединением
+- [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — дерево: модель как `child` самой себя
+- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`

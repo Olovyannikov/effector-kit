@@ -5,8 +5,6 @@
 работают прямо на этой странице. У каждого есть тесты модели и UI-тест.
 
 Все они построены на [`@olovyannikov/effector-models`](./guide/keyed-models).
-Первые три есть и на исходном рантайме, `@effector-kit/models`, с тем же
-интерфейсом — раскройте блок под примером, чтобы сравнить.
 
 ## Список задач
 
@@ -20,17 +18,7 @@
 - каждый элемент — один [`useModel`](./guide/keyed-models#react), подписанный
   на свой экземпляр
 
-<Demo app="todo-next" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
-
-::: details То же на исходном рантайме
-
-- подзадачи — коллекция [`child`](./guide/composition#child)
-- «отметить все» и «удалить выполненные» — [линзы](./guide/lenses)
-- список рисуется через `useModel(model, lens)`
-
-<Demo app="todo-list" title="Список задач · @effector-kit/models" :height="560" open-label="Открыть" source-label="Исходники" />
-
-:::
+<Demo app="todo" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## Заказ еды
 
@@ -42,17 +30,7 @@
 - итог — агрегат по дочерним экземплярам: перерисовка только при смене суммы
 - заказ оформляет обычный эффект
 
-<Demo app="food-next" title="Заказ еды · @olovyannikov/effector-models" :height="620" open-label="Открыть" source-label="Исходники" />
-
-::: details То же на исходном рантайме
-
-- один заказ на ресторан, привязанный по id с `retain: true`
-- позиции заказа — коллекция `child`
-- обычный эффект удаляет заказ после оформления
-
-<Demo app="food-order" title="Заказ еды · @effector-kit/models" :height="620" open-label="Открыть" source-label="Исходники" />
-
-:::
+<Demo app="food" title="Заказ еды · @olovyannikov/effector-models" :height="620" open-label="Открыть" source-label="Исходники" />
 
 ## Заказ билетов
 
@@ -66,25 +44,14 @@
 - карточка пассажира — один `useModel(union, ref)`: по `kind` сужаются
   состояние и события
 
-<Demo app="tickets-next" title="Заказ билетов · @olovyannikov/effector-models" :height="820" open-label="Открыть" source-label="Исходники" />
-
-::: details То же на исходном рантайме
-
-- [`union`](./guide/composition#union) и
-  [`ref`](./guide/composition#ref)
-- `lens.match` направляет одно действие в разные поля
-- бронирование создаётся по явному событию `appStarted`
-
-<Demo app="tickets-order" title="Заказ билетов · @effector-kit/models" :height="820" open-label="Открыть" source-label="Исходники" />
-
-:::
+<Demo app="tickets" title="Заказ билетов · @olovyannikov/effector-models" :height="820" open-label="Открыть" source-label="Исходники" />
 
 ## Дерево задач
 
 Задачи произвольной вложенности: модель является `child` самой себя, а
 удаление узла удаляет всю его ветку.
 
-<Demo app="tree-todo-next" title="Дерево задач · @olovyannikov/effector-models" :height="640" open-label="Открыть" source-label="Исходники" />
+<Demo app="tree-todo" title="Дерево задач · @olovyannikov/effector-models" :height="640" open-label="Открыть" source-label="Исходники" />
 
 ## Заметки: оптимистичное создание
 
@@ -96,7 +63,7 @@
   заметку не нужно переписывать
 - хуки читают и пишут по id как есть — настоящему или алиасу
 
-<Demo app="notes-next" title="Заметки · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+<Demo app="notes" title="Заметки · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## Запуск локально
 
@@ -104,5 +71,5 @@
 git clone https://github.com/Olovyannikov/effector-kit.git
 cd effector-kit
 pnpm install
-pnpm --filter @effector-kit/todo-next-app dev
+pnpm --filter @examples/todo dev
 ```

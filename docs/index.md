@@ -38,7 +38,4 @@ features:
   - title: Live examples
     details: Every example runs right in the documentation.
     link: /examples
-  - title: Original runtime
-    details: The documentation of @effector-kit/models, the runtime this project started from, is kept in its own section.
-    link: /guide/getting-started
 ---
