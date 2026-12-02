@@ -39,6 +39,13 @@ export interface Lens<
   ) => Lens<State, Payloads>;
   /** Сужает выборку перечисленными id; порядок остаётся порядком модели. */
   readonly only: (ids: readonly string[]) => Lens<State, Payloads>;
+  /**
+   * Упорядочивает выборку функцией сравнения, как `Array.prototype.sort`; экземпляры,
+   * которые она считает равными, остаются в порядке модели. Сама модель не меняется.
+   */
+  readonly sortBy: (
+    compare: (a: State, b: State) => number,
+  ) => Lens<State, Payloads>;
   /** Первый из выбранных. */
   readonly first: () => Lens<State, Payloads>;
   /** Последний из выбранных. */
@@ -128,6 +135,12 @@ function createLens<
 
       return narrow(ids => ids.filter(id => set.has(id)));
     },
+    sortBy: compare =>
+      narrow((ids, state) =>
+        [...ids].sort((a, b) =>
+          compare(state.instances[a]!, state.instances[b]!),
+        ),
+      ),
     first: () => narrow(ids => ids.slice(0, 1)),
     last: () => narrow(ids => ids.slice(-1)),
 

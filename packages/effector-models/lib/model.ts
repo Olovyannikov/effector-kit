@@ -46,6 +46,16 @@ export interface RenameParams {
   to: string;
 }
 
+/**
+ * Куда переставить экземпляр: на позицию `to` (считая без него самого; за пределами списка —
+ * в начало или в конец), перед экземпляром `before` или сразу после `after`.
+ */
+export type MoveParams = { id: string } & (
+  | { to: number }
+  | { before: string }
+  | { after: string }
+);
+
 export interface AliasParams {
   alias: string;
   /** Id экземпляра или другой алиас: хранится всегда настоящий id. */
@@ -68,7 +78,7 @@ export interface Missed {
 
 /** Всё состояние модели: единственный источник правды, остальные сторы выводятся из него. */
 export interface ModelState<State> {
-  /** Id экземпляров в порядке создания. */
+  /** Id экземпляров в порядке модели: порядок создания, пока его не поменяли `move` или `set`. */
   ids: string[];
   instances: Instances<State>;
   aliases: Record<string, string>;
@@ -109,7 +119,10 @@ export interface Model<
    */
   readonly $state: StoreWritable<ModelState<State>>;
   readonly $instances: Store<Instances<State>>;
-  /** Id экземпляров в порядке создания; обновляется, только когда меняется набор или порядок id. */
+  /**
+   * Id экземпляров в порядке модели: порядок создания, пока его не поменяли `move` или `set`.
+   * Обновляется, только когда меняется набор или порядок id.
+   */
   readonly $ids: Store<string[]>;
   /**
    * Алиас → настоящий id экземпляра. Везде, где модель принимает id, можно передать алиас:
@@ -148,6 +161,11 @@ export interface Model<
   readonly rename: EventCallable<RenameParams>;
   /** Факт переноса: `from` — настоящий id, под которым экземпляр жил до переноса. */
   readonly renamed: Event<RenameParams>;
+  /**
+   * Переставляет экземпляр в порядке модели: `{ id, to }`, `{ id, before }` или `{ id, after }`.
+   * Отсутствующий экземпляр или ориентир сообщается в `missed`.
+   */
+  readonly move: EventCallable<MoveParams>;
   /** Удаляет все экземпляры и алиасы; сообщает о них в `deleted`. */
   readonly clear: EventCallable<void>;
   readonly events: {
@@ -831,6 +849,50 @@ export function model<
     ]);
   });
 
+  const move = createEvent<MoveParams>({ name: `${name}/move` });
+  on(move, (state, params) => {
+    const id = resolveAlias(state.aliases, params.id);
+    const missing = (target: string) =>
+      commit(state, {}, [
+        { type: 'missed', payload: { action: 'move', ids: [target] } },
+      ]);
+
+    if (!Object.hasOwn(state.instances, id)) {
+      return missing(id);
+    }
+
+    const rest = state.ids.filter(item => item !== id);
+    let index: number;
+
+    if ('to' in params) {
+      index = Math.max(0, Math.min(rest.length, Math.trunc(params.to) || 0));
+    } else {
+      const anchor = resolveAlias(
+        state.aliases,
+        'before' in params ? params.before : params.after,
+      );
+
+      // Перед собой или после себя — уже на месте.
+      if (anchor === id) {
+        return state;
+      }
+
+      const position = rest.indexOf(anchor);
+
+      if (position === -1) {
+        return missing(anchor);
+      }
+
+      index = 'before' in params ? position : position + 1;
+    }
+
+    return state.ids[index] === id
+      ? state
+      : commit(state, {
+          ids: [...rest.slice(0, index), id, ...rest.slice(index)],
+        });
+  });
+
   const clear = createEvent<void>({ name: `${name}/clear` });
   on(clear, state => {
     const gone = [...state.ids, ...Object.keys(state.aliases)];
@@ -1015,6 +1077,7 @@ export function model<
     deleted,
     rename,
     renamed,
+    move,
     clear,
     events: events as Model<State, Payloads>['events'],
     missed,

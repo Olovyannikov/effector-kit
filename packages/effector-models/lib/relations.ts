@@ -192,7 +192,7 @@ export interface Child<State extends object = object> {
   readonly model: ModelLike<State>;
   /** Алиасы родителя: по ним хуки находят детей, когда родитель задан алиасом. */
   readonly parent: { readonly $aliases: Store<Record<string, string>> };
-  /** Id дочерних экземпляров по настоящему id родителя, в порядке создания. */
+  /** Id дочерних экземпляров по настоящему id родителя, в порядке модели детей. */
   readonly $idsByParent: Store<Record<string, string[]>>;
 }
 
