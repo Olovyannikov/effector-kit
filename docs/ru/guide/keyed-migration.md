@@ -1,0 +1,318 @@
+# Переход с `@effector-kit/models`
+
+Страница сопоставляет понятия `@effector-kit/models` и
+[моделей с ключами](./keyed-models). Все фрагменты взяты из
+[примеров](../examples): каждое приложение существует в обеих версиях с
+одинаковым интерфейсом и одним и тем же UI-тестом.
+
+## Главное отличие
+
+В `@effector-kit/models` экземпляр — это небольшой **граф**: `fn` объявляет
+сторы, события и `sample`, а рантайм выполняет их для каждого экземпляра.
+
+В моделях с ключами экземпляр — это **данные**, а событие экземпляра —
+**редьюсер**. Всё, что не является чистым обновлением одного экземпляра, —
+эффекты, реакции на другие юниты, производные данные — пишется снаружи
+обычным Effector.
+
+| `@effector-kit/models`                 | Модели с ключами                                     |
+| -------------------------------------- | ---------------------------------------------------- |
+| `contract` + `define.store`            | `defaults`                                           |
+| события и `sample` внутри `fn`       | `events` — редьюсеры                                  |
+| производные сторы внутри `fn`             | `map` / `combine` по `$instances` или селектор хука |
+| `model.lens...target()`                | событие экземпляра с одним id или списком, либо `update` |
+| `model.lens.where(...).delete()`       | `sample` из `$instances` в `delete`               |
+| `child(model)` внутри `fn`             | `child({ parent, model, key })` — поле с id родителя |
+| `ref(model)` внутри `fn`               | поле с id + `ref({ from, field, to })`        |
+| `union` + `lens.match`                 | `union` + по одному `update` на вид                      |
+| алиасы                                 | `rename`                                             |
+| `useModel(model, lens)`                | `useInstanceIds` / `useInstance`                     |
+| `useModel(model, { id, retain })`      | `upsert` по событию приложения + `useInstance`     |
+| эффекты и побочная логика внутри `fn`     | вне модели                                    |
+
+## Модель
+
+::: code-group
+
+```ts [@effector-kit/models]
+const todoModel = model({
+  contract: contract({
+    title: define.store(define.schema<TString>(), ''),
+    completed: define.store(define.schema<TBoolean>(), false),
+  })(),
+  fn: ({ title, completed }) => {
+    const toggled = createEvent();
+
+    sample({
+      clock: toggled,
+      source: completed,
+      fn: value => !value,
+      target: completed,
+    });
+
+    return { title, completed, toggled };
+  },
+});
+```
+
+```ts [Модели с ключами]
+const Todos = model({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+  },
+});
+```
+
+:::
+
+`name` обязателен: из него получается sid стора `$instances`, поэтому
+коллекция сериализуется и засевается как любой стор.
+
+## Массовые действия
+
+Линза декларативно выбирала экземпляры. В моделях с ключами событие
+экземпляра принимает список id, а выборка — это обычное чтение `$instances`.
+
+::: code-group
+
+```ts [@effector-kit/models]
+sample({
+  clock: allToggled,
+  target: todoModel.lens.completed.target(),
+});
+
+sample({
+  clock: completedCleared,
+  target: todoModel.lens.where(todo => todo.completed).delete(),
+});
+```
+
+```ts [Модели с ключами]
+sample({
+  clock: allToggled,
+  source: Todos.$ids,
+  fn: (ids, completed) => ({ id: ids, payload: completed }),
+  target: Todos.events.completedSet,
+});
+
+sample({
+  clock: completedCleared,
+  source: Todos.$instances,
+  fn: todos =>
+    Object.entries(todos)
+      .filter(([, todo]) => todo.completed)
+      .map(([id]) => id),
+  target: Todos.delete,
+});
+```
+
+:::
+
+## Дети
+
+Дочерняя коллекция жила внутри экземпляра родителя. Теперь ребёнок —
+экземпляр собственной модели, который хранит id своего родителя.
+
+::: code-group
+
+```ts [@effector-kit/models]
+const todoModel = model({
+  contract: todoContract,
+  fn: ({ title, completed }) => {
+    const subtasks = child(subtaskModel);
+    const subtaskAdded = createEvent<string>();
+
+    sample({
+      clock: subtaskAdded,
+      fn: value => ({
+        id: createId('subtask'),
+        data: { title: value, completed: false },
+      }),
+      target: subtasks.create,
+    });
+
+    return { title, completed, subtasks, subtaskAdded };
+  },
+});
+```
+
+```ts [Модели с ключами]
+const Subtasks = model({
+  name: 'subtasks',
+  defaults: { todoId: '', title: '', completed: false },
+});
+
+const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+
+sample({
+  clock: subtaskAdded,
+  source: $lastSubtaskId,
+  fn: (lastId, { todoId, title }) => ({
+    id: `subtask-${lastId + 1}`,
+    data: { todoId, title },
+  }),
+  target: Subtasks.create,
+});
+```
+
+:::
+
+Удаление родителя удаляет детей в обеих версиях. В отличие от старого
+`child`, модель может быть [ребёнком самой себя](./keyed-models#child) —
+получается дерево.
+
+## Ссылки и объединения
+
+`ref` был отслеживаемой выборкой внутри родителя. Теперь это поле с id, а
+связь поддерживает его согласованность.
+
+::: code-group
+
+```ts [@effector-kit/models]
+const bookingModel = model({
+  contract: bookingContract,
+  fn: ({ route }) => {
+    const passengers = ref(union({ adult: adultModel, child: childModel }));
+
+    sample({
+      clock: documentsCleared,
+      fn: () => '',
+      target: passengers.lens.match({
+        adult: adult => adult.passport.target(),
+        child: child => child.birthCertificate.target(),
+      }),
+    });
+
+    return { route, passengers };
+  },
+});
+```
+
+```ts [Модели с ключами]
+const passengers = union({ adult: Adults, child: Children });
+
+const Bookings = model({
+  name: 'bookings',
+  defaults: { route: '', passengers: [] as PassengerRef[] },
+});
+
+ref({ from: Bookings, field: 'passengers', to: passengers });
+
+sample({
+  clock: documentsCleared,
+  source: $booking,
+  fn: booking => ({
+    id: idsOf(booking?.passengers ?? [], 'adult'),
+    data: { passport: '' },
+  }),
+  target: Adults.update,
+});
+```
+
+:::
+
+`lens.match` превращается в один `update` на вид: каждый вид — отдельная
+модель со своими полями.
+
+## Экземпляр, привязанный к экрану
+
+`useModel(model, { id, retain: true })` создавал экземпляр при монтировании
+компонента. В моделях с ключами экземпляр создаётся событием приложения, а
+компонент его только читает.
+
+::: code-group
+
+```tsx [@effector-kit/models]
+function Menu({ restaurant }: { restaurant: Restaurant }) {
+  const order = useModel(orderModel, {
+    id: restaurant.id,
+    data: { restaurant: restaurant.id },
+    retain: true,
+  });
+
+  return <Lines lines={order.lines} />;
+}
+```
+
+```tsx [Модели с ключами]
+// model: `upsert` keeps an existing order and creates a missing one
+sample({
+  clock: restaurantOpened,
+  fn: restaurant => ({ id: restaurant, data: { restaurant } }),
+  target: Orders.upsert,
+});
+
+// view
+function Menu({ restaurant }: { restaurant: Restaurant }) {
+  const lineIds = useChildIds(orderLines, restaurant.id);
+
+  return lineIds.map(id => <Line key={id} id={id} />);
+}
+```
+
+:::
+
+## React
+
+`useModel` возвращал развёрнутую сущность: значения и хендлеры `onXxx` в
+одном объекте. В моделях с ключами хуки раздельные, и компонент подписан
+ровно на то, что читает.
+
+::: code-group
+
+```tsx [@effector-kit/models]
+function TodoList() {
+  const todos = useModel(todoModel, todoModel.lens);
+
+  return todos.map(todo => (
+    <label key={todo.id}>
+      <input
+        type="checkbox"
+        checked={todo.completed}
+        onChange={() => todo.onToggled()}
+      />
+      {todo.title}
+    </label>
+  ));
+}
+```
+
+```tsx [Модели с ключами]
+function TodoList() {
+  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
+}
+
+function TodoItem({ id }: { id: string }) {
+  const todo = useInstance(Todos, id);
+  const { toggled } = useInstanceEvents(Todos, id);
+
+  if (!todo) return null;
+
+  return (
+    <label>
+      <input
+        type="checkbox"
+        checked={todo.completed}
+        onChange={() => toggled()}
+      />
+      {todo.title}
+    </label>
+  );
+}
+```
+
+:::
+
+## Чему нет прямого соответствия
+
+- **Эффекты и реакции внутри экземпляра.** `sample` внутри `fn`, реагирующий
+  на внешний юнит, или эффект, результат которого попадает в экземпляр,
+  переезжают наружу: вызывайте эффект с id в параметрах и записывайте
+  результат событием экземпляра.
+- **`component(...)`.** Конструктора «модель плюс представление» нет:
+  представление — обычный компонент, использующий хуки.
+- **Алиасы.** Используйте `rename`, чтобы перенести экземпляр на новый id
+  (черновик становится сохранённой сущностью); связи следуют за
+  переименованием.
