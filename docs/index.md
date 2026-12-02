@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: effector-models
+  name: effector-tools
   text: Dynamic models for Effector
   tagline: Describe a piece of logic once. Create and delete as many independent instances as your data needs.
   actions:

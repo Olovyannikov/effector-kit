@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: effector-models
+  name: effector-tools
   text: Динамические модели для Effector
   tagline: Опишите логику один раз. Создавайте и удаляйте столько независимых экземпляров, сколько нужно вашим данным.
   actions:
