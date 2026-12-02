@@ -252,8 +252,9 @@ function lens<State extends object, Payloads>(
 | Метод | Выбирает |
 | --- | --- |
 | `where((state, id) => boolean)` | экземпляры, для которых условие истинно |
+| `where(source, (state, source, id) => boolean)` | то же, со значением источника: стора или объекта со сторами, как в `combine` |
 | `only(ids)` | экземпляры с перечисленными id, в порядке модели |
-| `sortBy((a, b) => number)` | те же экземпляры в порядке функции сравнения, как в `Array.prototype.sort`; равные остаются в порядке модели. Сама модель не меняется |
+| `sortBy((a, b) => number)` | те же экземпляры в порядке функции сравнения, как в `Array.prototype.sort`; равные остаются в порядке модели. Сама модель не меняется. Тоже принимает источник: `sortBy(source, (a, b, source) => number)` |
 | `first()` | первый из выбранных |
 | `last()` | последний из выбранных |
 
@@ -280,7 +281,9 @@ function lens<State extends object, Payloads>(
 - `set` и `over` пропускают экземпляры, у которых поле уже имеет это
   значение.
 - Сторы и события создаются при первом обращении.
-- Условие видит только свою модель.
+- Линза с источником читает его так же, как `sample` с `source`: одно и то
+  же событие такой линзы, вызванное несколько раз за такт, применяется один
+  раз, с последним payload.
 
 ## aliases {#aliases}
 
@@ -448,6 +451,7 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` для каждого ключа объединения |
 | `UnionInstances<Models>` | значение `union.$instances` |
 | `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
+| `LensSource`, `LensSourceValue<Source>` | источник линзы — стор или объект со сторами — и его значение |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
 
 `StateOf` даёт тип экземпляра, не объявляя его отдельно:

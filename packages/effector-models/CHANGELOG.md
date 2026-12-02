@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.8
+
+### Added
+
+- **A lens can look outside its model.** `where` and `sortBy` take a source
+  — a store or an object of stores, as in `combine` — and pass its value to
+  the function:
+
+  ```ts
+  const visible = lens(Todos).where(
+    $filter,
+    (todo, filter) => filter === 'all' || todo.completed,
+  );
+  ```
+
+  The stores of such a lens follow both the model and the source, and its
+  events write into what is selected at the moment of the write. They read
+  the source the way a `sample` with `source` does: the same event called
+  several times in one tick is applied once, with the last payload. Lenses
+  without a source work as before.
+
 ## 0.2.7
 
 ### Added

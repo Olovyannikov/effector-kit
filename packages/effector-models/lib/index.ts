@@ -1,4 +1,10 @@
-export { type FieldLens, lens, type Lens } from './lens';
+export {
+  type FieldLens,
+  lens,
+  type Lens,
+  type LensSource,
+  type LensSourceValue,
+} from './lens';
 export { aliases, type Aliases, type AliasTarget } from './aliases';
 export {
   type AliasParams,

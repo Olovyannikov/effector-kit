@@ -22,15 +22,14 @@ const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
 const active = all.where(todo => !todo.completed);
 
-export const $visibleIds = combine(
-  {
-    filter: $filter,
-    all: all.$ids,
-    active: active.$ids,
-    completed: completed.$ids,
-  },
-  ({ filter, ...ids }) => ids[filter],
+// A predicate with a source reads another store: the selection follows the filter.
+const visible = all.where(
+  $filter,
+  (todo, filter) =>
+    filter === 'all' || todo.completed === (filter === 'completed'),
 );
+
+export const $visibleIds = visible.$ids;
 export const $counters = combine({
   total: all.$count,
   completed: completed.$count,

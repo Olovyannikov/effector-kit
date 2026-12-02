@@ -303,9 +303,10 @@ read of `$values` returns what was written, and setting the value that is
 already there returns the same state object — the reducer sees that nothing
 changed.
 
-One restriction remains from the nature of the approach: a predicate sees
-only its own model. A reducer cannot read another store, so "subtasks of the
-completed todos" is two steps, not one composed lens.
+One restriction remains from the nature of the approach: a reducer cannot
+read another store. A predicate that needs one takes it as a source, and
+the write then reads it the way a `sample` with `source` does — the same
+event called several times in one tick is applied once.
 
 ## Subscriptions in React
 
