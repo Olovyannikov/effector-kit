@@ -43,7 +43,7 @@ const order = form({
 | `validate` | `Rules<V, FormValues<V, L>>` | правила по полям: одно [правило](#rules) или список |
 | `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [асинхронные правила](#async-rules) по полям: по одному на поле |
 | `lists` | `{ [имя]: { initial, validate?, validateAsync? } }` | списки строк: значения новой строки и правила её полей. Имя списка не должно совпадать с именем поля |
-| `schema` | `StandardSchema` | схема всей формы; её ошибки раскладываются по пути |
+| `schema` | `StandardSchema` | схема всей формы; её ошибки раскладываются по пути, её результат приходит в `submitted` как `output` |
 | `validateOn` | `'submit' \| 'blur' \| 'change'` | когда поле проверяется впервые. По умолчанию `'submit'` |
 
 После первой проверки поле перепроверяется при каждом изменении формы.
@@ -65,7 +65,7 @@ const order = form({
 
 | Факт | Payload | Когда срабатывает |
 | --- | --- | --- |
-| `submitted` | `{ id, values }` | форму отправили, и она прошла проверку. `values` — поля вместе со строками списков в виде массивов |
+| `submitted` | `{ id, values, output }` | форму отправили, и она прошла проверку. `values` — поля вместе со строками списков в виде массивов, как их ввели. `output` — то, во что их превратила `schema` формы; без схемы это `values` |
 | `rejected` | `{ id, state }` | форму пытались отправить с ошибками |
 
 Оба факта срабатывают на каждую отправку: две формы, отправленные в одном
@@ -164,9 +164,10 @@ type Rule<Value, All, Root = All> = Validator<Value, All, Root> | StandardSchema
 - Исключение в правиле не ломает форму: текст исключения становится ошибкой.
 - Любой объект со свойством `~standard` считается схемой
   [Standard Schema](https://standardschema.dev): zod 4, valibot, arktype.
-  Ошибкой становится её первое замечание. Схема только проверяет — форма
-  хранит значения такими, какими их ввели. Асинхронные схемы не
-  поддерживаются и дают ошибку с таким сообщением.
+  Ошибкой становится её первое замечание. Форма хранит значения такими,
+  какими их ввели; результат схемы всей формы приходит в `submitted` как
+  `output`. Асинхронные схемы не поддерживаются и дают ошибку с таким
+  сообщением.
 
 Замечания `schema` всей формы раскладываются по пути:
 
@@ -306,8 +307,8 @@ function useFormValues(form, id?): FormValues<V, L>;
 
 | Тип | Описание |
 | --- | --- |
-| `Form<V, L>` | результат `form` |
-| `FormConfig<V, L>` | аргумент `form` |
+| `Form<V, L, Output>` | результат `form` |
+| `FormConfig<V, L, Output>` | аргумент `form` |
 | `ListConfig<Row, Root>` | описание одного списка: `{ initial, validate? }` |
 | `FormList<Row>` | юниты одного списка: `form.lists.<имя>` |
 | `FormState<V, L>` | состояние одного экземпляра формы |
@@ -315,6 +316,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `ListState<Row>` | состояние одного списка |
 | `FormValues<V, L>` | поля вместе со строками списков в виде массивов |
 | `ValuesOf<F>` | значения формы по её описанию: `ValuesOf<typeof order>` |
+| `OutputOf<F>` | то, что форма отправляет как `output`: результат её схемы, а без схемы — её значения |
 | `ListsShape<L>` | ограничение на списки: имя списка → значения строки |
 | `ValidateOn` | `'submit' \| 'blur' \| 'change'` |
 | `Validator<Value, All, Root>` | правило-функция |
@@ -323,7 +325,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `AsyncValidator<Value, All, Root>` | асинхронное правило |
 | `AsyncRules<V, All, Root>` | асинхронные правила по полям |
 | `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
-| `StandardSchema` | часть Standard Schema, которой пользуется форма |
+| `StandardSchema<Input, Output>` | часть Standard Schema, которой пользуется форма |
 | `FieldErrors<V>` | `{ [поле]?: string }` |
 | `Flags<V>` | `{ [поле]?: true }` |
 | `Values` | `object`: значения набора полей |

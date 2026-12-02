@@ -73,7 +73,7 @@ sample({
 | `validate` | — | checks the whole form without touching `touched` |
 | `reset` | `{ values?, lists? }` | with arguments — loads new initial values; without — returns to the ones loaded last |
 | `submit` | — | marks everything as touched and checks the form |
-| `submitted` | `{ id, values }` | fact: the form was submitted and is valid |
+| `submitted` | `{ id, values, output }` | fact: the form was submitted and is valid; `output` is the result of the schema of the form |
 | `rejected` | `{ id, state }` | fact: the form was submitted with errors |
 
 `submitted` and `rejected` fire for every submit — two forms submitted in one
@@ -143,10 +143,36 @@ const order = form({
 });
 ```
 
-Two limits of this version: a schema only checks — the form submits the
-values as they were entered, not the output of the schema; and asynchronous
-schemas are not supported: the field (or the form, for `schema`) shows an
-error saying so.
+A schema may also change the values: trim a string, turn it into a number,
+add a default. The form keeps what was entered — the fields show the text
+the user typed — and `submitted` carries both: `values` as entered and
+`output`, the result of the schema of the form.
+
+```ts
+const signup = form({
+  name: 'signup',
+  initial: { email: '', age: '' },
+  schema: z.object({
+    email: z.string().trim().toLowerCase().pipe(z.email('This is not an email')),
+    age: z.coerce.number().min(18, 'Adults only'),
+  }),
+});
+
+// output: { email: string; age: number }
+sample({
+  clock: signup.submitted,
+  fn: ({ output }) => output,
+  target: signUpFx,
+});
+```
+
+The type of `output` is taken from the schema; `OutputOf<typeof signup>`
+gives it by name. Without a schema `output` is the same as `values`. Only
+the schema of the whole form gives an output: a schema used as a rule of one
+field just checks.
+
+Asynchronous schemas are not supported: the field (or the form, for
+`schema`) shows an error saying so.
 
 ### Asynchronous rules
 
@@ -372,7 +398,6 @@ test('an invalid form is not sent', async () => {
 
 - nested objects as fields — a field holds any value, but its parts are not
   validated or tracked separately
-- values transformed by a schema
 
 ## Example
 

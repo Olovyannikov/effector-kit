@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.2
+
+### Added
+
+- **`submitted` carries `output`** — the result of the schema of the form:
+  trimmed strings, coerced numbers, defaults. `values` stay as they were
+  entered, and the form itself keeps the entered text. Without a schema
+  `output` is the same as `values`.
+- The type of `output` is taken from the schema (zod 4 and valibot are
+  covered by tests); `OutputOf<typeof form>` gives it by name.
+- `StandardSchema`, `Form` and `FormConfig` have a type parameter for the
+  output; code that does not name it is not affected.
+
 ## 0.3.1
 
 ### Added

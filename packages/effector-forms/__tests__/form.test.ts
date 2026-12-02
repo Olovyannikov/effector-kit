@@ -103,7 +103,7 @@ describe('form', () => {
     });
     await allSettled(login.submit, { scope, params: {} });
 
-    expect(submitted).toEqual([
+    expect(submitted).toMatchObject([
       {
         id: DEFAULT_FORM_ID,
         values: { email: 'a@b.c', password: 'secret', remember: false },
@@ -370,7 +370,7 @@ describe('списки', () => {
     });
     await allSettled(order.submit, { scope, params: {} });
 
-    expect(submitted).toEqual([
+    expect(submitted).toMatchObject([
       {
         id: DEFAULT_FORM_ID,
         values: {

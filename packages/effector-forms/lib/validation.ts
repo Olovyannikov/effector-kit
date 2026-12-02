@@ -22,21 +22,25 @@ interface StandardIssue {
     | undefined;
 }
 
-type StandardResult =
-  | { readonly value: unknown; readonly issues?: undefined }
+type StandardResult<Output = unknown> =
+  | { readonly value: Output; readonly issues?: undefined }
   | { readonly issues: ReadonlyArray<StandardIssue> };
 
 /**
  * Схема по стандарту Standard Schema (https://standardschema.dev): zod 4, valibot, arktype
- * и другие. Используется только проверка; асинхронные схемы не поддерживаются.
+ * и другие. Асинхронные схемы не поддерживаются. `Output` — тип результата схемы:
+ * у схемы всей формы он приходит в `submitted` как `output`.
  */
-export interface StandardSchema {
+export interface StandardSchema<Input = unknown, Output = Input> {
   readonly '~standard': {
     readonly version: 1;
     readonly vendor: string;
     readonly validate: (
       value: unknown,
-    ) => StandardResult | PromiseLike<StandardResult>;
+    ) => StandardResult<Output> | PromiseLike<StandardResult<Output>>;
+    readonly types?:
+      | { readonly input: Input; readonly output: Output }
+      | undefined;
   };
 }
 
@@ -147,6 +151,30 @@ export function fieldError(
   }
 
   return undefined;
+}
+
+/**
+ * Результат схемы для значений, прошедших проверку: то, во что схема их превратила
+ * (приведение типов, значения по умолчанию, обрезка пробелов). Без схемы — сами значения.
+ */
+export function schemaOutput(
+  schema: StandardSchema<unknown, unknown> | undefined,
+  values: unknown,
+): unknown {
+  if (schema === undefined) {
+    return values;
+  }
+
+  try {
+    const result = schema['~standard'].validate(values);
+
+    return typeof (result as PromiseLike<unknown>).then === 'function' ||
+      (result as StandardResult).issues !== undefined
+      ? values
+      : (result as { value: unknown }).value;
+  } catch {
+    return values;
+  }
 }
 
 /** Ошибки схемы всей формы; путь — строками: `['items', '0', 'title']`. */

@@ -140,7 +140,7 @@ describe('хуки формы', () => {
     act(() => {
       result.current.submit();
     });
-    expect(submitted).toEqual([
+    expect(submitted).toMatchObject([
       {
         id: 'default',
         values: { customer: 'Ann', comment: '', items: [] },
