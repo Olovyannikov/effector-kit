@@ -1,9 +1,5 @@
 import { useUnit } from 'effector-react';
-import {
-  useInstance,
-  useInstanceEvents,
-  useResolvedId,
-} from '@olovyannikov/effector-models/react';
+import { useModel } from '@olovyannikov/effector-models/react';
 import { Notes, selectedDeleted } from '../model';
 
 interface Props {
@@ -13,10 +9,9 @@ interface Props {
 
 export function Editor({ id }: Props) {
   const onDelete = useUnit(selectedDeleted);
-  // Both hooks take the id as it is: an alias reads and writes the same note.
-  const note = useInstance(Notes, id);
-  const { titleChanged, textChanged } = useInstanceEvents(Notes, id);
-  const realId = useResolvedId(Notes, id);
+  // The hook takes the id as it is: an alias reads and writes the same note.
+  // `realId` is the id the note is stored under.
+  const { state: note, events, id: realId } = useModel(Notes, id);
 
   if (!note) {
     return <p className="empty">This note no longer exists.</p>;
@@ -27,13 +22,13 @@ export function Editor({ id }: Props) {
       <input
         aria-label="Title"
         value={note.title}
-        onChange={event => titleChanged(event.target.value)}
+        onChange={event => events.titleChanged(event.target.value)}
       />
       <textarea
         aria-label="Text"
         placeholder="Type while the note is being saved…"
         value={note.text}
-        onChange={event => textChanged(event.target.value)}
+        onChange={event => events.textChanged(event.target.value)}
       />
 
       <dl className="ids">

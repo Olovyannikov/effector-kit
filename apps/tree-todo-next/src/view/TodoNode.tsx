@@ -1,21 +1,18 @@
 import { useUnit } from 'effector-react';
-import {
-  useChildIds,
-  useInstance,
-  useInstanceEvents,
-} from '@olovyannikov/effector-models/react';
+import { useModel } from '@olovyannikov/effector-models/react';
 import { todoAdded, Todos, todos } from '../model';
 import { NewTodo } from './NewTodo';
 
 // The component renders itself for every child: the tree has no depth limit.
 export function TodoNode({ id }: { id: string }) {
-  const todo = useInstance(Todos, id);
-  const { toggled } = useInstanceEvents(Todos, id);
-  const childIds = useChildIds(todos, id);
-  const { onRemove, onTodoAdd } = useUnit({
-    onRemove: Todos.delete,
-    onTodoAdd: todoAdded,
-  });
+  // The node, its actions and the ids of its children — in one hook.
+  const {
+    state: todo,
+    events,
+    remove,
+    childIds,
+  } = useModel(Todos, id, { childIds: todos });
+  const onTodoAdd = useUnit(todoAdded);
 
   if (!todo) {
     return null;
@@ -28,14 +25,14 @@ export function TodoNode({ id }: { id: string }) {
           <input
             type="checkbox"
             checked={todo.completed}
-            onChange={() => toggled()}
+            onChange={() => events.toggled()}
           />
           <span className="title">{todo.title}</span>
         </label>
         <button
           type="button"
           aria-label={`Remove ${todo.title}`}
-          onClick={() => onRemove(id)}
+          onClick={() => remove()}
         >
           ×
         </button>

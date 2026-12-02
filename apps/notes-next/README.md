@@ -9,8 +9,8 @@ What it shows:
 - `rename` — the instance moves to the server id in one step, together with
   everything typed while saving
 - `alias` — the draft id keeps working: the selection is never rewritten
-- `useInstance`, `useInstanceEvents` — read and write by the id as it is,
-  real or alias
+- `useModel` — reads and writes by the id as it is, real or alias, and
+  returns the real one
 - `useResolvedId` — the real id behind the selection, to highlight the row
 - `renamed` and `deleted` — facts to react to instead of commands
 

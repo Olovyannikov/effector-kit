@@ -2,8 +2,7 @@ import { useUnit } from 'effector-react';
 import {
   useChildIds,
   useChildren,
-  useInstance,
-  useInstanceEvents,
+  useModel,
 } from '@olovyannikov/effector-models/react';
 import {
   $submitting,
@@ -83,9 +82,7 @@ export function Menu({ restaurant }: { restaurant: Restaurant }) {
 
 function Line({ id }: { id: string }) {
   // Changing the amount rerenders only this line (and the total).
-  const line = useInstance(OrderLines, id);
-  const { increased, decreased } = useInstanceEvents(OrderLines, id);
-  const { onRemove } = useUnit({ onRemove: OrderLines.delete });
+  const { state: line, events, remove } = useModel(OrderLines, id);
 
   if (!line) {
     return null;
@@ -98,7 +95,7 @@ function Line({ id }: { id: string }) {
         type="button"
         aria-label={`Less ${line.name}`}
         disabled={line.amount === 1}
-        onClick={() => decreased()}
+        onClick={() => events.decreased()}
       >
         −
       </button>
@@ -108,14 +105,14 @@ function Line({ id }: { id: string }) {
       <button
         type="button"
         aria-label={`More ${line.name}`}
-        onClick={() => increased()}
+        onClick={() => events.increased()}
       >
         +
       </button>
       <button
         type="button"
         aria-label={`Remove ${line.name}`}
-        onClick={() => onRemove(id)}
+        onClick={() => remove()}
       >
         ×
       </button>
