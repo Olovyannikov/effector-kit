@@ -1,0 +1,316 @@
+# Migrating from `@effector-kit/models`
+
+This page maps the concepts of `@effector-kit/models` to
+[keyed models](./keyed-models). Every snippet comes from the
+[examples](../examples): each application exists in both versions with the
+same interface and the same UI test.
+
+## The main difference
+
+In `@effector-kit/models` an instance is a small **graph**: `fn` declares
+stores, events and `sample`s, and the runtime runs them for every instance.
+
+In keyed models an instance is **data**, and an instance event is a
+**reducer**. Everything that is not a pure update of one instance — effects,
+reactions to other units, derived data — is written outside, with ordinary
+Effector.
+
+| `@effector-kit/models`                 | Keyed models                                         |
+| -------------------------------------- | ---------------------------------------------------- |
+| `contract` + `define.store`            | `defaults`                                           |
+| events and `sample`s inside `fn`       | `events` — reducers                                  |
+| derived stores inside `fn`             | `map` / `combine` over `$instances`, or a hook selector |
+| `model.lens...target()`                | an instance event with one id or a list, or `update` |
+| `model.lens.where(...).delete()`       | `sample` from `$instances` to `delete`               |
+| `child(model)` inside `fn`             | `child({ parent, model, key })` — a field with the parent id |
+| `ref(model)` inside `fn`               | a field with ids + `ref({ from, field, to })`        |
+| `union` + `lens.match`                 | `union` + one `update` per kind                      |
+| aliases                                | `rename`                                             |
+| `useModel(model, lens)`                | `useInstanceIds` / `useInstance`                     |
+| `useModel(model, { id, retain })`      | `upsert` on an application event + `useInstance`     |
+| effects and side logic inside `fn`     | outside the model                                    |
+
+## A model
+
+::: code-group
+
+```ts [@effector-kit/models]
+const todoModel = model({
+  contract: contract({
+    title: define.store(define.schema<TString>(), ''),
+    completed: define.store(define.schema<TBoolean>(), false),
+  })(),
+  fn: ({ title, completed }) => {
+    const toggled = createEvent();
+
+    sample({
+      clock: toggled,
+      source: completed,
+      fn: value => !value,
+      target: completed,
+    });
+
+    return { title, completed, toggled };
+  },
+});
+```
+
+```ts [Keyed models]
+const Todos = model({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+  },
+});
+```
+
+:::
+
+`name` is required: it becomes the sid of `$instances`, so the collection is
+serialized and seeded like any store.
+
+## Bulk actions
+
+A lens selected instances declaratively. With keyed models an instance event
+accepts a list of ids, and a selection is an ordinary read of `$instances`.
+
+::: code-group
+
+```ts [@effector-kit/models]
+sample({
+  clock: allToggled,
+  target: todoModel.lens.completed.target(),
+});
+
+sample({
+  clock: completedCleared,
+  target: todoModel.lens.where(todo => todo.completed).delete(),
+});
+```
+
+```ts [Keyed models]
+sample({
+  clock: allToggled,
+  source: Todos.$ids,
+  fn: (ids, completed) => ({ id: ids, payload: completed }),
+  target: Todos.events.completedSet,
+});
+
+sample({
+  clock: completedCleared,
+  source: Todos.$instances,
+  fn: todos =>
+    Object.entries(todos)
+      .filter(([, todo]) => todo.completed)
+      .map(([id]) => id),
+  target: Todos.delete,
+});
+```
+
+:::
+
+## Children
+
+A child collection lived inside the parent instance. Now a child is an
+instance of its own model that stores the id of its parent.
+
+::: code-group
+
+```ts [@effector-kit/models]
+const todoModel = model({
+  contract: todoContract,
+  fn: ({ title, completed }) => {
+    const subtasks = child(subtaskModel);
+    const subtaskAdded = createEvent<string>();
+
+    sample({
+      clock: subtaskAdded,
+      fn: value => ({
+        id: createId('subtask'),
+        data: { title: value, completed: false },
+      }),
+      target: subtasks.create,
+    });
+
+    return { title, completed, subtasks, subtaskAdded };
+  },
+});
+```
+
+```ts [Keyed models]
+const Subtasks = model({
+  name: 'subtasks',
+  defaults: { todoId: '', title: '', completed: false },
+});
+
+const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+
+sample({
+  clock: subtaskAdded,
+  source: $lastSubtaskId,
+  fn: (lastId, { todoId, title }) => ({
+    id: `subtask-${lastId + 1}`,
+    data: { todoId, title },
+  }),
+  target: Subtasks.create,
+});
+```
+
+:::
+
+Deleting the parent deletes the children in both versions. Unlike the old
+`child`, a model can be [its own child](./keyed-models#child) — a tree.
+
+## References and unions
+
+A `ref` was a tracked selection inside the parent. Now it is a field with
+ids, and the relation keeps it consistent.
+
+::: code-group
+
+```ts [@effector-kit/models]
+const bookingModel = model({
+  contract: bookingContract,
+  fn: ({ route }) => {
+    const passengers = ref(union({ adult: adultModel, child: childModel }));
+
+    sample({
+      clock: documentsCleared,
+      fn: () => '',
+      target: passengers.lens.match({
+        adult: adult => adult.passport.target(),
+        child: child => child.birthCertificate.target(),
+      }),
+    });
+
+    return { route, passengers };
+  },
+});
+```
+
+```ts [Keyed models]
+const passengers = union({ adult: Adults, child: Children });
+
+const Bookings = model({
+  name: 'bookings',
+  defaults: { route: '', passengers: [] as PassengerRef[] },
+});
+
+ref({ from: Bookings, field: 'passengers', to: passengers });
+
+sample({
+  clock: documentsCleared,
+  source: $booking,
+  fn: booking => ({
+    id: idsOf(booking?.passengers ?? [], 'adult'),
+    data: { passport: '' },
+  }),
+  target: Adults.update,
+});
+```
+
+:::
+
+`lens.match` becomes one `update` per kind: each kind is a separate model
+with its own fields.
+
+## An instance bound to a screen
+
+`useModel(model, { id, retain: true })` created an instance when a component
+mounted. With keyed models the instance is created by an application event,
+and the component only reads it.
+
+::: code-group
+
+```tsx [@effector-kit/models]
+function Menu({ restaurant }: { restaurant: Restaurant }) {
+  const order = useModel(orderModel, {
+    id: restaurant.id,
+    data: { restaurant: restaurant.id },
+    retain: true,
+  });
+
+  return <Lines lines={order.lines} />;
+}
+```
+
+```tsx [Keyed models]
+// model: `upsert` keeps an existing order and creates a missing one
+sample({
+  clock: restaurantOpened,
+  fn: restaurant => ({ id: restaurant, data: { restaurant } }),
+  target: Orders.upsert,
+});
+
+// view
+function Menu({ restaurant }: { restaurant: Restaurant }) {
+  const lineIds = useChildIds(orderLines, restaurant.id);
+
+  return lineIds.map(id => <Line key={id} id={id} />);
+}
+```
+
+:::
+
+## React
+
+`useModel` returned a resolved entity: values and `onXxx` handlers in one
+object. Keyed models have separate hooks, and a component subscribes to
+exactly what it reads.
+
+::: code-group
+
+```tsx [@effector-kit/models]
+function TodoList() {
+  const todos = useModel(todoModel, todoModel.lens);
+
+  return todos.map(todo => (
+    <label key={todo.id}>
+      <input
+        type="checkbox"
+        checked={todo.completed}
+        onChange={() => todo.onToggled()}
+      />
+      {todo.title}
+    </label>
+  ));
+}
+```
+
+```tsx [Keyed models]
+function TodoList() {
+  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
+}
+
+function TodoItem({ id }: { id: string }) {
+  const todo = useInstance(Todos, id);
+  const { toggled } = useInstanceEvents(Todos, id);
+
+  if (!todo) return null;
+
+  return (
+    <label>
+      <input
+        type="checkbox"
+        checked={todo.completed}
+        onChange={() => toggled()}
+      />
+      {todo.title}
+    </label>
+  );
+}
+```
+
+:::
+
+## What has no direct counterpart
+
+- **Effects and reactions inside an instance.** A `sample` inside `fn` that
+  reacts to an external unit, or an effect whose result lands in the
+  instance, moves outside: call the effect with the id in its params and
+  write the result with an instance event.
+- **`component(...)`.** There is no model-plus-view constructor: a view is a
+  regular component that uses the hooks.
+- **Aliases.** Use `rename` to move an instance to a new id (a draft becoming
+  a saved entity); relations follow the rename.
