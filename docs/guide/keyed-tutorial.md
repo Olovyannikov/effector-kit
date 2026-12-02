@@ -238,7 +238,45 @@ const scope = fork({
 });
 ```
 
+## 7. Server ids
+
+So far ids are made in the browser. When the server assigns its own id, the
+todo is created at once under a draft id and moved when the answer comes:
+
+```ts
+export const saveTodoFx = createEffect(
+  async (params: { draftId: string; title: string }) => {
+    const { id } = await api.createTodo(params.title);
+
+    return { draftId: params.draftId, id };
+  },
+);
+
+// The todo moves to the server id in one step, subtasks follow it.
+sample({
+  clock: saveTodoFx.doneData,
+  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
+  target: Todos.rename,
+});
+
+// The draft id stays as an alias.
+sample({
+  clock: Todos.renamed,
+  fn: ({ from, to }) => ({ alias: from, id: to }),
+  target: Todos.alias,
+});
+```
+
+`renamed` is a fact: it fires only when the instance was really moved — not
+when the draft was deleted before the answer. With the alias, a component or
+a request that still holds the draft id keeps reading and writing the same
+todo: `useInstance(Todos, draftId)` and
+`Todos.events.toggled({ id: draftId })` work as before.
+
 ## What next
+
+- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next)
+  — this flow as an application: type while the note is being saved
 
 - [Keyed models](./keyed-models) — the full reference: `upsert`, `rename`,
   `missed`, `ref` and `union`

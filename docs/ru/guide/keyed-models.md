@@ -283,3 +283,4 @@ const scope = fork({
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — дерево: модель как `child` самой себя
+- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`

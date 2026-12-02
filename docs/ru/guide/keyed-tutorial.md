@@ -236,7 +236,45 @@ const scope = fork({
 });
 ```
 
+## 7. Id с сервера
+
+До сих пор id создавались в браузере. Если id назначает сервер, задача
+создаётся сразу под временным id и переносится, когда приходит ответ:
+
+```ts
+export const saveTodoFx = createEffect(
+  async (params: { draftId: string; title: string }) => {
+    const { id } = await api.createTodo(params.title);
+
+    return { draftId: params.draftId, id };
+  },
+);
+
+// The todo moves to the server id in one step, subtasks follow it.
+sample({
+  clock: saveTodoFx.doneData,
+  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
+  target: Todos.rename,
+});
+
+// The draft id stays as an alias.
+sample({
+  clock: Todos.renamed,
+  fn: ({ from, to }) => ({ alias: from, id: to }),
+  target: Todos.alias,
+});
+```
+
+`renamed` — факт: он срабатывает, только если экземпляр действительно
+перенесён, а не когда черновик удалили до ответа. Благодаря алиасу компонент
+или запрос, у которых остался временный id, продолжают читать и писать ту же
+задачу: `useInstance(Todos, draftId)` и
+`Todos.events.toggled({ id: draftId })` работают как раньше.
+
 ## Что дальше
+
+- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next)
+  — этот сценарий в виде приложения: печатайте, пока заметка сохраняется
 
 - [Модели с ключами](./keyed-models) — полный справочник: `upsert`, `rename`,
   `missed`, `ref` и `union`

@@ -11,6 +11,7 @@
     "@effector-kit/food-next-app",
     "@effector-kit/forms",
     "@effector-kit/inspector",
+    "@effector-kit/notes-next-app",
     "@effector-kit/tickets-next-app",
     "@effector-kit/todo-next-app",
     "@effector-kit/tree-todo-next-app",

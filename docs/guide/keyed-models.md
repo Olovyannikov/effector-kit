@@ -283,3 +283,4 @@ package. Each one passes the UI test of its counterpart unchanged:
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — a tree: a model as a `child` of itself
+- [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — optimistic creation: `rename`, aliases, `renamed` and `deleted`
