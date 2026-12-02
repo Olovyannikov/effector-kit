@@ -13,6 +13,9 @@ hero:
       text: Why dynamic models
       link: /guide/why
     - theme: alt
+      text: Keyed models
+      link: /guide/keyed-models
+    - theme: alt
       text: Examples
       link: /examples
 
@@ -27,6 +30,12 @@ features:
     details: useModel creates, keeps or selects instances. Stores come as values, events as onXxx handlers.
   - title: Scope first
     details: Works with fork, allSettled and Provider, so models are testable without a UI.
+  - title: Next generation
+    details: Keyed models — instances as plain immutable data, reducers instead of graphs, only the public Effector API. Trees, relations and aliases included.
+    link: /guide/keyed-models
+  - title: Live examples
+    details: Every example runs right in the documentation, in both generations of the library.
+    link: /examples
   - title: Experimental
     details: The API is still changing and the runtime relies on Effector internals. Pin exact versions.
 ---
