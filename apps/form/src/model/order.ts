@@ -1,4 +1,4 @@
-import { form, required, type ValuesOf } from '@olovyannikov/effector-forms';
+import { form, required, type ValuesOf } from '@effector-tools/forms';
 import { createEffect, createStore, sample } from 'effector';
 
 // The form is described once, at module level. A rule is a pure function:

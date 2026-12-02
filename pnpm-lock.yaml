@@ -42,7 +42,7 @@ importers:
 
   apps/food:
     dependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -82,10 +82,10 @@ importers:
 
   apps/form:
     dependencies:
-      '@olovyannikov/effector-forms':
+      '@effector-tools/forms':
         specifier: workspace:*
         version: link:../../packages/effector-forms
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -125,7 +125,7 @@ importers:
 
   apps/notes:
     dependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -165,7 +165,7 @@ importers:
 
   apps/tickets:
     dependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -205,7 +205,7 @@ importers:
 
   apps/todo:
     dependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -245,7 +245,7 @@ importers:
 
   apps/tree-todo:
     dependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
       effector:
@@ -285,7 +285,7 @@ importers:
 
   packages/effector-forms:
     devDependencies:
-      '@olovyannikov/effector-models':
+      '@effector-tools/models':
         specifier: workspace:^
         version: link:../effector-models
       '@testing-library/dom':

@@ -1,4 +1,4 @@
-import { useForm, useList } from '@olovyannikov/effector-forms/react';
+import { useForm, useList } from '@effector-tools/forms/react';
 import { useUnit } from 'effector-react';
 import { $placed, $placing, order } from '../model';
 import { ItemRow } from './ItemRow';

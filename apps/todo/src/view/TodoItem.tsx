@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@olovyannikov/effector-models/react';
+import { childrenOf, useModel } from '@effector-tools/models/react';
 import {
   subtaskAdded,
   Subtasks,

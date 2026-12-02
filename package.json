@@ -2,7 +2,7 @@
   "name": "effector-models-root",
   "version": "0.0.0",
   "private": true,
-  "description": "Workspace of @olovyannikov/effector-models",
+  "description": "Workspace of @effector-tools/models",
   "license": "MIT",
   "scripts": {
     "typecheck": "pnpm -r typecheck",

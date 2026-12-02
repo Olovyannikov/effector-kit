@@ -1,5 +1,5 @@
 import { useUnit } from 'effector-react';
-import { useInstance } from '@olovyannikov/effector-models/react';
+import { useInstance } from '@effector-tools/models/react';
 import { noteSelected, Notes } from '../model';
 
 interface Props {

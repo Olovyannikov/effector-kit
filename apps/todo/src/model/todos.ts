@@ -1,4 +1,4 @@
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export interface Todo {
   title: string;

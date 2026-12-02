@@ -5,7 +5,7 @@ We will build the todo list with subtasks from the
 finished application is
 [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
 
-<Demo app="todo" title="Todo list · @olovyannikov/effector-models" :height="560" />
+<Demo app="todo" title="Todo list · @effector-tools/models" :height="560" />
 
 ## 1. Models
 
@@ -14,7 +14,7 @@ it receives the instance and a payload and returns the next instance.
 
 ```ts
 // model/todos.ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export interface Todo {
   title: string;
@@ -104,7 +104,7 @@ own. A [lens](./lenses) names such a selection once and gives its stores and
 events.
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -147,7 +147,7 @@ one todo rerenders one component.
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@olovyannikov/effector-models/react';
+import { childrenOf, useModel } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -219,7 +219,7 @@ test('subtasks are deleted with their todo', async () => {
 ```
 
 State can also be seeded directly, like any store — `modelState` from
-`@olovyannikov/effector-models` builds it from a dictionary of instances:
+`@effector-tools/models` builds it from a dictionary of instances:
 
 ```ts
 const scope = fork({

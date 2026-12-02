@@ -31,7 +31,7 @@ const pages = [
     url: `${site}/guide/forms`,
     title: 'Forms',
     about:
-      '@olovyannikov/effector-forms: fields, validation, lists of rows, React hooks',
+      '@effector-tools/forms: fields, validation, lists of rows, React hooks',
   },
   {
     file: 'docs/guide/forms-tutorial.md',
@@ -100,12 +100,12 @@ function clean(markdown) {
 }
 
 const index = [
-  '# @olovyannikov/effector-models',
+  '# @effector-tools/models',
   '',
   `> ${summary}`,
   '',
-  'Install: `pnpm add @olovyannikov/effector-models effector` (plus `effector-react react` for the hooks).',
-  'Entry points: `@olovyannikov/effector-models` and `@olovyannikov/effector-models/react`.',
+  'Install: `pnpm add @effector-tools/models effector` (plus `effector-react react` for the hooks).',
+  'Entry points: `@effector-tools/models` and `@effector-tools/models/react`.',
   '',
   '## Docs',
   '',
@@ -115,7 +115,7 @@ const index = [
   '',
   `- [llms-full.txt](${site}/llms-full.txt): everything above in one file`,
   `- [Skill for models](${site}/skills/effector-models/SKILL.md): rules, API cheat sheet and common mistakes`,
-  `- [Skill for forms](${site}/skills/effector-forms/SKILL.md): the same for @olovyannikov/effector-forms`,
+  `- [Skill for forms](${site}/skills/effector-forms/SKILL.md): the same for @effector-tools/forms`,
   '',
   '## Source',
   '',
@@ -125,7 +125,7 @@ const index = [
 ].join('\n');
 
 const full = [
-  '# @olovyannikov/effector-models',
+  '# @effector-tools/models',
   '',
   `> ${summary}`,
   '',

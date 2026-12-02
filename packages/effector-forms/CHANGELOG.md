@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+The package is renamed: **`@effector-tools/forms`** instead of
+`@olovyannikov/effector-forms`, and it depends on `@effector-tools/models`.
+Replace the names in `package.json` and in the imports. Earlier versions stay
+on npm under the old names.
+
 A second review, of the rewritten 0.2.0.
 
 ### Breaking

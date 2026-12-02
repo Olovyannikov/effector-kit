@@ -1,11 +1,11 @@
 # Forms
 
-`@olovyannikov/effector-forms` is a form library on top of
+`@effector-tools/forms` is a form library on top of
 [keyed models](./keyed-models). A form is a model, the state of a form is one
 immutable object, and every action is a pure reducer. Validation is
 synchronous, so a `sample` in the same tick already sees the errors.
 
-<Demo app="form" title="Order form · @olovyannikov/effector-forms" :height="640" />
+<Demo app="form" title="Order form · @effector-tools/forms" :height="640" />
 
 New to the package? Start with the [tutorial](./forms-tutorial): it builds
 this form step by step.
@@ -13,17 +13,19 @@ this form step by step.
 ## Installation
 
 ```bash
-pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+pnpm add @effector-tools/forms @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
 ```
+
+Before 0.3.0 the package was published as `@olovyannikov/effector-forms`.
 
 ## A form
 
 Describe the form once, at module level: initial values and rules.
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order', // unique: the sid of the state is built from it
@@ -148,7 +150,7 @@ error saying so.
 ## React
 
 ```tsx
-import { useField, useForm } from '@olovyannikov/effector-forms/react';
+import { useField, useForm } from '@effector-tools/forms/react';
 
 function EmailField() {
   const { value, error, change, blur } = useField(order, 'email');
@@ -224,7 +226,7 @@ after `reset`, so they are safe as React keys. The values of the form contain th
 `{ customer, items: [{ title, qty }] }`.
 
 ```tsx
-import { useList, useListField } from '@olovyannikov/effector-forms/react';
+import { useList, useListField } from '@effector-tools/forms/react';
 
 function Items() {
   const items = useList(order, 'items');

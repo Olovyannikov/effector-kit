@@ -1,4 +1,4 @@
-import { useInstance } from '@olovyannikov/effector-models/react';
+import { useInstance } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { useCallback, useMemo } from 'react';
 

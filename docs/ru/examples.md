@@ -4,7 +4,7 @@
 [`apps`](https://github.com/Olovyannikov/effector-kit/tree/main/apps)
 работают прямо на этой странице. У каждого есть тесты модели и UI-тест.
 
-Все они построены на [`@olovyannikov/effector-models`](./guide/keyed-models).
+Все они построены на [`@effector-tools/models`](./guide/keyed-models).
 
 ## Список задач
 
@@ -18,7 +18,7 @@
 - каждый элемент — один [`useModel`](./guide/keyed-models#react), подписанный
   на свой экземпляр
 
-<Demo app="todo" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+<Demo app="todo" title="Список задач · @effector-tools/models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## Заказ еды
 
@@ -30,7 +30,7 @@
 - итог — агрегат по дочерним экземплярам: перерисовка только при смене суммы
 - заказ оформляет обычный эффект
 
-<Demo app="food" title="Заказ еды · @olovyannikov/effector-models" :height="620" open-label="Открыть" source-label="Исходники" />
+<Demo app="food" title="Заказ еды · @effector-tools/models" :height="620" open-label="Открыть" source-label="Исходники" />
 
 ## Заказ билетов
 
@@ -44,14 +44,14 @@
 - карточка пассажира — один `useModel(union, ref)`: по `kind` сужаются
   состояние и события
 
-<Demo app="tickets" title="Заказ билетов · @olovyannikov/effector-models" :height="820" open-label="Открыть" source-label="Исходники" />
+<Demo app="tickets" title="Заказ билетов · @effector-tools/models" :height="820" open-label="Открыть" source-label="Исходники" />
 
 ## Дерево задач
 
 Задачи произвольной вложенности: модель является `child` самой себя, а
 удаление узла удаляет всю его ветку.
 
-<Demo app="tree-todo" title="Дерево задач · @olovyannikov/effector-models" :height="640" open-label="Открыть" source-label="Исходники" />
+<Demo app="tree-todo" title="Дерево задач · @effector-tools/models" :height="640" open-label="Открыть" source-label="Исходники" />
 
 ## Заметки: оптимистичное создание
 
@@ -63,19 +63,19 @@
   заметку не нужно переписывать
 - хуки читают и пишут по id как есть — настоящему или алиасу
 
-<Demo app="notes" title="Заметки · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+<Demo app="notes" title="Заметки · @effector-tools/models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## Форма заказа
 
 Форма со списком позиций на
-[`@olovyannikov/effector-forms`](./guide/forms).
+[`@effector-tools/forms`](./guide/forms).
 
 - правила — чистые функции; ошибка появляется, когда поле теряет фокус
 - строки формы со своими полями и правилами
 - ошибка с сервера попадает в поле — попробуйте `taken@example.com`
 - каждое поле — отдельная подписка
 
-<Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
+<Demo app="form" title="Форма заказа · @effector-tools/forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
 ## Запуск локально
 

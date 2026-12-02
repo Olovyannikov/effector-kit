@@ -1,5 +1,5 @@
 import { useUnit } from 'effector-react';
-import { useModel } from '@olovyannikov/effector-models/react';
+import { useModel } from '@effector-tools/models/react';
 import { todoAdded, Todos, todos } from '../model';
 import { NewTodo } from './NewTodo';
 

@@ -1,4 +1,4 @@
-import { model, union, type UnionRef } from '@olovyannikov/effector-models';
+import { model, union, type UnionRef } from '@effector-tools/models';
 
 export interface Adult {
   name: string;

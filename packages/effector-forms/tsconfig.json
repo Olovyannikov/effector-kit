@@ -46,8 +46,8 @@
     "skipLibCheck": true,
     // The core package is resolved from sources: nothing has to be built first.
     "paths": {
-      "@olovyannikov/effector-models": ["../effector-models/lib/index.ts"],
-      "@olovyannikov/effector-models/react": ["../effector-models/lib/react.ts"]
+      "@effector-tools/models": ["../effector-models/lib/index.ts"],
+      "@effector-tools/models/react": ["../effector-models/lib/react.ts"]
     }
   }
 }

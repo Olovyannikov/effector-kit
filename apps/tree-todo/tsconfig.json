@@ -15,10 +15,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@olovyannikov/effector-models": [
-        "../../packages/effector-models/lib/index.ts"
-      ],
-      "@olovyannikov/effector-models/react": [
+      "@effector-tools/models": ["../../packages/effector-models/lib/index.ts"],
+      "@effector-tools/models/react": [
         "../../packages/effector-models/lib/react.ts"
       ]
     }

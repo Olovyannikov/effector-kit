@@ -1,6 +1,6 @@
 # Working with AI agents
 
-Coding agents write better code for `@olovyannikov/effector-models` when they
+Coding agents write better code for `@effector-tools/models` when they
 are given its rules instead of guessing them from the name. There are three
 ways to do that, from the most to the least convenient.
 
@@ -43,7 +43,7 @@ with the project rules — `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`:
 ```md
 ## Effector models
 
-Lists of instances are built on `@olovyannikov/effector-models`.
+Lists of instances are built on `@effector-tools/models`.
 Before writing or changing such code, read
 https://olovyannikov.github.io/effector-kit/llms-full.txt
 

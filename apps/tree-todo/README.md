@@ -1,4 +1,4 @@
-# Tree todo list on `@olovyannikov/effector-models`
+# Tree todo list on `@effector-tools/models`
 
 Todos nested to any depth.
 

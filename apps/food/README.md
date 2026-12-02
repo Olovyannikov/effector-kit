@@ -1,4 +1,4 @@
-# Food order on `@olovyannikov/effector-models`
+# Food order on `@effector-tools/models`
 
 Pick a restaurant, collect an order, place it.
 

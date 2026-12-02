@@ -4,7 +4,7 @@
 сервер, ошибка, которая приходит в ответ, и список позиций. Результат
 работает ниже, его код лежит в [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form).
 
-<Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
+<Demo app="form" title="Форма заказа · @effector-tools/forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
 ## 1. Форма
 
@@ -13,7 +13,7 @@
 
 ```ts
 // order.ts
-import { form } from '@olovyannikov/effector-forms';
+import { form } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order',
@@ -30,7 +30,7 @@ export const order = form({
 поле: ввод имени не перерисовывает ни форму, ни остальные поля.
 
 ```tsx
-import { useField } from '@olovyannikov/effector-forms/react';
+import { useField } from '@effector-tools/forms/react';
 import { order } from './order';
 
 interface Props {
@@ -66,7 +66,7 @@ export function TextField({ field, label }: Props) {
 нарушенное. `required` — готовое правило.
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order',
@@ -97,7 +97,7 @@ export const order = form({
 отправка — обычный эффект.
 
 ```ts
-import { type ValuesOf } from '@olovyannikov/effector-forms';
+import { type ValuesOf } from '@effector-tools/forms';
 import { createEffect, sample } from 'effector';
 
 export type OrderValues = ValuesOf<typeof order>;
@@ -120,7 +120,7 @@ sample({
 перерисовывает, когда меняется флаг, а не на каждое нажатие клавиши.
 
 ```tsx
-import { useForm } from '@olovyannikov/effector-forms/react';
+import { useForm } from '@effector-tools/forms/react';
 import { useUnit } from 'effector-react';
 
 export function OrderForm() {
@@ -198,7 +198,7 @@ export const order = form({
 ключи.
 
 ```tsx
-import { useList, useListField } from '@olovyannikov/effector-forms/react';
+import { useList, useListField } from '@effector-tools/forms/react';
 
 function Items() {
   const items = useList(order, 'items');

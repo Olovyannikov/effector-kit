@@ -1,4 +1,4 @@
-# Notes on `@olovyannikov/effector-models`
+# Notes on `@effector-tools/models`
 
 Optimistic creation: a note appears at once under a draft id and is saved in
 the background. When the server answers with its own id, the instance moves

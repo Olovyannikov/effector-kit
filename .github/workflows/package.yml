@@ -37,7 +37,7 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       # The forms package depends on the core, so this installs both.
-      - run: pnpm install --frozen-lockfile --filter @olovyannikov/effector-forms...
+      - run: pnpm install --frozen-lockfile --filter @effector-tools/forms...
       - run: pnpm --filter "./packages/*" typecheck
       - run: pnpm --filter "./packages/*" test
       - run: pnpm --filter "./packages/*" build

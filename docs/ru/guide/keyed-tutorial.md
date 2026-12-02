@@ -4,7 +4,7 @@
 производные данные, React. Готовое приложение —
 [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
 
-<Demo app="todo" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+<Demo app="todo" title="Список задач · @effector-tools/models" :height="560" open-label="Открыть" source-label="Исходники" />
 
 ## 1. Модели
 
@@ -13,7 +13,7 @@
 
 ```ts
 // model/todos.ts
-import { child, model } from '@olovyannikov/effector-models';
+import { child, model } from '@effector-tools/models';
 
 export interface Todo {
   title: string;
@@ -103,7 +103,7 @@ sample({ clock: Todos.create, target: $draft.reinit });
 события.
 
 ```ts
-import { lens } from '@olovyannikov/effector-models';
+import { lens } from '@effector-tools/models';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -145,7 +145,7 @@ sample({ clock: completedCleared, target: completed.delete });
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@olovyannikov/effector-models/react';
+import { childrenOf, useModel } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -217,7 +217,7 @@ test('subtasks are deleted with their todo', async () => {
 ```
 
 Состояние можно и засеять напрямую, как любой стор, — `modelState` из
-`@olovyannikov/effector-models` собирает его из словаря экземпляров:
+`@effector-tools/models` собирает его из словаря экземпляров:
 
 ```ts
 const scope = fork({

@@ -3,7 +3,7 @@ import {
   useChildIds,
   useChildren,
   useModel,
-} from '@olovyannikov/effector-models/react';
+} from '@effector-tools/models/react';
 import {
   $submitting,
   calculateTotal,

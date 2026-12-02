@@ -1,4 +1,4 @@
-# Todo list on `@olovyannikov/effector-models`
+# Todo list on `@effector-tools/models`
 
 A todo list with subtasks: instances are plain immutable data, instance
 events are pure reducers.

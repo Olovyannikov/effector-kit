@@ -1,11 +1,11 @@
 # Формы
 
-`@olovyannikov/effector-forms` — библиотека форм поверх
+`@effector-tools/forms` — библиотека форм поверх
 [моделей с ключами](./keyed-models). Форма — это модель, состояние формы —
 один иммутабельный объект, а каждое действие — чистый редьюсер. Валидация
 синхронная, поэтому `sample` на том же такте уже видит ошибки.
 
-<Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
+<Demo app="form" title="Форма заказа · @effector-tools/forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
 Впервые с пакетом? Начните с [учебника](./forms-tutorial): там эта форма
 собирается по шагам.
@@ -13,17 +13,19 @@
 ## Установка
 
 ```bash
-pnpm add @olovyannikov/effector-forms @olovyannikov/effector-models effector
+pnpm add @effector-tools/forms @effector-tools/models effector
 # биндинги для React
 pnpm add effector-react react
 ```
+
+До версии 0.3.0 пакет публиковался как `@olovyannikov/effector-forms`.
 
 ## Форма
 
 Форма описывается один раз, на уровне модуля: начальные значения и правила.
 
 ```ts
-import { form, required } from '@olovyannikov/effector-forms';
+import { form, required } from '@effector-tools/forms';
 
 export const order = form({
   name: 'order', // уникально: из имени строится sid состояния
@@ -148,7 +150,7 @@ const order = form({
 ## React
 
 ```tsx
-import { useField, useForm } from '@olovyannikov/effector-forms/react';
+import { useField, useForm } from '@effector-tools/forms/react';
 
 function EmailField() {
   const { value, error, change, blur } = useField(order, 'email');
@@ -222,7 +224,7 @@ Id строк (`r1`, `r2`, …) выдаёт форма, и они не пере
 `{ customer, items: [{ title, qty }] }`.
 
 ```tsx
-import { useList, useListField } from '@olovyannikov/effector-forms/react';
+import { useList, useListField } from '@effector-tools/forms/react';
 
 function Items() {
   const items = useList(order, 'items');

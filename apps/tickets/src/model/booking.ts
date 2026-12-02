@@ -1,5 +1,5 @@
 import { combine, createEvent, createStore, sample } from 'effector';
-import { model, ref } from '@olovyannikov/effector-models';
+import { model, ref } from '@effector-tools/models';
 import {
   Adults,
   Children,
