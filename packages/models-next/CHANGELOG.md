@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+### Added
+
+- **React**: `useModel(model, id, related?)` — one hook for one instance:
+  `state`, `exists`, the real `id`, bound `events`, `update` and `remove`,
+  plus the values requested from relations under your own keys. A relation
+  gives the ids of the children; `childrenOf(relation, selector?, isEqual?)`
+  gives the children or a value selected from them. The existing hooks stay
+  as its building blocks.
+
 ## 0.1.0
 
 The first release on the `latest` dist-tag. The code is the same as in
