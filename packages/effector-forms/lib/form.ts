@@ -2,6 +2,15 @@ import { type Model, model } from '@effector-tools/models';
 import { createEffect, type Event, type EventCallable, sample } from 'effector';
 
 import {
+  type FieldsOf,
+  flatten,
+  nest,
+  pathsOf,
+  type ResetValues,
+  shapeOf,
+  type ValuesIn,
+} from './group';
+import {
   type AsyncRules,
   type FieldErrors,
   fieldError,
@@ -71,7 +80,7 @@ export type ListsShape<L = Record<string, Values>> = {
 export interface FormState<
   V extends Values,
   L extends ListsShape<L>,
-> extends FieldsState<V> {
+> extends FieldsState<FieldsOf<V>> {
   lists: { [K in keyof L]: ListState<L[K]> };
   /** Сколько раз форму пытались отправить. */
   submitCount: number;
@@ -85,7 +94,10 @@ export interface FormState<
 }
 
 /** Значения формы целиком: поля и списки строк. */
-export type FormValues<V extends Values, L extends ListsShape<L>> = V & {
+export type FormValues<
+  V extends Values,
+  L extends ListsShape<L>,
+> = ValuesIn<V> & {
   [K in keyof L]: L[K][];
 };
 
@@ -117,13 +129,16 @@ export interface FormConfig<
   /** Уникальное имя: из него строится sid состояния формы. */
   name: string;
   initial: V;
-  /** Правила полей: `(value, values)`, где `values` — все значения формы. */
-  validate?: Rules<V, FormValues<V, L>>;
+  /**
+   * Правила полей: `(value, values)`, где `values` — все значения формы.
+   * Поле группы названо путём: `'address.city'`.
+   */
+  validate?: Rules<FieldsOf<V>, FormValues<V, L>>;
   /**
    * Асинхронные правила: `(value, values) => Promise` с текстом ошибки. Поле проверяется,
    * когда прошло обычные правила; результат относится к значению, для которого его запросили.
    */
-  validateAsync?: AsyncRules<V, FormValues<V, L>>;
+  validateAsync?: AsyncRules<FieldsOf<V>, FormValues<V, L>>;
   /** Списки строк. Имя списка не должно совпадать с именем поля. */
   lists?: { [K in keyof L]: ListConfig<L[K], FormValues<V, L>> };
   /**
@@ -195,13 +210,15 @@ export interface Form<
   /** Состояние экземпляра, в который ещё ничего не записали. */
   readonly initialState: FormState<V, L>;
 
-  readonly change: EventCallable<Target & FieldChange<V>>;
-  readonly blur: EventCallable<Target & { field: keyof V & string }>;
+  readonly change: EventCallable<Target & FieldChange<FieldsOf<V>>>;
+  readonly blur: EventCallable<Target & { field: keyof FieldsOf<V> & string }>;
   /**
    * Ставит или снимает (`null`) ошибки — например, пришедшие с сервера. Такая ошибка
    * держится, пока значение поля не изменится или форму не проверят целиком.
    */
-  readonly setErrors: EventCallable<Target & { errors: ErrorsPatch<V> }>;
+  readonly setErrors: EventCallable<
+    Target & { errors: ErrorsPatch<FieldsOf<V>> }
+  >;
   /** Проверяет форму целиком, не меняя `touched` и счётчик отправок. */
   readonly validate: EventCallable<Target | void>;
   /**
@@ -209,7 +226,7 @@ export interface Form<
    * значения — так в форму загружают сохранённые данные.
    */
   readonly reset: EventCallable<
-    (Target & { values?: Partial<V>; lists?: ListsValues<L> }) | void
+    (Target & { values?: ResetValues<V>; lists?: ListsValues<L> }) | void
   >;
   /** Проверяет форму целиком; дальше срабатывает `submitted` или `rejected`. */
   readonly submit: EventCallable<Target | void>;
@@ -385,7 +402,12 @@ export function form<
   const mode: ValidateOn = config.validateOn ?? 'submit';
   const rules = config.validate as AnyRules;
   const asyncRules = (config.validateAsync ?? {}) as AnyAsyncRules;
-  const fieldNames = namesOf(config.initial as Dict, {
+  // Группы хранятся плоско, по путям: `'address.city'`. Всё, что работает с полями
+  // (ошибки, отметки, правила), видит обычные имена; вложенными значения становятся на выходе.
+  const shape = shapeOf(config.initial as Dict);
+  const paths = pathsOf(shape);
+  const flatInitial = flatten(config.initial as Dict, shape);
+  const fieldNames = namesOf(flatInitial, {
     ...rules,
     ...asyncRules,
   });
@@ -402,7 +424,7 @@ export function form<
 
   for (const list of listNames) {
     // Значения формы — один объект: список и поле с одним именем затёрли бы друг друга.
-    if (fieldNames.includes(list)) {
+    if (fieldNames.includes(list) || Object.hasOwn(shape, list)) {
       throw new Error(
         `Form "${config.name}": the list "${list}" has the same name as a field`,
       );
@@ -448,7 +470,7 @@ export function form<
     lists: Record<string, RowsInput> = {},
     prev?: AnyForm,
   ): AnyForm => ({
-    ...emptyFields(mergeDefined(config.initial as Dict, values)),
+    ...emptyFields(mergeDefined(flatInitial, flatten(values, shape))),
     lists: Object.fromEntries(
       listNames.map(list => [
         list,
@@ -463,7 +485,7 @@ export function form<
   const initialState = stateOf();
 
   const getValues = (state: AnyForm): Dict => {
-    const values: Dict = { ...state.values };
+    const values: Dict = nest(state.values, shape, paths);
 
     for (const list of listNames) {
       const { ids, rows } = state.lists[list]!;
@@ -472,6 +494,20 @@ export function form<
     }
 
     return values;
+  };
+
+  // Поле, к которому относится путь замечания схемы: самое длинное начало пути, названное
+  // полем. `['address', 'city']` — поле группы, `['tags', 0]` — поле `tags`.
+  const fieldAt = (path: string[]): string | undefined => {
+    for (let length = path.length; length > 0; length -= 1) {
+      const name = path.slice(0, length).join('.');
+
+      if (fieldNames.includes(name)) {
+        return name;
+      }
+    }
+
+    return undefined;
   };
 
   // Проверка формы целиком: правила полей и строк, затем схема формы.
@@ -542,8 +578,8 @@ export function form<
         } else {
           report.lists[head] ??= message;
         }
-      } else if (head !== undefined && fieldNames.includes(head)) {
-        report.fields[head] ??= message;
+      } else if (fieldAt(path) !== undefined) {
+        report.fields[fieldAt(path)!] ??= message;
       } else {
         report.form ??= message;
       }

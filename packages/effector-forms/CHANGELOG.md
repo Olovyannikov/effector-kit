@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.3
+
+### Added
+
+- **Groups of fields**: a nested object in `initial` marked with `group`.
+  A field of a group is named by its path:
+
+  ```ts
+  const order = form({
+    name: 'order',
+    initial: { customer: '', address: group({ city: '', zip: '' }) },
+    validate: { 'address.city': required('Enter a city') },
+  });
+
+  useField(order, 'address.city');
+  ```
+
+  - Every field of a group has its own error, `touched`, `dirty`, rules
+    (ordinary and asynchronous) and subscription.
+  - Groups nest to any depth; paths are checked by types.
+  - The values are nested in `submitted`, `getValues`, `useFormValues`, in
+    the arguments of rules and in `reset`; the state keeps fields by path.
+  - An issue of the schema of the form goes to the field named by its path.
+
+Forms without groups are not affected: an object that is not marked stays
+one value of one field. Rows of a list cannot contain groups yet.
+
 ## 0.3.2
 
 ### Added
