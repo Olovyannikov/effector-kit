@@ -25,7 +25,7 @@ Effector.
 | `child(model)` inside `fn`             | `child({ parent, model, key })` — a field with the parent id |
 | `ref(model)` inside `fn`               | a field with ids + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + one `update` per kind                      |
-| aliases                                | `rename`                                             |
+| aliases | `aliases(model)`, or `rename` when the id simply changes |
 | `useModel(model, lens)`                | `useInstanceIds` / `useInstance`                     |
 | `useModel(model, { id, retain })`      | `upsert` on an application event + `useInstance`     |
 | effects and side logic inside `fn`     | outside the model                                    |
@@ -312,5 +312,3 @@ function TodoItem({ id }: { id: string }) {
   write the result with an instance event.
 - **`component(...)`.** There is no model-plus-view constructor: a view is a
   regular component that uses the hooks.
-- **Aliases.** Use `rename` to move an instance to a new id (a draft becoming
-  a saved entity); relations follow the rename.
