@@ -8,6 +8,9 @@ Small applications built with `@effector-kit/models` and `@effector-kit/react`.
 | [`food-order`](./food-order)       | retained instances by id, `child`, effects next to models      |
 | [`tickets-order`](./tickets-order) | `union`, `ref`, `lens.match`, `single()` lens                  |
 
+[`todo-next`](./todo-next) is the same todo list built on
+`@olovyannikov/effector-models` (`model`, `child`, per-instance hooks).
+
 Every app resolves the kit from sources (see `vite.config.ts` and
 `tsconfig.json`), so nothing has to be built first:
 

@@ -1,0 +1,314 @@
+import {
+  combine,
+  createEvent,
+  type Event,
+  type EventCallable,
+  merge,
+  sample,
+  type Store,
+} from 'effector';
+
+import type { Ids, Instances, Model } from './model';
+
+/** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
+export type ModelLike<State extends object> = Pick<
+  Model<State, Record<never, unknown>>,
+  '$instances' | 'delete' | 'clear' | 'rename' | 'update'
+>;
+
+type AnyModel = ModelLike<any>;
+type StateOf<M> = M extends ModelLike<infer State> ? State : never;
+
+/** Ключи состояния, значение которых подходит под `Value`. */
+type KeysOf<State, Value> = {
+  [K in keyof State]-?: [State[K]] extends [Value] ? K : never;
+}[keyof State] &
+  string;
+
+const toList = (ids: Ids): readonly string[] =>
+  typeof ids === 'string' ? [ids] : ids;
+
+// --- union -------------------------------------------------------------------
+
+export type UnionModels = Record<string, AnyModel>;
+
+/** Ссылка на экземпляр одной из моделей объединения. */
+export type UnionRef<Models extends UnionModels> = {
+  [K in keyof Models & string]: { kind: K; id: string };
+}[keyof Models & string];
+
+export type UnionInstances<Models extends UnionModels> = {
+  [K in keyof Models]: Instances<StateOf<Models[K]>>;
+};
+
+export interface Union<Models extends UnionModels> {
+  readonly '~kind': 'union';
+  readonly models: Models;
+  /** Экземпляры всех моделей по ключам объединения. */
+  readonly $instances: Store<UnionInstances<Models>>;
+  /** Удаляет экземпляры по ссылкам: каждая уходит в свою модель. */
+  readonly delete: EventCallable<UnionRef<Models> | UnionRef<Models>[]>;
+}
+
+/** Несколько моделей как одна коллекция: экземпляр адресуется парой `{ kind, id }`. */
+export function union<Models extends UnionModels>(
+  models: Models,
+): Union<Models> {
+  const stores = {} as Record<string, Store<Instances<object>>>;
+
+  for (const [kind, member] of Object.entries(models)) {
+    stores[kind] = member.$instances;
+  }
+
+  const $instances = combine(stores) as unknown as Store<
+    UnionInstances<Models>
+  >;
+  const remove = createEvent<UnionRef<Models> | UnionRef<Models>[]>();
+
+  for (const [kind, member] of Object.entries(models)) {
+    sample({
+      clock: remove,
+      filter: refs =>
+        (Array.isArray(refs) ? refs : [refs]).some(ref => ref.kind === kind),
+      fn: refs =>
+        (Array.isArray(refs) ? refs : [refs])
+          .filter(ref => ref.kind === kind)
+          .map(ref => ref.id),
+      target: member.delete,
+    });
+  }
+
+  return { '~kind': 'union', models, $instances, delete: remove };
+}
+
+function isUnion(
+  value: AnyModel | Union<UnionModels>,
+): value is Union<UnionModels> {
+  return '~kind' in value && value['~kind'] === 'union';
+}
+
+// --- child -------------------------------------------------------------------
+
+export interface ChildConfig<Parent extends object, State extends object> {
+  parent: ModelLike<Parent>;
+  model: ModelLike<State>;
+  /** Поле дочернего экземпляра с id родителя. */
+  key: KeysOf<State, string>;
+}
+
+export interface Child {
+  /** Id дочерних экземпляров по id родителя, в порядке создания. */
+  readonly $idsByParent: Store<Record<string, string[]>>;
+}
+
+/**
+ * Дочерние экземпляры принадлежат родителю: хранят его id в поле `key`
+ * и удаляются вместе с ним. Переименование родителя переносит детей.
+ */
+export function child<Parent extends object, State extends object>(
+  config: ChildConfig<Parent, State>,
+): Child {
+  const { parent, model, key } = config;
+  const parentOf = (state: State): unknown =>
+    (state as Record<string, unknown>)[key];
+
+  const $idsByParent = model.$instances.map(instances => {
+    const index: Record<string, string[]> = {};
+
+    for (const [id, state] of Object.entries(instances)) {
+      const parentId = parentOf(state);
+
+      if (typeof parentId === 'string') {
+        (index[parentId] ??= []).push(id);
+      }
+    }
+
+    return index;
+  });
+
+  const childrenOf = (
+    instances: Instances<State>,
+    match: (parentId: string) => boolean,
+  ): string[] =>
+    Object.entries(instances)
+      .filter(([, state]) => {
+        const parentId = parentOf(state);
+
+        return typeof parentId === 'string' && match(parentId);
+      })
+      .map(([id]) => id);
+
+  sample({
+    clock: parent.delete,
+    source: model.$instances,
+    fn: (instances, ids) => {
+      const deleted = toList(ids);
+
+      return childrenOf(instances, parentId => deleted.includes(parentId));
+    },
+    target: model.delete,
+  });
+
+  sample({
+    clock: parent.clear,
+    source: model.$instances,
+    fn: instances => childrenOf(instances, () => true),
+    target: model.delete,
+  });
+
+  sample({
+    clock: parent.rename,
+    source: model.$instances,
+    fn: (instances, { from, to }) => ({
+      id: childrenOf(instances, parentId => parentId === from),
+      data: { [key]: to } as Partial<State>,
+    }),
+    target: model.update,
+  });
+
+  return { $idsByParent };
+}
+
+// --- ref ---------------------------------------------------------------------
+
+type RefItem<Target> =
+  Target extends Union<infer Models> ? UnionRef<Models> : string;
+
+export interface RefConfig<
+  State extends object,
+  Target extends AnyModel | Union<any>,
+> {
+  from: ModelLike<State>;
+  /** Поле со ссылкой: одна (`item | null`) или список. */
+  field: KeysOf<State, RefItem<Target> | null | readonly RefItem<Target>[]>;
+  to: Target;
+}
+
+interface TargetSignals {
+  /** Ссылки, подходящие под предикат, должны исчезнуть. */
+  removed: Event<(item: unknown) => boolean>;
+  /** Ссылки заменяются: возвращается та же ссылка, если менять нечего. */
+  replaced: Event<(item: unknown) => unknown>;
+}
+
+function modelSignals(
+  target: AnyModel,
+  wrap: (id: string) => unknown,
+  read: (item: unknown) => string | undefined,
+): TargetSignals {
+  return {
+    removed: merge([
+      target.delete.map(ids => {
+        const deleted = toList(ids);
+
+        return (item: unknown) => {
+          const id = read(item);
+
+          return id !== undefined && deleted.includes(id);
+        };
+      }),
+      target.clear.map(() => (item: unknown) => read(item) !== undefined),
+    ]),
+    replaced: target.rename.map(
+      ({ from, to }) =>
+        (item: unknown) =>
+          read(item) === from ? wrap(to) : item,
+    ),
+  };
+}
+
+function targetSignals(target: AnyModel | Union<UnionModels>): TargetSignals {
+  if (!isUnion(target)) {
+    return modelSignals(
+      target,
+      id => id,
+      item => (typeof item === 'string' ? item : undefined),
+    );
+  }
+
+  const members = Object.entries(target.models).map(([kind, member]) =>
+    modelSignals(
+      member,
+      id => ({ kind, id }),
+      item =>
+        typeof item === 'object' &&
+        item !== null &&
+        (item as { kind?: unknown }).kind === kind
+          ? (item as { id: string }).id
+          : undefined,
+    ),
+  );
+
+  return {
+    removed: merge(members.map(member => member.removed)),
+    replaced: merge(members.map(member => member.replaced)),
+  };
+}
+
+/**
+ * Ссылка на экземпляры, которые живут в другой модели (или объединении).
+ * Поле остаётся обычными данными; связь лишь поддерживает его целостность:
+ * удалённые экземпляры пропадают из ссылок, переименованные — переносятся.
+ */
+export function ref<State extends object, Target extends AnyModel | Union<any>>(
+  config: RefConfig<State, Target>,
+): void {
+  const { from, field } = config;
+  const signals = targetSignals(config.to as AnyModel | Union<UnionModels>);
+
+  const rewrite = (
+    instances: Instances<State>,
+    change: (value: unknown) => unknown,
+  ): Instances<State> => {
+    let next = instances;
+
+    for (const [id, state] of Object.entries(instances)) {
+      const current = (state as Record<string, unknown>)[field];
+      const updated = change(current);
+
+      if (updated !== current) {
+        if (next === instances) {
+          next = { ...instances };
+        }
+
+        next[id] = { ...state, [field]: updated };
+      }
+    }
+
+    return next;
+  };
+
+  sample({
+    clock: signals.removed,
+    source: from.$instances,
+    fn: (instances, isRemoved) =>
+      rewrite(instances, value => {
+        if (Array.isArray(value)) {
+          return value.some(isRemoved)
+            ? value.filter(item => !isRemoved(item))
+            : value;
+        }
+
+        return value !== null && isRemoved(value) ? null : value;
+      }),
+    target: from.$instances,
+  });
+
+  sample({
+    clock: signals.replaced,
+    source: from.$instances,
+    fn: (instances, replace) =>
+      rewrite(instances, value => {
+        if (Array.isArray(value)) {
+          const replaced = value.map(replace);
+
+          return replaced.some((item, index) => item !== value[index])
+            ? replaced
+            : value;
+        }
+
+        return value === null ? value : replace(value);
+      }),
+    target: from.$instances,
+  });
+}

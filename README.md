@@ -23,6 +23,11 @@ creating units on the fly.
 `@effector-kit/forms` and `@effector-kit/inspector` are placeholders and are
 not published.
 
+[`@olovyannikov/effector-models`](./packages/models-next) is the next
+generation of the same idea: instances are plain immutable data, instance
+events are pure reducers, and only the public Effector API is used. It is
+developed side by side with the packages above.
+
 ## Installation
 
 ```bash

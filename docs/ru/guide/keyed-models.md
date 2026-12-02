@@ -1,0 +1,219 @@
+# Модели с ключами
+
+`@olovyannikov/effector-models` — следующее поколение той же идеи,
+перепроектированное ради одной цели: **вести себя как обычные юниты
+Effector**.
+
+Модель — это коллекция экземпляров, адресуемых по id. Каждый экземпляр —
+обычные иммутабельные данные, а события экземпляра — чистые редьюсеры. Нет ни
+контекста рантайма, ни патчинга внутренностей Effector — только сторы,
+события и `sample`.
+
+|                                  | `@effector-kit/models`                    | `@olovyannikov/effector-models`                 |
+| -------------------------------- | ----------------------------------------- | ----------------------------------------------- |
+| Логика экземпляра                | произвольный граф внутри `fn`             | чистые редьюсеры                                |
+| Данные экземпляра                | изменяемый объект, идентичность — контекст | иммутабельны, нетронутые экземпляры сохраняют ссылку |
+| Рантайм                          | патчит внутренности Effector              | только публичный API Effector                   |
+| `fork({ values })` / `serialize` | для экземпляров не поддерживается         | один стор `$instances` с sid                    |
+| React                            | подписка на весь граф модели              | подписка на один экземпляр                      |
+| Сайд-эффекты                     | внутри модели                             | снаружи, как обычно в Effector                  |
+
+Оба пакета живут в одном репозитории. Выбирайте модели с ключами, когда
+логика экземпляра укладывается в редьюсеры; основное руководство этого сайта
+описывает `@effector-kit/models`.
+
+## Установка
+
+```bash
+pnpm add @olovyannikov/effector-models effector
+# React bindings
+pnpm add effector-react react
+```
+
+## Модель
+
+```ts
+import { model } from '@olovyannikov/effector-models';
+
+interface Todo {
+  title: string;
+  completed: boolean;
+}
+
+export const Todos = model({
+  name: 'todos', // unique: the sid of $instances is `effector-models:todos`
+  defaults: { title: '', completed: false } as Todo,
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+    renamed: (todo, title: string) =>
+      todo.title === title ? todo : { ...todo, title },
+  },
+});
+```
+
+Редьюсер, вернувший тот же объект, означает «ничего не изменилось»: стор не
+обновляется, перерисовки нет.
+
+| Юнит            | Payload                       | Поведение                                        |
+| --------------- | ----------------------------- | ------------------------------------------------ |
+| `$instances`    | —                             | `Record<id, State>`, изменяемый, с sid           |
+| `$ids`          | —                             | `string[]`                                       |
+| `create`        | `{ id, data? }` или массив    | создаёт с defaults, существующий id заменяется   |
+| `upsert`        | `{ id, data? }` или массив    | дополняет существующий экземпляр или создаёт     |
+| `update`        | `{ id, data }`                | только существующие экземпляры                   |
+| `delete`        | `id` или `id[]`               |                                                  |
+| `rename`        | `{ from, to }`                | переносит экземпляр на новый id одним шагом      |
+| `clear`         | —                             |                                                  |
+| `events.<name>` | `{ id, payload }`             | синхронно применяет редьюсер                     |
+| `missed`        | `{ action, ids }`             | записи, адресованные отсутствующим экземплярам   |
+
+Записи синхронны: `sample` на том же такте уже видит результат.
+
+```ts
+sample({
+  clock: completedCleared,
+  source: Todos.$instances,
+  fn: todos =>
+    Object.entries(todos)
+      .filter(([, todo]) => todo.completed)
+      .map(([id]) => id),
+  target: Todos.delete,
+});
+```
+
+## Связи
+
+Ссылка — это обычное поле с id. Связь лишь поддерживает такие поля в
+согласованном состоянии.
+
+### child
+
+Дети хранят id родителя и удаляются вместе с ним.
+
+```ts
+import { child, model } from '@olovyannikov/effector-models';
+
+export const Subtasks = model({
+  name: 'subtasks',
+  defaults: { todoId: '', title: '', completed: false },
+  events: {
+    toggled: subtask => ({ ...subtask, completed: !subtask.completed }),
+  },
+});
+
+export const subtasks = child({
+  parent: Todos,
+  model: Subtasks,
+  key: 'todoId',
+});
+
+subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>
+```
+
+- `parent.delete` и `parent.clear` удаляют детей
+- `parent.rename` переносит детей на новый id родителя
+
+### ref
+
+Поле, указывающее на экземпляры другой модели: один id (`string | null`) или
+список (`string[]`).
+
+```ts
+import { ref } from '@olovyannikov/effector-models';
+
+const Dashboards = model({
+  name: 'dashboards',
+  defaults: { selected: [] as string[], pinned: null as string | null },
+});
+
+ref({ from: Dashboards, field: 'selected', to: Counters });
+ref({ from: Dashboards, field: 'pinned', to: Counters });
+```
+
+Удалённый экземпляр пропадает из списков, одиночная ссылка становится `null`;
+переименованный экземпляр переименовывается и в ссылках.
+
+### union
+
+Несколько моделей как одна коллекция. Экземпляр адресуется парой
+`{ kind, id }`.
+
+```ts
+import { ref, union } from '@olovyannikov/effector-models';
+
+const passengers = union({ adult: Adults, kid: Kids });
+
+passengers.$instances; // Store<{ adult: Record<id, Adult>; kid: Record<id, Kid> }>
+passengers.delete({ kind: 'kid', id: 'p1' });
+
+type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
+
+const Bookings = model({
+  name: 'bookings',
+  defaults: { passengers: [] as Passenger[] },
+});
+
+ref({ from: Bookings, field: 'passengers', to: passengers });
+```
+
+## React
+
+```tsx
+import {
+  useChildIds,
+  useInstance,
+  useInstanceEvents,
+  useInstanceIds,
+} from '@olovyannikov/effector-models/react';
+
+function TodoItem({ id }: { id: string }) {
+  const todo = useInstance(Todos, id);
+  const { toggled } = useInstanceEvents(Todos, id);
+  const subtaskIds = useChildIds(subtasks, id);
+
+  if (!todo) return null;
+
+  return (
+    <li>
+      <label>
+        <input
+          type="checkbox"
+          checked={todo.completed}
+          onChange={() => toggled()}
+        />
+        {todo.title} ({subtaskIds.length})
+      </label>
+    </li>
+  );
+}
+
+function TodoList() {
+  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
+}
+```
+
+| Хук                                | Возвращает                                              |
+| ---------------------------------- | ------------------------------------------------------- |
+| `useInstance(model, id)`           | экземпляр или `undefined`                               |
+| `useInstance(model, id, selector)` | выбранное значение; перерисовка только при его смене    |
+| `useInstanceIds(model)`            | id; перерисовка при смене их набора или порядка         |
+| `useInstanceEvents(model, id)`     | события экземпляра, привязанные к id и scope            |
+| `useChildIds(relation, parentId)`  | id детей одного родителя                                |
+| `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
+
+## Тесты и SSR
+
+`$instances` — обычный стор с sid, поэтому он засевается и сериализуется как
+любой другой:
+
+```ts
+const scope = fork({
+  values: [[Todos.$instances, { a: { title: 'A', completed: false } }]],
+});
+```
+
+## Пример
+
+[`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next)
+— список задач из [примеров](../examples), собранный на этом пакете. Он
+проходит тот же UI-тест.
