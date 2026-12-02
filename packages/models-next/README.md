@@ -16,7 +16,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
 | React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
-`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are an opt-in helper, [`aliases`](#aliases--one-instance-several-ids). Not carried over: `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
+`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are built into the model: see [aliases](#aliases--one-instance-several-ids). Not carried over: `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
 
 Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/keyed-models> (also in Russian).
 
@@ -59,18 +59,23 @@ A reducer returning the same object means "nothing changed": no store update, no
 
 ## API
 
-| Unit            | Payload                                            | Behaviour                                                  |
-| --------------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| `$instances`    | —                                                  | `Record<id, State>`, writable, has sid                     |
-| `$ids`          | —                                                  | `string[]`                                                 |
-| `create`        | `{ id, data? }` or array                           | creates with defaults; replaces existing id                |
-| `upsert`        | `{ id, data? }` or array                           | merges into existing or creates with defaults              |
-| `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                              |
-| `delete`        | `id` or `id[]`                                     |                                                            |
-| `rename`        | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document) |
-| `clear`         | —                                                  |                                                            |
-| `events.<name>` | `{ id \| id[], payload }`                          | applies reducer synchronously                              |
-| `missed`        | `{ action, ids }`                                  | writes addressed to instances that do not exist            |
+| Unit            | Payload                                            | Behaviour                                                                         |
+| --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `$instances`    | —                                                  | `Record<id, State>`, writable, has sid                                            |
+| `$ids`          | —                                                  | `string[]`                                                                        |
+| `create`        | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                       |
+| `upsert`        | `{ id, data? }` or array                           | merges into existing or creates with defaults                                     |
+| `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                     |
+| `delete`        | `id` or `id[]`                                     |                                                                                   |
+| `rename`        | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                        |
+| `clear`         | —                                                  |                                                                                   |
+| `events.<name>` | `{ id \| id[], payload }`                          | applies reducer synchronously                                                     |
+| `missed`        | `{ action, ids }`                                  | writes addressed to instances that do not exist                                   |
+| `deleted`       | `string[]`                                         | fact: real ids of deleted instances, then their aliases                           |
+| `renamed`       | `{ from, to }`                                     | fact: the instance moved, `from` is the real id                                   |
+| `$aliases`      | —                                                  | `Record<alias, id>`, has a sid; see [aliases](#aliases--one-instance-several-ids) |
+| `alias`         | `{ alias, id }` or an array                        | adds aliases to existing instances                                                |
+| `unalias`       | `alias` or `alias[]`                               | removes aliases, instances stay                                                   |
 
 ```ts
 sample({
@@ -175,29 +180,48 @@ const Bookings = model({
 ref({ from: Bookings, field: 'passengers', to: passengers });
 ```
 
-### `aliases` — one instance, several ids
+### Aliases — one instance, several ids
 
-For the case when an instance must stay reachable by another id — a route id next to the server id. The instance is still stored once; aliases live in a separate store that follows the life of instances.
+One instance reachable by several ids — a route id next to the server id.
+The instance is still stored once; aliases live in the model, in `$aliases`,
+and follow the life of instances.
 
 ```ts
-import { aliases } from '@olovyannikov/effector-models';
+Chats.alias({ alias: 'route-id', id: 'server-id' });
+Chats.$aliases; // Store<Record<alias, id>>, has a sid
 
-const chatAliases = aliases(Chats);
+// Everything that takes an id takes an alias.
+Chats.events.renamed({ id: 'route-id', payload: 'New title' });
+Chats.update({ id: 'route-id', data: { title: 'New title' } });
+Chats.delete('route-id');
 
-chatAliases.add({ alias: 'route-id', id: 'server-id' });
-chatAliases.$aliases; // Store<Record<alias, id>>, has a sid
-
-// An event that accepts aliases and writes to the real instance.
-const renamed = chatAliases.resolved(Chats.events.renamed);
-
-renamed({ id: 'route-id', payload: 'New title' });
+Chats.unalias('route-id'); // the instance stays
 ```
 
-- deleting or clearing instances removes their aliases, `rename` moves them
-- an instance created with the id of an alias displaces the alias: a real id always wins
-- an alias to a missing instance is not created
+```tsx
+const chat = useInstance(Chats, routeId);
+const { renamed } = useInstanceEvents(Chats, routeId);
+const messageIds = useChildIds(messages, routeId);
+```
 
-Use `rename` when an instance simply moves to a new id, and `aliases` when both ids must keep working.
+- `update`, `upsert`, `delete`, `rename`, instance events and all hooks
+  resolve aliases; `create` does not — an instance created with the id of an
+  alias displaces the alias, a real id always wins
+- deleting or clearing instances removes their aliases, `rename` moves them
+- an alias to a missing instance, or with the id of an existing one, is not
+  created
+- relations see through aliases: a child or a reference may store an alias
+  of its target and is still cascaded and cleaned up
+- `unalias` does not touch references that store the alias — keep real ids
+  in data when you can; `useResolvedId(model, id)` and
+  `resolveAlias(aliases, id)` give the real id
+
+To react to changes, subscribe to the facts instead of the commands:
+`model.deleted` carries the real ids of deleted instances followed by their
+aliases, `model.renamed` carries `{ from, to }` with the real `from`.
+
+Use `rename` when an instance simply moves to a new id, and aliases when
+both ids must keep working.
 
 ## React
 
@@ -218,12 +242,12 @@ const Slides = () =>
   useInstanceIds(SlideModel).map(id => <Slide key={id} id={id} />);
 ```
 
-- `useInstance(model, id)` — instance or `undefined`; `useInstance(model, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
+- `useInstance(model, id)` — instance or `undefined`, `id` may be an alias; `useInstance(model, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
 - `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
-- `useResolvedId(aliases, id)` — the real id for an id that may be an alias: `useInstance(Chats, useResolvedId(chatAliases, routeId))`.
+- `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
 ## Releasing

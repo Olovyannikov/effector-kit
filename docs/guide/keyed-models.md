@@ -65,6 +65,11 @@ update and no rerender.
 | `clear`         | —                                |                                             |
 | `events.<name>` | `{ id, payload }`                | applies the reducer synchronously           |
 | `missed`        | `{ action, ids }`                | writes addressed to missing instances       |
+| `deleted` | `string[]` | fact: real ids of deleted instances, then their aliases |
+| `renamed` | `{ from, to }` | fact: the instance moved, `from` is the real id |
+| `$aliases` | — | `Record<alias, id>`, has a sid; see [aliases](#aliases) |
+| `alias` | `{ alias, id }` or an array | adds aliases to existing instances |
+| `unalias` | `alias` or `alias[]` | removes aliases, instances stay |
 
 Writes are synchronous: a `sample` in the same tick already sees the result.
 
@@ -171,29 +176,42 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 ## Aliases
 
 One instance reachable by several ids — a route id next to the server id.
-The instance is still stored once; aliases are a separate store that follows
-the life of instances.
+The instance is still stored once; aliases live in the model, in `$aliases`,
+and follow the life of instances.
 
 ```ts
-import { aliases } from '@olovyannikov/effector-models';
+Chats.alias({ alias: 'route-id', id: 'server-id' });
+Chats.$aliases; // Store<Record<alias, id>>, has a sid
 
-const chatAliases = aliases(Chats);
+// Everything that takes an id takes an alias.
+Chats.events.renamed({ id: 'route-id', payload: 'New title' });
+Chats.update({ id: 'route-id', data: { title: 'New title' } });
+Chats.delete('route-id');
 
-chatAliases.add({ alias: 'route-id', id: 'server-id' });
-
-// An event that accepts aliases and writes to the real instance.
-const renamed = chatAliases.resolved(Chats.events.renamed);
-
-renamed({ id: 'route-id', payload: 'New title' });
+Chats.unalias('route-id'); // the instance stays
 ```
 
 ```tsx
-const chat = useInstance(Chats, useResolvedId(chatAliases, routeId));
+const chat = useInstance(Chats, routeId);
+const { renamed } = useInstanceEvents(Chats, routeId);
+const messageIds = useChildIds(messages, routeId);
 ```
 
+- `update`, `upsert`, `delete`, `rename`, instance events and all hooks
+  resolve aliases; `create` does not — an instance created with the id of an
+  alias displaces the alias, a real id always wins
 - deleting or clearing instances removes their aliases, `rename` moves them
-- an instance created with the id of an alias displaces the alias
-- an alias to a missing instance is not created
+- an alias to a missing instance, or with the id of an existing one, is not
+  created
+- relations see through aliases: a child or a reference may store an alias
+  of its target and is still cascaded and cleaned up
+- `unalias` does not touch references that store the alias — keep real ids
+  in data when you can; `useResolvedId(model, id)` and
+  `resolveAlias(aliases, id)` give the real id
+
+To react to changes, subscribe to the facts instead of the commands:
+`model.deleted` carries the real ids of deleted instances followed by their
+aliases, `model.renamed` carries `{ from, to }` with the real `from`.
 
 Use `rename` when an instance simply moves to a new id, and aliases when
 both ids must keep working.
@@ -243,7 +261,7 @@ function TodoList() {
 | `useChildIds(relation, parentId)`     | ids of the children of one parent                   |
 | `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |
-| `useResolvedId(aliases, id)` | the real id for an id that may be an alias |
+| `useResolvedId(model, id)` | the real id for an id that may be an alias |
 
 ## Tests and SSR
 

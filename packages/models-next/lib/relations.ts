@@ -8,12 +8,21 @@ import {
   type Store,
 } from 'effector';
 
-import type { Ids, Instances, Model } from './model';
+import { type Instances, type Model, resolveAlias } from './model';
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type ModelLike<State extends object> = Pick<
   Model<State, Record<never, unknown>>,
-  '$instances' | 'create' | 'upsert' | 'delete' | 'clear' | 'rename' | 'update'
+  | '$instances'
+  | '$aliases'
+  | 'create'
+  | 'upsert'
+  | 'delete'
+  | 'deleted'
+  | 'clear'
+  | 'rename'
+  | 'renamed'
+  | 'update'
 >;
 
 type AnyModel = ModelLike<any>;
@@ -24,9 +33,6 @@ type KeysOf<State, Value> = {
   [K in keyof State]-?: [State[K]] extends [Value] ? K : never;
 }[keyof State] &
   string;
-
-const toList = (ids: Ids): readonly string[] =>
-  typeof ids === 'string' ? [ids] : ids;
 
 // --- union -------------------------------------------------------------------
 
@@ -55,6 +61,8 @@ export interface Union<Models extends UnionModels> {
   readonly models: Models;
   /** Экземпляры всех моделей по ключам объединения. */
   readonly $instances: Store<UnionInstances<Models>>;
+  /** Алиасы всех моделей по ключам объединения: в ссылке `{ kind, id }` id может быть алиасом. */
+  readonly $aliases: Store<{ [K in keyof Models]: Record<string, string> }>;
   /** Создаёт экземпляры: каждый уходит в `create` своей модели. */
   readonly create: EventCallable<
     UnionCreateParams<Models> | UnionCreateParams<Models>[]
@@ -73,9 +81,14 @@ export function union<Models extends UnionModels>(
 ): Union<Models> {
   const stores = {} as Record<string, Store<Instances<object>>>;
 
+  const aliasStores = {} as Record<string, Store<Record<string, string>>>;
+
   for (const [kind, member] of Object.entries(models)) {
     stores[kind] = member.$instances;
+    aliasStores[kind] = member.$aliases;
   }
+
+  const $aliases = combine(aliasStores) as unknown as Union<Models>['$aliases'];
 
   const $instances = combine(stores) as unknown as Store<
     UnionInstances<Models>
@@ -127,6 +140,7 @@ export function union<Models extends UnionModels>(
     '~kind': 'union',
     models,
     $instances,
+    $aliases,
     create,
     upsert,
     delete: remove,
@@ -144,14 +158,16 @@ function isUnion(
 export interface ChildConfig<Parent extends object, State extends object> {
   parent: ModelLike<Parent>;
   model: ModelLike<State>;
-  /** Поле дочернего экземпляра с id родителя; `null` — у ребёнка нет родителя (корень дерева). */
+  /** Поле дочернего экземпляра с id (или алиасом) родителя; `null` — у ребёнка нет родителя (корень дерева). */
   key: KeysOf<State, string | null>;
 }
 
 export interface Child<State extends object = object> {
   /** Модель дочерних экземпляров. */
   readonly model: ModelLike<State>;
-  /** Id дочерних экземпляров по id родителя, в порядке создания. */
+  /** Алиасы родителя: по ним хуки находят детей, когда родитель задан алиасом. */
+  readonly parent: { readonly $aliases: Store<Record<string, string>> };
+  /** Id дочерних экземпляров по настоящему id родителя, в порядке создания. */
   readonly $idsByParent: Store<Record<string, string[]>>;
 }
 
@@ -166,19 +182,24 @@ export function child<Parent extends object, State extends object>(
   const parentOf = (state: State): unknown =>
     (state as Record<string, unknown>)[key];
 
-  const $idsByParent = model.$instances.map(instances => {
-    const index: Record<string, string[]> = {};
+  // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
+  const $idsByParent = combine(
+    model.$instances,
+    parent.$aliases,
+    (instances, aliases) => {
+      const index: Record<string, string[]> = {};
 
-    for (const [id, state] of Object.entries(instances)) {
-      const parentId = parentOf(state);
+      for (const [id, state] of Object.entries(instances)) {
+        const parentId = parentOf(state);
 
-      if (typeof parentId === 'string') {
-        (index[parentId] ??= []).push(id);
+        if (typeof parentId === 'string') {
+          (index[resolveAlias(aliases, parentId)] ??= []).push(id);
+        }
       }
-    }
 
-    return index;
-  });
+      return index;
+    },
+  );
 
   const childrenOf = (
     instances: Instances<State>,
@@ -221,14 +242,14 @@ export function child<Parent extends object, State extends object>(
     return [...found];
   };
 
+  // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
   // Пустые списки отсекаются: в дереве `model.delete` — это и есть `parent.delete`,
   // без фильтра каскад запускал бы сам себя бесконечно.
   sample({
-    clock: parent.delete,
+    clock: parent.deleted,
     source: model.$instances,
-    filter: (instances, ids) =>
-      descendantsOf(instances, toList(ids)).length > 0,
-    fn: (instances, ids) => descendantsOf(instances, toList(ids)),
+    filter: (instances, ids) => descendantsOf(instances, ids).length > 0,
+    fn: (instances, ids) => descendantsOf(instances, ids),
     target: model.delete,
   });
 
@@ -243,7 +264,7 @@ export function child<Parent extends object, State extends object>(
   }
 
   sample({
-    clock: parent.rename,
+    clock: parent.renamed,
     source: model.$instances,
     filter: (instances, { from }) =>
       childrenOf(instances, parentId => parentId === from).length > 0,
@@ -254,7 +275,7 @@ export function child<Parent extends object, State extends object>(
     target: model.update,
   });
 
-  return { model, $idsByParent };
+  return { model, parent: { $aliases: parent.$aliases }, $idsByParent };
 }
 
 // --- ref ---------------------------------------------------------------------
@@ -286,18 +307,15 @@ function modelSignals(
 ): TargetSignals {
   return {
     removed: merge([
-      target.delete.map(ids => {
-        const deleted = toList(ids);
+      // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
+      target.deleted.map(deleted => (item: unknown) => {
+        const id = read(item);
 
-        return (item: unknown) => {
-          const id = read(item);
-
-          return id !== undefined && deleted.includes(id);
-        };
+        return id !== undefined && deleted.includes(id);
       }),
       target.clear.map(() => (item: unknown) => read(item) !== undefined),
     ]),
-    replaced: target.rename.map(
+    replaced: target.renamed.map(
       ({ from, to }) =>
         (item: unknown) =>
           read(item) === from ? wrap(to) : item,
