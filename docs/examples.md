@@ -1,12 +1,15 @@
 # Examples
 
-Complete applications live in the
+Complete applications from the
 [`apps`](https://github.com/Olovyannikov/effector-kit/tree/main/apps)
-directory. Each one has model tests and a UI test.
+directory, running right on this page. Each one has model tests and a UI
+test.
+
+Every example exists in two versions with the same interface: on
+`@effector-kit/models` and on [keyed models](./guide/keyed-models)
+(`@olovyannikov/effector-models`).
 
 ## Todo list
-
-[`apps/todo-list`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-list)
 
 A todo list with subtasks.
 
@@ -15,9 +18,14 @@ A todo list with subtasks.
 - "mark all" and "clear completed" are [lenses](./guide/lenses)
 - the list is rendered with `useModel(model, lens)`
 
-## Food order
+<Demo app="todo-list" title="Todo list · @effector-kit/models" :height="560" />
 
-[`apps/food-order`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-order)
+On keyed models: subtasks are a `child` relation, every item subscribes to
+its own instance.
+
+<Demo app="todo-next" title="Todo list · @olovyannikov/effector-models" :height="560" />
+
+## Food order
 
 Pick a restaurant, collect an order, place it.
 
@@ -26,9 +34,14 @@ Pick a restaurant, collect an order, place it.
 - order lines are a `child` collection
 - a regular effect deletes the order when it is placed
 
-## Tickets order
+<Demo app="food-order" title="Food order · @effector-kit/models" :height="620" />
 
-[`apps/tickets-order`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-order)
+On keyed models: `upsert` keeps an existing order, lines are deleted together
+with the placed order.
+
+<Demo app="food-next" title="Food order · @olovyannikov/effector-models" :height="620" />
+
+## Tickets order
 
 A booking with adults and children that have different documents.
 
@@ -37,6 +50,13 @@ A booking with adults and children that have different documents.
 - the booking tracks passengers with a [`ref`](./guide/composition#ref)
 - `lens.match` routes one action to different fields
 - the booking is created on an explicit `appStarted` event
+
+<Demo app="tickets-order" title="Tickets order · @effector-kit/models" :height="820" />
+
+On keyed models: the booking keeps `{ kind, id }` references, a deleted
+passenger disappears from it by itself.
+
+<Demo app="tickets-next" title="Tickets order · @olovyannikov/effector-models" :height="820" />
 
 ## Run locally
 
