@@ -6,22 +6,26 @@ ways to do that, from the most to the least convenient.
 
 ## The skill
 
-A [skill](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models)
-is one Markdown file with the rules of the library, an API cheat sheet,
+A skill is one Markdown file with the rules of a library, an API cheat sheet,
 patterns and common mistakes. The agent loads it by itself when a task
-touches the library.
+touches the library. There are two:
+[`effector-models`](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models)
+and
+[`effector-forms`](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-forms).
 
-For Claude Code, put it into the project so the whole team gets it:
+For Claude Code, put them into the project so the whole team gets them:
 
 ```bash
-mkdir -p .claude/skills/effector-models
-curl -o .claude/skills/effector-models/SKILL.md \
-  https://olovyannikov.github.io/effector-kit/skills/effector-models/SKILL.md
+for skill in effector-models effector-forms; do
+  mkdir -p .claude/skills/$skill
+  curl -o .claude/skills/$skill/SKILL.md \
+    https://olovyannikov.github.io/effector-kit/skills/$skill/SKILL.md
+done
 ```
 
-Use `~/.claude/skills/effector-models` instead to install it for yourself in
-every project. Commit the file: it is the version of the rules your project
-is written against.
+Use `~/.claude/skills` instead to install them for yourself in every
+project. Commit the files: they are the version of the rules your project is
+written against.
 
 ## llms.txt
 

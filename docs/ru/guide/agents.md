@@ -6,22 +6,26 @@
 
 ## Скилл
 
-[Скилл](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models) —
-один Markdown-файл с правилами библиотеки, шпаргалкой по API, типовыми
+Скилл — один Markdown-файл с правилами библиотеки, шпаргалкой по API, типовыми
 приёмами и частыми ошибками. Агент подгружает его сам, когда задача касается
-библиотеки.
+библиотеки. Скиллов два:
+[`effector-models`](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-models)
+и
+[`effector-forms`](https://github.com/Olovyannikov/effector-kit/tree/main/skills/effector-forms).
 
-Для Claude Code положите его в проект, чтобы он был у всей команды:
+Для Claude Code положите их в проект, чтобы они были у всей команды:
 
 ```bash
-mkdir -p .claude/skills/effector-models
-curl -o .claude/skills/effector-models/SKILL.md \
-  https://olovyannikov.github.io/effector-kit/skills/effector-models/SKILL.md
+for skill in effector-models effector-forms; do
+  mkdir -p .claude/skills/$skill
+  curl -o .claude/skills/$skill/SKILL.md \
+    https://olovyannikov.github.io/effector-kit/skills/$skill/SKILL.md
+done
 ```
 
-Чтобы установить скилл только себе, но для всех проектов, используйте
-`~/.claude/skills/effector-models`. Файл стоит закоммитить: это версия
-правил, под которую написан ваш проект.
+Чтобы установить скиллы только себе, но для всех проектов, используйте
+`~/.claude/skills`. Файлы стоит закоммитить: это версия правил, под которую
+написан ваш проект.
 
 ## llms.txt
 

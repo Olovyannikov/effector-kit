@@ -161,7 +161,8 @@ See the [forms guide](https://olovyannikov.github.io/effector-kit/guide/forms).
 
 ## AI agents
 
-An [agent skill](./skills/effector-models/SKILL.md) and
+Agent skills for [models](./skills/effector-models/SKILL.md) and
+[forms](./skills/effector-forms/SKILL.md), and
 [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt)
 teach coding agents the rules of the library. See
 [Working with AI agents](https://olovyannikov.github.io/effector-kit/guide/agents).
