@@ -25,7 +25,7 @@
 | `child(model)` внутри `fn`             | `child({ parent, model, key })` — поле с id родителя |
 | `ref(model)` внутри `fn`               | поле с id + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + по одному `update` на вид                      |
-| алиасы | `aliases(model)` или `rename`, если id просто меняется |
+| алиасы | `model.alias` / `model.unalias` или `rename`, если id просто меняется |
 | `useModel(model, lens)`                | `useInstanceIds` / `useInstance`                     |
 | `useModel(model, { id, retain })`      | `upsert` по событию приложения + `useInstance`     |
 | эффекты и побочная логика внутри `fn`     | вне модели                                    |

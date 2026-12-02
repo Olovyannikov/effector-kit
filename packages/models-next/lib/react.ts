@@ -1,10 +1,15 @@
 import { useStoreMap, useUnit } from 'effector-react';
 import { useMemo } from 'react';
 
-import type { Store } from 'effector';
+import { createStore, type Store } from 'effector';
 
-import { type Aliases, resolveAlias } from './aliases';
-import type { Ids, InstanceEventParams, Instances, Model } from './model';
+import {
+  type Ids,
+  type InstanceEventParams,
+  type Instances,
+  type Model,
+  resolveAlias,
+} from './model';
 import type {
   Child,
   Union,
@@ -14,7 +19,16 @@ import type {
 } from './relations';
 
 /** Хукам чтения нужна только часть модели — подходит любая модель с этими сторами. */
-type InstancesSource<State> = { readonly $instances: Store<Instances<State>> };
+type AliasesSource = { readonly $aliases: Store<Record<string, string>> };
+type InstancesSource<State> = {
+  readonly $instances: Store<Instances<State>>;
+} & Partial<AliasesSource>;
+
+// Для источников без алиасов; в serialize не попадает.
+const $noAliases = createStore<Record<string, string>>(
+  {},
+  { serialize: 'ignore' },
+);
 type IdsSource = { readonly $ids: Store<string[]> };
 
 interface Boxed<T> {
@@ -23,8 +37,31 @@ interface Boxed<T> {
 
 const identity = <T>(value: T): T => value;
 
+/** Настоящий id экземпляра по id, который может быть алиасом. */
+export function useResolvedId(aliases: AliasesSource, id: string): string;
+export function useResolvedId(
+  aliases: AliasesSource,
+  id: string | null | undefined,
+): string | null;
+export function useResolvedId(
+  aliases: AliasesSource,
+  id: string | null | undefined,
+): string | null {
+  const boxed = useStoreMap({
+    store: aliases.$aliases,
+    keys: [id ?? null],
+    fn: (current, [key]): Boxed<string | null> => ({
+      value: key === null ? null : resolveAlias(current, key),
+    }),
+    updateFilter: (next: Boxed<string | null>, prev: Boxed<string | null>) =>
+      next.value !== prev.value,
+  });
+
+  return boxed.value;
+}
+
 /**
- * Экземпляр по id (или выбранное из него значение). Компонент подписан только на свой экземпляр:
+ * Экземпляр по id или алиасу (или выбранное из него значение). Компонент подписан только на свой экземпляр:
  * запись в другие его не перерисовывает, ссылка стабильна, пока экземпляр не поменялся.
  */
 export function useInstance<State extends object>(
@@ -45,10 +82,11 @@ export function useInstance<State extends object, Selected>(
   ) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean = Object.is,
 ): Selected {
+  const realId = useResolvedId({ $aliases: model.$aliases ?? $noAliases }, id);
   // useStoreMap пропускает undefined как «нет обновления» — значение в обёртке
   const boxed = useStoreMap({
     store: model.$instances,
-    keys: [id ?? null, selector, isEqual],
+    keys: [realId, selector, isEqual],
     fn: (instances, [key, select]): Boxed<Selected> => ({
       value: select(key === null ? undefined : instances[key]),
     }),
@@ -104,14 +142,19 @@ export function useInstanceEvents<
 
 const noIds: string[] = [];
 
-/** Id детей одного родителя; перерисовывает, только когда меняется их набор или порядок. */
+/** Id детей одного родителя (по его id или алиасу); перерисовывает, только когда меняется их набор или порядок. */
 export function useChildIds(
-  relation: Pick<Child, '$idsByParent'>,
+  relation: Pick<Child, '$idsByParent'> & Partial<Pick<Child, 'parent'>>,
   parentId: string | null | undefined,
 ): string[] {
+  const realId = useResolvedId(
+    relation.parent ?? { $aliases: $noAliases },
+    parentId,
+  );
+
   return useStoreMap({
     store: relation.$idsByParent,
-    keys: [parentId ?? null],
+    keys: [realId],
     fn: (index, [key]) => (key === null ? noIds : (index[key] ?? noIds)),
     updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
   });
@@ -127,15 +170,32 @@ export type UnionInstance<Models extends UnionModels> = {
 }[keyof Models & string];
 
 /**
- * Экземпляр по ссылке `{ kind, id }`. Подписан только на свой экземпляр,
- * результат сохраняет ссылку, пока экземпляр не поменялся.
+ * Экземпляр по ссылке `{ kind, id }`; id может быть алиасом, в результате — настоящий id.
+ * Подписан только на свой экземпляр, результат сохраняет ссылку, пока экземпляр не поменялся.
  */
 export function useUnionInstance<Models extends UnionModels>(
   union: Union<Models>,
   ref: UnionRef<Models> | null | undefined,
 ): UnionInstance<Models> | undefined {
   const kind = ref?.kind ?? null;
-  const id = ref?.id ?? null;
+  const given = ref?.id ?? null;
+  const resolved = useStoreMap({
+    store: union.$aliases,
+    keys: [kind, given],
+    fn: (aliases, [currentKind, currentId]): Boxed<string | null> => ({
+      value:
+        currentKind === null || currentId === null
+          ? null
+          : resolveAlias(
+              (aliases[currentKind] as Record<string, string> | undefined) ??
+                {},
+              currentId,
+            ),
+    }),
+    updateFilter: (next: Boxed<string | null>, prev: Boxed<string | null>) =>
+      next.value !== prev.value,
+  });
+  const id = resolved.value;
   const boxed = useStoreMap({
     store: union.$instances,
     keys: [kind, id],
@@ -212,32 +272,6 @@ export function useChildren<State extends object, Selected>(
 
       return !sameItems(next.value as State[], prev.value as State[]);
     },
-  });
-
-  return boxed.value;
-}
-
-/** Настоящий id экземпляра по id, который может быть алиасом. */
-export function useResolvedId(
-  aliases: Pick<Aliases, '$aliases'>,
-  id: string,
-): string;
-export function useResolvedId(
-  aliases: Pick<Aliases, '$aliases'>,
-  id: string | null | undefined,
-): string | null;
-export function useResolvedId(
-  aliases: Pick<Aliases, '$aliases'>,
-  id: string | null | undefined,
-): string | null {
-  const boxed = useStoreMap({
-    store: aliases.$aliases,
-    keys: [id ?? null],
-    fn: (current, [key]): Boxed<string | null> => ({
-      value: key === null ? null : resolveAlias(current, key),
-    }),
-    updateFilter: (next: Boxed<string | null>, prev: Boxed<string | null>) =>
-      next.value !== prev.value,
   });
 
   return boxed.value;

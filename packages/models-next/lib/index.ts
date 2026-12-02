@@ -1,11 +1,6 @@
+export { aliases, type Aliases, type AliasTarget } from './aliases';
 export {
-  aliases,
-  type Aliases,
   type AliasParams,
-  type AliasTarget,
-  resolveAlias,
-} from './aliases';
-export {
   type CreateParams,
   type Ids,
   type InstanceEventParams,
@@ -17,6 +12,7 @@ export {
   type Reducer,
   type Reducers,
   type RenameParams,
+  resolveAlias,
   type UpdateParams,
 } from './model';
 export {

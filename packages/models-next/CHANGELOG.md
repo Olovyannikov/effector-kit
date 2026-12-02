@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.0-alpha.3
+
+### Added
+
+- **Aliases in the core.** Every model has `$aliases`, `alias` and `unalias`.
+  `update`, `upsert`, `delete`, `rename` and instance events accept an alias
+  wherever they accept an id; so do `useInstance`, `useInstanceEvents`,
+  `useChildIds`, `useChildren` and `useUnionInstance`.
+- **Facts**: `model.deleted` (real ids of the deleted instances followed by
+  their aliases) and `model.renamed` (`{ from, to }` with the real `from`).
+  They fire only when something was actually deleted or moved.
+- Relations see through aliases: a child or a reference that stores an alias
+  of its target is cascaded and cleaned up like one that stores the real id.
+  `$idsByParent` is always keyed by the real parent id.
+- `union.$aliases`; `Child` has a `parent` field.
+
+### Changed
+
+- `upsert` with an alias id extends the aliased instance instead of creating
+  a new one. `create` still displaces the alias.
+- `rename` to the instance's own id is a no-op. It used to delete the
+  instance.
+- `ModelLike` also requires `$aliases`, `deleted` and `renamed`.
+- `useUnionInstance` returns the real id when the reference holds an alias.
+
+### Deprecated
+
+- `aliases(model)` is a thin wrapper over the model now: `add` is
+  `model.alias`, `remove` is `model.unalias`, `resolved(event)` returns the
+  event itself. The sid of the alias store did not change, so serialized
+  state from alpha.2 hydrates as is.
+
 ## 1.0.0-alpha.2
 
 ### Added

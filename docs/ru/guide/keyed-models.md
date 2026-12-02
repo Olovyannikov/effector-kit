@@ -66,6 +66,11 @@ export const Todos = model({
 | `clear`         | —                             |                                                  |
 | `events.<name>` | `{ id, payload }`             | синхронно применяет редьюсер                     |
 | `missed`        | `{ action, ids }`             | записи, адресованные отсутствующим экземплярам   |
+| `deleted` | `string[]` | факт: настоящие id удалённых экземпляров, затем их алиасы |
+| `renamed` | `{ from, to }` | факт: экземпляр перенесён, `from` — настоящий id |
+| `$aliases` | — | `Record<alias, id>`, с sid; см. [алиасы](#алиасы) |
+| `alias` | `{ alias, id }` или массив | добавляет алиасы существующим экземплярам |
+| `unalias` | `alias` или `alias[]` | убирает алиасы, экземпляры остаются |
 
 Записи синхронны: `sample` на том же такте уже видит результат.
 
@@ -172,29 +177,41 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 ## Алиасы
 
 Один экземпляр доступен под несколькими id — например, под id из маршрута и
-под id с сервера. Экземпляр по-прежнему хранится один раз; алиасы — отдельный
-стор, который следует за жизнью экземпляров.
+под id с сервера. Экземпляр по-прежнему хранится один раз; алиасы живут в
+модели, в `$aliases`, и следуют за жизнью экземпляров.
 
 ```ts
-import { aliases } from '@olovyannikov/effector-models';
+Chats.alias({ alias: 'route-id', id: 'server-id' });
+Chats.$aliases; // Store<Record<alias, id>>, со своим sid
 
-const chatAliases = aliases(Chats);
+// Везде, где принимается id, принимается и алиас.
+Chats.events.renamed({ id: 'route-id', payload: 'Новое название' });
+Chats.update({ id: 'route-id', data: { title: 'Новое название' } });
+Chats.delete('route-id');
 
-chatAliases.add({ alias: 'route-id', id: 'server-id' });
-
-// An event that accepts aliases and writes to the real instance.
-const renamed = chatAliases.resolved(Chats.events.renamed);
-
-renamed({ id: 'route-id', payload: 'New title' });
+Chats.unalias('route-id'); // экземпляр остаётся
 ```
 
 ```tsx
-const chat = useInstance(Chats, useResolvedId(chatAliases, routeId));
+const chat = useInstance(Chats, routeId);
+const { renamed } = useInstanceEvents(Chats, routeId);
+const messageIds = useChildIds(messages, routeId);
 ```
 
+- `update`, `upsert`, `delete`, `rename`, события экземпляров и все хуки
+  понимают алиасы; `create` — нет: экземпляр, созданный с id алиаса,
+  вытесняет алиас, настоящий id всегда важнее
 - удаление и очистка экземпляров убирают их алиасы, `rename` переносит их
-- экземпляр, созданный с id алиаса, вытесняет этот алиас
-- алиас на несуществующий экземпляр не создаётся
+- алиас на несуществующий экземпляр или с id существующего не создаётся
+- связи видят сквозь алиасы: ребёнок или ссылка могут хранить алиас цели —
+  каскад и очистка ссылок всё равно сработают
+- `unalias` не трогает ссылки, в которых записан алиас, — по возможности
+  храните в данных настоящие id; их дают `useResolvedId(model, id)` и
+  `resolveAlias(aliases, id)`
+
+Чтобы реагировать на изменения, подписывайтесь на факты, а не на команды:
+в `model.deleted` — настоящие id удалённых экземпляров и следом их алиасы,
+в `model.renamed` — `{ from, to }` с настоящим `from`.
 
 Используйте `rename`, когда экземпляр просто переезжает на новый id, и
 алиасы — когда должны работать оба id.
@@ -244,7 +261,7 @@ function TodoList() {
 | `useChildIds(relation, parentId)`  | id детей одного родителя                                |
 | `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
-| `useResolvedId(aliases, id)` | настоящий id по id, который может быть алиасом |
+| `useResolvedId(model, id)` | настоящий id по id, который может быть алиасом |
 
 ## Тесты и SSR
 

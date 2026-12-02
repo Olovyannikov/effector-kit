@@ -25,7 +25,7 @@ Effector.
 | `child(model)` inside `fn`             | `child({ parent, model, key })` — a field with the parent id |
 | `ref(model)` inside `fn`               | a field with ids + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + one `update` per kind                      |
-| aliases | `aliases(model)`, or `rename` when the id simply changes |
+| aliases | `model.alias` / `model.unalias`, or `rename` when the id simply changes |
 | `useModel(model, lens)`                | `useInstanceIds` / `useInstance`                     |
 | `useModel(model, { id, retain })`      | `upsert` on an application event + `useInstance`     |
 | effects and side logic inside `fn`     | outside the model                                    |
