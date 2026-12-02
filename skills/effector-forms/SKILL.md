@@ -84,19 +84,19 @@ sample({
 });
 ```
 
-| Unit                                         | Payload                   | Behaviour                                                                                  |
-| -------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------ |
-| `change`                                     | `{ field, value }`        | sets the value                                                                             |
-| `blur`                                       | `{ field }`               | marks the field as touched                                                                 |
-| `setErrors`                                  | `{ errors }`              | sets errors, `null` clears one; stays until the field changes or the whole form is checked |
-| `validate`                                   | —                         | checks the whole form without touching `touched`                                           |
-| `reset`                                      | `{ values?, lists? }`     | back to the initial state; with arguments — loads new initial values                       |
-| `submit`                                     | —                         | marks everything as touched and checks the form                                            |
-| `submitted`                                  | `{ id, values }`          | fact: the form was submitted and is valid                                                  |
-| `rejected`                                   | `{ id, state }`           | fact: the form was submitted with errors                                                   |
-| `lists.<name>.append`                        | `{ values? }`             | adds a row                                                                                 |
-| `lists.<name>.remove` / `move`               | `{ row }` / `{ row, to }` |                                                                                            |
-| `lists.<name>.change` / `blur` / `setErrors` | `{ row, field, ... }`     | the same as for fields, for one row                                                        |
+| Unit                                         | Payload                   | Behaviour                                                                                                                     |
+| -------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `change`                                     | `{ field, value }`        | sets the value                                                                                                                |
+| `blur`                                       | `{ field }`               | marks the field as touched                                                                                                    |
+| `setErrors`                                  | `{ errors }`              | sets errors, `null` clears one; stays until the field changes or the whole form is checked                                    |
+| `validate`                                   | —                         | checks the whole form without touching `touched`                                                                              |
+| `reset`                                      | `{ values?, lists? }`     | with arguments — loads new initial values; without — returns to the ones loaded last; `reset({ values: {} })` clears the form |
+| `submit`                                     | —                         | marks everything as touched and checks the form                                                                               |
+| `submitted`                                  | `{ id, values }`          | fact: the form was submitted and is valid                                                                                     |
+| `rejected`                                   | `{ id, state }`           | fact: the form was submitted with errors                                                                                      |
+| `lists.<name>.append`                        | `{ values? }`             | adds a row                                                                                                                    |
+| `lists.<name>.remove` / `move`               | `{ row }` / `{ row, to }` |                                                                                                                               |
+| `lists.<name>.change` / `blur` / `setErrors` | `{ row, field, ... }`     | the same as for fields, for one row                                                                                           |
 
 Every payload takes an optional `id` — the instance of the form. Without it
 the instance `'default'` is used.
@@ -151,7 +151,11 @@ sample({
 });
 
 // Clear the form after a successful send.
-sample({ clock: placeOrderFx.done, fn: () => ({}), target: order.reset });
+sample({
+  clock: placeOrderFx.done,
+  fn: () => ({ values: {} }),
+  target: order.reset,
+});
 ```
 
 ## React
