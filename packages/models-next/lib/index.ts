@@ -12,3 +12,16 @@ export {
   type RenameParams,
   type UpdateParams,
 } from './model';
+export {
+  child,
+  type Child,
+  type ChildConfig,
+  type ModelLike,
+  ref,
+  type RefConfig,
+  union,
+  type Union,
+  type UnionInstances,
+  type UnionModels,
+  type UnionRef,
+} from './relations';

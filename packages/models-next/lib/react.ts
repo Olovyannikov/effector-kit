@@ -4,6 +4,13 @@ import { useMemo } from 'react';
 import type { Store } from 'effector';
 
 import type { Ids, InstanceEventParams, Instances, Model } from './model';
+import type {
+  Child,
+  Union,
+  UnionInstances,
+  UnionModels,
+  UnionRef,
+} from './relations';
 
 /** Хукам чтения нужна только часть модели — подходит любая модель с этими сторами. */
 type InstancesSource<State> = { readonly $instances: Store<Instances<State>> };
@@ -92,4 +99,63 @@ export function useInstanceEvents<
     return result as BoundEvents<Payloads>;
     // id массивом сравниваем по содержимому
   }, [bound, typeof id === 'string' ? id : id.join('\u0000')]);
+}
+
+const noIds: string[] = [];
+
+/** Id детей одного родителя; перерисовывает, только когда меняется их набор или порядок. */
+export function useChildIds(
+  relation: Child,
+  parentId: string | null | undefined,
+): string[] {
+  return useStoreMap({
+    store: relation.$idsByParent,
+    keys: [parentId ?? null],
+    fn: (index, [key]) => (key === null ? noIds : (index[key] ?? noIds)),
+    updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
+  });
+}
+
+/** Экземпляр объединения вместе с ключом его модели: по `kind` сужается тип `state`. */
+export type UnionInstance<Models extends UnionModels> = {
+  [K in keyof Models & string]: {
+    kind: K;
+    id: string;
+    state: UnionInstances<Models>[K][string];
+  };
+}[keyof Models & string];
+
+/**
+ * Экземпляр по ссылке `{ kind, id }`. Подписан только на свой экземпляр,
+ * результат сохраняет ссылку, пока экземпляр не поменялся.
+ */
+export function useUnionInstance<Models extends UnionModels>(
+  union: Union<Models>,
+  ref: UnionRef<Models> | null | undefined,
+): UnionInstance<Models> | undefined {
+  const kind = ref?.kind ?? null;
+  const id = ref?.id ?? null;
+  const boxed = useStoreMap({
+    store: union.$instances,
+    keys: [kind, id],
+    fn: (instances, [currentKind, currentId]): Boxed<unknown> => ({
+      value:
+        currentKind === null || currentId === null
+          ? undefined
+          : (instances[currentKind] as Instances<object> | undefined)?.[
+              currentId
+            ],
+    }),
+    updateFilter: (next: Boxed<unknown>, prev: Boxed<unknown>) =>
+      next.value !== prev.value,
+  });
+  const state = boxed.value;
+
+  return useMemo(
+    () =>
+      kind === null || id === null || state === undefined
+        ? undefined
+        : ({ kind, id, state } as UnionInstance<Models>),
+    [kind, id, state],
+  );
 }

@@ -18,6 +18,8 @@ interface Labels {
   advanced: string;
   testing: string;
   caveats: string;
+  next: string;
+  keyedModels: string;
 }
 
 function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
@@ -67,6 +69,10 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.caveats, 'caveats'),
       ],
     },
+    {
+      text: labels.next,
+      items: [page(labels.keyedModels, 'keyed-models')],
+    },
     { text: labels.examples, link: `${prefix}/examples` },
   ];
 }
@@ -87,6 +93,8 @@ const en: Labels = {
   advanced: 'More',
   testing: 'Scope, tests and SSR',
   caveats: 'Status and caveats',
+  next: 'Next generation',
+  keyedModels: 'Keyed models',
 };
 
 const ru: Labels = {
@@ -105,6 +113,8 @@ const ru: Labels = {
   advanced: 'Дополнительно',
   testing: 'Scope, тесты и SSR',
   caveats: 'Статус и ограничения',
+  next: 'Следующее поколение',
+  keyedModels: 'Модели с ключами',
 };
 
 // https://vitepress.dev/reference/site-config

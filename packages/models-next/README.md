@@ -16,7 +16,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
 | React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
-Not carried over (yet): `ref`, `child`, `union`, aliases (use `rename`), `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
+`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Not carried over: aliases (use `rename`) and `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
 
 ## Install
 
@@ -88,6 +88,78 @@ sample({
 
 Tests seed instances like any store: `fork({ values: [[DocumentModel.$instances, { a: { ... } }]] })`.
 
+## Relations
+
+Relations connect models without changing what an instance is: a reference is an ordinary field with an id, and a relation only keeps those fields consistent.
+
+### `child` — owned instances
+
+Children store the id of their parent in a field and are deleted together with it.
+
+```ts
+import { child, model } from '@olovyannikov/effector-models';
+
+const Todos = model({ name: 'todos', defaults: { title: '' } });
+const Subtasks = model({
+  name: 'subtasks',
+  defaults: { todoId: '', title: '', done: false },
+  events: {
+    toggled: subtask => ({ ...subtask, done: !subtask.done }),
+  },
+});
+
+const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+
+subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>, in creation order
+```
+
+- `parent.delete` / `parent.clear` delete the children
+- `parent.rename` moves the children to the new parent id
+- children are created like any other instance: `Subtasks.create({ id, data: { todoId } })`
+
+### `ref` — tracked instances
+
+A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).
+
+```ts
+import { ref } from '@olovyannikov/effector-models';
+
+const Dashboards = model({
+  name: 'dashboards',
+  defaults: { selected: [] as string[], pinned: null as string | null },
+});
+
+ref({ from: Dashboards, field: 'selected', to: Counters });
+ref({ from: Dashboards, field: 'pinned', to: Counters });
+```
+
+- a deleted instance disappears from lists, a single reference becomes `null`
+- a renamed instance is renamed in references
+- instances that did not reference it keep their object reference
+
+### `union` — several models as one collection
+
+An instance is addressed by `{ kind, id }`.
+
+```ts
+import { ref, union } from '@olovyannikov/effector-models';
+
+const passengers = union({ adult: Adults, kid: Kids });
+
+passengers.$instances; // Store<{ adult: Record<id, Adult>; kid: Record<id, Kid> }>
+passengers.delete({ kind: 'kid', id: 'p1' }); // routed to Kids.delete
+
+type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
+
+const Bookings = model({
+  name: 'bookings',
+  defaults: { passengers: [] as Passenger[] },
+});
+
+// References to a union are kept consistent the same way.
+ref({ from: Bookings, field: 'passengers', to: passengers });
+```
+
 ## React
 
 ```tsx
@@ -110,6 +182,8 @@ const Slides = () =>
 - `useInstance(model, id)` — instance or `undefined`; `useInstance(model, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
 - `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
+- `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
+- `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
 ## License
 

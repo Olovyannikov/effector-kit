@@ -7,5 +7,10 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@effector-kit/forms", "@effector-kit/inspector"]
+  "ignore": [
+    "@effector-kit/forms",
+    "@effector-kit/inspector",
+    "@effector-kit/todo-next-app",
+    "@olovyannikov/effector-models"
+  ]
 }
