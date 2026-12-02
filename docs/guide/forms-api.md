@@ -43,7 +43,7 @@ const order = form({
 | `validate` | `Rules<V, FormValues<V, L>>` | rules by field: one [rule](#rules) or a list of them |
 | `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [asynchronous rules](#async-rules) by field: one per field |
 | `lists` | `{ [name]: { initial, validate?, validateAsync? } }` | lists of rows: the values of a new row and the rules of its fields. The name of a list must differ from the names of the fields |
-| `schema` | `StandardSchema` | a schema for the whole form; its issues are distributed by path |
+| `schema` | `StandardSchema` | a schema for the whole form; its issues are distributed by path, its result comes in `submitted` as `output` |
 | `validateOn` | `'submit' \| 'blur' \| 'change'` | when a field is checked for the first time. Default: `'submit'` |
 
 After its first check a field is rechecked on every change of the form.
@@ -65,7 +65,7 @@ instance appears on the first write and needs no creation.
 
 | Fact | Payload | Fires when |
 | --- | --- | --- |
-| `submitted` | `{ id, values }` | the form was submitted and is valid. `values` are the fields together with the rows of the lists as arrays |
+| `submitted` | `{ id, values, output }` | the form was submitted and is valid. `values` are the fields together with the rows of the lists as arrays, as they were entered. `output` is what `schema` of the form turned them into; without a schema it is `values` |
 | `rejected` | `{ id, state }` | the form was submitted with errors |
 
 Both facts fire for every submit: two forms submitted in one tick give two
@@ -165,9 +165,10 @@ type Rule<Value, All, Root = All> = Validator<Value, All, Root> | StandardSchema
   becomes the error.
 - Any object with the property `~standard` is treated as a
   [Standard Schema](https://standardschema.dev): zod 4, valibot, arktype. Its
-  first issue becomes the error. A schema only checks — the form keeps the
-  values as they were entered. Asynchronous schemas are not supported and
-  give an error saying so.
+  first issue becomes the error. The form keeps the values as they were
+  entered; the result of the schema of the whole form comes in `submitted`
+  as `output`. Asynchronous schemas are not supported and give an error
+  saying so.
 
 The issues of `schema` of the whole form are distributed by path:
 
@@ -307,8 +308,8 @@ any value changes.
 
 | Type | Description |
 | --- | --- |
-| `Form<V, L>` | the result of `form` |
-| `FormConfig<V, L>` | the argument of `form` |
+| `Form<V, L, Output>` | the result of `form` |
+| `FormConfig<V, L, Output>` | the argument of `form` |
 | `ListConfig<Row, Root>` | the description of one list: `{ initial, validate? }` |
 | `FormList<Row>` | the units of one list: `form.lists.<name>` |
 | `FormState<V, L>` | the state of one form instance |
@@ -316,6 +317,7 @@ any value changes.
 | `ListState<Row>` | the state of one list |
 | `FormValues<V, L>` | the fields together with the rows of the lists as arrays |
 | `ValuesOf<F>` | the values of a form by its description: `ValuesOf<typeof order>` |
+| `OutputOf<F>` | what the form submits as `output`: the result of its schema, or its values when there is no schema |
 | `ListsShape<L>` | the constraint on lists: the name of a list → the values of a row |
 | `ValidateOn` | `'submit' \| 'blur' \| 'change'` |
 | `Validator<Value, All, Root>` | a rule as a function |
@@ -324,7 +326,7 @@ any value changes.
 | `AsyncValidator<Value, All, Root>` | an asynchronous rule |
 | `AsyncRules<V, All, Root>` | asynchronous rules by field |
 | `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
-| `StandardSchema` | the part of Standard Schema the form uses |
+| `StandardSchema<Input, Output>` | the part of Standard Schema the form uses |
 | `FieldErrors<V>` | `{ [field]?: string }` |
 | `Flags<V>` | `{ [field]?: true }` |
 | `Values` | `object`: the values of a set of fields |

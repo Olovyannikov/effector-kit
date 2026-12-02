@@ -119,8 +119,11 @@ Pure helpers over a state: `form.getValues(state)`, `form.isValid(state)`,
 - `schema` — a schema of the whole form. An issue goes to the closest known
   place by its path: a field, a row field, the list (`useList().error`) or
   the form (`useForm().error`).
-- A schema only checks: the submitted values are the entered ones. Async
-  schemas are not supported.
+- The form keeps the values as entered. `submitted` carries `values` and
+  `output` — the result of `schema` of the form (trimmed strings, coerced
+  numbers, defaults); take `output` for sending. `OutputOf<typeof form>` is
+  its type. A schema used as a rule of one field only checks. Async schemas
+  are not supported.
 
 ```ts
 const signup = form({
@@ -276,16 +279,17 @@ test('an invalid form is not sent', async () => {
 
 ## Common mistakes
 
-| Mistake                                                                             | Do instead                                                 |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `form(...)` inside a component                                                      | declare at module level                                    |
-| a request inside a rule                                                             | an effect plus `setErrors`                                 |
-| `if (isValid) api.send(values)` in a click handler                                  | `submit()` and a `sample` from `submitted` to an effect    |
-| `useFormValues` to render inputs                                                    | `useField` per input                                       |
-| `useState` for a field value                                                        | `useField`                                                 |
-| index as the key of a row                                                           | the row id from `useList().rowIds`                         |
-| `change` to load saved data                                                         | `reset({ values, lists })` — the form stays pristine       |
-| `allSettled(order.submit, { scope })`                                               | `allSettled(order.submit, { scope, params: {} })`          |
-| reading `state` of an instance that was never written                               | fall back to `form.initialState`                           |
-| not implemented: nested objects as fields, values transformed by a schema           | keep the field flat; transform in the `fn` of the `sample` |
-| disabling the submit button by `isValid` alone when the form has asynchronous rules | `isValid && !isValidating`                                 |
+| Mistake                                                                                 | Do instead                                              |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `form(...)` inside a component                                                          | declare at module level                                 |
+| a request inside a rule                                                                 | an effect plus `setErrors`                              |
+| `if (isValid) api.send(values)` in a click handler                                      | `submit()` and a `sample` from `submitted` to an effect |
+| `useFormValues` to render inputs                                                        | `useField` per input                                    |
+| `useState` for a field value                                                            | `useField`                                              |
+| index as the key of a row                                                               | the row id from `useList().rowIds`                      |
+| `change` to load saved data                                                             | `reset({ values, lists })` — the form stays pristine    |
+| `allSettled(order.submit, { scope })`                                                   | `allSettled(order.submit, { scope, params: {} })`       |
+| reading `state` of an instance that was never written                                   | fall back to `form.initialState`                        |
+| not implemented: nested objects as fields                                               | keep the field flat                                     |
+| converting entered strings by hand in the `fn` of a `sample` when the form has a schema | let the schema do it and take `output` from `submitted` |
+| disabling the submit button by `isValid` alone when the form has asynchronous rules     | `isValid && !isValidating`                              |

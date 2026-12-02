@@ -12,6 +12,7 @@ export {
   type ListConfig,
   type ListsShape,
   type ListState,
+  type OutputOf,
   type ValidateOn,
   type ValuesOf,
 } from './form';

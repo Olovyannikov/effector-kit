@@ -22,7 +22,7 @@ const shallowEqual = <T extends object>(next: T, prev: T): boolean => {
 
 // Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
 function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
-  form: Form<V, L>,
+  form: Form<V, L, any>,
   id: string,
   select: (state: FormState<V, L>) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean,
@@ -63,7 +63,7 @@ export interface FormView<V extends Values, L extends ListsShape<L>> {
  * `isValid`, `isDirty`, `submitCount` или ошибка формы, — не на каждое нажатие клавиши.
  */
 export function useForm<V extends Values, L extends ListsShape<L>>(
-  form: Form<V, L>,
+  form: Form<V, L, any>,
   id: string = DEFAULT_FORM_ID,
 ): FormView<V, L> {
   const select = useCallback(
@@ -150,7 +150,11 @@ export function useField<
   V extends Values,
   L extends ListsShape<L>,
   K extends keyof V & string,
->(form: Form<V, L>, field: K, id: string = DEFAULT_FORM_ID): FieldView<V[K]> {
+>(
+  form: Form<V, L, any>,
+  field: K,
+  id: string = DEFAULT_FORM_ID,
+): FieldView<V[K]> {
   const select = useCallback(
     (state: FormState<V, L>): FieldSnapshot => snapshotOf(state, field),
     [field],
@@ -190,7 +194,11 @@ export function useList<
   V extends Values,
   L extends ListsShape<L>,
   K extends keyof L & string,
->(form: Form<V, L>, list: K, id: string = DEFAULT_FORM_ID): ListView<L[K]> {
+>(
+  form: Form<V, L, any>,
+  list: K,
+  id: string = DEFAULT_FORM_ID,
+): ListView<L[K]> {
   const select = useCallback(
     (state: FormState<V, L>) => ({
       rowIds: state.lists[list].ids,
@@ -222,7 +230,7 @@ export function useListField<
   K extends keyof L & string,
   F extends keyof L[K] & string,
 >(
-  form: Form<V, L>,
+  form: Form<V, L, any>,
   list: K,
   row: string,
   field: F,
@@ -294,7 +302,7 @@ const sameValues = (next: object, prev: object): boolean => {
 
 /** Значения формы целиком — для превью или отладки. Перерисовывает, только когда меняются значения. */
 export function useFormValues<V extends Values, L extends ListsShape<L>>(
-  form: Form<V, L>,
+  form: Form<V, L, any>,
   id: string = DEFAULT_FORM_ID,
 ): FormValues<V, L> {
   return useFormState(form, id, form.getValues, sameValues);

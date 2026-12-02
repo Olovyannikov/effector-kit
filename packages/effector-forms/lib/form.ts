@@ -8,6 +8,7 @@ import {
   messageOf,
   type Rules,
   schemaIssues,
+  schemaOutput,
   type StandardSchema,
   type Values,
 } from './validation';
@@ -108,7 +109,11 @@ export interface ListConfig<Row extends Values, Root = unknown> {
   validateAsync?: AsyncRules<Row, Row, Root>;
 }
 
-export interface FormConfig<V extends Values, L extends ListsShape<L>> {
+export interface FormConfig<
+  V extends Values,
+  L extends ListsShape<L>,
+  Output = FormValues<V, L>,
+> {
   /** Уникальное имя: из него строится sid состояния формы. */
   name: string;
   initial: V;
@@ -124,8 +129,9 @@ export interface FormConfig<V extends Values, L extends ListsShape<L>> {
   /**
    * Схема всей формы. Её ошибки раскладываются по пути: в поле, в поле строки,
    * в сам список или — если путь никуда не ведёт — в ошибку всей формы.
+   * Результат схемы — значения после её преобразований — приходит в `submitted` как `output`.
    */
-  schema?: StandardSchema;
+  schema?: StandardSchema<unknown, Output>;
   validateOn?: ValidateOn;
 }
 
@@ -134,7 +140,14 @@ export const DEFAULT_FORM_ID = 'default';
 
 /** Значения формы по её описанию: `ValuesOf<typeof order>`. */
 export type ValuesOf<F> =
-  F extends Form<infer V, infer L> ? FormValues<V, L> : never;
+  F extends Form<infer V, infer L, any> ? FormValues<V, L> : never;
+
+/**
+ * То, что форма отправляет: результат схемы формы, а без схемы — её значения.
+ * `OutputOf<typeof order>` — тип поля `output` в `submitted`.
+ */
+export type OutputOf<F> =
+  F extends Form<any, any, infer Output> ? Output : never;
 
 interface Target {
   /** Id экземпляра формы; по умолчанию `DEFAULT_FORM_ID`. */
@@ -167,7 +180,11 @@ export interface FormList<Row extends Values> {
   readonly initial: Row;
 }
 
-export interface Form<V extends Values, L extends ListsShape<L>> {
+export interface Form<
+  V extends Values,
+  L extends ListsShape<L>,
+  Output = FormValues<V, L>,
+> {
   readonly name: string;
   /**
    * Модель, в которой живут экземпляры формы: `model.delete(id)` убирает экземпляр,
@@ -197,8 +214,15 @@ export interface Form<V extends Values, L extends ListsShape<L>> {
   /** Проверяет форму целиком; дальше срабатывает `submitted` или `rejected`. */
   readonly submit: EventCallable<Target | void>;
 
-  /** Форма отправлена и прошла проверку. */
-  readonly submitted: Event<{ id: string; values: FormValues<V, L> }>;
+  /**
+   * Форма отправлена и прошла проверку. `values` — значения, как их ввели;
+   * `output` — результат схемы формы (без схемы — те же значения).
+   */
+  readonly submitted: Event<{
+    id: string;
+    values: FormValues<V, L>;
+    output: Output;
+  }>;
   /** Форму пытались отправить с ошибками. */
   readonly rejected: Event<{ id: string; state: FormState<V, L> }>;
 
@@ -356,7 +380,8 @@ const namesOf = (initial: Dict, rules: AnyRules): string[] => [
 export function form<
   V extends Values,
   L extends ListsShape<L> = Record<never, Values>,
->(config: FormConfig<V, L>): Form<V, L> {
+  Output = FormValues<V, L>,
+>(config: FormConfig<V, L, Output>): Form<V, L, Output> {
   const mode: ValidateOn = config.validateOn ?? 'submit';
   const rules = config.validate as AnyRules;
   const asyncRules = (config.validateAsync ?? {}) as AnyAsyncRules;
@@ -1271,8 +1296,13 @@ export function form<
       ? change
       : undefined;
   });
+  const outcomeOf = (id: string, values: Dict) => ({
+    id,
+    values,
+    output: schemaOutput(config.schema, values),
+  });
   const submitted = submissions.filterMap(({ id, next }) =>
-    isValid(next) ? { id, values: getValues(next) } : undefined,
+    isValid(next) ? outcomeOf(id, getValues(next)) : undefined,
   );
   const rejected = submissions.filterMap(({ id, next }) =>
     isValid(next) ? undefined : { id, state: next },
@@ -1430,5 +1460,5 @@ export function form<
     isValid,
     isDirty,
     isValidating,
-  } as unknown as Form<V, L>;
+  } as unknown as Form<V, L, Output>;
 }

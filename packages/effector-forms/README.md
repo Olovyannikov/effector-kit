@@ -104,7 +104,10 @@ Asynchronous rules go into `validateAsync`: a rule returns a promise with an
 error message, starts after the ordinary rules passed, and `submit` waits
 for it.
 
-Not here yet: nested objects as fields, values transformed by a schema.
+A schema of the whole form may transform the values: `submitted` carries
+`values` as entered and `output`, the result of the schema.
+
+Not here yet: nested objects as fields.
 
 ## AI agents
 
