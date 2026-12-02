@@ -3,7 +3,7 @@ import { fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { placeOrderFx, type OrderValues } from '../model';
+import { checkEmailFx, placeOrderFx, type OrderValues } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
@@ -12,6 +12,7 @@ function setup() {
   const sent: OrderValues[] = [];
   const scope = fork({
     handlers: [
+      [checkEmailFx, () => null],
       [
         placeOrderFx,
         (values: OrderValues) => {

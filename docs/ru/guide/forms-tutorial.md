@@ -168,7 +168,52 @@ sample({
 });
 ```
 
-## 6. Список позиций
+## 6. Проверка на сервере во время заполнения
+
+Ошибка после отправки приходит поздно: пользователь уже заполнил всю форму.
+Занят ли адрес, можно узнать раньше — асинхронным правилом. Оно возвращает
+промис с текстом ошибки:
+
+```ts
+export const checkEmailFx = createEffect(async (email: string) => {
+  const { taken } = await api.checkEmail(email);
+
+  return taken ? 'This address already has an order' : null;
+});
+
+export const order = form({
+  // ...
+  validateAsync: { email: value => checkEmailFx(value) },
+});
+```
+
+Правило запускается, когда поле прошло обычные правила — для `ann@` запроса
+не будет, — а его результат относится к значению, для которого его
+запросили: ответ, пришедший после того, как пользователь ввёл что-то другое,
+игнорируется.
+
+`submit` ждёт проверки. Если пользователь нажал кнопку, пока адрес
+проверяется, `submitted` сработает, когда придёт ответ, и только если всё в
+порядке. Поле и форма сообщают, что происходит:
+
+```tsx
+const { value, error, validating, change, blur } = useField(order, field);
+
+{validating ? <span>Checking…</span> : error && <span role="alert">{error}</span>}
+```
+
+```tsx
+const { onSubmit, isSubmitting } = useForm(order);
+
+<button type="submit" disabled={placing || isSubmitting}>
+  {isSubmitting ? 'Checking…' : 'Place order'}
+</button>
+```
+
+Ошибка из шага 5 остаётся: при оформлении заказа последнее слово за
+сервером.
+
+## 7. Список позиций
 
 В заказе есть позиции, и их число заранее не известно. Список — это набор
 строк со своими полями и правилами.
@@ -245,7 +290,7 @@ function ItemRow({ row, onRemove }: { row: string; onRemove: () => void }) {
 `{ customer, email, comment, items: [{ title, qty }] }`. `submit` проверяет
 их вместе с полями.
 
-## 7. Сохранённые данные
+## 8. Сохранённые данные
 
 Чтобы редактировать сохранённый заказ, передайте его в `reset`. Значения
 становятся новыми начальными, поэтому форма не считается изменённой, пока
@@ -263,7 +308,7 @@ sample({
 });
 ```
 
-## 8. Тесты
+## 9. Тесты
 
 Форма тестируется без React и без браузера: запускайте события в scope,
 подменяйте эффект и читайте, что было отправлено.
@@ -276,6 +321,8 @@ test('a valid form is sent with its rows', async () => {
   const sent: OrderValues[] = [];
   const scope = fork({
     handlers: [
+      // проверка адреса тоже подменяется: тест не делает запросов
+      [checkEmailFx, () => null],
       [
         placeOrderFx,
         (values: OrderValues) => {

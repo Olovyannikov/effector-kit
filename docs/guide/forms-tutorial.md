@@ -169,7 +169,51 @@ sample({
 });
 ```
 
-## 6. A list of items
+## 6. A check on the server while filling in
+
+An error after sending comes late: the user has filled in the whole form.
+Whether an address is taken can be found out earlier, with an asynchronous
+rule. It returns a promise with an error message:
+
+```ts
+export const checkEmailFx = createEffect(async (email: string) => {
+  const { taken } = await api.checkEmail(email);
+
+  return taken ? 'This address already has an order' : null;
+});
+
+export const order = form({
+  // ...
+  validateAsync: { email: value => checkEmailFx(value) },
+});
+```
+
+The rule starts when the field has passed the ordinary rules — there is no
+request for `ann@` — and its result belongs to the value it was asked for:
+an answer that comes after the user has typed something else is ignored.
+
+`submit` waits for the check. If the user presses the button while the
+address is being checked, `submitted` fires when the answer comes, and only
+if it is fine. The field and the form tell what is going on:
+
+```tsx
+const { value, error, validating, change, blur } = useField(order, field);
+
+{validating ? <span>Checking…</span> : error && <span role="alert">{error}</span>}
+```
+
+```tsx
+const { onSubmit, isSubmitting } = useForm(order);
+
+<button type="submit" disabled={placing || isSubmitting}>
+  {isSubmitting ? 'Checking…' : 'Place order'}
+</button>
+```
+
+The error from step 5 stays: the server has the last word when the order is
+placed.
+
+## 7. A list of items
 
 An order has items, and their number is not known in advance. A list is a
 set of rows with their own fields and rules.
@@ -246,7 +290,7 @@ The values of the form now contain the rows:
 `{ customer, email, comment, items: [{ title, qty }] }`. `submit` checks
 them together with the fields.
 
-## 7. Saved data
+## 8. Saved data
 
 To edit a saved order, pass it to `reset`. The values become the new initial
 ones, so the form is not "dirty" until the user changes something — and a
@@ -263,7 +307,7 @@ sample({
 });
 ```
 
-## 8. Tests
+## 9. Tests
 
 The form is tested without React and without a browser: fire events in a
 scope, replace the effect, read what was sent.
@@ -276,6 +320,8 @@ test('a valid form is sent with its rows', async () => {
   const sent: OrderValues[] = [];
   const scope = fork({
     handlers: [
+      // the check of the address is replaced too: the test makes no requests
+      [checkEmailFx, () => null],
       [
         placeOrderFx,
         (values: OrderValues) => {
