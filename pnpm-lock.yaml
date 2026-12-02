@@ -318,6 +318,9 @@ importers:
 
   packages/effector-models:
     devDependencies:
+      '@farfetched/core':
+        specifier: 0.15.0
+        version: 0.15.0(effector@23.5.2)
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2
@@ -336,6 +339,12 @@ importers:
       effector-react:
         specifier: ^23.3.0
         version: 23.3.0(effector@23.5.2)(react@19.3.1)
+      effector-refetch:
+        specifier: 0.26.3
+        version: 0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector@23.5.2)(react@19.3.1)(vue@3.5.46(typescript@7.0.2))
+      effector-storage:
+        specifier: 8.0.1
+        version: 8.0.1(effector@23.5.2)
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -786,6 +795,11 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@farfetched/core@0.15.0':
+    resolution: {integrity: sha512-VHjR5GskzPF8GWUUTFWblhk/trofAjmncyTpThRH9Iy3q5NknuTVp/yUWNeyupgfoEpRROUyTjkziFCeL7mreg==}
+    peerDependencies:
+      effector: ^23.0.0
 
   '@iconify-json/simple-icons@1.2.105':
     resolution: {integrity: sha512-HREIGvLmk33bCRtvFk4wFScBmiv1SkcQ0ofU3lyGq2NTWgDiT9rkxMd4NtldpgHtvnLPs1Aikzf1gJC2hQeDLA==}
@@ -1915,6 +1929,39 @@ packages:
       effector: ^23.0.0
       react: '>=16.8.0 <20.0.0'
 
+  effector-refetch@0.26.3:
+    resolution: {integrity: sha512-JQsmvLn1fZdVJzaakgCnXV85rGKV1E4RLxVfdmKtYbCUAyCPU1IwefB0Dhj8OdtFCprL7AQbHTLX2YtZHqLsTw==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@hey-api/openapi-ts': '>=0.82.0 <0.83.0'
+      effector: '>=23'
+      effector-react: '>=23'
+      effector-solid: '>=0.23'
+      effector-vue: '>=23'
+      react: '>=18'
+      solid-js: '>=1.7'
+      vue: '>=3'
+    peerDependenciesMeta:
+      '@hey-api/openapi-ts':
+        optional: true
+      effector-react:
+        optional: true
+      effector-solid:
+        optional: true
+      effector-vue:
+        optional: true
+      react:
+        optional: true
+      solid-js:
+        optional: true
+      vue:
+        optional: true
+
+  effector-storage@8.0.1:
+    resolution: {integrity: sha512-QzIaDfundPUuOB2Vk1py90J+83Pvx3yQuUoImxmd3D6HgPqZE5Hqr/Lyl0QIkp5UY7H7JhhyXVFxxLT+BLFiNg==}
+    peerDependencies:
+      effector: ^23.0.0
+
   effector@23.5.2:
     resolution: {integrity: sha512-mPIvVcUCdTMAmBJqCIoVM4310ikUtkduYf8wQnw6DpZTzudH39K56Ghatu/oz0eUvbpBaq6Tzj41gyzaWrJGHw==}
     engines: {node: '>=11.0.0'}
@@ -3017,6 +3064,10 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
+  '@farfetched/core@0.15.0(effector@23.5.2)':
+    dependencies:
+      effector: 23.5.2
+
   '@iconify-json/simple-icons@1.2.105':
     dependencies:
       '@iconify/types': 2.0.0
@@ -3804,6 +3855,18 @@ snapshots:
       effector: 23.5.2
       react: 19.3.1
       use-sync-external-store: 1.7.0(react@19.3.1)
+
+  effector-refetch@0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector@23.5.2)(react@19.3.1)(vue@3.5.46(typescript@7.0.2)):
+    dependencies:
+      effector: 23.5.2
+    optionalDependencies:
+      effector-react: 23.3.0(effector@23.5.2)(react@19.3.1)
+      react: 19.3.1
+      vue: 3.5.46(typescript@7.0.2)
+
+  effector-storage@8.0.1(effector@23.5.2):
+    dependencies:
+      effector: 23.5.2
 
   effector@23.5.2: {}
 
