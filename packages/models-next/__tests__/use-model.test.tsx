@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, model } from '../lib';
+import { child, model, union } from '../lib';
 import { childrenOf, useModel } from '../lib/react';
 
 interface Subtask {
@@ -224,5 +224,133 @@ describe('useModel', () => {
     const broken = () => useModel(Todos, 'a', { state: subtasks });
 
     expect(broken).toBeTypeOf('function');
+  });
+});
+
+const Adults = model({
+  name: 'um-adults',
+  defaults: { name: '', passport: '' },
+  events: {
+    passportChanged: (adult, passport: string) => ({ ...adult, passport }),
+  },
+});
+const Kids = model({
+  name: 'um-kids',
+  defaults: { name: '', age: 5 },
+  events: {
+    aged: (kid, age: number) => ({ ...kid, age }),
+    reset: kid => ({ ...kid, age: 5 }),
+  },
+});
+const passengers = union({ adult: Adults, kid: Kids });
+
+const seedPassengers = async () => {
+  const scope = fork();
+
+  await allSettled(passengers.create, {
+    scope,
+    params: [
+      { kind: 'adult', id: 'a1', data: { name: 'Ann' } },
+      { kind: 'kid', id: 'k1', data: { name: 'Kit' } },
+    ],
+  });
+
+  return scope;
+};
+
+describe('useModel с объединением', () => {
+  test('по kind сужаются состояние и события своей модели', async () => {
+    const scope = await seedPassengers();
+    const { result } = renderHook(
+      () => useModel(passengers, { kind: 'kid', id: 'k1' }),
+      { wrapper: wrapperFor(scope) },
+    );
+    const view = result.current;
+
+    if (view?.kind !== 'kid') {
+      throw new Error('expected a kid');
+    }
+
+    expectTypeOf(view.state).toEqualTypeOf<{ name: string; age: number }>();
+    expectTypeOf(view.events.aged).parameters.toEqualTypeOf<
+      [payload: number]
+    >();
+    expectTypeOf(view.events.reset).parameters.toEqualTypeOf<
+      [payload?: undefined]
+    >();
+    // @ts-expect-error у ребёнка нет события взрослого
+    expect(view.events.passportChanged).toBeUndefined();
+
+    act(() => {
+      view.events.aged(9);
+    });
+    expect(result.current?.state).toEqual({ name: 'Kit', age: 9 });
+
+    act(() => {
+      result.current?.update({ name: 'Kate' });
+    });
+    expect(scope.getState(Kids.$instances).k1).toEqual({
+      name: 'Kate',
+      age: 9,
+    });
+    // действия сохраняют ссылки, пока ссылка на экземпляр та же
+    expect(result.current?.events).toBe(view.events);
+
+    act(() => {
+      result.current?.remove();
+    });
+    expect(result.current).toBeUndefined();
+    expect(scope.getState(Adults.$instances)).toEqual({
+      a1: { name: 'Ann', passport: '' },
+    });
+  });
+
+  test('смена ссылки переключает модель; алиас даёт настоящий id; чужие записи не перерисовывают', async () => {
+    const scope = await seedPassengers();
+
+    await allSettled(Adults.alias, {
+      scope,
+      params: { alias: 'me', id: 'a1' },
+    });
+
+    let renders = 0;
+    const { result, rerender } = renderHook(
+      ({ kind, id }: { kind: 'adult' | 'kid'; id: string }) => {
+        renders += 1;
+
+        return useModel(passengers, { kind, id });
+      },
+      {
+        wrapper: wrapperFor(scope),
+        initialProps: { kind: 'adult', id: 'me' },
+      },
+    );
+
+    expect(result.current).toMatchObject({ kind: 'adult', id: 'a1' });
+
+    await act(async () => {
+      await allSettled(Kids.events.aged, {
+        scope,
+        params: { id: 'k1', payload: 7 },
+      });
+    });
+    expect(renders).toBe(1);
+
+    act(() => {
+      if (result.current?.kind === 'adult') {
+        result.current.events.passportChanged('1234');
+      }
+    });
+    expect(scope.getState(Adults.$instances).a1?.passport).toBe('1234');
+
+    rerender({ kind: 'kid', id: 'k1' });
+    expect(result.current).toMatchObject({
+      kind: 'kid',
+      id: 'k1',
+      state: { name: 'Kit', age: 7 },
+    });
+
+    rerender({ kind: 'kid', id: 'nobody' });
+    expect(result.current).toBeUndefined();
   });
 });

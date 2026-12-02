@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+### Added
+
+- **React**: `useModel(union, { kind, id })` — the same hook for an instance
+  of a union. The result is narrowed by `kind`: `state` and `events` belong
+  to the model of that kind; `update` and `remove` go to it as well. It is
+  `undefined` when there is no such instance. `UnionModelView` is the type
+  of the result.
+
 ## 0.1.1
 
 ### Added

@@ -278,6 +278,20 @@ changes — an aggregate only when its result does. The actions keep their
 references while the id is the same. Keep the set of keys constant between
 renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
 
+A [union](#relations) takes a reference instead of an id. The result is narrowed
+by `kind` — the state and the events are those of the model of that kind —
+and is `undefined` when there is no such instance:
+
+```tsx
+const passenger = useModel(passengers, { kind: 'kid', id });
+
+if (passenger?.kind === 'kid') {
+  passenger.state.age;
+  passenger.events.aged(7);
+  passenger.remove();
+}
+```
+
 The hooks below are the parts `useModel` is made of. Use them when a
 component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.

@@ -271,6 +271,20 @@ changes — an aggregate only when its result does. The actions keep their
 references while the id is the same. Keep the set of keys constant between
 renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
 
+A [union](#union) takes a reference instead of an id. The result is narrowed
+by `kind` — the state and the events are those of the model of that kind —
+and is `undefined` when there is no such instance:
+
+```tsx
+const passenger = useModel(passengers, { kind: 'kid', id });
+
+if (passenger?.kind === 'kid') {
+  passenger.state.age;
+  passenger.events.aged(7);
+  passenger.remove();
+}
+```
+
 The hooks below are the parts `useModel` is made of. Use them when a
 component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.
@@ -304,6 +318,6 @@ package. Each one passes the UI test of its counterpart unchanged:
 
 - [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, `useModel`
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, cascade delete, `useChildIds`
-- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
+- [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useModel` with a union
 - [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — a tree: a model as a `child` of itself
 - [`apps/notes-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes-next) — optimistic creation: `rename`, aliases, `renamed` and `deleted`

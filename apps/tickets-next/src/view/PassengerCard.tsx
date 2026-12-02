@@ -1,43 +1,43 @@
 import { useUnit } from 'effector-react';
 import {
-  useInstanceEvents,
-  useUnionInstance,
+  useModel,
+  type UnionModelView,
 } from '@olovyannikov/effector-models/react';
 import {
-  Adults,
   calculatePrice,
-  Children,
   passengerRemoved,
   passengers,
   type PassengerRef,
 } from '../model';
 
-export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
-  // `kind` narrows the type of `state`.
-  const instance = useUnionInstance(passengers, passenger);
-  const { onRemove } = useUnit({ onRemove: passengerRemoved });
+type Passenger = UnionModelView<typeof passengers.models>;
 
-  if (!instance) {
+export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
+  // One hook for a passenger of any kind: `kind` narrows `state` and `events`.
+  const view = useModel(passengers, passenger);
+  const onRemove = useUnit(passengerRemoved);
+
+  if (!view) {
     return null;
   }
 
   const price =
-    instance.kind === 'adult'
+    view.kind === 'adult'
       ? calculatePrice({ variant: 'adult' })
-      : calculatePrice({ variant: 'child', age: instance.state.age });
+      : calculatePrice({ variant: 'child', age: view.state.age });
 
   return (
     <li>
-      {instance.kind === 'adult' ? (
-        <AdultFields id={instance.id} adult={instance.state} />
+      {view.kind === 'adult' ? (
+        <AdultFields passenger={view} />
       ) : (
-        <ChildFields id={instance.id} child={instance.state} />
+        <ChildFields passenger={view} />
       )}
       <div className="card-footer">
         <span>${price}</span>
         <button
           type="button"
-          aria-label={`Remove ${instance.id}`}
+          aria-label={`Remove ${view.id}`}
           onClick={() => onRemove(passenger)}
         >
           Remove
@@ -48,12 +48,12 @@ export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
 }
 
 interface AdultProps {
-  id: string;
-  adult: (typeof Adults)['defaults'];
+  passenger: Extract<Passenger, { kind: 'adult' }>;
 }
 
-function AdultFields({ id, adult }: AdultProps) {
-  const { nameChanged, passportChanged } = useInstanceEvents(Adults, id);
+function AdultFields({ passenger }: AdultProps) {
+  const { id, state: adult, events } = passenger;
+  const { nameChanged, passportChanged } = events;
 
   return (
     <fieldset>
@@ -81,13 +81,12 @@ function AdultFields({ id, adult }: AdultProps) {
 }
 
 interface ChildProps {
-  id: string;
-  child: (typeof Children)['defaults'];
+  passenger: Extract<Passenger, { kind: 'child' }>;
 }
 
-function ChildFields({ id, child }: ChildProps) {
-  const { nameChanged, birthCertificateChanged, ageChanged } =
-    useInstanceEvents(Children, id);
+function ChildFields({ passenger }: ChildProps) {
+  const { id, state: child, events } = passenger;
+  const { nameChanged, birthCertificateChanged, ageChanged } = events;
 
   return (
     <fieldset>
