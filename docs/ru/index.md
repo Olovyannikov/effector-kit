@@ -2,40 +2,43 @@
 layout: home
 
 hero:
-  name: effector-kit
+  name: effector-models
   text: Динамические модели для Effector
   tagline: Опишите логику один раз. Создавайте и удаляйте столько независимых экземпляров, сколько нужно вашим данным.
   actions:
     - theme: brand
-      text: Быстрый старт
-      link: /ru/guide/getting-started
-    - theme: alt
-      text: Зачем это нужно
-      link: /ru/guide/why
-    - theme: alt
-      text: Модели с ключами
+      text: Начать
       link: /ru/guide/keyed-models
+    - theme: alt
+      text: Учебник
+      link: /ru/guide/keyed-tutorial
     - theme: alt
       text: Примеры
       link: /ru/examples
 
 features:
-  - title: Внутри обычный Effector
-    details: Модель пишется через createEvent, createStore и sample. Для самой логики новых операторов учить не нужно.
-  - title: Линзы вместо id
-    details: Выбирайте экземпляры через where, ids, first или single и декларативно вызывайте, слушайте или удаляйте их.
-  - title: Композиция
-    details: child — для собственных коллекций, ref — для отслеживаемых экземпляров, union — чтобы работать с несколькими моделями как с одной.
-  - title: Биндинги для React
-    details: useModel создаёт, удерживает или выбирает экземпляры. Сторы приходят значениями, события — хендлерами onXxx.
+  - title: Обычные данные, чистые редьюсеры
+    details: Экземпляр — иммутабельный объект, событие экземпляра — редьюсер. Для самой логики учить нечего.
+  - title: Только публичный API Effector
+    details: Сторы, события и sample. У модели один стор с sid, поэтому fork, serialize и гидрация работают как с любым другим стором.
+  - title: Связи
+    details: child — для собственных коллекций и деревьев, ref — для полей с id, union — чтобы работать с несколькими моделями как с одной. Целостность поддерживается за вас.
+    link: /ru/guide/keyed-models#связи
+  - title: Алиасы
+    details: Один экземпляр доступен под несколькими id — временным и серверным. Везде, где принимается id, принимается и алиас.
+    link: /ru/guide/keyed-models#алиасы
+  - title: Один хук в React
+    details: useModel отдаёт состояние, события и нужное из дочерних экземпляров. Каждый компонент подписан на свой экземпляр.
+    link: /ru/guide/keyed-models#react
   - title: Scope с самого начала
     details: Работает с fork, allSettled и Provider, поэтому модели тестируются без UI.
-  - title: Следующее поколение
-    details: Модели с ключами — экземпляры как обычные иммутабельные данные, редьюсеры вместо графов, только публичный API Effector. Деревья, связи и алиасы в комплекте.
-    link: /ru/guide/keyed-models
+  - title: Готово к работе с ИИ-агентами
+    details: Скилл и llms-full.txt объясняют агентам правила библиотеки.
+    link: /ru/guide/agents
   - title: Живые примеры
-    details: Каждый пример работает прямо в документации, в обоих поколениях библиотеки.
+    details: Каждый пример работает прямо в документации.
     link: /ru/examples
-  - title: Экспериментальный статус
-    details: API ещё меняется, а рантайм опирается на внутренности Effector. Фиксируйте точные версии.
+  - title: Исходный рантайм
+    details: Документация @effector-kit/models — рантайма, с которого начался проект, — вынесена в отдельный раздел.
+    link: /ru/guide/getting-started
 ---
