@@ -1,7 +1,7 @@
 import { allSettled, fork, serialize, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, model, ref, union } from '../lib';
+import { child, model, modelState, ref, union } from '../lib';
 
 interface Todo {
   title: string;
@@ -392,7 +392,7 @@ describe('дерево: модель — ребёнок самой себя', ()
     });
 
     expect(scope.getState(tree.nodes.$idsByParent)).toEqual({
-      root: ['b', 'server-a'],
+      root: ['server-a', 'b'],
       'server-a': ['a1'],
       a1: ['a11'],
     });
@@ -494,10 +494,10 @@ describe('связи и scope', () => {
     const todos = createTodos('serialize');
     const scope = fork({
       values: [
-        [todos.Todos.$instances, { a: { title: 'A' } }],
+        [todos.Todos.$state, modelState({ a: { title: 'A' } })],
         [
-          todos.Subtasks.$instances,
-          { a1: { todoId: 'a', title: 'a1', done: false } },
+          todos.Subtasks.$state,
+          modelState({ a1: { todoId: 'a', title: 'a1', done: false } }),
         ],
       ],
     });
@@ -508,8 +508,8 @@ describe('связи и scope', () => {
     await allSettled(todos.Todos.delete, { scope, params: 'a' });
 
     expect(serialize(scope)).toEqual({
-      'effector-models:serialize-todos': {},
-      'effector-models:serialize-subtasks': {},
+      'effector-models:serialize-todos': modelState({}),
+      'effector-models:serialize-subtasks': modelState({}),
     });
   });
 });

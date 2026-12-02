@@ -1,10 +1,8 @@
 import {
-  combine,
   createEvent,
   createStore,
   type Event,
   type EventCallable,
-  sample,
   type Store,
   type StoreWritable,
 } from 'effector';
@@ -29,7 +27,9 @@ export type InstanceEventParams<Payload> = unknown extends Payload
   ? { id: Ids; payload?: Payload }
   : [Payload] extends [void | undefined]
     ? { id: Ids; payload?: undefined }
-    : { id: Ids; payload: Payload };
+    : undefined extends Payload
+      ? { id: Ids; payload?: Payload }
+      : { id: Ids; payload: Payload };
 
 export interface CreateParams<State> {
   id: string;
@@ -66,6 +66,14 @@ export interface Missed {
   ids: string[];
 }
 
+/** Всё состояние модели: единственный источник правды, остальные сторы выводятся из него. */
+export interface ModelState<State> {
+  /** Id экземпляров в порядке создания. */
+  ids: string[];
+  instances: Instances<State>;
+  aliases: Record<string, string>;
+}
+
 export interface ModelConfig<
   State extends object,
   Payloads extends Record<string, unknown>,
@@ -82,7 +90,13 @@ export interface Model<
 > {
   readonly name: string;
   readonly defaults: State;
-  readonly $instances: StoreWritable<Instances<State>>;
+  /**
+   * Состояние модели одним стором с sid: экземпляры и алиасы. В него пишут все события модели;
+   * им же засевают тесты: `fork({ values: [[Model.$state, modelState({ a: { ... } })]] })`.
+   */
+  readonly $state: StoreWritable<ModelState<State>>;
+  readonly $instances: Store<Instances<State>>;
+  /** Id экземпляров в порядке создания; обновляется, только когда меняется набор или порядок id. */
   readonly $ids: Store<string[]>;
   /**
    * Алиас → настоящий id экземпляра. Везде, где модель принимает id, можно передать алиас:
@@ -109,6 +123,7 @@ export interface Model<
   readonly rename: EventCallable<RenameParams>;
   /** Факт переноса: `from` — настоящий id, под которым экземпляр жил до переноса. */
   readonly renamed: Event<RenameParams>;
+  /** Удаляет все экземпляры и алиасы; сообщает о них в `deleted`. */
   readonly clear: EventCallable<void>;
   readonly events: {
     readonly [K in keyof Payloads]: EventCallable<
@@ -116,18 +131,40 @@ export interface Model<
     >;
   };
   readonly missed: Event<Missed>;
+  /**
+   * Для связей: запись в модель по чужому событию, минуя `sample`.
+   * `sample` за такт срабатывает один раз и запомнил бы только последний из нескольких вызовов.
+   */
+  readonly '~link': <Payload>(
+    clock: Event<Payload>,
+    link: ModelLink<State, Payload>,
+  ) => void;
 }
+
+/** Что сделать с моделью по событию; `undefined` из функции — ничего не делать. */
+export type ModelLink<State, Payload> =
+  | {
+      to: 'create' | 'upsert';
+      fn: (payload: Payload) => CreateParams<State>[] | undefined;
+    }
+  | { to: 'delete'; fn: (payload: Payload) => Ids | undefined }
+  | {
+      /** Удаляет экземпляры по условию — как `delete`, с фактом `deleted`. */
+      to: 'deleteWhere';
+      fn: (payload: Payload) => (state: State, id: string) => boolean;
+    }
+  | {
+      /** Заменяет значения экземпляров, не меняя набор id. */
+      to: 'patch';
+      fn: (
+        payload: Payload,
+      ) => (instances: Instances<State>) => Instances<State>;
+    };
 
 const toList = (ids: Ids): readonly string[] =>
   typeof ids === 'string' ? [ids] : ids;
 const toArray = <T>(value: T | T[]): T[] =>
   Array.isArray(value) ? value : [value];
-
-/** Экземпляры и алиасы, прочитанные в один момент. */
-interface Snapshot<State> {
-  instances: Instances<State>;
-  aliases: Record<string, string>;
-}
 
 // Убирает алиасы по условию; ссылка сохраняется, если убирать нечего.
 const withoutAliases = (
@@ -149,17 +186,61 @@ const withoutAliases = (
   return next;
 };
 
-interface Applied<State> {
-  instances: Instances<State>;
-  missing: string[];
+/**
+ * Состояние модели из словаря экземпляров — для засева `$state` в тестах и при гидрации.
+ * Порядок id берётся из порядка ключей.
+ */
+export function modelState<State>(
+  instances: Instances<State>,
+  aliases: Record<string, string> = {},
+): ModelState<State> {
+  return { ids: Object.keys(instances), instances, aliases };
+}
+
+type Fact =
+  | { type: 'deleted'; payload: string[] }
+  | { type: 'renamed'; payload: RenameParams }
+  | { type: 'missed'; payload: Missed };
+
+// Факты, которыми сопровождается переход в новое состояние. Они не часть состояния
+// (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
+const factsOf = new WeakMap<object, Fact[]>();
+
+function commit<State>(
+  state: ModelState<State>,
+  next: Partial<ModelState<State>>,
+  facts: Fact[] = [],
+): ModelState<State> {
+  const ids = next.ids ?? state.ids;
+  const instances = next.instances ?? state.instances;
+  const aliases = next.aliases ?? state.aliases;
+
+  if (
+    ids === state.ids &&
+    instances === state.instances &&
+    aliases === state.aliases &&
+    facts.length === 0
+  ) {
+    return state;
+  }
+
+  const result = { ids, instances, aliases };
+
+  if (facts.length > 0) {
+    factsOf.set(result, facts);
+  }
+
+  return result;
 }
 
 // Применяет функцию к существующим экземплярам. Ссылка на словарь меняется, только если поменялся экземпляр.
 function applyTo<State>(
-  { instances, aliases }: Snapshot<State>,
+  state: ModelState<State>,
+  action: string,
   ids: Ids,
   fn: (state: State) => State,
-): Applied<State> {
+): ModelState<State> {
+  const { instances, aliases } = state;
   let next = instances;
   const missing: string[] = [];
 
@@ -167,13 +248,12 @@ function applyTo<State>(
   for (const id of new Set(
     toList(ids).map(item => resolveAlias(aliases, item)),
   )) {
-    const current = instances[id];
-
-    if (current === undefined) {
+    if (!Object.hasOwn(instances, id)) {
       missing.push(id);
       continue;
     }
 
+    const current = instances[id]!;
     const updated = fn(current);
 
     if (updated !== current) {
@@ -185,7 +265,48 @@ function applyTo<State>(
     }
   }
 
-  return { instances: next, missing };
+  return commit(
+    state,
+    { instances: next },
+    missing.length > 0
+      ? [{ type: 'missed', payload: { action, ids: missing } }]
+      : [],
+  );
+}
+
+// Удаляет экземпляры по настоящим id вместе с их алиасами.
+function removeFrom<State>(
+  state: ModelState<State>,
+  ids: readonly string[],
+): ModelState<State> {
+  const real = [...new Set(ids)].filter(id =>
+    Object.hasOwn(state.instances, id),
+  );
+
+  if (real.length === 0) {
+    return state;
+  }
+
+  const instances = { ...state.instances };
+
+  for (const id of real) {
+    delete instances[id];
+  }
+
+  const names = Object.keys(state.aliases).filter(alias =>
+    real.includes(state.aliases[alias]!),
+  );
+
+  return commit(
+    state,
+    {
+      ids: state.ids.filter(id => !real.includes(id)),
+      instances,
+      aliases: withoutAliases(state.aliases, alias => names.includes(alias)),
+    },
+    // Все id, которые перестали вести к экземпляру: настоящие и следом алиасы.
+    [{ type: 'deleted', payload: [...real, ...names] }],
+  );
 }
 
 export function model<
@@ -195,257 +316,247 @@ export function model<
   const { name, defaults } = config;
   const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
 
-  const $instances = createStore<Instances<State>>(
-    {},
-    { sid: `effector-models:${name}`, name: `${name}/$instances` },
+  // Все записи — редьюсеры одного стора. Так команды, пришедшие подряд в одном такте,
+  // выполняются по очереди и каждая видит результат предыдущей.
+  const $state = createStore<ModelState<State>>(
+    { ids: [], instances: {}, aliases: {} },
+    { sid: `effector-models:${name}`, name: `${name}/$state` },
   );
-  const $ids = $instances.map(instances => Object.keys(instances));
-  const $aliases = createStore<Record<string, string>>(
-    {},
-    { sid: `effector-models:${name}:aliases`, name: `${name}/$aliases` },
-  );
-  // Записи читают экземпляры и алиасы вместе: id в payload может быть алиасом.
-  const $snapshot = combine({ instances: $instances, aliases: $aliases });
+  const $instances = $state.map(state => state.instances);
+  const $aliases = $state.map(state => state.aliases);
+  const $ids = $state.map(state => state.ids);
 
-  const missed = createEvent<Missed>({ name: `${name}/missed` });
+  const factOf = <Type extends Fact['type']>(type: Type) =>
+    $state.updates.filterMap(
+      state =>
+        factsOf.get(state)?.find(fact => fact.type === type)?.payload as
+          | Extract<Fact, { type: Type }>['payload']
+          | undefined,
+    );
 
-  // Записи через одну воронку: новый словарь и ненайденные id считаются одним проходом.
-  const applied = createEvent<Applied<State> & { action: string }>();
-  sample({
-    clock: applied,
-    source: $instances,
-    filter: (instances, result) => result.instances !== instances,
-    fn: (_, { instances }) => instances,
-    target: $instances,
-  });
-  sample({
-    clock: applied,
-    filter: ({ missing }) => missing.length > 0,
-    fn: ({ action, missing }): Missed => ({ action, ids: missing }),
-    target: missed,
-  });
+  const deleted = factOf('deleted');
+  const renamed = factOf('renamed');
+  const missed = factOf('missed');
 
   const create = createEvent<CreateParams<State> | CreateParams<State>[]>({
     name: `${name}/create`,
   });
-  sample({
-    clock: create,
-    source: $instances,
-    fn: (instances, params) => {
-      const next = { ...instances };
+  const reduceCreate = (
+    state: ModelState<State>,
+    params: CreateParams<State> | CreateParams<State>[],
+  ) => {
+    const items = toArray(params);
 
-      for (const { id, data } of toArray(params)) {
-        next[id] = { ...defaults, ...data };
+    if (items.length === 0) {
+      return state;
+    }
+
+    const instances = { ...state.instances };
+    const added: string[] = [];
+
+    for (const { id, data } of items) {
+      // Существующий id заменяется на своём месте.
+      if (!Object.hasOwn(instances, id)) {
+        added.push(id);
       }
 
-      return next;
-    },
-    target: $instances,
-  });
-  // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
-  sample({
-    clock: create,
-    source: $aliases,
-    fn: (aliases, params) => {
-      const created = toArray(params).map(({ id }) => id);
+      instances[id] = { ...defaults, ...data };
+    }
 
-      return withoutAliases(aliases, alias => created.includes(alias));
-    },
-    target: $aliases,
-  });
+    // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
+    return commit(state, {
+      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+      instances,
+      aliases: withoutAliases(state.aliases, alias =>
+        items.some(item => item.id === alias),
+      ),
+    });
+  };
+  $state.on(create, reduceCreate);
 
   const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({
     name: `${name}/upsert`,
   });
-  sample({
-    clock: upsert,
-    source: $snapshot,
-    fn: ({ instances, aliases }, params) => {
-      const next = { ...instances };
+  const reduceUpsert = (
+    state: ModelState<State>,
+    params: CreateParams<State> | CreateParams<State>[],
+  ) => {
+    const items = toArray(params);
 
-      for (const { id: given, data } of toArray(params)) {
-        const id = resolveAlias(aliases, given);
+    if (items.length === 0) {
+      return state;
+    }
 
-        next[id] = { ...(next[id] ?? defaults), ...data };
+    const instances = { ...state.instances };
+    const added: string[] = [];
+
+    for (const { id: given, data } of items) {
+      const id = resolveAlias(state.aliases, given);
+      const exists = Object.hasOwn(instances, id);
+
+      if (!exists) {
+        added.push(id);
       }
 
-      return next;
-    },
-    target: $instances,
-  });
+      instances[id] = {
+        ...(exists ? instances[id] : defaults),
+        ...data,
+      } as State;
+    }
+
+    return commit(state, {
+      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+      instances,
+    });
+  };
+  $state.on(upsert, reduceUpsert);
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
-  sample({
-    clock: update,
-    source: $snapshot,
-    fn: (snapshot, { id, data }) => ({
-      action: 'update',
-      ...applyTo(snapshot, id, state =>
-        typeof data === 'function' ? data(state) : { ...state, ...data },
-      ),
-    }),
-    target: applied,
-  });
+  $state.on(update, (state, { id, data }) =>
+    applyTo(state, 'update', id, instance =>
+      typeof data === 'function' ? data(instance) : { ...instance, ...data },
+    ),
+  );
 
   const remove = createEvent<Ids>({ name: `${name}/delete` });
-  const deleted = createEvent<string[]>({ name: `${name}/deleted` });
-  // Сначала факт: какие экземпляры действительно удаляются и какие алиасы уходят с ними.
-  // На него подписаны и сама модель, и связи.
-  const deletedOf = ({ instances, aliases }: Snapshot<State>, ids: Ids) => {
-    const real = [
-      ...new Set(toList(ids).map(id => resolveAlias(aliases, id))),
-    ].filter(id => Object.hasOwn(instances, id));
-
-    return [
-      ...real,
-      ...Object.keys(aliases).filter(alias => real.includes(aliases[alias]!)),
-    ];
-  };
-  sample({
-    clock: remove,
-    source: $snapshot,
-    filter: (snapshot, ids) => deletedOf(snapshot, ids).length > 0,
-    fn: deletedOf,
-    target: deleted,
-  });
-  sample({
-    clock: deleted,
-    source: $instances,
-    fn: (instances, ids) => {
-      const next = { ...instances };
-
-      for (const id of ids) {
-        delete next[id];
-      }
-
-      return next;
-    },
-    target: $instances,
-  });
-  sample({
-    clock: deleted,
-    source: $aliases,
-    fn: (aliases, ids) => withoutAliases(aliases, alias => ids.includes(alias)),
-    target: $aliases,
-  });
+  const reduceDelete = (state: ModelState<State>, ids: Ids) =>
+    removeFrom(
+      state,
+      toList(ids).map(id => resolveAlias(state.aliases, id)),
+    );
+  $state.on(remove, reduceDelete);
 
   const rename = createEvent<RenameParams>({ name: `${name}/rename` });
-  const renamed = createEvent<RenameParams>({ name: `${name}/renamed` });
-  sample({
-    clock: rename,
-    source: $snapshot,
+  $state.on(rename, (state, params) => {
+    const from = resolveAlias(state.aliases, params.from);
+    const { to } = params;
+
+    if (!Object.hasOwn(state.instances, from)) {
+      return commit(state, {}, [
+        { type: 'missed', payload: { action: 'rename', ids: [from] } },
+      ]);
+    }
+
     // Перенос на собственный id (в том числе через алиас) ничего не меняет.
-    filter: ({ instances, aliases }, { from, to }) =>
-      Object.hasOwn(instances, resolveAlias(aliases, from)) &&
-      resolveAlias(aliases, from) !== to,
-    fn: ({ aliases }, { from, to }) => ({
-      from: resolveAlias(aliases, from),
-      to,
-    }),
-    target: renamed,
-  });
-  sample({
-    clock: rename,
-    source: $snapshot,
-    filter: ({ instances, aliases }, { from }) =>
-      !Object.hasOwn(instances, resolveAlias(aliases, from)),
-    fn: ({ aliases }, { from }): Missed => ({
-      action: 'rename',
-      ids: [resolveAlias(aliases, from)],
-    }),
-    target: missed,
-  });
-  sample({
-    clock: renamed,
-    source: $instances,
-    fn: (instances, { from, to }) => {
-      const next = { ...instances, [to]: instances[from]! };
-      delete next[from];
+    if (from === to) {
+      return state;
+    }
 
-      return next;
-    },
-    target: $instances,
-  });
-  // Алиасы переезжают за экземпляром; алиас с id `to` вытесняется настоящим id.
-  sample({
-    clock: renamed,
-    source: $aliases,
-    fn: (aliases, { from, to }) => {
-      let next = withoutAliases(aliases, alias => alias === to);
+    const instances = { ...state.instances, [to]: state.instances[from]! };
+    delete instances[from];
 
-      for (const [alias, id] of Object.entries(next)) {
-        if (id === from) {
-          if (next === aliases) {
-            next = { ...aliases };
-          }
+    // Экземпляр остаётся на своём месте в порядке id.
+    const ids = state.ids
+      .filter(id => id !== to)
+      .map(id => (id === from ? to : id));
 
-          next[alias] = to;
+    // Алиасы переезжают за экземпляром; алиас с id `to` вытесняется настоящим id.
+    let aliases = withoutAliases(state.aliases, alias => alias === to);
+
+    for (const [alias, id] of Object.entries(aliases)) {
+      if (id === from) {
+        if (aliases === state.aliases) {
+          aliases = { ...state.aliases };
         }
-      }
 
-      return next;
-    },
-    target: $aliases,
+        aliases[alias] = to;
+      }
+    }
+
+    return commit(state, { ids, instances, aliases }, [
+      { type: 'renamed', payload: { from, to } },
+    ]);
   });
 
   const clear = createEvent<void>({ name: `${name}/clear` });
-  sample({
-    clock: clear,
-    fn: (): Instances<State> => ({}),
-    target: $instances,
-  });
-  sample({
-    clock: clear,
-    source: $aliases,
-    filter: aliases => Object.keys(aliases).length > 0,
-    fn: (): Record<string, string> => ({}),
-    target: $aliases,
+  $state.on(clear, state => {
+    const gone = [...state.ids, ...Object.keys(state.aliases)];
+
+    return gone.length === 0
+      ? state
+      : commit(state, { ids: [], instances: {}, aliases: {} }, [
+          { type: 'deleted', payload: gone },
+        ]);
   });
 
   const alias = createEvent<AliasParams | AliasParams[]>({
     name: `${name}/alias`,
   });
-  sample({
-    clock: alias,
-    source: $snapshot,
-    fn: ({ instances, aliases }, params) => {
-      let next = aliases;
+  $state.on(alias, (state, params) => {
+    let aliases = state.aliases;
 
-      for (const { alias: given, id } of toArray(params)) {
-        const target = resolveAlias(next, id);
+    for (const { alias: given, id } of toArray(params)) {
+      const target = resolveAlias(aliases, id);
 
-        // Настоящий id нельзя перекрыть алиасом.
-        if (
-          !Object.hasOwn(instances, target) ||
-          Object.hasOwn(instances, given) ||
-          next[given] === target
-        ) {
-          continue;
-        }
-
-        if (next === aliases) {
-          next = { ...aliases };
-        }
-
-        next[given] = target;
+      // Настоящий id нельзя перекрыть алиасом.
+      if (
+        !Object.hasOwn(state.instances, target) ||
+        Object.hasOwn(state.instances, given) ||
+        (Object.hasOwn(aliases, given) && aliases[given] === target)
+      ) {
+        continue;
       }
 
-      return next;
-    },
-    target: $aliases,
+      if (aliases === state.aliases) {
+        aliases = { ...state.aliases };
+      }
+
+      aliases[given] = target;
+    }
+
+    return commit(state, { aliases });
   });
 
   const unalias = createEvent<Ids>({ name: `${name}/unalias` });
-  sample({
-    clock: unalias,
-    source: $aliases,
-    fn: (aliases, ids) => {
-      const removed = toList(ids);
+  $state.on(unalias, (state, ids) => {
+    const removed = toList(ids);
 
-      return withoutAliases(aliases, item => removed.includes(item));
-    },
-    target: $aliases,
+    return commit(state, {
+      aliases: withoutAliases(state.aliases, item => removed.includes(item)),
+    });
   });
+
+  const link = <Payload>(
+    clock: Event<Payload>,
+    target: ModelLink<State, Payload>,
+  ): void => {
+    $state.on(clock, (state, payload) => {
+      switch (target.to) {
+        case 'create':
+        case 'upsert': {
+          const params = target.fn(payload);
+
+          if (params === undefined) {
+            return state;
+          }
+
+          return target.to === 'create'
+            ? reduceCreate(state, params)
+            : reduceUpsert(state, params);
+        }
+
+        case 'delete': {
+          const ids = target.fn(payload);
+
+          return ids === undefined ? state : reduceDelete(state, ids);
+        }
+
+        case 'deleteWhere': {
+          const isDeleted = target.fn(payload);
+
+          return removeFrom(
+            state,
+            state.ids.filter(id => isDeleted(state.instances[id]!, id)),
+          );
+        }
+
+        case 'patch':
+          return commit(state, {
+            instances: target.fn(payload)(state.instances),
+          });
+      }
+    });
+  };
 
   const events = {} as Record<
     string,
@@ -456,26 +567,21 @@ export function model<
     const event = createEvent<{ id: Ids; payload?: unknown }>({
       name: `${name}/${action}`,
     });
-    sample({
-      clock: event,
-      source: $snapshot,
-      fn: (snapshot, { id, payload }) => ({
-        action,
-        ...applyTo(snapshot, id, state =>
-          (reducer as (state: State, payload: unknown) => State)(
-            state,
-            payload,
-          ),
+    $state.on(event, (state, { id, payload }) =>
+      applyTo(state, action, id, instance =>
+        (reducer as (state: State, payload: unknown) => State)(
+          instance,
+          payload,
         ),
-      }),
-      target: applied,
-    });
+      ),
+    );
     events[action] = event;
   }
 
   return {
     name,
     defaults,
+    $state,
     $instances,
     $ids,
     $aliases,
@@ -491,5 +597,6 @@ export function model<
     clear,
     events: events as Model<State, Payloads>['events'],
     missed,
+    '~link': link,
   };
 }

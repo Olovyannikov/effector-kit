@@ -187,7 +187,7 @@ describe('алиасы в ядре модели', () => {
     const server = await seed(Chats);
     const values = serialize(server);
 
-    expect(values['effector-models:core-alias-ssr:aliases']).toEqual({
+    expect(values['effector-models:core-alias-ssr'].aliases).toEqual({
       'route-1': 'server-1',
     });
 
@@ -203,7 +203,7 @@ describe('алиасы в ядре модели', () => {
     );
   });
 
-  test('модель без алиасов не добавляет их стор в serialize', async () => {
+  test('всё состояние модели сериализуется под одним sid', async () => {
     const Chats = createChats('core-alias-clean');
     const scope = fork();
 

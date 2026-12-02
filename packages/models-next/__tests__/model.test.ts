@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { model, modelState } from '../lib';
 
 interface Document {
   title: string;
@@ -309,8 +309,8 @@ describe('scope', () => {
     const scope = fork({
       values: [
         [
-          Documents.$instances,
-          { a: { title: 'A', pending: null, failed: false } },
+          Documents.$state,
+          modelState({ a: { title: 'A', pending: null, failed: false } }),
         ],
       ],
     });
@@ -323,7 +323,9 @@ describe('scope', () => {
     expect(scope.getState(Documents.$ids)).toEqual(['a']);
     expect(serialize(scope)).toEqual({
       'effector-models:serialized-documents': {
-        a: { title: 'A', pending: 'x', failed: false },
+        ids: ['a'],
+        instances: { a: { title: 'A', pending: 'x', failed: false } },
+        aliases: {},
       },
     });
   });

@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.2.0
+
+A review of the core found that writes could be lost or reordered. The model
+is rebuilt on one store with reducers, which changes how it is seeded and
+serialized.
+
+### Breaking
+
+- **One writable store per model, `$state`**: `{ ids, instances, aliases }`
+  under the sid `effector-models:<name>`. `$instances`, `$ids` and `$aliases`
+  are derived from it and are no longer writable. The separate
+  `effector-models:<name>:aliases` sid is gone.
+  - Seed with `fork({ values: [[Model.$state, modelState({ ... })]] })`
+    instead of `[[Model.$instances, { ... }]]`.
+  - Serialized state has the new shape; state serialized by 0.1.x does not
+    hydrate.
+- `clear` reports the deleted ids and aliases in `deleted`.
+- `ref` requires a single-reference field to accept `null`
+  (`string | null`): that is what a deleted target is replaced with.
+- `ModelLike` requires `$ids` and the internal `~link`.
+
+### Fixed
+
+- **Lost writes.** Commands launched one after another in the same tick —
+  `target: [a, b]`, two prepends of one event — were coalesced: only the last
+  payload of an instance event survived, and `rename` → `update` or
+  `delete` → `create` ran in the wrong order. Every write is a reducer of
+  `$state` now and is applied in order.
+- **Lost facts in relations.** When `deleted` or `renamed` fired twice in one
+  tick, `child` and `ref` saw only the last one: a tree with a `ref` to
+  itself kept links to a deleted root, a tree with a second `child` kept the
+  orphans, `union.delete` with mixed kinds cleaned only the last kind.
+- **Order of ids.** `$ids` and `$idsByParent` follow creation order also for
+  ids that look like numbers (`'10'` before `'2'`), and `rename` keeps the
+  instance in its place instead of moving it to the end.
+- Ids equal to `Object.prototype` property names (`'constructor'`,
+  `'toString'`) were treated as existing instances by `update`, `upsert` and
+  the hooks.
+- `useChildren` and `useModel` threw when a request switched from a selector
+  that returned `null` to plain children.
+- `clear` on an empty model no longer marks the store as changed; `$ids` no
+  longer updates when only a field of an instance changes.
+- A reducer with an optional payload (`(state, by?: number) => ...`) no
+  longer requires `payload` in the event params and in the bound event.
+
+### Added
+
+- `modelState(instances, aliases?)` — the value of `$state` for seeding.
+- `ModelState` and `ModelLink` types.
+
 ## 0.1.2
 
 ### Added

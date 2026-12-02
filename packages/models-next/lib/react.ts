@@ -89,7 +89,11 @@ export function useInstance<State extends object, Selected>(
     store: model.$instances,
     keys: [realId, selector, isEqual],
     fn: (instances, [key, select]): Boxed<Selected> => ({
-      value: select(key === null ? undefined : instances[key]),
+      value: select(
+        key === null || !Object.hasOwn(instances, key)
+          ? undefined
+          : instances[key],
+      ),
     }),
     updateFilter: (next: Boxed<Selected>, prev: Boxed<Selected>) =>
       !isEqual(next.value, prev.value),
@@ -115,7 +119,11 @@ type BoundEvents<Payloads extends Record<string, unknown>> = {
   readonly [K in keyof Payloads]: (
     ...args: InstanceEventParams<Payloads[K]> extends { payload: infer P }
       ? [payload: P]
-      : [payload?: undefined]
+      : InstanceEventParams<Payloads[K]> extends { payload?: infer P }
+        ? unknown extends P
+          ? [payload?: undefined]
+          : [payload?: P]
+        : [payload?: undefined]
   ) => void;
 };
 
@@ -201,12 +209,12 @@ export function useUnionInstance<Models extends UnionModels>(
     store: union.$instances,
     keys: [kind, id],
     fn: (instances, [currentKind, currentId]): Boxed<unknown> => ({
-      value:
-        currentKind === null || currentId === null
+      value: readMember(
+        currentKind === null
           ? undefined
-          : (instances[currentKind] as Instances<object> | undefined)?.[
-              currentId
-            ],
+          : (instances[currentKind] as Instances<object> | undefined),
+        currentId,
+      ),
     }),
     updateFilter: (next: Boxed<unknown>, prev: Boxed<unknown>) =>
       next.value !== prev.value,
@@ -222,9 +230,21 @@ export function useUnionInstance<Models extends UnionModels>(
   );
 }
 
-const sameItems = <T>(next: readonly T[], prev: readonly T[]) =>
+// Значения могут оказаться не массивами, если между рендерами сменился вид запроса
+// (например, убрали селектор): тогда они считаются разными.
+const sameItems = (next: unknown, prev: unknown) =>
+  Array.isArray(next) &&
+  Array.isArray(prev) &&
   next.length === prev.length &&
   next.every((item, index) => item === prev[index]);
+
+const readMember = (
+  instances: Instances<object> | undefined,
+  id: string | null,
+): object | undefined =>
+  instances === undefined || id === null || !Object.hasOwn(instances, id)
+    ? undefined
+    : instances[id];
 
 /**
  * Дети одного родителя (или выбранное из них значение — сумма, счётчик).
@@ -377,27 +397,15 @@ function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
 
 const noRelated: Record<string, RelatedSpec> = {};
 
-/**
- * Всё про один экземпляр одним хуком: состояние, события, запись и — по желанию — его дети.
- *
- * ```tsx
- * const todo = useModel(Todos, id, {
- *   subtaskIds: subtasks,
- *   done: childrenOf(subtasks, countCompleted),
- * });
- *
- * todo.state?.title; todo.events.toggled(); todo.remove();
- * todo.subtaskIds; todo.done;
- * ```
- *
- * Id может быть алиасом. Компонент перерисовывается, когда меняется сам экземпляр
- * или запрошенное из связей. Набор ключей в `related` должен быть постоянным.
- */
 type BoundFrom<Events> = {
   readonly [K in keyof Events]: Events[K] extends EventCallable<infer Params>
     ? Params extends { payload: infer Payload }
       ? (payload: Payload) => void
-      : (payload?: undefined) => void
+      : Params extends { payload?: infer Payload }
+        ? unknown extends Payload
+          ? (payload?: undefined) => void
+          : (payload?: Payload) => void
+        : (payload?: undefined) => void
     : never;
 };
 
@@ -493,6 +501,22 @@ export function useModel<Models extends UnionModels>(
   union: Union<Models>,
   ref: UnionRef<Models> | null | undefined,
 ): UnionModelView<Models> | undefined;
+/**
+ * Всё про один экземпляр одним хуком: состояние, события, запись и — по желанию — его дети.
+ *
+ * ```tsx
+ * const todo = useModel(Todos, id, {
+ *   subtaskIds: subtasks,
+ *   done: childrenOf(subtasks, countCompleted),
+ * });
+ *
+ * todo.state?.title; todo.events.toggled(); todo.remove();
+ * todo.subtaskIds; todo.done;
+ * ```
+ *
+ * Id может быть алиасом. Компонент перерисовывается, когда меняется сам экземпляр
+ * или запрошенное из связей. Набор ключей в `related` должен быть постоянным.
+ */
 export function useModel<
   State extends object,
   Payloads extends Record<string, unknown>,

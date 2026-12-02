@@ -9,6 +9,8 @@ export {
   type Model,
   model,
   type ModelConfig,
+  type ModelState,
+  modelState,
   type Reducer,
   type Reducers,
   type RenameParams,

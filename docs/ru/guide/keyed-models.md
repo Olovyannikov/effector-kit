@@ -16,7 +16,7 @@
 | Логика экземпляра                | произвольный граф внутри `fn`             | чистые редьюсеры                                |
 | Данные экземпляра                | изменяемый объект, идентичность — контекст | иммутабельны, нетронутые экземпляры сохраняют ссылку |
 | Рантайм                          | патчит внутренности Effector              | только публичный API Effector                   |
-| `fork({ values })` / `serialize` | для экземпляров не поддерживается         | один стор `$instances` с sid                    |
+| `fork({ values })` / `serialize` | для экземпляров не поддерживается         | один стор `$state` с sid                        |
 | React                            | подписка на весь граф модели              | подписка на один экземпляр                      |
 | Сайд-эффекты                     | внутри модели                             | снаружи, как обычно в Effector                  |
 
@@ -43,7 +43,7 @@ interface Todo {
 }
 
 export const Todos = model({
-  name: 'todos', // unique: the sid of $instances is `effector-models:todos`
+  name: 'todos', // unique: the sid of the state is `effector-models:todos`
   defaults: { title: '', completed: false } as Todo,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
@@ -58,23 +58,26 @@ export const Todos = model({
 
 | Юнит            | Payload                       | Поведение                                        |
 | --------------- | ----------------------------- | ------------------------------------------------ |
-| `$instances`    | —                             | `Record<id, State>`, изменяемый, с sid           |
-| `$ids`          | —                             | `string[]`                                       |
+| `$state` | — | `{ ids, instances, aliases }`: единственный изменяемый стор, с sid |
+| `$instances` | — | `Record<id, State>`, выводится из `$state` |
+| `$ids` | — | `string[]` в порядке создания; обновляется, только когда меняется набор или порядок |
 | `create`        | `{ id, data? }` или массив    | создаёт с defaults, существующий id заменяется   |
 | `upsert`        | `{ id, data? }` или массив    | дополняет существующий экземпляр или создаёт     |
 | `update`        | `{ id, data }`                | только существующие экземпляры                   |
 | `delete`        | `id` или `id[]`               |                                                  |
 | `rename`        | `{ from, to }`                | переносит экземпляр на новый id одним шагом      |
-| `clear`         | —                             |                                                  |
+| `clear` | — | удаляет всё; id приходят в `deleted` |
 | `events.<name>` | `{ id, payload }`             | синхронно применяет редьюсер                     |
 | `missed`        | `{ action, ids }`             | записи, адресованные отсутствующим экземплярам   |
 | `deleted` | `string[]` | факт: настоящие id удалённых экземпляров, затем их алиасы |
 | `renamed` | `{ from, to }` | факт: экземпляр перенесён, `from` — настоящий id |
-| `$aliases` | — | `Record<alias, id>`, с sid; см. [алиасы](#алиасы) |
+| `$aliases` | — | `Record<alias, id>`; см. [алиасы](#алиасы) |
 | `alias` | `{ alias, id }` или массив | добавляет алиасы существующим экземплярам |
 | `unalias` | `alias` или `alias[]` | убирает алиасы, экземпляры остаются |
 
-Записи синхронны: `sample` на том же такте уже видит результат.
+Записи синхронны: `sample` на том же такте уже видит результат. Каждая
+запись — редьюсер стора `$state`, поэтому команды, запущенные подряд в одном
+такте, применяются по очереди и ни одна не теряется.
 
 ```ts
 sample({
@@ -184,7 +187,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 
 ```ts
 Chats.alias({ alias: 'route-id', id: 'server-id' });
-Chats.$aliases; // Store<Record<alias, id>>, со своим sid
+Chats.$aliases; // Store<Record<alias, id>>
 
 // Везде, где принимается id, принимается и алиас.
 Chats.events.renamed({ id: 'route-id', payload: 'Новое название' });
@@ -304,13 +307,19 @@ if (passenger?.kind === 'kid') {
 
 ## Тесты и SSR
 
-`$instances` — обычный стор с sid, поэтому он засевается и сериализуется как
-любой другой:
+Вся модель живёт в одном обычном сторе с sid — `$state`, поэтому она
+засевается и сериализуется как любой другой стор. `modelState` собирает его
+значение из словаря экземпляров:
 
 ```ts
+import { modelState } from '@olovyannikov/effector-models';
+
 const scope = fork({
-  values: [[Todos.$instances, { a: { title: 'A', completed: false } }]],
+  values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],
 });
+
+serialize(scope);
+// { 'effector-models:todos': { ids: ['a'], instances: { a: { ... } }, aliases: {} } }
 ```
 
 ## Примеры
