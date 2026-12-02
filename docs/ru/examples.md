@@ -1,12 +1,14 @@
 # Примеры
 
-Готовые приложения лежат в каталоге
-[`apps`](https://github.com/Olovyannikov/effector-kit/tree/main/apps).
-У каждого есть тесты модели и UI-тест.
+Готовые приложения из каталога
+[`apps`](https://github.com/Olovyannikov/effector-kit/tree/main/apps)
+работают прямо на этой странице. У каждого есть тесты модели и UI-тест.
+
+Каждый пример существует в двух версиях с одинаковым интерфейсом: на
+`@effector-kit/models` и на [моделях с ключами](./guide/keyed-models)
+(`@olovyannikov/effector-models`).
 
 ## Список задач
-
-[`apps/todo-list`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-list)
 
 Список задач с подзадачами.
 
@@ -15,9 +17,14 @@
 - «отметить все» и «удалить выполненные» — [линзы](./guide/lenses)
 - список рисуется через `useModel(model, lens)`
 
-## Заказ еды
+<Demo app="todo-list" title="Список задач · @effector-kit/models" :height="560" open-label="Открыть" source-label="Исходники" />
 
-[`apps/food-order`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-order)
+На моделях с ключами: подзадачи — связь `child`, каждый элемент подписан на
+свой экземпляр.
+
+<Demo app="todo-next" title="Список задач · @olovyannikov/effector-models" :height="560" open-label="Открыть" source-label="Исходники" />
+
+## Заказ еды
 
 Выберите ресторан, соберите заказ, оформите его.
 
@@ -26,9 +33,14 @@
 - позиции заказа — коллекция `child`
 - обычный эффект удаляет заказ после оформления
 
-## Заказ билетов
+<Demo app="food-order" title="Заказ еды · @effector-kit/models" :height="620" open-label="Открыть" source-label="Исходники" />
 
-[`apps/tickets-order`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-order)
+На моделях с ключами: `upsert` сохраняет существующий заказ, позиции
+удаляются вместе с оформленным заказом.
+
+<Demo app="food-next" title="Заказ еды · @olovyannikov/effector-models" :height="620" open-label="Открыть" source-label="Исходники" />
+
+## Заказ билетов
 
 Бронирование со взрослыми и детьми, у которых разные документы.
 
@@ -37,6 +49,13 @@
 - бронирование отслеживает пассажиров через [`ref`](./guide/composition#ref)
 - `lens.match` направляет одно действие в разные поля
 - бронирование создаётся по явному событию `appStarted`
+
+<Demo app="tickets-order" title="Заказ билетов · @effector-kit/models" :height="820" open-label="Открыть" source-label="Исходники" />
+
+На моделях с ключами: бронирование хранит ссылки `{ kind, id }`, удалённый
+пассажир сам пропадает из него.
+
+<Demo app="tickets-next" title="Заказ билетов · @olovyannikov/effector-models" :height="820" open-label="Открыть" source-label="Исходники" />
 
 ## Запуск локально
 

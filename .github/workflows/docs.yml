@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      # The site embeds the built examples.
+      - 'apps/**'
+      - 'packages/**'
+      - 'scripts/docs/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/docs.yml'
