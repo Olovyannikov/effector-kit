@@ -254,6 +254,8 @@ const Slides = () =>
 
 Bump `version` in `package.json`, describe the changes in `CHANGELOG.md` and merge into `main`. The `models-next` workflow checks the package, installs the packed tarball into an empty project and publishes the version if it is not on npm yet: a prerelease gets the dist-tag `next`, a stable version gets `latest`.
 
+While the package is on `0.x`, a breaking change bumps the minor version and everything else bumps the patch.
+
 ## License
 
 MIT. Original work © movpushmov.

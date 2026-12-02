@@ -1,6 +1,6 @@
 {
   "name": "@olovyannikov/effector-models",
-  "version": "1.0.0-alpha.3",
+  "version": "0.1.0",
   "private": false,
   "description": "Keyed models for Effector: immutable instances, synchronous reducers, scope-safe",
   "keywords": [
