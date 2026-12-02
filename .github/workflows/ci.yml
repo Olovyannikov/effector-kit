@@ -12,6 +12,13 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The models runtime relies on Effector internals: check the oldest
+        # supported version as well as the one from the lockfile.
+        effector: [lockfile, 23.5.0]
+    name: check (effector ${{ matrix.effector }})
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -20,6 +27,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - if: matrix.effector != 'lockfile'
+        run: pnpm -r update effector@${{ matrix.effector }}
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

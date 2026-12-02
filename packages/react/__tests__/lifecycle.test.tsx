@@ -5,7 +5,7 @@ import { allSettled, createEvent, fork, sample } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 import {
   contract,
   define,
@@ -15,7 +15,7 @@ import {
   type TNumber,
   type TString,
 } from '@effector-kit/models';
-import { useModel } from '../lib';
+import { useModel, type ReactModelEntity } from '../lib';
 
 afterEach(cleanup);
 
@@ -441,4 +441,23 @@ describe('useModel lifecycle', () => {
 
     expect(renderOnce()).toBe(renderOnce());
   });
+});
+
+test('an event with an `any` payload resolves to a handler that accepts an argument', () => {
+  const anyModel = model({
+    contract: contract({
+      count: define.store(define.schema<TNumber>(), 0),
+    })(),
+    fn: ({ count }) => {
+      const received = createEvent<any>();
+      const reset = createEvent<void>();
+
+      return { count, received, reset };
+    },
+  });
+
+  type Entity = ReactModelEntity<typeof anyModel>;
+
+  expectTypeOf<Entity['onReceived']>().toEqualTypeOf<(payload?: any) => void>();
+  expectTypeOf<Entity['onReset']>().toEqualTypeOf<() => void>();
 });

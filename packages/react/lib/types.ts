@@ -34,9 +34,16 @@ export type InferContract<Input extends ContractInput> =
         : never
       : never;
 
-type Handler<Payload> = [Payload] extends [void]
-  ? () => void
-  : (payload: Payload) => void;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
+// `any` also matches `[void]`, which turned an `Event<any>` into a handler
+// without arguments.
+type Handler<Payload> =
+  IsAny<Payload> extends true
+    ? (payload?: any) => void
+    : [Payload] extends [void]
+      ? () => void
+      : (payload: Payload) => void;
 
 type NormalizeViewKey<Key extends string> = Key extends `$${infer Rest}`
   ? Rest

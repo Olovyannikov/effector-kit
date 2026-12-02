@@ -20,6 +20,7 @@ interface Labels {
   caveats: string;
   next: string;
   keyedModels: string;
+  keyedTutorial: string;
 }
 
 function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
@@ -71,7 +72,10 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
     },
     {
       text: labels.next,
-      items: [page(labels.keyedModels, 'keyed-models')],
+      items: [
+        page(labels.keyedModels, 'keyed-models'),
+        page(labels.keyedTutorial, 'keyed-tutorial'),
+      ],
     },
     { text: labels.examples, link: `${prefix}/examples` },
   ];
@@ -95,6 +99,7 @@ const en: Labels = {
   caveats: 'Status and caveats',
   next: 'Next generation',
   keyedModels: 'Keyed models',
+  keyedTutorial: 'Tutorial: todo list',
 };
 
 const ru: Labels = {
@@ -115,6 +120,7 @@ const ru: Labels = {
   caveats: 'Статус и ограничения',
   next: 'Следующее поколение',
   keyedModels: 'Модели с ключами',
+  keyedTutorial: 'Учебник: список задач',
 };
 
 // https://vitepress.dev/reference/site-config
