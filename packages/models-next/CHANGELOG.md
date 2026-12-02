@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0
+
+The first release on the `latest` dist-tag. The code is the same as in
+`1.0.0-alpha.3`.
+
+Versioning moves to `0.x`: the API may still change, and a breaking change
+bumps the minor version (`0.2.0`), so `^0.1.0` only receives compatible
+updates. The `1.0.0-alpha.*` versions are superseded by this one, even
+though they sort higher — install `@olovyannikov/effector-models` without a
+tag.
+
 ## 1.0.0-alpha.3
 
 ### Added
