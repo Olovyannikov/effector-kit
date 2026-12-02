@@ -65,6 +65,18 @@ itself, and deleting a node deletes its whole branch.
 
 <Demo app="tree-todo-next" title="Tree todo list · @olovyannikov/effector-models" :height="640" />
 
+## Notes: optimistic creation
+
+A note appears at once under a draft id and is saved in the background —
+only on keyed models. Create a note and start typing before it is saved.
+
+- `rename` moves the instance to the server id together with what was typed
+- the draft id stays as an [alias](./guide/keyed-models#aliases): the
+  selection is never rewritten
+- hooks read and write by the id as it is, real or alias
+
+<Demo app="notes-next" title="Notes · @olovyannikov/effector-models" :height="560" />
+
 ## Run locally
 
 ```bash
