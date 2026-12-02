@@ -113,6 +113,18 @@ subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>
 - `parent.delete` и `parent.clear` удаляют детей
 - `parent.rename` переносит детей на новый id родителя
 
+Модель может быть дочерней для самой себя — получается дерево произвольной
+глубины. У корня ключ равен `null`, а удаление узла удаляет всю его ветку:
+
+```ts
+const Nodes = model({
+  name: 'nodes',
+  defaults: { parentId: null as string | null, title: '' },
+});
+
+const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+```
+
 ### ref
 
 Поле, указывающее на экземпляры другой модели: один id (`string | null`) или
@@ -222,3 +234,4 @@ const scope = fork({
 - [`apps/todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo-next) — `child`, хуки на один экземпляр
 - [`apps/food-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food-next) — `upsert`, каскадное удаление, `useChildIds`
 - [`apps/tickets-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets-next) — `union`, `ref`, `useUnionInstance`
+- [`apps/tree-todo-next`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo-next) — дерево: модель как `child` самой себя

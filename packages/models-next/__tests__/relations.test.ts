@@ -323,3 +323,115 @@ describe('union', () => {
     });
   });
 });
+
+interface Node {
+  parentId: string | null;
+  title: string;
+}
+
+describe('дерево: модель — ребёнок самой себя', () => {
+  const createTree = (name: string) => {
+    const Nodes = model({
+      name: `${name}-nodes`,
+      defaults: { parentId: null, title: '' } as Node,
+    });
+    const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+
+    return { Nodes, nodes };
+  };
+
+  const seedTree = async ({ Nodes }: ReturnType<typeof createTree>) => {
+    const scope = fork();
+
+    // root ─ a ─ a1 ─ a11
+    //      └ b
+    await allSettled(Nodes.create, {
+      scope,
+      params: [
+        { id: 'root' },
+        { id: 'a', data: { parentId: 'root' } },
+        { id: 'b', data: { parentId: 'root' } },
+        { id: 'a1', data: { parentId: 'a' } },
+        { id: 'a11', data: { parentId: 'a1' } },
+      ],
+    });
+
+    return scope;
+  };
+
+  test('индекс детей строится по каждому уровню, корни в него не попадают', async () => {
+    const tree = createTree('index');
+    const scope = await seedTree(tree);
+
+    expect(scope.getState(tree.nodes.$idsByParent)).toEqual({
+      root: ['a', 'b'],
+      a: ['a1'],
+      a1: ['a11'],
+    });
+  });
+
+  test('удаление узла удаляет всю его ветку', async () => {
+    const tree = createTree('cascade');
+    const scope = await seedTree(tree);
+
+    await allSettled(tree.Nodes.delete, { scope, params: 'a' });
+
+    expect(Object.keys(scope.getState(tree.Nodes.$instances))).toEqual([
+      'root',
+      'b',
+    ]);
+  });
+
+  test('переименование узла переносит его детей', async () => {
+    const tree = createTree('rename');
+    const scope = await seedTree(tree);
+
+    await allSettled(tree.Nodes.rename, {
+      scope,
+      params: { from: 'a', to: 'server-a' },
+    });
+
+    expect(scope.getState(tree.nodes.$idsByParent)).toEqual({
+      root: ['b', 'server-a'],
+      'server-a': ['a1'],
+      a1: ['a11'],
+    });
+  });
+
+  test('clear очищает дерево', async () => {
+    const tree = createTree('clear');
+    const scope = await seedTree(tree);
+
+    await allSettled(tree.Nodes.clear, { scope });
+
+    expect(scope.getState(tree.Nodes.$instances)).toEqual({});
+  });
+});
+
+describe('child: совпадающие id в разных моделях', () => {
+  test('каскад не уходит глубже одного уровня', async () => {
+    const Parents = model({ name: 'ids-parents', defaults: { title: '' } });
+    const Kids = model({ name: 'ids-kids', defaults: { parentId: '' } });
+
+    child({ parent: Parents, model: Kids, key: 'parentId' });
+
+    const scope = fork();
+
+    await allSettled(Parents.create, {
+      scope,
+      params: [{ id: 'p1' }, { id: 'k1' }],
+    });
+    await allSettled(Kids.create, {
+      scope,
+      params: [
+        // id ребёнка совпадает с id другого родителя
+        { id: 'k1', data: { parentId: 'p1' } },
+        { id: 'k2', data: { parentId: 'k1' } },
+      ],
+    });
+
+    await allSettled(Parents.delete, { scope, params: 'p1' });
+
+    expect(Object.keys(scope.getState(Kids.$instances))).toEqual(['k2']);
+  });
+});
