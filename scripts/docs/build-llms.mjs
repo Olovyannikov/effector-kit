@@ -18,7 +18,14 @@ const pages = [
     file: 'docs/guide/keyed-models.md',
     url: `${site}/guide/keyed-models`,
     title: 'Keyed models',
-    about: 'the reference: model, relations, aliases, React hooks, tests and SSR',
+    about: 'the overview: model, relations, aliases, React hooks, tests and SSR',
+  },
+  {
+    file: 'docs/guide/api.md',
+    url: `${site}/guide/api`,
+    title: 'API reference: models',
+    about:
+      'every export of @effector-tools/models: signatures, payloads, edge cases',
   },
   {
     file: 'docs/guide/keyed-tutorial.md',
@@ -32,6 +39,13 @@ const pages = [
     title: 'Forms',
     about:
       '@effector-tools/forms: fields, validation, lists of rows, React hooks',
+  },
+  {
+    file: 'docs/guide/forms-api.md',
+    url: `${site}/guide/forms-api`,
+    title: 'API reference: forms',
+    about:
+      'every export of @effector-tools/forms: config, units, state, hooks, types',
   },
   {
     file: 'docs/guide/forms-tutorial.md',

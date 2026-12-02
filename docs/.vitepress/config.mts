@@ -16,6 +16,7 @@ interface Labels {
   formsGroup: string;
   formsReference: string;
   formsTutorial: string;
+  api: string;
   more: string;
 }
 
@@ -46,6 +47,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       text: labels.current,
       items: [
         page(labels.keyedModels, 'keyed-models'),
+        page(labels.api, 'api'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
         page(labels.lenses, 'lenses'),
         page(labels.design, 'design'),
@@ -56,6 +58,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       text: labels.formsGroup,
       items: [
         page(labels.formsReference, 'forms'),
+        page(labels.api, 'forms-api'),
         page(labels.formsTutorial, 'forms-tutorial'),
       ],
     },
@@ -71,7 +74,7 @@ const en: Labels = {
   guide: 'Guide',
   examples: 'Examples',
   current: 'effector-models',
-  keyedModels: 'Overview and reference',
+  keyedModels: 'Overview',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
@@ -79,8 +82,9 @@ const en: Labels = {
   design: 'How it works: concepts',
   lenses: 'Tutorial: lenses',
   formsGroup: 'effector-forms',
-  formsReference: 'Overview and reference',
+  formsReference: 'Overview',
   formsTutorial: 'Tutorial: order form',
+  api: 'API reference',
   more: 'More',
 };
 
@@ -88,7 +92,7 @@ const ru: Labels = {
   guide: 'Руководство',
   examples: 'Примеры',
   current: 'effector-models',
-  keyedModels: 'Обзор и справочник',
+  keyedModels: 'Обзор',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',
@@ -96,8 +100,9 @@ const ru: Labels = {
   design: 'Как устроено: концепции',
   lenses: 'Учебник: линзы',
   formsGroup: 'effector-forms',
-  formsReference: 'Обзор и справочник',
+  formsReference: 'Обзор',
   formsTutorial: 'Учебник: форма заказа',
+  api: 'Справочник по API',
   more: 'Дополнительно',
 };
 

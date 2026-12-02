@@ -1,0 +1,433 @@
+# Справочник по API: модели
+
+Все экспорты `@effector-tools/models` по порядку: сигнатура, параметры,
+результат и граничные случаи. Для знакомства сначала прочитайте
+[обзор](./keyed-models); эта страница — чтобы быстро найти нужное.
+
+| Точка входа | Экспорты |
+| --- | --- |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (устарел) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+
+Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
+которых начинается с `~`, — внутренние и в публичный API не входят.
+
+## model {#model}
+
+```ts
+function model<State extends object, Payloads = {}>(
+  config: ModelConfig<State, Payloads>,
+): Model<State, Payloads>;
+```
+
+Создаёт коллекцию экземпляров, адресуемых по id.
+
+```ts
+const Todos = model({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+  events: {
+    toggled: todo => ({ ...todo, completed: !todo.completed }),
+    renamed: (todo, title: string) =>
+      todo.title === title ? todo : { ...todo, title },
+  },
+});
+```
+
+### Конфигурация
+
+| Параметр | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | обязательное уникальное имя: sid состояния — `effector-models:<name>` |
+| `defaults` | `State` | значения нового экземпляра; из них выводится `State` |
+| `events` | `Record<string, (state, payload) => State>` | события экземпляра: чистые редьюсеры. Тип payload берётся из второго аргумента |
+| `autoCreate` | `boolean` | `update` и события экземпляра, адресованные отсутствующему id, применяются к `defaults`, а не уходят в `missed`. По умолчанию `false` |
+
+Редьюсер, вернувший тот же объект, означает «ничего не поменялось»: стор не
+обновляется, факта `applied` нет, перерисовки нет. С `autoCreate` это значит
+ещё и то, что экземпляр не создаётся.
+
+### Сторы
+
+| Стор | Тип | Описание |
+| --- | --- | --- |
+| `$state` | `StoreWritable<ModelState<State>>` | `{ ids, instances, aliases }`: единственный записываемый стор модели, у него есть sid. Засевается через [`modelState`](#modelstate) |
+| `$instances` | `Store<Record<string, State>>` | экземпляры по настоящему id |
+| `$ids` | `Store<string[]>` | id в порядке создания; обновляется, только когда меняется набор или порядок |
+| `$aliases` | `Store<Record<string, string>>` | алиас → настоящий id |
+
+### Команды
+
+Каждая команда — `EventCallable`. Везде, где принимается id, принимается и
+массив id (тип `Ids = string | readonly string[]`), а вместо id подходит
+алиас — кроме `create`.
+
+| Команда | Payload | Поведение |
+| --- | --- | --- |
+| `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте. Алиас с таким id убирается: настоящий id всегда важнее |
+| `upsert` | `{ id, data? }` или массив | дополняет существующий экземпляр полями `data` или создаёт новый из `defaults` и `data` |
+| `update` | `{ id, data }` | `data` — патч или функция `(state) => State`. Только существующие экземпляры; отсутствующие id сообщаются в `missed` |
+| `delete` | `Ids` | удаляет экземпляры и их алиасы. Отсутствующие id пропускаются |
+| `rename` | `{ from, to }` | переносит экземпляр на id `to` одним шагом. Он остаётся на своём месте, алиасы переезжают следом, экземпляр, который уже живёт под `to`, заменяется. Отсутствующий `from` сообщается в `missed` |
+| `clear` | — | удаляет все экземпляры и алиасы |
+| `alias` | `{ alias, id }` или массив | добавляет алиас; `id` может быть другим алиасом — хранится настоящий id. Пропускается, если цели нет или если существует экземпляр с id `alias`. Существующий алиас переносится на новую цель |
+| `unalias` | `Ids` | убирает алиасы; экземпляры остаются |
+| `events.<имя>` | `{ id, payload }` | применяет редьюсер к каждому перечисленному экземпляру. `payload` обязателен, когда у редьюсера обязательный второй аргумент, иначе его можно не передавать |
+
+Патч в `update` всегда даёт новый объект экземпляра, даже когда значения те
+же. Чтобы такие записи пропускались, передайте функцию, которая возвращает
+тот же объект.
+
+Запись синхронная. Все записи — редьюсеры стора `$state`, поэтому команды,
+запущенные подряд в одном такте, применяются по порядку и ни одна не
+теряется.
+
+### Факты
+
+Факты — события только для чтения: они сообщают, что сделала запись.
+Подписывайтесь на них, а не на команды.
+
+| Факт | Payload | Когда срабатывает |
+| --- | --- | --- |
+| `deleted` | `string[]` | экземпляры удалены через `delete`, `clear`, линзу или каскад. Содержит настоящие id и следом их алиасы — все id, которые перестали вести к экземпляру |
+| `renamed` | `{ from, to }` | `rename` перенёс экземпляр; `from` — настоящий id |
+| `applied` | `{ action, changes }` | `update` или событие экземпляра изменили хотя бы один экземпляр. `action` — `'update'` или имя события, `changes` — список `{ id, prev, next }` |
+| `missed` | `{ action, ids }` | `update`, `rename` или событие экземпляра адресованы отсутствующим экземплярам |
+
+`create` и `upsert` фактов не дают. `applied` срабатывает на каждый вызов — в
+отличие от `sample` с `source`, который видит только последний вызов за
+такт. Одна запись даёт не больше одного факта каждого вида: удаление вместе
+с каскадом внутри той же модели — это один `deleted`.
+
+### Остальные свойства
+
+| Свойство | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | имя из конфигурации |
+| `defaults` | `State` | значения по умолчанию из конфигурации |
+
+## modelState {#modelstate}
+
+```ts
+function modelState<State>(
+  instances: Record<string, State>,
+  aliases?: Record<string, string>,
+): ModelState<State>;
+```
+
+Собирает значение для `$state` из словаря экземпляров — для
+`fork({ values })` в тестах и для гидрации. Порядок id — порядок ключей.
+
+```ts
+const scope = fork({
+  values: [
+    [Todos.$state, modelState({ a: { title: 'A', completed: false } })],
+  ],
+});
+```
+
+## resolveAlias {#resolvealias}
+
+```ts
+function resolveAlias(aliases: Record<string, string>, id: string): string;
+```
+
+Настоящий id по id, который может быть алиасом; id без алиаса возвращается
+как есть. Пригодится внутри `sample`:
+
+```ts
+sample({
+  clock: chatOpened,
+  source: Chats.$aliases,
+  fn: (aliases, routeId) => resolveAlias(aliases, routeId),
+  target: messagesRequested,
+});
+```
+
+## child {#child}
+
+```ts
+function child<Parent extends object, State extends object>(config: {
+  parent: ModelLike<Parent>;
+  model: ModelLike<State>;
+  key: keyof State; // поле с типом `string` или `string | null`
+}): Child<State>;
+```
+
+Объявляет, что экземпляры `model` принадлежат экземплярам `parent`.
+
+| Параметр | Описание |
+| --- | --- |
+| `parent` | модель родителей |
+| `model` | модель детей; может быть той же моделью — тогда это дерево |
+| `key` | поле ребёнка с id (или алиасом) родителя. Его тип — `string` или `string \| null`; `null` значит «родителя нет» |
+
+| Результат | Тип | Описание |
+| --- | --- | --- |
+| `model` | `ModelLike<State>` | модель детей |
+| `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке создания |
+| `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
+
+Поведение:
+
+- удаление родителей и `clear` удаляют их детей; в дереве уходит вся ветка
+- `parent.rename` переписывает ключ у детей
+- ребёнок, записанный в том же такте уже после удаления родителя, остаётся:
+  он относится к новому родителю с тем же id
+
+## ref {#ref}
+
+```ts
+function ref<State extends object, Target>(config: {
+  from: ModelLike<State>;
+  field: keyof State; // поле с типом `Item | null` или `Item[]`
+  to: Target; // модель или объединение
+}): void;
+```
+
+Поддерживает целостность поля со ссылками. Поле остаётся обычными данными;
+`ref` ничего не возвращает.
+
+| Параметр | Описание |
+| --- | --- |
+| `from` | модель, в которой лежат ссылки |
+| `field` | поле: одна ссылка (`Item \| null`) или список (`Item[]`). Одиночная ссылка обязана допускать `null` |
+| `to` | цель: модель (`Item` — это `string`) или [объединение](#union) (`Item` — это `{ kind, id }`) |
+
+Поведение:
+
+- удалённая цель пропадает из списков; одиночная ссылка становится `null`
+- переименованная цель переименовывается в ссылках; остальные поля ссылки на
+  объединение сохраняются
+- ссылка может хранить алиас цели и всё равно будет вычищена
+- ссылка, записанная в том же такте уже после факта, остаётся. Список,
+  перезаписанный после факта, остаётся целиком
+
+## union {#union}
+
+```ts
+function union<Models extends Record<string, ModelLike<any>>>(
+  models: Models,
+): Union<Models>;
+```
+
+Несколько моделей как одна коллекция: экземпляр адресуется парой
+`{ kind, id }`, где `kind` — ключ в `models`.
+
+| Свойство | Тип | Описание |
+| --- | --- | --- |
+| `models` | `Models` | модели в том виде, как их передали |
+| `$instances` | `Store<{ [kind]: Record<string, State> }>` | экземпляры каждой модели |
+| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | алиасы каждой модели |
+| `create` | `EventCallable<{ kind, id, data? } \| Array>` | уходит в `create` модели этого вида |
+| `upsert` | `EventCallable<{ kind, id, data? } \| Array>` | уходит в `upsert` |
+| `delete` | `EventCallable<{ kind, id } \| Array>` | уходит в `delete` |
+
+Собственного состояния у объединения нет. Чтобы обновить экземпляр или
+вызвать его событие, используйте модель его вида или
+[`useModel`](#usemodel) в компоненте. Объединение можно передать в
+[`ref`](#ref) как цель.
+
+## lens {#lens}
+
+```ts
+function lens<State extends object, Payloads>(
+  model: Model<State, Payloads>,
+): Lens<State, Payloads>;
+```
+
+Линза описывает выборку экземпляров. `lens(Model)` выбирает все; методы
+ниже сужают выборку и возвращают новую линзу. Подробнее — в
+[учебнике](./lenses).
+
+| Метод | Выбирает |
+| --- | --- |
+| `where((state, id) => boolean)` | экземпляры, для которых условие истинно |
+| `only(ids)` | экземпляры с перечисленными id, в порядке модели |
+| `first()` | первый из выбранных |
+| `last()` | последний из выбранных |
+
+| Свойство | Тип | Описание |
+| --- | --- | --- |
+| `$ids` | `Store<string[]>` | выбранные id; обновляется, только когда меняется набор или порядок |
+| `$items` | `Store<State[]>` | выбранные экземпляры; обновляется, только когда меняется хотя бы один из них |
+| `$count` | `Store<number>` | сколько выбрано |
+| `update` | `EventCallable<Partial<State> \| ((state: State) => State)>` | патч или функция для каждого выбранного экземпляра |
+| `delete` | `EventCallable<void>` | удаляет выбранные; сообщается в `deleted` |
+| `events.<имя>` | `EventCallable<Payload>` | событие экземпляра для каждого выбранного; payload — тот, что у редьюсера, без id |
+| `field(key)` | `FieldLens<State[K]>` | линза на одно поле выбранных |
+
+| `field(key)` | Тип | Описание |
+| --- | --- | --- |
+| `$values` | `Store<Value[]>` | поле выбранных экземпляров, в их порядке |
+| `set` | `EventCallable<Value>` | записывает значение в каждый выбранный экземпляр |
+| `over` | `EventCallable<(value: Value) => Value>` | применяет функцию к полю |
+
+- Выборка вычисляется в момент записи, по текущему состоянию, поэтому
+  событие линзы ставится в `target` без `source`.
+- Записи сообщаются в `applied`: с именем события для `events.<имя>`, с
+  `'update'` для `update`, `set` и `over`.
+- `set` и `over` пропускают экземпляры, у которых поле уже имеет это
+  значение.
+- Сторы и события создаются при первом обращении.
+- Условие видит только свою модель.
+
+## aliases {#aliases}
+
+```ts
+/** @deprecated */
+function aliases(model): Aliases;
+```
+
+Обёртка для кода, написанного до того, как алиасы переехали в модель.
+Используйте `model.$aliases`, `model.alias` и `model.unalias`.
+
+## React
+
+Импортируются из `@effector-tools/models/react`. Хуки работают со scope из
+`Provider` пакета `effector-react`. Везде, где принимается id, подходит и
+алиас; `null` и `undefined` означают «экземпляра нет».
+
+### useModel {#usemodel}
+
+```ts
+function useModel(model, id, related?): ModelView & RelatedValues;
+function useModel(union, ref): UnionModelView | undefined;
+```
+
+Всё про один экземпляр одним хуком.
+
+| Аргумент | Описание |
+| --- | --- |
+| `model` | модель |
+| `id` | `string \| null \| undefined` |
+| `related` | необязательный объект, значения которого — связь [`child`](#child) (даёт id детей) или [`childrenOf`](#childrenof) (даёт детей или выбранное из них значение). Ключи `id`, `exists`, `state`, `events`, `update` и `remove` заняты. Набор ключей должен быть постоянным между рендерами |
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `id` | `string \| null` | настоящий id, даже если передан алиас |
+| `exists` | `boolean` | существует ли экземпляр |
+| `state` | `State \| undefined` | экземпляр |
+| `events.<имя>` | `(payload) => void` | события экземпляра, привязанные к id и scope |
+| `update` | `(data) => void` | патч или функция, как в `model.update` |
+| `remove` | `() => void` | удаляет экземпляр |
+| ваши ключи | `string[]` или выбранное значение | то, что запрошено в `related` |
+
+Компонент перерисовывается, когда меняется сам экземпляр или запрошенное
+значение. Действия сохраняют ссылки, пока id тот же.
+
+Для объединения вторым аргументом идёт ссылка `{ kind, id }`, а результат —
+`undefined`, если такого экземпляра нет. Иначе это
+`{ kind, id, state, events, update, remove }`, суженное по `kind`.
+
+### childrenOf {#childrenof}
+
+```ts
+function childrenOf(relation): ChildrenSpec<State, State[]>;
+function childrenOf(relation, selector, isEqual?): ChildrenSpec<State, Selected>;
+```
+
+Для `related` в `useModel`: дети экземпляра или выбранное из них значение —
+сумма, счётчик. Передавайте стабильный `selector` (объявленный вне
+компонента), чтобы не было переподписок.
+
+### useInstance {#useinstance}
+
+```ts
+function useInstance(model, id): State | undefined;
+function useInstance(model, id, selector, isEqual?): Selected;
+```
+
+Один экземпляр или выбранное из него значение. Компонент подписан только на
+свой экземпляр. `selector` получает `undefined`, когда экземпляра нет;
+`isEqual` по умолчанию — `Object.is`.
+
+### useInstanceIds {#useinstanceids}
+
+```ts
+function useInstanceIds(model): string[];
+```
+
+Id экземпляров модели. Перерисовывает, только когда меняется их набор или
+порядок. Принимает всё, у чего есть `$ids`, — модель или [линзу](#lens).
+
+### useInstanceEvents {#useinstanceevents}
+
+```ts
+function useInstanceEvents(model, id): { [name]: (payload) => void };
+```
+
+События экземпляра, привязанные к id (или к нескольким id) и к scope.
+
+### useChildIds {#usechildids}
+
+```ts
+function useChildIds(relation, parentId): string[];
+```
+
+Id детей одного родителя; пустой массив, когда их нет или когда `parentId` —
+`null`. Перерисовывает, только когда меняется их набор или порядок.
+
+### useChildren {#usechildren}
+
+```ts
+function useChildren(relation, parentId): State[];
+function useChildren(relation, parentId, selector, isEqual?): Selected;
+```
+
+Дети одного родителя или выбранное из них значение. Без селектора массив
+сохраняет ссылку, пока не поменялся ни один ребёнок; с селектором компонент
+перерисовывается, только когда меняется выбранное значение.
+
+### useUnionInstance {#useunioninstance}
+
+```ts
+function useUnionInstance(union, ref): { kind, id, state } | undefined;
+```
+
+Экземпляр по ссылке `{ kind, id }`; `id` в результате — настоящий. Тип
+`state` сужается по `kind`.
+
+### useResolvedId {#useresolvedid}
+
+```ts
+function useResolvedId(model, id: string): string;
+function useResolvedId(model, id: string | null | undefined): string | null;
+```
+
+Настоящий id по id, который может быть алиасом. Принимает всё, у чего есть
+`$aliases`.
+
+## Типы
+
+| Тип | Описание |
+| --- | --- |
+| `Model<State, Payloads>` | результат `model` |
+| `ModelConfig<State, Payloads>` | аргумент `model` |
+| `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
+| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string> }` |
+| `Instances<State>` | `Record<string, State>` |
+| `Ids` | `string \| readonly string[]` |
+| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State` |
+| `Reducers<State, Payloads>` | редьюсеры по типам их payload |
+| `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
+| `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |
+| `RenameParams` | `{ from: string; to: string }` |
+| `AliasParams` | `{ alias: string; id: string }` |
+| `InstanceEventParams<Payload>` | `{ id: Ids; payload: Payload }`; `payload` необязателен, когда редьюсер его не требует |
+| `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
+| `Missed` | `{ action: string; ids: string[] }` |
+| `Child<State>`, `ChildConfig<Parent, State>` | результат и аргумент `child` |
+| `RefConfig<State, Target>` | аргумент `ref` |
+| `Union<Models>`, `UnionModels` | результат и аргумент `union` |
+| `UnionRef<Models>` | `{ kind, id }` для каждого ключа объединения |
+| `UnionCreateParams<Models>` | `{ kind, id, data? }` для каждого ключа объединения |
+| `UnionInstances<Models>` | значение `union.$instances` |
+| `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
+| `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
+
+Тип состояния модели берётся из значений по умолчанию:
+
+```ts
+type Todo = typeof Todos.defaults;
+```
