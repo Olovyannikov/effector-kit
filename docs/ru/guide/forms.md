@@ -7,6 +7,9 @@
 
 <Demo app="form" title="Форма заказа · @olovyannikov/effector-forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
+Впервые с пакетом? Начните с [учебника](./forms-tutorial): там эта форма
+собирается по шагам.
+
 ## Установка
 
 ```bash

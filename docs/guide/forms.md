@@ -7,6 +7,9 @@ synchronous, so a `sample` in the same tick already sees the errors.
 
 <Demo app="form" title="Order form · @olovyannikov/effector-forms" :height="640" />
 
+New to the package? Start with the [tutorial](./forms-tutorial): it builds
+this form step by step.
+
 ## Installation
 
 ```bash

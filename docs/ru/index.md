@@ -13,6 +13,9 @@ hero:
       text: Учебник
       link: /ru/guide/keyed-tutorial
     - theme: alt
+      text: Формы
+      link: /ru/guide/forms
+    - theme: alt
       text: Примеры
       link: /ru/examples
 
