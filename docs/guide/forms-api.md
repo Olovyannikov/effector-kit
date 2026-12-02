@@ -41,7 +41,8 @@ const order = form({
 | `name` | `string` | required and unique: the sid of the state is `effector-models:form:<name>` |
 | `initial` | `V` | the initial values of the fields |
 | `validate` | `Rules<V, FormValues<V, L>>` | rules by field: one [rule](#rules) or a list of them |
-| `lists` | `{ [name]: { initial, validate? } }` | lists of rows: the values of a new row and the rules of its fields. The name of a list must differ from the names of the fields |
+| `validateAsync` | `AsyncRules<V, FormValues<V, L>>` | [asynchronous rules](#async-rules) by field: one per field |
+| `lists` | `{ [name]: { initial, validate?, validateAsync? } }` | lists of rows: the values of a new row and the rules of its fields. The name of a list must differ from the names of the fields |
 | `schema` | `StandardSchema` | a schema for the whole form; its issues are distributed by path |
 | `validateOn` | `'submit' \| 'blur' \| 'change'` | when a field is checked for the first time. Default: `'submit'` |
 
@@ -60,7 +61,7 @@ instance appears on the first write and needs no creation.
 | `setErrors` | `{ errors, id? }` | sets errors by field; `null` clears one. Such an error stays until the value of the field changes or the whole form is checked |
 | `validate` | `{ id? }` or nothing | checks the whole form; does not change `touched` or `submitCount` |
 | `reset` | `{ values?, lists?, id? }` or nothing | with `values` or `lists` — loads new initial values, the form stays pristine. Without them — returns to the values loaded last. `reset({ values: {} })` returns to `initial` from the config. Errors, `touched` and `submitCount` are cleared |
-| `submit` | `{ id? }` or nothing | marks everything as touched, checks the whole form and increments `submitCount`; then `submitted` or `rejected` fires |
+| `submit` | `{ id? }` or nothing | marks everything as touched, checks the whole form and increments `submitCount`; then `submitted` or `rejected` fires — at once, or after the asynchronous checks the form waits for |
 
 | Fact | Payload | Fires when |
 | --- | --- | --- |
@@ -109,6 +110,7 @@ const $values = $order.map(order.getValues);
 | `getValues` | `(state) => FormValues<V, L>` | all the values: the fields and the rows of the lists as arrays |
 | `isValid` | `(state) => boolean` | no errors: of fields, of rows, of lists and of the form |
 | `isDirty` | `(state) => boolean` | a value differs from the initial one, or the set or the order of rows changed |
+| `isValidating` | `(state) => boolean` | at least one asynchronous check is in flight |
 
 `FormState` — the state of one instance:
 
@@ -120,16 +122,18 @@ const $values = $order.map(order.getValues);
 | `touched` | `{ [field]?: true }` | the fields the user touched |
 | `checked` | `{ [field]?: true }` | the fields that were already checked |
 | `manual` | `{ [field]?: true }` | the fields whose error was set by `setErrors` |
+| `async` | `{ [field]?: { value, pending, error } }` | asynchronous checks: the value a check was started for, whether it is in flight, and its result |
 | `lists` | `{ [name]: ListState<Row> }` | the lists of rows |
 | `submitCount` | `number` | how many times the form was submitted |
 | `formError` | `string \| undefined` | an issue of the schema that belongs neither to a field nor to a list |
+| `awaiting` | `boolean` | the form was submitted, passed the ordinary rules and waits for asynchronous checks |
 
 `ListState` — the state of one list:
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `ids` | `string[]` | the ids of the rows in display order |
-| `rows` | `Record<string, FieldsState<Row>>` | the rows: `values`, `initial`, `errors`, `touched`, `checked`, `manual`, as in the form |
+| `rows` | `Record<string, FieldsState<Row>>` | the rows: `values`, `initial`, `errors`, `touched`, `checked`, `manual`, `async`, as in the form |
 | `error` | `string \| undefined` | the error of the list itself from the schema of the form |
 | `nextId` | `number` | the counter for the ids of new rows; `reset` does not reset it |
 | `initialIds`, `initialRows` | `string[]`, `Record<string, Row>` | the rows as of the last `reset`: `isDirty` compares with them, `reset()` returns to them |
@@ -174,6 +178,32 @@ The issues of `schema` of the whole form are distributed by path:
 | `['items']` | the list: `ListState.error` |
 | no path, or an unknown one | the form: `FormState.formError` |
 
+## Asynchronous rules {#async-rules}
+
+```ts
+type AsyncValidator<Value, All, Root = All> = (
+  value: Value,
+  values: All,
+  form: Root,
+) => Promise<string | null | undefined | false | void>;
+```
+
+The arguments are the same as for an ordinary rule. One rule per field, in
+`validateAsync` of the form or of a list.
+
+- A rule starts when the field was already checked (see `validateOn`), has
+  no error and has no result for its current value.
+- The result is kept in `async[field]` together with the value. A change of
+  the field drops it; an answer for another value is ignored.
+- A resolved string is the error; anything else means "no error". A
+  rejected promise becomes the error with the message of the exception.
+- Ordinary rules and the schema go first: their error hides the result of
+  an asynchronous check.
+- `submit` of a form that passed the ordinary rules waits for the checks
+  that are missing or in flight. A change of the form while it waits cancels
+  the submit: neither `submitted` nor `rejected` fires.
+- Requests are not debounced or cancelled.
+
 ## required {#required}
 
 ```ts
@@ -204,8 +234,8 @@ function useForm(form, id?): FormView;
 ```
 
 The state of the form as a whole and its actions. Rerenders only when
-`isValid`, `isDirty`, `submitCount` or `error` changes — not on every
-keystroke.
+`isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount` or
+`error` changes — not on every keystroke.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -214,6 +244,8 @@ keystroke.
 | `isDirty` | `boolean` | the form differs from its initial state |
 | `submitCount` | `number` | how many times the form was submitted |
 | `error` | `string \| undefined` | the error of the whole form |
+| `isValidating` | `boolean` | at least one asynchronous check is in flight |
+| `isSubmitting` | `boolean` | the form was submitted and waits for asynchronous checks |
 | `submit` | `() => void` | submits the form |
 | `validate` | `() => void` | checks the whole form |
 | `reset` | `(params?: { values?, lists? }) => void` | as `form.reset` |
@@ -233,6 +265,7 @@ One field of the form. Rerenders only when this field changes.
 | `error` | `string \| undefined` | the error of the field |
 | `touched` | `boolean` | the user touched the field |
 | `dirty` | `boolean` | the value differs from the initial one |
+| `validating` | `boolean` | an asynchronous check of this field is in flight |
 | `change` | `(value: Value) => void` | sets the value |
 | `blur` | `() => void` | marks the field as touched |
 
@@ -288,6 +321,9 @@ any value changes.
 | `Validator<Value, All, Root>` | a rule as a function |
 | `Rule<Value, All, Root>` | a function or a schema |
 | `Rules<V, All, Root>` | rules by field: one or a list |
+| `AsyncValidator<Value, All, Root>` | an asynchronous rule |
+| `AsyncRules<V, All, Root>` | asynchronous rules by field |
+| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
 | `StandardSchema` | the part of Standard Schema the form uses |
 | `FieldErrors<V>` | `{ [field]?: string }` |
 | `Flags<V>` | `{ [field]?: true }` |

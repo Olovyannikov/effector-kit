@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.1
+
+### Added
+
+- **Asynchronous rules**: `validateAsync` of a form and of a list. A rule
+  returns a promise with an error message.
+  - It starts when the field has passed the ordinary rules and the schema,
+    at the moment `validateOn` names.
+  - A result belongs to the value it was requested for: a change of the
+    field drops it, a late answer is ignored, a checked value is not checked
+    again.
+  - `submit` waits: `submitted` or `rejected` fires when the last check
+    finishes. Editing the form while it waits cancels the submit.
+  - A rejected promise becomes the error of the field.
+- State: `async` in every set of fields, `awaiting` in the form;
+  `form.isValidating(state)`.
+- React: `useField().validating`, `useForm().isValidating` and
+  `isSubmitting`.
+
+Forms without asynchronous rules work as before; the state has two new
+fields, `async` and `awaiting`.
+
 ## 0.3.0
 
 The package is renamed: **`@effector-tools/forms`** instead of

@@ -1,9 +1,11 @@
 import { type Model, model } from '@effector-tools/models';
-import type { Event, EventCallable } from 'effector';
+import { createEffect, type Event, type EventCallable, sample } from 'effector';
 
 import {
+  type AsyncRules,
   type FieldErrors,
   fieldError,
+  messageOf,
   type Rules,
   schemaIssues,
   type StandardSchema,
@@ -12,6 +14,13 @@ import {
 
 /** Отметки по полям: у поля без отметки ключа нет. */
 export type Flags<V> = { [K in keyof V]?: true };
+
+/** Асинхронная проверка поля: для какого значения, идёт ли ещё и чем закончилась. */
+export interface AsyncCheck<Value> {
+  value: Value;
+  pending: boolean;
+  error: string | undefined;
+}
 
 /** Состояние набора полей: самой формы или одной строки списка. */
 export interface FieldsState<V> {
@@ -28,6 +37,11 @@ export interface FieldsState<V> {
   touched: Flags<V>;
   /** Поля, которые уже проверялись: дальше они перепроверяются при изменениях формы. */
   checked: Flags<V>;
+  /**
+   * Асинхронные проверки полей. Запись относится к значению, для которого проверку
+   * запустили: изменение поля её убирает, а опоздавший результат отбрасывается.
+   */
+  async: { [Field in keyof V]?: AsyncCheck<V[Field]> };
 }
 
 /** Список строк формы: у каждой строки свои поля. */
@@ -62,6 +76,11 @@ export interface FormState<
   submitCount: number;
   /** Ошибка всей формы: ошибка схемы, которая не относится ни к полю, ни к списку. */
   formError: string | undefined;
+  /**
+   * Форму отправили, обычные правила она прошла и ждёт асинхронных проверок:
+   * `submitted` или `rejected` сработает, когда они закончатся. Правка формы отменяет ожидание.
+   */
+  awaiting: boolean;
 }
 
 /** Значения формы целиком: поля и списки строк. */
@@ -85,6 +104,8 @@ export interface ListConfig<Row extends Values, Root = unknown> {
   initial: Row;
   /** Правила полей строки: `(value, row, form)`. */
   validate?: Rules<Row, Row, Root>;
+  /** Асинхронные правила полей строки: `(value, row, form) => Promise`. */
+  validateAsync?: AsyncRules<Row, Row, Root>;
 }
 
 export interface FormConfig<V extends Values, L extends ListsShape<L>> {
@@ -93,6 +114,11 @@ export interface FormConfig<V extends Values, L extends ListsShape<L>> {
   initial: V;
   /** Правила полей: `(value, values)`, где `values` — все значения формы. */
   validate?: Rules<V, FormValues<V, L>>;
+  /**
+   * Асинхронные правила: `(value, values) => Promise` с текстом ошибки. Поле проверяется,
+   * когда прошло обычные правила; результат относится к значению, для которого его запросили.
+   */
+  validateAsync?: AsyncRules<V, FormValues<V, L>>;
   /** Списки строк. Имя списка не должно совпадать с именем поля. */
   lists?: { [K in keyof L]: ListConfig<L[K], FormValues<V, L>> };
   /**
@@ -182,6 +208,8 @@ export interface Form<V extends Values, L extends ListsShape<L>> {
   readonly getValues: (state: FormState<V, L>) => FormValues<V, L>;
   readonly isValid: (state: FormState<V, L>) => boolean;
   readonly isDirty: (state: FormState<V, L>) => boolean;
+  /** Идёт хотя бы одна асинхронная проверка. */
+  readonly isValidating: (state: FormState<V, L>) => boolean;
 }
 
 // Внутри все формы устроены одинаково, типы полей нужны только снаружи.
@@ -195,6 +223,7 @@ interface AnyFields {
   manual: Marks;
   touched: Marks;
   checked: Marks;
+  async: Record<string, AsyncCheck<unknown>>;
 }
 
 interface AnyList {
@@ -210,9 +239,28 @@ interface AnyForm extends AnyFields {
   lists: Record<string, AnyList>;
   submitCount: number;
   formError: string | undefined;
+  awaiting: boolean;
+}
+
+// Запрос асинхронной проверки одного поля.
+interface Check {
+  list?: string;
+  row?: string;
+  field: string;
+  value: unknown;
+}
+
+interface CheckRequest extends Check {
+  id: string;
+  values: unknown;
+  form: unknown;
 }
 
 type AnyRules = Record<string, unknown> | undefined;
+type AnyAsyncRules = Record<
+  string,
+  (value: unknown, values: unknown, form: unknown) => Promise<unknown>
+>;
 type ErrorPatch = Record<string, string | null | undefined>;
 type RowsInput = Partial<Dict>[] | undefined;
 
@@ -278,6 +326,17 @@ function mergeDefined(base: Dict, patch: Partial<Dict> | undefined): Dict {
   return next;
 }
 
+// Ошибка завершённой асинхронной проверки, если она относится к текущему значению поля.
+const asyncError = (fields: AnyFields, field: string): string | undefined => {
+  const check = own(fields.async, field);
+
+  return check !== undefined &&
+    !check.pending &&
+    Object.is(check.value, own(fields.values, field))
+    ? check.error
+    : undefined;
+};
+
 const emptyFields = (values: Dict): AnyFields => ({
   values,
   initial: values,
@@ -285,6 +344,7 @@ const emptyFields = (values: Dict): AnyFields => ({
   manual: {},
   touched: {},
   checked: {},
+  async: {},
 });
 
 // Имена полей: из начальных значений и из правил — у необязательного поля
@@ -299,10 +359,18 @@ export function form<
 >(config: FormConfig<V, L>): Form<V, L> {
   const mode: ValidateOn = config.validateOn ?? 'submit';
   const rules = config.validate as AnyRules;
-  const fieldNames = namesOf(config.initial as Dict, rules);
+  const asyncRules = (config.validateAsync ?? {}) as AnyAsyncRules;
+  const fieldNames = namesOf(config.initial as Dict, {
+    ...rules,
+    ...asyncRules,
+  });
   const listConfigs = (config.lists ?? {}) as Record<
     string,
-    { initial: Dict; validate?: Record<string, unknown> }
+    {
+      initial: Dict;
+      validate?: Record<string, unknown>;
+      validateAsync?: AnyAsyncRules;
+    }
   >;
   const listNames = Object.keys(listConfigs);
   const rowNames: Record<string, string[]> = {};
@@ -315,10 +383,10 @@ export function form<
       );
     }
 
-    rowNames[list] = namesOf(
-      listConfigs[list]!.initial,
-      listConfigs[list]!.validate,
-    );
+    rowNames[list] = namesOf(listConfigs[list]!.initial, {
+      ...listConfigs[list]!.validate,
+      ...listConfigs[list]!.validateAsync,
+    });
   }
 
   // Строки списка; счётчик id продолжается с прежнего — id строк не повторяются.
@@ -364,6 +432,7 @@ export function form<
     ),
     submitCount: 0,
     formError: undefined,
+    awaiting: false,
   });
 
   const initialState = stateOf();
@@ -452,6 +521,25 @@ export function form<
         report.fields[head] ??= message;
       } else {
         report.form ??= message;
+      }
+    }
+
+    // Результат асинхронной проверки действует, пока значение поля то же. Обычные
+    // правила и схема важнее: их ошибку можно исправить, не дожидаясь сервера.
+    for (const field of fieldNames) {
+      report.fields[field] ??= asyncError(state, field);
+    }
+
+    for (const list of listNames) {
+      const current = state.lists[list]!;
+
+      for (const id of current.ids) {
+        for (const field of rowNames[list]!) {
+          report.rows[list]![id]![field] ??= asyncError(
+            current.rows[id]!,
+            field,
+          );
+        }
       }
     }
 
@@ -697,6 +785,8 @@ export function form<
         ? withEntry(fields.errors, field, undefined)
         : fields.errors,
       manual: withEntry<true>(fields.manual, field, undefined),
+      // Проверка относилась к прежнему значению.
+      async: withEntry(fields.async, field, undefined),
     };
   };
 
@@ -779,8 +869,77 @@ export function form<
     });
 
   // Запись, после которой перепроверяется всё уже проверявшееся.
+  // Правка формы отменяет отправку, которая ждала асинхронных проверок.
   const then = (state: AnyForm, next: AnyForm, forced?: Forced): AnyForm =>
-    next === state ? state : revalidate(next, forced);
+    next === state
+      ? state
+      : revalidate(next.awaiting ? { ...next, awaiting: false } : next, forced);
+
+  // Каких асинхронных проверок не хватает: поле уже проверялось, ошибок у него нет,
+  // а для текущего значения проверку ещё не запускали.
+  const missingIn = (
+    state: AnyForm,
+    fields: AnyFields,
+    names: string[],
+    asyncOf: AnyAsyncRules | undefined,
+    place: { list?: string; row?: string },
+  ): Check[] =>
+    names
+      .filter(
+        field =>
+          asyncOf !== undefined &&
+          Object.hasOwn(asyncOf, field) &&
+          !Object.hasOwn(fields.async, field) &&
+          !Object.hasOwn(fields.errors, field) &&
+          isActiveField(state, fields, field),
+      )
+      .map(field => ({ ...place, field, value: own(fields.values, field) }));
+
+  const missingChecks = (state: AnyForm): Check[] => [
+    ...missingIn(state, state, fieldNames, asyncRules, {}),
+    ...listNames.flatMap(list =>
+      state.lists[list]!.ids.flatMap(row =>
+        missingIn(
+          state,
+          state.lists[list]!.rows[row]!,
+          rowNames[list]!,
+          listConfigs[list]!.validateAsync,
+          { list, row },
+        ),
+      ),
+    ),
+  ];
+
+  const isValidating = (state: AnyForm): boolean => {
+    const pending = (fields: AnyFields) =>
+      Object.values(fields.async).some(check => check.pending);
+
+    return (
+      pending(state) ||
+      listNames.some(list =>
+        Object.values(state.lists[list]!.rows).some(pending),
+      )
+    );
+  };
+
+  // Набор полей, к которому относится проверка: сама форма или строка списка.
+  const withPlace = (
+    state: AnyForm,
+    { list, row }: { list?: string; row?: string },
+    change: (fields: AnyFields) => AnyFields,
+  ): AnyForm =>
+    list === undefined || row === undefined
+      ? withFields(state, change)
+      : withRow(state, list, row, change);
+
+  // Отправка ждёт, пока форма без ошибок, но проверены ещё не все поля.
+  const settle = (state: AnyForm): AnyForm => {
+    const awaiting =
+      isValid(state) &&
+      (isValidating(state) || missingChecks(state).length > 0);
+
+    return awaiting === state.awaiting ? state : { ...state, awaiting };
+  };
 
   const forms = model({
     name: `form:${config.name}`,
@@ -805,6 +964,56 @@ export function form<
         withFields(state, fields => patchErrors(fields, fieldNames, errors)),
 
       validated: state => validateAll(state),
+
+      // Отмечает проверки, которых не хватает, как запущенные: пока запись есть,
+      // повторно проверка не запускается. Сами запросы строятся по факту этой записи.
+      asyncStarted: state =>
+        missingChecks(state).reduce(
+          (current, check) =>
+            withPlace(current, check, fields => ({
+              ...fields,
+              async: {
+                ...fields.async,
+                [check.field]: {
+                  value: check.value,
+                  pending: true,
+                  error: undefined,
+                },
+              },
+            })),
+          state,
+        ),
+
+      asyncFinished: (state, check: Check & { error: string | undefined }) => {
+        const next = withPlace(state, check, fields => {
+          const record = own(fields.async, check.field);
+
+          // Результат опоздал: поле уже изменили или форму сбросили.
+          return record === undefined ||
+            !record.pending ||
+            !Object.is(record.value, check.value)
+            ? fields
+            : {
+                ...fields,
+                async: {
+                  ...fields.async,
+                  [check.field]: {
+                    ...record,
+                    pending: false,
+                    error: check.error,
+                  },
+                },
+              };
+        });
+
+        if (next === state) {
+          return state;
+        }
+
+        const checked = revalidate(next, check);
+
+        return checked.awaiting ? settle(checked) : checked;
+      },
 
       reset: (
         state,
@@ -856,33 +1065,36 @@ export function form<
           ),
           submitCount: 0,
           formError: undefined,
+          awaiting: false,
         };
       },
 
       submitted: state =>
-        validateAll({
-          ...state,
-          ...touchAll(state, fieldNames),
-          lists: Object.fromEntries(
-            listNames.map(list => {
-              const current = state.lists[list]!;
+        settle(
+          validateAll({
+            ...state,
+            ...touchAll(state, fieldNames),
+            lists: Object.fromEntries(
+              listNames.map(list => {
+                const current = state.lists[list]!;
 
-              return [
-                list,
-                {
-                  ...current,
-                  rows: Object.fromEntries(
-                    current.ids.map(id => [
-                      id,
-                      touchAll(current.rows[id]!, rowNames[list]!),
-                    ]),
-                  ),
-                },
-              ];
-            }),
-          ),
-          submitCount: state.submitCount + 1,
-        }),
+                return [
+                  list,
+                  {
+                    ...current,
+                    rows: Object.fromEntries(
+                      current.ids.map(id => [
+                        id,
+                        touchAll(current.rows[id]!, rowNames[list]!),
+                      ]),
+                    ),
+                  },
+                ];
+              }),
+            ),
+            submitCount: state.submitCount + 1,
+          }),
+        ),
 
       rowAppended: (
         state,
@@ -1041,15 +1253,108 @@ export function form<
 
   // Исход отправки — факт модели: он срабатывает на каждую отправку, даже если
   // в одном такте отправили несколько экземпляров.
-  const submissions = forms.applied.filterMap(({ action, changes }) =>
-    action === 'submitted' ? changes[0] : undefined,
-  );
+  // Отправка, которая ждёт асинхронных проверок, завершается вместе с последней из них.
+  const submissions = forms.applied.filterMap(({ action, changes }) => {
+    const change = changes[0];
+
+    if (change === undefined) {
+      return undefined;
+    }
+
+    if (action === 'submitted') {
+      return change.next.awaiting ? undefined : change;
+    }
+
+    return action === 'asyncFinished' &&
+      change.prev.awaiting &&
+      !change.next.awaiting
+      ? change
+      : undefined;
+  });
   const submitted = submissions.filterMap(({ id, next }) =>
     isValid(next) ? { id, values: getValues(next) } : undefined,
   );
   const rejected = submissions.filterMap(({ id, next }) =>
     isValid(next) ? undefined : { id, state: next },
   );
+
+  // Асинхронные проверки. Чего не хватает, определяется по состоянию после каждой записи.
+  const checkFx = createEffect(
+    async ({ list, field, value, values, form: all }: CheckRequest) => {
+      const rule = (
+        list === undefined ? asyncRules : listConfigs[list]!.validateAsync!
+      )[field]!;
+
+      try {
+        const error = await rule(value, values, all);
+
+        return typeof error === 'string' && error !== '' ? error : undefined;
+      } catch (error) {
+        return messageOf(error);
+      }
+    },
+  );
+  // Каждая проверка — отдельный вызов эффекта: результат поля не ждёт остальных.
+  const runChecksFx = createEffect((checks: CheckRequest[]) => {
+    for (const check of checks) {
+      void checkFx(check);
+    }
+  });
+
+  if (
+    hasKeys(asyncRules) ||
+    listNames.some(list => hasKeys(listConfigs[list]!.validateAsync ?? {}))
+  ) {
+    // Экземпляры, которым не хватает проверок, отмечают их запущенными...
+    sample({
+      clock: forms.applied,
+      source: forms.$instances,
+      filter: instances =>
+        Object.values(instances).some(state => missingChecks(state).length > 0),
+      fn: instances => ({
+        id: Object.keys(instances).filter(
+          id => missingChecks(instances[id]!).length > 0,
+        ),
+      }),
+      target: events.asyncStarted,
+    });
+
+    // ...а запросы строятся по факту этой записи: ровно те проверки, что были отмечены.
+    sample({
+      clock: forms.applied.filterMap(({ action, changes }) =>
+        action === 'asyncStarted'
+          ? changes.flatMap(({ id, prev }) => {
+              const all = getValues(prev);
+
+              return missingChecks(prev).map(check => ({
+                ...check,
+                id,
+                values:
+                  check.list === undefined || check.row === undefined
+                    ? all
+                    : prev.lists[check.list]!.rows[check.row]!.values,
+                form: all,
+              }));
+            })
+          : undefined,
+      ),
+      target: runChecksFx,
+    });
+
+    sample({
+      clock: checkFx.done,
+      fn: ({ params: { id, list, row, field, value }, result }) => ({
+        id,
+        payload: {
+          ...(list === undefined || row === undefined ? {} : { list, row }),
+          field,
+          value,
+          error: result,
+        },
+      }),
+      target: events.asyncFinished,
+    });
+  }
 
   const lists: Record<string, unknown> = {};
 
@@ -1124,5 +1429,6 @@ export function form<
     getValues,
     isValid,
     isDirty,
+    isValidating,
   } as unknown as Form<V, L>;
 }

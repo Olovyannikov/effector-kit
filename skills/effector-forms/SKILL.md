@@ -28,7 +28,10 @@ Entry points: `@effector-tools/forms` (core) and
 2. **`name` is unique per form.** The state is stored and serialized under it.
 3. **Rules are pure and synchronous.** A rule returns an error message, or
    nothing when the value is fine. No requests, no reading of stores.
-4. **Asynchronous checks are an effect plus `setErrors`**, not a rule.
+4. **A check that needs a server is an asynchronous rule**: `validateAsync:
+   { email: value => checkEmailFx(value) }`. It returns a promise with an
+   error message, starts after the ordinary rules passed, and `submit` waits
+   for it. Do not write an effect plus `setErrors` for this by hand.
 5. **Sending is an ordinary effect** started by `submitted`. Do not call an
    API from a component and do not check validity by hand before sending:
    `submitted` fires only for a valid form.
@@ -273,15 +276,16 @@ test('an invalid form is not sent', async () => {
 
 ## Common mistakes
 
-| Mistake                                                                                     | Do instead                                                                |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `form(...)` inside a component                                                              | declare at module level                                                   |
-| a request inside a rule                                                                     | an effect plus `setErrors`                                                |
-| `if (isValid) api.send(values)` in a click handler                                          | `submit()` and a `sample` from `submitted` to an effect                   |
-| `useFormValues` to render inputs                                                            | `useField` per input                                                      |
-| `useState` for a field value                                                                | `useField`                                                                |
-| index as the key of a row                                                                   | the row id from `useList().rowIds`                                        |
-| `change` to load saved data                                                                 | `reset({ values, lists })` — the form stays pristine                      |
-| `allSettled(order.submit, { scope })`                                                       | `allSettled(order.submit, { scope, params: {} })`                         |
-| reading `state` of an instance that was never written                                       | fall back to `form.initialState`                                          |
-| not implemented: nested objects as fields, async validation, values transformed by a schema | keep the field flat; use an effect; transform in the `fn` of the `sample` |
+| Mistake                                                                             | Do instead                                                 |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `form(...)` inside a component                                                      | declare at module level                                    |
+| a request inside a rule                                                             | an effect plus `setErrors`                                 |
+| `if (isValid) api.send(values)` in a click handler                                  | `submit()` and a `sample` from `submitted` to an effect    |
+| `useFormValues` to render inputs                                                    | `useField` per input                                       |
+| `useState` for a field value                                                        | `useField`                                                 |
+| index as the key of a row                                                           | the row id from `useList().rowIds`                         |
+| `change` to load saved data                                                         | `reset({ values, lists })` — the form stays pristine       |
+| `allSettled(order.submit, { scope })`                                               | `allSettled(order.submit, { scope, params: {} })`          |
+| reading `state` of an instance that was never written                               | fall back to `form.initialState`                           |
+| not implemented: nested objects as fields, values transformed by a schema           | keep the field flat; transform in the `fn` of the `sample` |
+| disabling the submit button by `isValid` alone when the form has asynchronous rules | `isValid && !isValidating`                                 |

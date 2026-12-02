@@ -100,8 +100,11 @@ function OrderForm() {
   `useFormValues`
 - **Scope support**: the state is serialized and hydrated like any store
 
-Not here yet: nested objects as fields, asynchronous validation, values
-transformed by a schema.
+Asynchronous rules go into `validateAsync`: a rule returns a promise with an
+error message, starts after the ordinary rules passed, and `submit` waits
+for it.
+
+Not here yet: nested objects as fields, values transformed by a schema.
 
 ## AI agents
 

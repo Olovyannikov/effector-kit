@@ -43,6 +43,10 @@ export interface FormView<V extends Values, L extends ListsShape<L>> {
   readonly submitCount: number;
   /** Ошибка всей формы — ошибка схемы, которая не относится ни к полю, ни к списку. */
   readonly error: string | undefined;
+  /** Идёт хотя бы одна асинхронная проверка. */
+  readonly isValidating: boolean;
+  /** Форму отправили, и она ждёт асинхронных проверок. */
+  readonly isSubmitting: boolean;
   readonly submit: () => void;
   readonly validate: () => void;
   /** Без аргументов — к начальному состоянию; с ними — загрузить новые начальные значения. */
@@ -68,6 +72,8 @@ export function useForm<V extends Values, L extends ListsShape<L>>(
       isDirty: form.isDirty(state),
       submitCount: state.submitCount,
       error: state.formError,
+      isValidating: form.isValidating(state),
+      isSubmitting: state.awaiting,
     }),
     [form],
   );
@@ -100,6 +106,8 @@ export interface FieldView<Value> {
   readonly touched: boolean;
   /** Значение отличается от начального. */
   readonly dirty: boolean;
+  /** Идёт асинхронная проверка этого поля. */
+  readonly validating: boolean;
   readonly change: (value: Value) => void;
   readonly blur: () => void;
 }
@@ -111,9 +119,18 @@ const own = (record: object, key: string): unknown =>
     : undefined;
 
 const snapshotOf = (
-  fields: { values: object; initial: object; errors: object; touched: object },
+  fields: {
+    values: object;
+    initial: object;
+    errors: object;
+    touched: object;
+    async: object;
+  },
   field: string,
 ): FieldSnapshot => ({
+  validating:
+    (own(fields.async, field) as { pending: boolean } | undefined)?.pending ===
+    true,
   value: own(fields.values, field),
   error: own(fields.errors, field) as string | undefined,
   touched: own(fields.touched, field) === true,
@@ -121,6 +138,7 @@ const snapshotOf = (
 });
 
 interface FieldSnapshot {
+  validating: boolean;
   value: unknown;
   error: string | undefined;
   touched: boolean;
@@ -221,6 +239,7 @@ export function useListField<
           error: undefined,
           touched: false,
           dirty: false,
+          validating: false,
         };
       }
 

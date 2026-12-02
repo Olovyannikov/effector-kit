@@ -50,6 +50,21 @@ export type Rules<V, All = V, Root = All> = {
   [K in keyof V]?: Rule<V[K], All, Root> | readonly Rule<V[K], All, Root>[];
 };
 
+/**
+ * Асинхронное правило: промис с текстом ошибки или пустым значением. Запускается, когда
+ * поле прошло обычные правила; отклонённый промис становится текстом ошибки.
+ */
+export type AsyncValidator<Value, All, Root = All> = (
+  value: Value,
+  values: All,
+  form: Root,
+) => Promise<string | null | undefined | false | void>;
+
+/** Асинхронные правила по полям: по одному на поле. */
+export type AsyncRules<V, All = V, Root = All> = {
+  [Field in keyof V]?: AsyncValidator<V[Field], All, Root>;
+};
+
 /** Ошибка схемы с путём, приведённым к строкам. */
 export interface SchemaIssue {
   path: string[];
@@ -59,7 +74,7 @@ export interface SchemaIssue {
 const ASYNC_SCHEMA = 'Async schemas are not supported';
 
 // Исключение в правиле не должно молча обрывать запись: оно становится текстом ошибки.
-const messageOf = (error: unknown): string =>
+export const messageOf = (error: unknown): string =>
   error instanceof Error && error.message !== ''
     ? error.message
     : 'Validation failed';

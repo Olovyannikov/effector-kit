@@ -1,4 +1,5 @@
 export {
+  type AsyncCheck,
   DEFAULT_FORM_ID,
   type FieldsState,
   type Flags,
@@ -15,6 +16,8 @@ export {
   type ValuesOf,
 } from './form';
 export {
+  type AsyncRules,
+  type AsyncValidator,
   type FieldErrors,
   required,
   type Rule,
