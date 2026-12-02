@@ -1,6 +1,6 @@
 {
   "name": "@olovyannikov/effector-models",
-  "version": "1.0.0-alpha.0",
+  "version": "1.0.0-alpha.1",
   "private": false,
   "description": "Keyed models for Effector: immutable instances, synchronous reducers, scope-safe",
   "keywords": [
@@ -9,6 +9,7 @@
     "keyed",
     "models"
   ],
+  "homepage": "https://olovyannikov.github.io/effector-kit/guide/keyed-models",
   "license": "MIT",
   "author": "Ilya Olovyannikov (fork of movpushmov/effector-kit)",
   "repository": {
@@ -17,7 +18,8 @@
     "directory": "packages/models-next"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -75,5 +77,8 @@
     "react": {
       "optional": true
     }
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

@@ -18,6 +18,8 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 
 `child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Not carried over: aliases (use `rename`) and `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
 
+Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/keyed-models> (also in Russian).
+
 ## Install
 
 ```sh
