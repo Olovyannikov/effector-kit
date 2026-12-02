@@ -16,7 +16,7 @@ The package gives you:
 ## Installation
 
 ```bash
-pnpm add @effector-kit/models effector effector-action
+pnpm add @effector-kit/models effector
 ```
 
 ## Basic example

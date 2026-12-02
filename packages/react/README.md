@@ -10,7 +10,7 @@ The package currently exports:
 ## Installation
 
 ```bash
-pnpm add @effector-kit/react @effector-kit/models effector effector-action effector-react react
+pnpm add @effector-kit/react @effector-kit/models effector effector-react react
 ```
 
 ## `useModel`

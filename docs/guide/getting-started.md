@@ -10,23 +10,23 @@ Pin exact versions. See [Status and caveats](./caveats).
 ::: code-group
 
 ```bash [pnpm]
-pnpm add @effector-kit/models effector effector-action
+pnpm add @effector-kit/models effector
 pnpm add @effector-kit/react effector-react react
 ```
 
 ```bash [npm]
-npm install @effector-kit/models effector effector-action
+npm install @effector-kit/models effector
 npm install @effector-kit/react effector-react react
 ```
 
 ```bash [yarn]
-yarn add @effector-kit/models effector effector-action
+yarn add @effector-kit/models effector
 yarn add @effector-kit/react effector-react react
 ```
 
 :::
 
-Requirements: `effector` 23.4.4 or newer (23.x), React 18 or newer.
+Requirements: `effector` 23.5 or newer (23.x), React 18 or newer.
 
 ## Describe a model
 

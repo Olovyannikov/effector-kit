@@ -10,23 +10,23 @@ API ещё меняется, а рантайм опирается на внут�
 ::: code-group
 
 ```bash [pnpm]
-pnpm add @effector-kit/models effector effector-action
+pnpm add @effector-kit/models effector
 pnpm add @effector-kit/react effector-react react
 ```
 
 ```bash [npm]
-npm install @effector-kit/models effector effector-action
+npm install @effector-kit/models effector
 npm install @effector-kit/react effector-react react
 ```
 
 ```bash [yarn]
-yarn add @effector-kit/models effector effector-action
+yarn add @effector-kit/models effector
 yarn add @effector-kit/react effector-react react
 ```
 
 :::
 
-Требования: `effector` 23.4.4 или новее (23.x), React 18 или новее.
+Требования: `effector` 23.5 или новее (23.x), React 18 или новее.
 
 ## Опишите модель
 

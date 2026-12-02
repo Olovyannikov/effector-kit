@@ -17,6 +17,7 @@ import {
   createEvent,
   createStore,
   fork,
+  perform,
   sample,
   type Event,
   type Scope,
@@ -3122,10 +3123,7 @@ describe('@effector-kit/react', () => {
     });
   });
 
-  test('useModel keeps async loaded createAction sources isolated for draft first-message flow', async () => {
-    const { createAction } =
-      await import('../../models/node_modules/effector-action');
-
+  test('useModel keeps async loaded perform sources isolated for draft first-message flow', async () => {
     const scope = fork();
     const sendCalls: Array<{ chatId: string; content: string }> = [];
     const createDirectCalls: Array<{ id: string; content: string }> = [];
@@ -3255,13 +3253,13 @@ describe('@effector-kit/react', () => {
           target: header.chatChanged,
         });
 
-        createAction({
+        perform({
           clock: loadChatFx.doneData,
           target: {
             chatChanged: messagesList.chatChanged,
             headerChatChanged: header.chatChanged,
           },
-          fn: (target, chat) => {
+          action: (target, chat) => {
             target.chatChanged(chat);
             target.headerChatChanged(chat);
           },
@@ -3300,7 +3298,7 @@ describe('@effector-kit/react', () => {
           target: createDirectFx,
         });
 
-        createAction({
+        perform({
           clock: bottomBar.sendMessagePressed,
           source: {
             chat: messagesList.$chat,
@@ -3313,7 +3311,7 @@ describe('@effector-kit/react', () => {
             clearMessageText: bottomBar.messageTextChanged,
             sendFx,
           },
-          fn: (target, { chat, editingMessage, text }) => {
+          action: (target, { chat, editingMessage, text }) => {
             const content = text.trim();
 
             if (!chat?.id || content.length === 0) {
@@ -3334,7 +3332,7 @@ describe('@effector-kit/react', () => {
           },
         });
 
-        createAction({
+        perform({
           clock: createDirectFx.doneData,
           source: {
             chatInfo: $chatInfo,
@@ -3349,7 +3347,7 @@ describe('@effector-kit/react', () => {
             messagesChanged: messagesList.messagesChanged,
             clearMessageText: bottomBar.messageTextChanged,
           },
-          fn: (target, source, data) => {
+          action: (target, source, data) => {
             if (!source.pendingDirectSend) {
               return;
             }

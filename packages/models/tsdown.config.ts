@@ -6,7 +6,7 @@ const config: UserConfig = defineConfig({
   dts: true,
   format: ['esm', 'cjs'],
   deps: {
-    neverBundle: ['effector', 'effector-action'],
+    neverBundle: ['effector'],
   },
   plugins: [swc.rolldown()],
 });
