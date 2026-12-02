@@ -76,7 +76,13 @@ export type ModelApiElement =
   | Effect<any, any, any>
   | Model<any, any>
   | Ref<any>
+  | AnyRef
   | ModelApi;
+
+// `Ref<any>` collapses to a shape that a concrete `Ref<Union<...>>` is not
+// assignable to, so union refs could not be returned from `model.fn`.
+// The structural marker accepts every ref regardless of its target.
+type AnyRef = { '~kind': 'ref'; '~id': string; '~target': unknown };
 
 export type ModelApi = {
   [k: string]: ModelApiElement;

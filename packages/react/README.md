@@ -10,7 +10,7 @@ The package currently exports:
 ## Installation
 
 ```bash
-pnpm add @effector-kit/react @effector-kit/models effector-react effector react
+pnpm add @effector-kit/react @effector-kit/models effector effector-action effector-react react
 ```
 
 ## `useModel`
@@ -28,7 +28,7 @@ function CounterScreen() {
   const counter = useModel(counterModel);
 
   return (
-    <button onClick={() => counter.setCount(counter.count + 1)} type="button">
+    <button onClick={() => counter.onSetCount(counter.count + 1)} type="button">
       {counter.count}
     </button>
   );
@@ -84,6 +84,21 @@ function ChatScreen() {
   return <div>{chat.title}</div>;
 }
 ```
+
+### Instance lifetime
+
+- Several hooks with the same `id` share one instance. It is deleted when the
+  last of them unmounts.
+- An instance that already existed when the hook mounted (created by the
+  application) is only borrowed: the hook neither resets nor deletes it.
+- With `retain: true` the instance is never deleted by the hook.
+- A `Suspense` boundary hiding an already mounted subtree does not destroy
+  the instance: it is released only when the component really unmounts.
+- Without an explicit `id` the hook derives one from React `useId`, so
+  server and client renders agree.
+- Handlers keep their identity between renders, and the returned entity is
+  the same object while nothing in it has changed: both are safe for `memo`
+  and dependency arrays.
 
 ## 2. `useModel(model, lens)`
 
@@ -148,7 +163,7 @@ function Page() {
 The hook resolves model API into React-friendly values:
 
 - stores become plain values
-- events and effects become callable functions
+- events and effects become `onXxx` handlers (`setCount` → `onSetCount`)
 - `ref(...)` becomes an array of resolved entities
 - `child(...)` becomes an array of resolved child entities
 - nested plain objects with units are resolved recursively
@@ -165,7 +180,7 @@ function Dashboard() {
     <div>
       <h1>{dashboard.title}</h1>
       <div>{dashboard.selected.map(item => item.count).join(',')}</div>
-      <button onClick={() => dashboard.track('counter-1')} type="button">
+      <button onClick={() => dashboard.onTrack('counter-1')} type="button">
         Track
       </button>
     </div>
@@ -180,7 +195,7 @@ function SettingsScreen() {
   const settings = useModel(settingsModel);
 
   return (
-    <button onClick={() => settings.panel.toggle()} type="button">
+    <button onClick={() => settings.panel.onToggle()} type="button">
       {String(settings.panel.opened)}
     </button>
   );

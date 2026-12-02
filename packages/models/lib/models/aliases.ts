@@ -1,4 +1,5 @@
 import type { AddAliasPayload, Aliases } from './types';
+import { inheritLocalIds } from '../lens/local-ids';
 
 const sourceInstanceKey = Symbol('effector-kit.source-instance');
 
@@ -268,5 +269,5 @@ export function dedupeInstances<T extends Record<string | number, any>>(
     result[id] = instance;
   }
 
-  return result as T;
+  return inheritLocalIds(result, instances) as T;
 }

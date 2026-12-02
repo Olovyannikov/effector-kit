@@ -68,6 +68,12 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
   instances,
   aliases,
 }: ModelOptions<T, Api>): Model<T, Api> {
+  if ('id' in contract.shape) {
+    throw new Error(
+      '[effector-kit] "id" is reserved for the instance id and cannot be a contract field',
+    );
+  }
+
   const modelId = getEntityId();
   const $instances = instances ?? createStore<Instances<T>>({});
   const $aliases = aliases ?? createStore<Aliases>({});
@@ -80,10 +86,22 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
   const addAlias = createEvent<AddAliasPayload | AddAliasPayload[]>();
   const removeAlias = createEvent<string | string[]>();
 
+  // Fired after any store of an instance is written. Instances are mutable
+  // objects (their identity is the instance context), so the collection is
+  // republished with a new reference to notify everything derived from it.
+  const instancesTouched = createEvent<void>();
+
+  sample({
+    clock: instancesTouched,
+    source: $instances,
+    fn: (instances: Instances<T>): Instances<T> => ({ ...instances }),
+    target: $instances,
+  });
+
   const localStoreDefaults: Record<string, unknown> = {};
 
   const { result: modelApi, region } = modifyDeclarations(() => {
-    const api = createApi(contract);
+    const api = createApi(contract, instancesTouched);
     const previousDeclarationModelId = getDeclarationModelId();
     setDeclarationModelId(modelId);
     const result = (() => {
@@ -123,7 +141,7 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
           value: field,
           configurable: true,
         });
-        modifyStore(value, field);
+        modifyStore(value, field, instancesTouched);
         return;
       }
 
@@ -138,6 +156,12 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
       for (const [key, element] of Object.entries(value)) {
         registerLocalStores(element, [...path, key]);
       }
+    }
+
+    if (isPlainModelApiObject(result) && 'id' in result) {
+      throw new Error(
+        '[effector-kit] "id" is reserved for the instance id and cannot be returned from model fn',
+      );
     }
 
     registerLocalStores(result);
@@ -174,13 +198,21 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
     target: $aliases,
   });
 
-  sample({
+  // `$instances` and `$aliases` are read as two plain sources on purpose.
+  // An object source (`source: { instances, aliases }`) goes through a combined
+  // store, which caches its value and knows nothing about the instance context:
+  // for child models it returned the collection of the last written parent and
+  // the delete then overwrote the current parent's children with it.
+  const deleteRequested = sample({
     clock: deleteInstance,
-    source: {
-      instances: $instances,
-      aliases: $aliases,
-    },
-    fn: ({ instances, aliases }, id: string | string[]): Instances<T> => {
+    source: $aliases,
+    fn: (aliases: Aliases, id: string | string[]) => ({ aliases, id }),
+  });
+
+  sample({
+    clock: deleteRequested,
+    source: $instances,
+    fn: (instances: Instances<T>, { aliases, id }): Instances<T> => {
       const toRemove = resolveDeleteIds(instances, aliases, id);
       const copy: Instances<T> = { ...instances };
 
@@ -200,13 +232,16 @@ export function model<T extends Contract<any>, Api extends ModelApi>({
     target: $aliases,
   });
 
-  sample({
+  const aliasRequested = sample({
     clock: addAlias,
-    source: {
-      instances: $instances,
-      aliases: $aliases,
-    },
-    fn: ({ instances, aliases }, payload): Aliases => {
+    source: $instances,
+    fn: (instances: Instances<T>, payload) => ({ instances, payload }),
+  });
+
+  sample({
+    clock: aliasRequested,
+    source: $aliases,
+    fn: (aliases: Aliases, { instances, payload }): Aliases => {
       const ctx = getContext();
       const contextInstance =
         ctx.current?.model['~id'] === modelId

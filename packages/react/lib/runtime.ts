@@ -662,14 +662,19 @@ function readFieldValue(
     model,
     instance,
     () => {
-      if (key in instance) {
-        return instance[key];
-      }
-
       const field = store['~field'];
 
       if (typeof field === 'string' && field in instance) {
         return instance[field];
+      }
+
+      // A derived store may be exposed under the name of a contract field
+      // (`count: count.map(...)`): only writable stores are read by key.
+      if (
+        (store as StoreWritable<unknown>).targetable === true &&
+        key in instance
+      ) {
+        return instance[key];
       }
 
       if (useScopedState && scope) {
@@ -705,25 +710,52 @@ function readFieldValue(
   return result;
 }
 
+const boundUnitsCache = new WeakMap<
+  object,
+  Map<
+    unknown,
+    { scope: Scope | undefined; handler: (payload?: unknown) => void }
+  >
+>();
+
 function bindUnit(
   model: AnyModel,
   instance: InstanceData,
   unit: unknown,
   scope?: Scope,
 ) {
-  if (typeof unit === 'function') {
-    return (payload?: unknown) =>
-      withInstanceContext(
-        model,
-        instance,
-        () => {
-          launchUnit(unit, payload, scope);
-        },
-        scope,
-      );
+  if (typeof unit !== 'function') {
+    return undefined;
   }
 
-  return undefined;
+  // Handlers are cached per instance and unit: their identity stays the same
+  // between renders, so they are safe for `memo` and dependency arrays.
+  let units = boundUnitsCache.get(instance);
+
+  if (!units) {
+    units = new Map();
+    boundUnitsCache.set(instance, units);
+  }
+
+  const cached = units.get(unit);
+
+  if (cached && cached.scope === scope) {
+    return cached.handler;
+  }
+
+  const handler = (payload?: unknown) =>
+    withInstanceContext(
+      model,
+      instance,
+      () => {
+        launchUnit(unit, payload, scope);
+      },
+      scope,
+    );
+
+  units.set(unit, { scope, handler });
+
+  return handler;
 }
 
 function resolveChildInstances(
@@ -785,10 +817,13 @@ function resolveRefValue(
           return null;
         }
 
-        return {
-          ...resolveEntity(variantModel, item.id, data, scope),
-          variant: item.key,
-        };
+        // Keep the resolved entity object itself: a spread drops its
+        // non-enumerable "resolved" marker, the entity then goes through
+        // `transformToView` again and handlers turn into `onOnXxx`.
+        return Object.assign(
+          resolveEntity(variantModel, item.id, data, scope),
+          { variant: item.key },
+        );
       })
       .filter(isDefined);
   }
@@ -1634,6 +1669,7 @@ export async function unmountManagedModel<T extends Model<any, any>>(
 
 export function launchUnmountManagedModel<T extends Model<any, any>>(
   handle: ReactModelHandle<T>,
+  deleteInstance = true,
 ): void {
   const unmountedUnit = handle.model['~api']['$$unmounted'];
   const instance = getModelInstance(handle.model, handle.id, handle.scope);
@@ -1649,7 +1685,9 @@ export function launchUnmountManagedModel<T extends Model<any, any>>(
     );
   }
 
-  callUnitSync(handle.model.delete, handle.id, handle.scope);
+  if (deleteInstance) {
+    callUnitSync(handle.model.delete, handle.id, handle.scope);
+  }
 }
 
 export function toViewEntity<T extends Model<any, any>>(
@@ -1684,6 +1722,19 @@ function transformToView(value: unknown, isRoot = false): unknown {
   }
 
   return result;
+}
+
+export function isResolvedEntity(value: unknown): boolean {
+  return isObject(value) && resolvedViewEntityMarker in value;
+}
+
+export function markResolvedEntity<T extends object>(value: T): T {
+  Object.defineProperty(value, resolvedViewEntityMarker, {
+    value: true,
+    enumerable: false,
+  });
+
+  return value;
 }
 
 export { isLens, isSingleLens, isCreatedModel };

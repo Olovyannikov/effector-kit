@@ -5,12 +5,14 @@ import type { ModelLensApi } from './types';
 import { createClock, createTarget } from './dispatch';
 import { lens } from './lens';
 import { expandInstancesWithAliases } from '../models/aliases';
+import { setLocalIds } from './local-ids';
 
 function collectNestedInstances(
   parentInstances: Record<string, any>,
   nestedModel: Model<any, any>,
 ): Record<string, any> {
   const result: Record<string, any> = {};
+  const localIds: Record<string, string> = {};
 
   for (const [parentId, parentInstance] of Object.entries(parentInstances)) {
     const children = parentInstance?.['~children']?.[nestedModel['~id']] ?? {};
@@ -34,10 +36,11 @@ function collectNestedInstances(
       }
 
       result[`${parentId}:${childId}`] = childInstance;
+      localIds[`${parentId}:${childId}`] = childId;
     }
   }
 
-  return result;
+  return setLocalIds(result, localIds);
 }
 
 interface ModelApiOptions<T extends Model<any, ModelApi>> {
@@ -55,27 +58,47 @@ function createElementActions(
   getContextModelId: () => string,
 ): unknown {
   if (is.store(element) || is.event(element)) {
+    // Every call of `clock()` / `target()` declares new units. They are cached
+    // per lens, so calling the same lens twice does not grow the graph.
+    let cachedClock: unknown;
+    let cachedTarget: unknown;
+
     const actions: any = {
       clock() {
-        return createClock(
+        cachedClock ??= createClock(
           element as any,
           model,
           getInstances,
           getContextModelId,
         );
+
+        return cachedClock;
       },
     };
 
     if (is.targetable(element)) {
-      actions.target = (map?: (payload: any) => any) =>
-        createTarget(
+      actions.target = (map?: (payload: any) => any) => {
+        if (map) {
+          return createTarget(
+            element as any,
+            model,
+            getInstances,
+            getTargetModel,
+            getContextModelId,
+            map,
+          );
+        }
+
+        cachedTarget ??= createTarget(
           element as any,
           model,
           getInstances,
           getTargetModel,
           getContextModelId,
-          map,
         );
+
+        return cachedTarget;
+      };
     }
 
     return actions;

@@ -134,6 +134,10 @@ function setUnionRefSource(
   });
 }
 
+function isDeleted(deleted: string | string[], id: string): boolean {
+  return Array.isArray(deleted) ? deleted.includes(id) : deleted === id;
+}
+
 export function ref<T extends Union<UnionMap>>(union: T): Ref<T>;
 export function ref<T extends Model<any, any>>(model: T): Ref<T>;
 export function ref(input: Union<UnionMap> | Model<any, any>): Ref<any> {
@@ -176,6 +180,20 @@ export function ref(input: Union<UnionMap> | Model<any, any>): Ref<any> {
         target: $ids,
       });
 
+      // A deleted instance must not stay tracked: otherwise a new instance
+      // with the same id silently appears in the ref.
+      sample({
+        clock: input.models[key]!.delete,
+        source: $ids,
+        filter: (ids, deleted) =>
+          ids.some(item => item.key === key && isDeleted(deleted, item.id)),
+        fn: (ids, deleted) =>
+          ids.filter(
+            item => !(item.key === key && isDeleted(deleted, item.id)),
+          ),
+        target: $ids,
+      });
+
       add[key] = addKey;
       remove[key] = removeKey;
     }
@@ -212,6 +230,14 @@ export function ref(input: Union<UnionMap> | Model<any, any>): Ref<any> {
     clock: remove,
     source: $ids,
     fn: (ids, id) => ids.filter(i => i !== id),
+    target: $ids,
+  });
+
+  sample({
+    clock: modelInput.delete,
+    source: $ids,
+    filter: (ids, deleted) => ids.some(id => isDeleted(deleted, id)),
+    fn: (ids, deleted) => ids.filter(id => !isDeleted(deleted, id)),
     target: $ids,
   });
 
