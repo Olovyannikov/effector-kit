@@ -410,6 +410,51 @@ order.lists.passengers.change({ row, field: 'document.number', value: '42' });
 const number = useListField(order, 'passengers', row, 'document.number');
 ```
 
+### Варианты
+
+Группа, набор полей которой зависит от одного из них, — документ, у
+которого для каждого типа свои поля, — объявляется через `variants`. Первый
+аргумент называет переключатель, второй перечисляет поля каждого варианта:
+
+```ts
+import { form, required, variants } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: {
+        name: '',
+        document: variants('type', {
+          passport: { number: '' },
+          foreign: { number: '', citizenship: null as string | null },
+        }),
+      },
+      validate: {
+        'document.number': required('Enter the number'),
+        // запускается, только пока документ иностранный
+        'document.citizenship': required('Choose a citizenship'),
+      },
+    },
+  },
+});
+
+// другой тип: документ начинается заново с полями этого типа
+order.lists.passengers.change({ row, field: 'document.type', value: 'foreign' });
+```
+
+- Смена переключателя начинает группу заново: поля прежнего варианта уходят
+  вместе с ошибками, поля нового получают начальные значения.
+- Правила поля, которого нет в текущем варианте, не запускаются; в такое
+  поле нельзя записать значение или поставить ему ошибку.
+- В значениях лежит только текущий вариант, а их тип — объединение,
+  различимое по переключателю: `{ type: 'passport'; number } | { type:
+  'foreign'; number; citizenship }`.
+- `reset` и `append` принимают любой вариант; поля, которые не переданы,
+  получают начальные значения этого варианта.
+- Начальный вариант — первый; третий аргумент `variants` называет другой.
+
 Вложенными значения становятся на выходе: в `submitted`, `getValues` и
 `useFormValues`. Состояние формы хранит поля по путям —
 `state.values['address.city']`, `state.errors['address.city']`.

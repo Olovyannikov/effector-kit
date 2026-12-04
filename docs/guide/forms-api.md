@@ -6,7 +6,7 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
+| `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`variants`](#variants), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
 | `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
 
 ## form {#form}
@@ -247,6 +247,42 @@ const order = form({
   `useListField`, and the second argument of a rule of a row is the nested
   row.
 
+## variants {#variants}
+
+```ts
+function variants<Key extends string, Cases>(
+  key: Key,
+  cases: Cases,
+  initial?: keyof Cases,
+): Variants<Key, Cases>;
+```
+
+A [group](#group) whose set of fields depends on the value of one of them,
+the switch `key`. `cases` maps a value of the switch to the fields of that
+variant with their initial values.
+
+```ts
+document: variants('type', {
+  passport: { number: '' },
+  foreign: { number: '', citizenship: null as string | null },
+});
+```
+
+- Fields are named by path, as in a group: `'document.type'`,
+  `'document.citizenship'`. The names are the fields of all the variants.
+- Writing the switch starts the group over: the fields of the previous
+  variant are removed with their errors and marks, the fields of the new one
+  get their initial values. A value that is not a variant is ignored.
+- A field that the current variant does not have is absent from the state:
+  its rules — ordinary and asynchronous — are not run, `change` and
+  `setErrors` for it do nothing, and `useField` reads `undefined`.
+- The values hold the current variant only; their type is a union of the
+  variants, each with its value of the switch.
+- `reset` and `append` take any variant and fill in what is not given from
+  its initial values.
+- The initial variant is the first key of `cases`, or `initial`.
+- Variants cannot contain groups.
+
 ## DEFAULT_FORM_ID {#default-form-id}
 
 ```ts
@@ -363,6 +399,7 @@ any value changes.
 | `Flags<V>` | `{ [field]?: true }` |
 | `Values` | `object`: the values of a set of fields |
 | `Group<Fields>` | the result of `group` |
+| `Variants<Key, Cases>` | the result of `variants` |
 | `FieldsOf<V>` | the fields of a form by path: `{ customer: string; 'address.city': string }`. Without groups — `V` itself |
 | `ValuesIn<V>` | the values of the fields, nested: `V` without the marks of groups |
 | `ResetValues<V>` | what `reset` takes as `values`: any part of the values, groups partially too |

@@ -4,11 +4,15 @@ import { createEffect, type Event, type EventCallable, sample } from 'effector';
 import {
   type FieldsOf,
   flatten,
+  isAbsent,
   nest,
   pathsOf,
   type ResetValues,
+  settleVariants,
   type Shape,
   shapeOf,
+  type VariantGroup,
+  variantGroups,
   type ValuesIn,
 } from './group';
 import {
@@ -413,6 +417,8 @@ export function form<
   const shape = shapeOf(config.initial as Dict);
   const paths = pathsOf(shape);
   const flatInitial = flatten(config.initial as Dict, shape);
+  // Группы с вариантами: какие поля есть сейчас, решает значение переключателя.
+  const formVariants = variantGroups(config.initial as Dict);
   const fieldNames = namesOf(flatInitial, {
     ...rules,
     ...asyncRules,
@@ -433,8 +439,12 @@ export function form<
   // Значения строки для правил и для выдачи наружу — вложенные.
   const nestRow = (list: string, values: Dict): Dict =>
     nest(values, rowShape[list]!, rowPaths[list]!);
+  const rowVariants: Record<string, VariantGroup[]> = {};
   const flatRow = (list: string, values: Partial<Dict> | undefined): Dict =>
-    mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!));
+    settleVariants(
+      mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!)),
+      rowVariants[list]!,
+    );
 
   for (const list of listNames) {
     // Значения формы — один объект: список и поле с одним именем затёрли бы друг друга.
@@ -448,6 +458,7 @@ export function form<
     rowShape[list] = shapeOf(listConfigs[list]!.initial);
     rowPaths[list] = pathsOf(rowShape[list]);
     rowInitial[list] = flatten(listConfigs[list]!.initial, rowShape[list]);
+    rowVariants[list] = variantGroups(listConfigs[list]!.initial);
     rowNames[list] = namesOf(rowInitial[list], {
       ...listConfigs[list]!.validate,
       ...listConfigs[list]!.validateAsync,
@@ -486,7 +497,12 @@ export function form<
     lists: Record<string, RowsInput> = {},
     prev?: AnyForm,
   ): AnyForm => ({
-    ...emptyFields(mergeDefined(flatInitial, flatten(values, shape))),
+    ...emptyFields(
+      settleVariants(
+        mergeDefined(flatInitial, flatten(values, shape)),
+        formVariants,
+      ),
+    ),
     lists: Object.fromEntries(
       listNames.map(list => [
         list,
@@ -539,13 +555,10 @@ export function form<
     };
 
     for (const field of fieldNames) {
-      report.fields[field] = fieldError(
-        rules,
-        field,
-        own(state.values, field),
-        all,
-        all,
-      );
+      // Поля, которого нет в текущем варианте группы, для правил не существует.
+      report.fields[field] = isAbsent(state.values, field, formVariants)
+        ? undefined
+        : fieldError(rules, field, own(state.values, field), all, all);
     }
 
     for (const list of listNames) {
@@ -560,13 +573,15 @@ export function form<
         const nested = nestRow(list, row.values);
 
         for (const field of rowNames[list]!) {
-          found[field] = fieldError(
-            listConfigs[list]!.validate,
-            field,
-            own(row.values, field),
-            nested,
-            all,
-          );
+          found[field] = isAbsent(row.values, field, rowVariants[list]!)
+            ? undefined
+            : fieldError(
+                listConfigs[list]!.validate,
+                field,
+                own(row.values, field),
+                nested,
+                all,
+              );
         }
 
         report.rows[list]![id] = found;
@@ -850,12 +865,45 @@ export function form<
     fields: AnyFields,
     field: string,
     value: unknown,
+    variantList: VariantGroup[],
   ): AnyFields => {
     if (
-      Object.hasOwn(fields.values, field) &&
-      Object.is(fields.values[field], value)
+      (Object.hasOwn(fields.values, field) &&
+        Object.is(fields.values[field], value)) ||
+      // Поля нет в текущем варианте группы: писать некуда.
+      isAbsent(fields.values, field, variantList)
     ) {
       return fields;
+    }
+
+    const switched = variantList.find(item => item.discriminator === field);
+
+    // Смена переключателя начинает группу заново: поля прежнего варианта уходят
+    // вместе с ошибками и отметками, поля нового получают начальные значения.
+    if (switched !== undefined) {
+      if (typeof value !== 'string' || !Object.hasOwn(switched.cases, value)) {
+        return fields;
+      }
+
+      const names = [field, ...switched.fields];
+      const without = <Value>(record: Record<string, Value>) =>
+        Object.fromEntries(
+          Object.entries(record).filter(([name]) => !names.includes(name)),
+        );
+
+      return {
+        ...fields,
+        values: {
+          ...without(fields.values),
+          [field]: value,
+          ...switched.cases[value],
+        },
+        errors: without(fields.errors),
+        manual: without(fields.manual),
+        touched: without(fields.touched),
+        checked: without(fields.checked),
+        async: without(fields.async),
+      };
     }
 
     const wasManual = fields.manual[field] === true;
@@ -881,12 +929,16 @@ export function form<
     fields: AnyFields,
     names: string[],
     patch: ErrorPatch,
+    variantList: VariantGroup[],
   ): AnyFields => {
     let { errors, manual } = fields;
 
     for (const [field, error] of Object.entries(patch)) {
       // Ошибку неизвестного поля ничто не снимет — форма осталась бы невалидной навсегда.
-      if (!names.includes(field)) {
+      if (
+        !names.includes(field) ||
+        isAbsent(fields.values, field, variantList)
+      ) {
         continue;
       }
 
@@ -965,6 +1017,7 @@ export function form<
     names: string[],
     asyncOf: AnyAsyncRules | undefined,
     place: { list?: string; row?: string },
+    variantList: VariantGroup[],
   ): Check[] =>
     names
       .filter(
@@ -973,12 +1026,13 @@ export function form<
           Object.hasOwn(asyncOf, field) &&
           !Object.hasOwn(fields.async, field) &&
           !Object.hasOwn(fields.errors, field) &&
+          !isAbsent(fields.values, field, variantList) &&
           isActiveField(state, fields, field),
       )
       .map(field => ({ ...place, field, value: own(fields.values, field) }));
 
   const missingChecks = (state: AnyForm): Check[] => [
-    ...missingIn(state, state, fieldNames, asyncRules, {}),
+    ...missingIn(state, state, fieldNames, asyncRules, {}, formVariants),
     ...listNames.flatMap(list =>
       state.lists[list]!.ids.flatMap(row =>
         missingIn(
@@ -987,6 +1041,7 @@ export function form<
           rowNames[list]!,
           listConfigs[list]!.validateAsync,
           { list, row },
+          rowVariants[list]!,
         ),
       ),
     ),
@@ -1032,7 +1087,9 @@ export function form<
       changed: (state, { field, value }: { field: string; value: unknown }) =>
         then(
           state,
-          withFields(state, fields => setValue(fields, field, value)),
+          withFields(state, fields =>
+            setValue(fields, field, value, formVariants),
+          ),
           mode === 'change' ? { field } : undefined,
         ),
 
@@ -1043,7 +1100,9 @@ export function form<
         ),
 
       errorsSet: (state, { errors }: { errors: ErrorPatch }) =>
-        withFields(state, fields => patchErrors(fields, fieldNames, errors)),
+        withFields(state, fields =>
+          patchErrors(fields, fieldNames, errors, formVariants),
+        ),
 
       validated: state => validateAll(state),
 
@@ -1260,7 +1319,9 @@ export function form<
       ) =>
         then(
           state,
-          withRow(state, list, row, fields => setValue(fields, field, value)),
+          withRow(state, list, row, fields =>
+            setValue(fields, field, value, rowVariants[list] ?? []),
+          ),
           mode === 'change' ? { list, row, field } : undefined,
         ),
 
@@ -1282,7 +1343,12 @@ export function form<
         }: { list: string; row: string; errors: ErrorPatch },
       ) =>
         withRow(state, list, row, fields =>
-          patchErrors(fields, rowNames[list] ?? [], errors),
+          patchErrors(
+            fields,
+            rowNames[list] ?? [],
+            errors,
+            rowVariants[list] ?? [],
+          ),
         ),
     },
   });

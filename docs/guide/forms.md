@@ -413,6 +413,53 @@ order.lists.passengers.change({ row, field: 'document.number', value: '42' });
 const number = useListField(order, 'passengers', row, 'document.number');
 ```
 
+### Variants
+
+A group whose set of fields depends on one of them — a document with
+different fields for every type — is declared with `variants`. The first
+argument names the switch, the second lists the fields of every variant:
+
+```ts
+import { form, required, variants } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: {
+        name: '',
+        document: variants('type', {
+          passport: { number: '' },
+          foreign: { number: '', citizenship: null as string | null },
+        }),
+      },
+      validate: {
+        'document.number': required('Enter the number'),
+        // runs only while the document is foreign
+        'document.citizenship': required('Choose a citizenship'),
+      },
+    },
+  },
+});
+
+// another type: the document starts over with the fields of that type
+order.lists.passengers.change({ row, field: 'document.type', value: 'foreign' });
+```
+
+- Changing the switch starts the group over: the fields of the previous
+  variant go away with their errors, the fields of the new one get their
+  initial values.
+- The rules of a field that the current variant does not have are not run,
+  and such a field cannot be written or given an error.
+- The values hold the current variant only, and their type is a union told
+  apart by the switch: `{ type: 'passport'; number } | { type: 'foreign';
+  number; citizenship }`.
+- `reset` and `append` take any variant; the fields that are not given get
+  the initial values of that variant.
+- The initial variant is the first one; the third argument of `variants`
+  names another.
+
 The values are nested on the way out: in `submitted`, `getValues` and
 `useFormValues`. The state of the form keeps fields by path —
 `state.values['address.city']`, `state.errors['address.city']`.
