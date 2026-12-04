@@ -408,6 +408,20 @@ the differences:
 | `useFormValues` | the values | an accessor |
 | actions | bound to the id and the row of the render | read them at the moment of the call |
 
+## Vue
+
+Import from `@effector-tools/forms/vue`. The hooks work with the scope
+given to `EffectorScopePlugin` of `effector-vue/composition` (Vue 3.4 and
+later). The set of hooks, their arguments and the fields of the results are
+the same as [in React](#react); the differences:
+
+| | React | Vue |
+| --- | --- | --- |
+| `id` of the form, `row` | a value | a value, a ref or a getter |
+| `useForm`, `useField`, `useList`, `useListField`, `useListRow` | an object, new when something changed | one plain object; its properties are tracked when read |
+| `useFormValues` | the values | a `ComputedRef` |
+| actions | bound to the id and the row of the render | read them at the moment of the call |
+
 ## Types
 
 | Type | Description |

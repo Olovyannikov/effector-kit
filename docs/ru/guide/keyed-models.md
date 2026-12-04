@@ -38,6 +38,8 @@ pnpm add @effector-tools/models effector
 pnpm add effector-react react
 # Solid bindings
 pnpm add effector-solid solid-js
+# Vue bindings
+pnpm add effector-vue vue
 ```
 
 До версии 0.2.4 включительно пакет публиковался как `@olovyannikov/effector-models`; API
@@ -560,6 +562,61 @@ function TodoList() {
   экземпляру.
 
 `effector-solid` 0.23 работает только с Solid 1.x — и эти привязки тоже.
+
+## Vue
+
+Те же хуки для Vue 3 — из `@effector-tools/models/vue`. Они работают со
+scope, переданным в `EffectorScopePlugin` из `effector-vue/composition`.
+
+```vue
+<script setup lang="ts">
+import { childrenOf, useModel } from '@effector-tools/models/vue';
+
+const props = defineProps<{ id: string }>();
+const todo = useModel(Todos, () => props.id, {
+  subtaskIds: subtasks,
+  done: childrenOf(subtasks, countCompleted),
+});
+</script>
+
+<template>
+  <li v-if="todo.state">
+    <label>
+      <input
+        type="checkbox"
+        :checked="todo.state.completed"
+        @change="todo.events.toggled()"
+      />
+      {{ todo.state.title }} ({{ todo.done }}/{{ todo.subtaskIds.length }})
+    </label>
+    <button @click="todo.remove()">×</button>
+  </li>
+</template>
+```
+
+```vue
+<script setup lang="ts">
+import { useInstanceIds } from '@effector-tools/models/vue';
+
+const ids = useInstanceIds(Todos);
+</script>
+
+<template>
+  <TodoItem v-for="id in ids" :key="id" :id="id" />
+</template>
+```
+
+Имена и аргументы те же, что в React. Отличия:
+
+- Id, id родителя и ссылку можно передать ref-ом или функцией:
+  `() => props.id`. Результат следует за ней.
+- `useModel(model, id, related?)` возвращает обычный объект, свойства
+  которого читаются как свойства `props` — в шаблоне и в `computed`:
+  `todo.state`, `todo.done`. Каждое отслеживается отдельно;
+  деструктуризация эту связь разрывает. Объект — не `reactive`: состояние
+  остаётся тем самым объектом, который хранит стор.
+- Остальные хуки — и `useModel(union, ref)` — возвращают `ComputedRef`.
+- Действия читают id в момент вызова.
 
 ## Тесты и SSR
 

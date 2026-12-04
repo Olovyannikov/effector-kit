@@ -36,6 +36,8 @@ pnpm add @effector-tools/models effector
 pnpm add effector-react react
 # Solid bindings
 pnpm add effector-solid solid-js
+# Vue bindings
+pnpm add effector-vue vue
 ```
 
 Up to 0.2.4 the package was published as `@olovyannikov/effector-models`;
@@ -563,6 +565,61 @@ from how Solid works — a component runs once:
   the current instance.
 
 `effector-solid` 0.23 works with Solid 1.x only, and so do these bindings.
+
+## Vue
+
+The same hooks for Vue 3, from `@effector-tools/models/vue`. They work with
+the scope given to `EffectorScopePlugin` of `effector-vue/composition`.
+
+```vue
+<script setup lang="ts">
+import { childrenOf, useModel } from '@effector-tools/models/vue';
+
+const props = defineProps<{ id: string }>();
+const todo = useModel(Todos, () => props.id, {
+  subtaskIds: subtasks,
+  done: childrenOf(subtasks, countCompleted),
+});
+</script>
+
+<template>
+  <li v-if="todo.state">
+    <label>
+      <input
+        type="checkbox"
+        :checked="todo.state.completed"
+        @change="todo.events.toggled()"
+      />
+      {{ todo.state.title }} ({{ todo.done }}/{{ todo.subtaskIds.length }})
+    </label>
+    <button @click="todo.remove()">×</button>
+  </li>
+</template>
+```
+
+```vue
+<script setup lang="ts">
+import { useInstanceIds } from '@effector-tools/models/vue';
+
+const ids = useInstanceIds(Todos);
+</script>
+
+<template>
+  <TodoItem v-for="id in ids" :key="id" :id="id" />
+</template>
+```
+
+The names and the arguments are the same as in React. The differences:
+
+- An id, a parent id or a reference may be a ref or a getter:
+  `() => props.id`. The result follows it.
+- `useModel(model, id, related?)` returns a plain object whose properties
+  are read like `props` — in a template and in `computed`: `todo.state`,
+  `todo.done`. Each one is tracked separately; destructuring breaks the
+  tracking. The object is not a `reactive`: the state stays the object the
+  store holds.
+- The other hooks — and `useModel(union, ref)` — return a `ComputedRef`.
+- The actions read the id at the moment of the call.
 
 ## Tests and SSR
 

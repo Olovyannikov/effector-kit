@@ -625,6 +625,28 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 Функция чтения меняется ровно тогда, когда хук React вызвал бы перерисовку:
 при изменении своего экземпляра, набора id, выбранного значения.
 
+## Vue
+
+Импортируются из `@effector-tools/models/vue`. Хуки работают со scope,
+переданным в `EffectorScopePlugin` из `effector-vue/composition` (Vue 3.4 и
+новее). Набор хуков и их аргументы те же, что [в React](#react); отличия:
+
+```ts
+function useModel(model, id: MaybeRefOrGetter<Id>, related?): ModelView & RelatedValues;
+function useModel(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionModelView | undefined>;
+function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+```
+
+| | React | Vue |
+| --- | --- | --- |
+| id, id родителя, ссылка | значение | значение, ref или функция |
+| `useModel(model, id, related?)` | объект, новый при каждом изменении | один обычный объект; его свойства отслеживаются при чтении |
+| `useModel(union, ref)` и остальные хуки | значение | `ComputedRef` |
+| действия и `useInstanceEvents` | привязаны к id рендера | читают id в момент вызова |
+| набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
+
+`ComputedRef` меняется ровно тогда, когда хук React вызвал бы перерисовку.
+
 ## Типы
 
 | Тип | Описание |

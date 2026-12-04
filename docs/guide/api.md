@@ -625,6 +625,29 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 An accessor changes exactly when the React hook would rerender: on a change
 of its own instance, of the set of ids, of the selected value.
 
+## Vue
+
+Import from `@effector-tools/models/vue`. The hooks work with the scope
+given to `EffectorScopePlugin` of `effector-vue/composition` (Vue 3.4 and
+later). The set of hooks and their arguments are the same as
+[in React](#react); the differences:
+
+```ts
+function useModel(model, id: MaybeRefOrGetter<Id>, related?): ModelView & RelatedValues;
+function useModel(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionModelView | undefined>;
+function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+```
+
+| | React | Vue |
+| --- | --- | --- |
+| id, parent id, reference | a value | a value, a ref or a getter |
+| `useModel(model, id, related?)` | an object, new when something changed | one plain object; its properties are tracked when read |
+| `useModel(union, ref)` and the other hooks | a value | a `ComputedRef` |
+| actions and `useInstanceEvents` | bound to the id of the render | read the id at the moment of the call |
+| the set of keys in `related` | must be constant | fixed at the call |
+
+A `ComputedRef` changes exactly when the React hook would rerender.
+
 ## Types
 
 | Type | Description |

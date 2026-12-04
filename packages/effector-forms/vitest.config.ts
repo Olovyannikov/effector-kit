@@ -8,6 +8,10 @@ const config: ViteUserConfig = defineConfig({
     // The core package is resolved from sources: nothing has to be built first.
     alias: [
       {
+        find: '@effector-tools/models/vue',
+        replacement: fromRoot('packages/effector-models/lib/vue.ts'),
+      },
+      {
         find: '@effector-tools/models/solid',
         replacement: fromRoot('packages/effector-models/lib/solid.ts'),
       },

@@ -19,6 +19,8 @@ pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react
 # Solid bindings
 pnpm add effector-solid solid-js
+# Vue bindings
+pnpm add effector-vue vue
 ```
 
 Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
@@ -322,6 +324,50 @@ React. The differences follow from how Solid works — a component runs once:
   property is tracked when read; destructuring breaks the tracking.
 - `useFormValues` returns an accessor: `useFormValues(order)()`.
 - The id of the form and the id of a row may be functions:
+  `useListField(order, 'items', () => props.row, 'title')`. The actions read
+  them at the moment of the call.
+
+## Vue
+
+The same hooks for Vue 3, from `@effector-tools/forms/vue`, on top of
+`effector-vue/composition`.
+
+```vue
+<script setup lang="ts">
+import { useField, useForm } from '@effector-tools/forms/vue';
+
+const email = useField(order, 'email');
+const view = useForm(order);
+</script>
+
+<template>
+  <form novalidate @submit="view.onSubmit">
+    <label>
+      Email
+      <input
+        :value="email.value"
+        @input="email.change(($event.target as HTMLInputElement).value)"
+        @blur="email.blur"
+      />
+      <span v-if="email.error" role="alert">{{ email.error }}</span>
+    </label>
+    <button type="button" :disabled="!view.isDirty" @click="view.reset()">
+      Reset
+    </button>
+    <button type="submit">Place order</button>
+  </form>
+</template>
+```
+
+The names, the arguments and the fields of the results are the same as in
+React. The differences:
+
+- The results are plain objects read like `props`: `email.value`,
+  `view.isDirty`. Each property is tracked when read; destructuring breaks
+  the tracking. `email` is not a ref — `email.value` is the value of the
+  field in a template too.
+- `useFormValues` returns a `ComputedRef`.
+- The id of the form and the id of a row may be refs or getters:
   `useListField(order, 'items', () => props.row, 'title')`. The actions read
   them at the moment of the call.
 
