@@ -3,8 +3,8 @@ import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import type { SubmitOrder } from '../api';
 import { restaurants } from '../api/mocks';
+import type { Order } from '../types';
 import { appStarted, loadRestaurantsFx, submitOrderFx } from '../model';
 import { App } from './App';
 
@@ -14,11 +14,13 @@ const click = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole('button', { name }));
 const open = (text: string) => fireEvent.click(screen.getByText(text));
 
-async function setup() {
+async function setup(
+  submit: (order: Order) => Order | Promise<Order> = order => order,
+) {
   const scope = fork({
     handlers: [
       [loadRestaurantsFx, () => restaurants],
-      [submitOrderFx, ({ order }: SubmitOrder) => order],
+      [submitOrderFx, submit],
     ],
   });
 
@@ -91,4 +93,36 @@ test('блюдо с добавками попадает в заказ, зака�
 
   await screen.findByText('Выберите ресторан');
   expect(screen.queryByText(/В заказе/)).toBeNull();
+});
+
+test('пока заказ оформляется, блюдо этого ресторана в него не добавить', async () => {
+  let answer!: () => void;
+
+  await setup(
+    order =>
+      new Promise(resolve => {
+        answer = () => resolve(order);
+      }),
+  );
+
+  open('Кафе у дома');
+  open('Лимонный сорбет');
+  click(/Добавить в заказ/);
+  click(/Перейти к заказу/);
+  click('Оформить заказ');
+
+  expect(
+    screen.getByRole('button', { name: 'Заказ оформляется' }),
+  ).toHaveProperty('disabled', true);
+
+  // Назад в меню и в блюдо: заказ в пути, изменить его нельзя.
+  click('←');
+  open('Лимонный сорбет');
+
+  expect(
+    screen.getByRole('button', { name: 'Заказ оформляется' }),
+  ).toHaveProperty('disabled', true);
+
+  answer();
+  await screen.findByText('Выберите ресторан');
 });

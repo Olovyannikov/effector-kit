@@ -346,7 +346,7 @@ import { task } from '@effector-tools/models';
 
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, state, signal }) => ({ restaurant: id, order: state, signal }),
+  map: ({ id, state }) => ({ restaurant: id, order: state }),
 });
 
 sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
@@ -355,9 +355,6 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 
 - у экземпляра не больше одного запуска: повторный `start`, пока работа идёт,
   ничего не делает; остальные экземпляры работают независимо
-- `submission.abort(id)` останавливает запуск; удаление экземпляра — тоже
-- `signal` отменяется вместе с запуском — его передают в `fetch`
-- результат остановленного запуска не доходит ни до `done`, ни до `failed`
 - `useTaskPending(submission, id)` сообщает компоненту, занят ли его экземпляр
 
 С `optimistic` экземпляр меняется сразу, а запись откатывается, если эффект
@@ -372,6 +369,56 @@ const pinning = task(Notes, {
 
 Откат трогает только поля, которые поменяла запись, и только если их с тех
 пор никто не менял: текст, набранный, пока шёл запрос, остаётся.
+
+### Остановка запуска {#task-abort}
+
+`abort(id)` останавливает запуск; удаление экземпляра — тоже. Результат
+остановленного запуска не доходит ни до `done`, ни до `failed`. `map`
+получает `signal`, который отменяется вместе с запуском, — его передают в
+`fetch`, и запрос тоже прекращается:
+
+```ts
+const loadReviewsFx = createEffect(
+  ({ restaurant, signal }: { restaurant: string; signal: AbortSignal }) =>
+    fetch(`/api/restaurants/${restaurant}/reviews`, { signal }).then(
+      (response): Promise<Review[]> => response.json(),
+    ),
+);
+
+const reviews = task(Restaurants, {
+  effect: loadReviewsFx,
+  map: ({ id, signal }) => ({ restaurant: id, signal }),
+});
+
+sample({ clock: restaurantOpened, fn: id => ({ id }), target: reviews.start });
+// Пользователь ушёл: ответ больше никому не нужен.
+sample({ clock: restaurantClosed, target: reviews.abort });
+sample({
+  clock: reviews.done,
+  fn: ({ id, result }) => ({ id, data: { reviews: result } }),
+  target: Restaurants.update,
+});
+```
+
+Отменять стоит то, что можно выбросить: загрузку, поиск, предпросмотр.
+Запрос, который что-то меняет на сервере, — оформление заказа, платёж —
+другое дело. Отмена на клиенте его не отменяет: сервер мог уже принять заказ,
+ответа клиент не услышит, а повторное оформление создаст второй заказ. Такую
+работу не отменяют; вместо этого экземпляр закрывают для изменений, пока его
+запуск в пути:
+
+```ts
+// Заказ, который оформляется, закрыт для изменений.
+const $isOrderLocked = combine(
+  submission.$pending,
+  $restaurantName,
+  (pending, restaurant) => Object.hasOwn(pending, restaurant),
+);
+```
+
+Так устроен пример [«Заказ еды»](./examples#заказ-еды): в заказ, который
+оформляется, блюдо добавить нельзя — на сервер ушло то же, что видит
+пользователь.
 
 Полное описание — в [справочнике](./api#task).
 

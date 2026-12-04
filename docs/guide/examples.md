@@ -40,8 +40,12 @@ reference application.
   what was chosen joined with the prices from the menu; the total is computed
   over the rows
 - placing an order is a [task](./keyed-models#tasks) of this order: orders of
-  different restaurants are placed independently, and changing an order that
-  is on the way aborts its request
+  different restaurants are placed independently
+- an order that is being placed is closed for changes: a dish of its
+  restaurant cannot be added until the answer comes. The request is not
+  aborted on purpose — the server may have accepted the order already, and
+  placing the changed order again would make a second one
+  ([more](./keyed-models#task-abort))
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 

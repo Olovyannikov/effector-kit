@@ -94,13 +94,11 @@ export const orderTotals = computed(
 
 // Placing an order is work over one order: every restaurant has its own, and
 // several of them can be on the way at once. The request gets the order as it
-// was at the moment of the click and a signal to stop.
+// was at the moment of the click; until the answer comes the order is closed for
+// changes (see `$isOrderLocked`), so what was sent is what the user sees.
 export const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, signal }, dishes: DishOrder[]) => ({
-    order: { restaurant: id, dishes },
-    signal,
-  }),
+  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
 });
 
 sample({

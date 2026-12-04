@@ -1,13 +1,13 @@
 import { allSettled, fork, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
-import type { SubmitOrder } from '../api';
 import { restaurants } from '../api/mocks';
-import type { Restaurant } from '../types';
+import type { Order, Restaurant } from '../types';
 import {
   $categories,
   $currentDishTotalPrice,
   $draftAdditives,
   $isInOrder,
+  $isOrderLocked,
   $missingAdditives,
   $route,
   additiveAdded,
@@ -40,7 +40,7 @@ async function start(response: Restaurant[] = restaurants) {
   const scope = fork({
     handlers: [
       [loadRestaurantsFx, () => answer.restaurants],
-      [submitOrderFx, ({ order }: SubmitOrder) => order],
+      [submitOrderFx, (order: Order) => order],
     ],
   });
 
@@ -264,11 +264,12 @@ describe('заказ', () => {
 });
 
 describe('оформление заказа', () => {
-  interface Call extends SubmitOrder {
+  interface Call {
+    order: Order;
     resolve: () => void;
   }
 
-  // The backend answers when the test says so; an aborted request rejects.
+  // The backend answers when the test says so.
   async function withSlowBackend() {
     const calls: Call[] = [];
     const scope = fork({
@@ -276,12 +277,9 @@ describe('оформление заказа', () => {
         [loadRestaurantsFx, () => restaurants],
         [
           submitOrderFx,
-          ({ order, signal }: SubmitOrder) =>
-            new Promise((resolve, reject) => {
-              calls.push({ order, signal, resolve: () => resolve(order) });
-              signal.addEventListener('abort', () =>
-                reject(new Error('aborted')),
-              );
+          (order: Order) =>
+            new Promise(resolve => {
+              calls.push({ order, resolve: () => resolve(order) });
             }),
         ],
       ],
@@ -367,31 +365,41 @@ describe('оформление заказа', () => {
     expect(scope.getState($route)).toEqual({ name: 'restaurants' });
   });
 
-  test('заказ изменили, пока он оформлялся: запрос отменён, заказ цел', async () => {
-    const { scope, calls, order, submit } = await withSlowBackend();
+  test('пока заказ оформляется, он закрыт для изменений; чужой заказ — нет', async () => {
+    const { scope, calls, order, submit, tick } = await withSlowBackend();
 
     await order(BELLA, 'Панна Котта');
     await submit(BELLA);
 
+    // The dish of the same restaurant does not get into the order on its way.
     await order(BELLA, 'Брускетта с томатами');
 
-    expect(calls[0]!.signal.aborted).toBe(true);
-    expect(scope.getState(submission.$pending)).toEqual({});
+    expect(scope.getState($isOrderLocked)).toBe(true);
+    expect(scope.getState(DishOrders.$ids)).toEqual([`${BELLA}/Панна Котта`]);
+    expect(scope.getState(submission.$pending)).toEqual({ [BELLA]: true });
+    expect(calls).toHaveLength(1);
+
+    // Another restaurant is not affected.
+    await order(CAFE, 'Лимонный сорбет');
+
+    expect(scope.getState($isOrderLocked)).toBe(false);
     expect(scope.getState(DishOrders.$ids)).toEqual([
       `${BELLA}/Панна Котта`,
+      `${CAFE}/Лимонный сорбет`,
+    ]);
+
+    // The answer came: what was sent is what was placed, the lock is gone.
+    calls[0]!.resolve();
+    await tick();
+
+    expect(scope.getState(Orders.$ids)).toEqual([CAFE]);
+
+    await order(BELLA, 'Брускетта с томатами');
+
+    expect(scope.getState($isOrderLocked)).toBe(false);
+    expect(scope.getState(DishOrders.$ids)).toEqual([
+      `${CAFE}/Лимонный сорбет`,
       `${BELLA}/Брускетта с томатами`,
     ]);
-
-    // The new order is placed as a whole.
-    await submit(BELLA);
-    expect(calls[1]!.order.dishes.map(item => item.dish)).toEqual([
-      'Панна Котта',
-      'Брускетта с томатами',
-    ]);
-
-    calls[1]!.resolve();
-    await allSettled(scope);
-
-    expect(scope.getState(Orders.$ids)).toEqual([]);
   });
 });

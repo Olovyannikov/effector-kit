@@ -414,10 +414,7 @@ at most one run per instance.
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, signal }, dishes: DishOrder[]) => ({
-    order: { restaurant: id, dishes },
-    signal,
-  }),
+  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
 });
 ```
 
@@ -442,6 +439,8 @@ const submission = task(Orders, {
   An effect that ignores `signal` keeps working, but nobody hears its answer.
 - Several `start` and `abort` calls in one tick are all handled; only a
   repeated `start` of a busy instance is ignored.
+- Abort reads; a request that changes something on the server is better
+  not aborted — see [Stopping a run](./keyed-models#task-abort).
 - In React use [`useTaskPending`](#usetaskpending).
 
 ## aliases {#aliases}

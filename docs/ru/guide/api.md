@@ -413,10 +413,7 @@ function task(model, { effect, map?, optimistic? }): Task<Params, Done, Fail>;
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, signal }, dishes: DishOrder[]) => ({
-    order: { restaurant: id, dishes },
-    signal,
-  }),
+  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
 });
 ```
 
@@ -443,6 +440,8 @@ const submission = task(Orders, {
   его ответ никто не услышит.
 - Несколько вызовов `start` и `abort` в одном такте обрабатываются все;
   пропускается только повторный `start` занятого экземпляра.
+- Отменять стоит чтение; запрос, который что-то меняет на сервере, лучше не
+  отменять — см. [«Остановка запуска»](./keyed-models#task-abort).
 - В React — [`useTaskPending`](#usetaskpending).
 
 ## aliases {#aliases}
