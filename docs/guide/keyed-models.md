@@ -208,11 +208,10 @@ Every instance gets its own units — this is the "units per instance"
 approach from [How it works](./design), with its price.
 
 - **Memory grows with the data.** A store with an event takes about 12 KB,
-  an effect about 50 KB; the model above is about 130 KB per instance. It
-  fits tens and hundreds of instances, not thousands; `$instances`, once
-  it is used, adds about 17 KB per instance — for those keep the
-  data in a [collection of data](#model) and the effects in
-  [tasks](#tasks).
+  an effect about 50 KB; the model above is about 130 KB per instance, and
+  `$instances`, once it is used, adds about 17 KB more. This fits tens and
+  hundreds of instances, not thousands — for those keep the data in a
+  [collection of data](#model) and the effects in [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
   an instance and the list of keys live in a scope, as usual. But a clock
   from outside that the description subscribed to reaches the units of
