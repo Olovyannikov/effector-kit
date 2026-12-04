@@ -7,7 +7,7 @@ parameters, the result and the edge cases. For an introduction read the
 | Entry point | Exports |
 | --- | --- |
 | `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`variants`](#variants), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
-| `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
+| `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useListRow`](#uselistrow), [`useFormValues`](#useformvalues) |
 
 ## form {#form}
 
@@ -78,8 +78,8 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 
 | Unit | Payload | Behaviour |
 | --- | --- | --- |
-| `append` | `{ values?, id? }` or nothing | adds a row to the end; `values` are merged into `initial` of the list |
-| `remove` | `{ row, id? }` | removes the row |
+| `append` | `{ values?, count?, id? }` or nothing | adds a row to the end; `values` are merged into `initial` of the list. `count` adds several equal rows at once |
+| `remove` | `{ row, id? }` | removes the row; `row` may be an array of rows |
 | `move` | `{ row, to, id? }` | moves the row to the position `to` |
 | `change` | `{ row, field, value, id? }` | sets the value of a field of the row |
 | `blur` | `{ row, field, id? }` | marks the field of the row as touched |
@@ -276,6 +276,8 @@ document: variants('type', {
 - A field that the current variant does not have is absent from the state:
   its rules — ordinary and asynchronous — are not run, `change` and
   `setErrors` for it do nothing, and `useField` reads `undefined`.
+- If the group was already checked, the fields of the new variant are
+  checked at once: switching does not hide errors until the next edit.
 - The values hold the current variant only; their type is a union of the
   variants, each with its value of the switch.
 - `reset` and `append` take any variant and fill in what is not given from
@@ -363,6 +365,24 @@ function useListField(form, list, row, field, id?): FieldView<Value>;
 One field of one row. Returns the same as [`useField`](#usefield) and
 rerenders only when this field of this row changes.
 
+### useListRow {#uselistrow}
+
+```ts
+function useListRow(form, list, row, id?): RowView<Row>;
+```
+
+A whole row in one hook — for a card that shows every field of the row.
+Rerenders when this row changes; the other rows do not touch it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `exists` | `boolean` | the row exists; after a removal the hook reads an empty row |
+| `values` | `FieldsOf<Row>` | the values by the paths of the fields: `values['document.type']` |
+| `errors` | `{ [field]?: string }` | the errors by the paths of the fields |
+| `touched` | `{ [field]?: true }` | the fields the user touched |
+| `change` | `(field, value) => void` | sets the value of a field; the field and the type of the value are checked |
+| `blur` | `(field) => void` | marks a field as touched |
+
 ### useFormValues {#useformvalues}
 
 ```ts
@@ -403,7 +423,7 @@ any value changes.
 | `FieldsOf<V>` | the fields of a form by path: `{ customer: string; 'address.city': string }`. Without groups — `V` itself |
 | `ValuesIn<V>` | the values of the fields, nested: `V` without the marks of groups |
 | `ResetValues<V>` | what `reset` takes as `values`: any part of the values, groups partially too |
-| `FormView`, `FieldView`, `ListView` | the results of the hooks; exported from `/react` |
+| `FormView`, `FieldView`, `ListView`, `RowView` | the results of the hooks; exported from `/react` |
 
 `ValuesOf` gives the type an effect receives from `submitted`:
 

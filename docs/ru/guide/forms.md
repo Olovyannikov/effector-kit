@@ -264,6 +264,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | меняется набор или порядок строк |
 | `useListField(form, list, row, field)` | то же, что `useField` | меняется это поле этой строки |
+| `useListRow(form, list, row)` | `values`, `errors`, `touched` по путям полей, `change`, `blur` | меняется эта строка |
 | `useFormValues(form)` | все значения | меняется любое значение |
 
 Ввод в одно поле перерисовывает только это поле: ни форму, ни остальные поля.
@@ -513,3 +514,7 @@ test('an invalid form is not sent', async () => {
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — форма заказа с начала этой страницы: правила, строки, ошибка с сервера,
 тесты. Она работает на [странице примеров](./forms-examples).
+
+[`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+— пассажиры заказа: строки как карточки через `useListRow`, документ —
+группа с `variants`.
