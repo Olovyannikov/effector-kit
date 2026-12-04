@@ -18,7 +18,13 @@
 function model<State extends object, Payloads = {}>(
   config: ModelConfig<State, Payloads>,
 ): Model<State, Payloads>;
+function model<Api>(create: () => Api): ModelSetup<Api>; // экспериментально
 ```
+
+Получив функцию, `model` описывает
+[модель с интерфейсом](./keyed-models#setup): `single(name)` запускает её в
+одном экземпляре, `keyed(name)` — в коллекции по ключу. Дальше в разделе —
+о первой форме, коллекции данных.
 
 Создаёт коллекцию экземпляров, адресуемых по id.
 
@@ -643,6 +649,7 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | Тип | Описание |
 | --- | --- |
 | `Model<State, Payloads>` | результат `model` |
+| `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [Модель с интерфейсом](./keyed-models#setup) |
 | `ModelConfig<State, Payloads>` | аргумент `model` |
 | `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |

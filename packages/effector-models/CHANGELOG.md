@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.1
+
+### Added
+
+- **A model with an interface** (experimental) — `model` takes a function:
+  any units and logic inside, and outside only what the function returns.
+  The description runs as one instance or as a collection by key.
+
+  ```ts
+  const Submission = model(() => {
+    const submit = createEvent();
+    const submitFx = createEffect(() => {});
+
+    sample({ clock: submit, target: submitFx });
+
+    return { submit, $pending: submitFx.pending };
+  });
+
+  const submission = Submission.single('submission');
+  const Submissions = Submission.keyed('submissions');
+
+  Submissions.add('a');
+  Submissions.api.submit({ key: 'a' });
+  Submissions.instance('a').$pending;
+  ```
+
+  The function gets `{ key, removed }`: the key of its instance and the
+  event "the instance is being removed", by which it stops its requests and
+  timers. `api` takes one call or a list of calls.
+
+  Every instance gets its own units, so memory grows with the data: the
+  form fits tens and hundreds of instances. The limits are listed in the
+  guide.
+
 ## 0.3.0
 
 The public API gets smaller: what duplicated other API and was used by no

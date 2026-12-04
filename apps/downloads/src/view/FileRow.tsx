@@ -1,24 +1,16 @@
-import { useModel, useTaskPending } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
-import {
-  cancelClicked,
-  download,
-  downloadClicked,
-  Files,
-  type FileState,
-  removeClicked,
-} from '../model';
+import { Files, type FileStatus, removeClicked } from '../model';
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
-const outcome: Record<FileState['status'], string> = {
+const outcome: Record<FileStatus, string> = {
   idle: 'Not downloaded',
   done: 'Downloaded',
   cancelled: 'Cancelled',
   failed: 'Failed',
 };
 
-const again: Record<FileState['status'], string> = {
+const again: Record<FileStatus, string> = {
   idle: 'Download',
   done: 'Downloaded',
   cancelled: 'Retry',
@@ -26,31 +18,25 @@ const again: Record<FileState['status'], string> = {
 };
 
 export function FileRow({ id }: { id: string }) {
-  const file = useModel(Files, id);
-  // Every file is downloaded on its own: another file on the way does not
-  // make this row busy.
-  const loading = useTaskPending(download, id);
-  const { onDownload, onCancel, onRemove } = useUnit({
-    onDownload: downloadClicked,
-    onCancel: cancelClicked,
-    onRemove: removeClicked,
+  // The units of this file only: another file on the way does not make this
+  // row busy. Facts of the model are not needed on the screen.
+  const file = Files.instance(id);
+  const { name, size, loaded, status, loading, start, cancel } = useUnit({
+    name: file.name,
+    size: file.size,
+    loaded: file.loaded,
+    status: file.status,
+    loading: file.loading,
+    start: file.start,
+    cancel: file.cancel,
   });
-
-  if (!file.state) {
-    return null;
-  }
-
-  const { name, size, loaded, status } = file.state;
+  const onRemove = useUnit(removeClicked);
 
   return (
     <li className="file">
       <span className="file-name">{name}</span>
       {loading ? (
-        <button
-          type="button"
-          className="file-action"
-          onClick={() => onCancel(id)}
-        >
+        <button type="button" className="file-action" onClick={() => cancel()}>
           Cancel
         </button>
       ) : (
@@ -58,7 +44,7 @@ export function FileRow({ id }: { id: string }) {
           type="button"
           className="file-action"
           disabled={status === 'done'}
-          onClick={() => onDownload(id)}
+          onClick={() => start()}
         >
           {again[status]}
         </button>

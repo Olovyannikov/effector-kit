@@ -5,18 +5,19 @@ cancelled, and a file can be removed while it is on the way.
 
 What it shows:
 
-- `task` — a download is work over one file: every file has its own run,
-  several of them go at once
-- `signal` — the request gets an `AbortSignal` and stops when the run is
-  aborted: the progress freezes where it was
-- `update` from the context of the task — the progress is written into the
-  file while the work goes
-- `abort` by a button, by "Cancel all" (a list of ids) and by deleting the
-  instance
-- `start` with a list — "Download all"
-- `done`, `failed` and `aborted` — facts the status of a file is written
-  from
-- `useTaskPending` — whether this file is on the way
+- `model(() => { ... })` — a file is a model with an interface: the state, the
+  request and the rules are inside one function (`src/model/file.ts`), and
+  outside there are only `start`, `cancel` and what the screen reads
+- `keyed` — every file is an instance with its own units: several downloads
+  go at once, and a row is subscribed to its own file only
+- `removed` from the context — a file removed on the way aborts its request
+  by itself
+- `api` with a list — "Download all" and "Cancel all"
+- `any` — the counter of active downloads is collected from the facts of the
+  instances
+
+The same application was first written with `task` over a collection of
+data. The comparison is in the pull request that introduced this form.
 
 Loading is safe to abort: nothing changes on the server. For a request that
 does change something — see how the [food](../food) example closes an order

@@ -4,12 +4,10 @@ import {
   $activeCount,
   allCancelled,
   allStarted,
-  cancelClicked,
-  download,
-  downloadClicked,
   downloadFx,
   type DownloadParams,
   Files,
+  filesLoaded,
   removeClicked,
 } from './index';
 
@@ -40,12 +38,12 @@ async function setup() {
     ],
   });
 
-  await allSettled(Files.create, {
+  await allSettled(filesLoaded, {
     scope,
     params: [
-      { id: 'a', data: { name: 'a.pdf', size: 100 } },
-      { id: 'b', data: { name: 'b.zip', size: 200 } },
-      { id: 'c', data: { name: 'c.mp4', size: 300 } },
+      { id: 'a', name: 'a.pdf', size: 100 },
+      { id: 'b', name: 'b.zip', size: 200 },
+      { id: 'c', name: 'c.mp4', size: 300 },
     ],
   });
 
@@ -55,19 +53,32 @@ async function setup() {
     void allSettled(unit, { scope, params: params as T });
     await tick();
   };
-  const file = (id: string) => scope.getState(Files.$instances)[id];
+  // What the screen reads: the state of one file.
+  const file = (id: string) => {
+    const { loaded, status, loading } = Files.instance(id);
+
+    return {
+      loaded: scope.getState(loaded),
+      status: scope.getState(status),
+      loading: scope.getState(loading),
+    };
+  };
+  const loadingIds = () =>
+    scope.getState(Files.$keys).filter(id => file(id).loading);
+  const start = (key: string) => fire(Files.api.start, { key });
+  const cancel = (key: string) => fire(Files.api.cancel, { key });
   const callOf = (name: string) => calls.findLast(call => call.name === name)!;
 
-  return { scope, calls, fire, file, callOf, tick };
+  return { scope, calls, fire, file, callOf, tick, loadingIds, start, cancel };
 }
 
 describe('downloads model', () => {
   test('a download reports its progress and ends as done', async () => {
-    const { scope, fire, file, callOf, tick } = await setup();
+    const { scope, file, callOf, tick, loadingIds, start } = await setup();
 
-    await fire(downloadClicked, 'a');
+    await start('a');
 
-    expect(scope.getState(download.$pending)).toEqual({ a: true });
+    expect(loadingIds()).toEqual(['a']);
     expect(callOf('a.pdf')).toMatchObject({ name: 'a.pdf', size: 100 });
 
     // The request calls back from outside of effector.
@@ -84,29 +95,29 @@ describe('downloads model', () => {
   });
 
   test('cancel aborts the request; what was received stays', async () => {
-    const { scope, fire, file, callOf } = await setup();
+    const { file, callOf, loadingIds, start, cancel } = await setup();
 
-    await fire(downloadClicked, 'a');
-    await fire(downloadClicked, 'b');
+    await start('a');
+    await start('b');
     callOf('a.pdf').onProgress(60);
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    await fire(cancelClicked, 'a');
+    await cancel('a');
 
     expect(callOf('a.pdf').signal.aborted).toBe(true);
     expect(file('a')).toMatchObject({ loaded: 60, status: 'cancelled' });
     // The other file goes on.
     expect(callOf('b.zip').signal.aborted).toBe(false);
-    expect(scope.getState(download.$pending)).toEqual({ b: true });
+    expect(loadingIds()).toEqual(['b']);
   });
 
   test('a new attempt starts from zero', async () => {
-    const { fire, file, callOf, calls } = await setup();
+    const { calls, file, callOf, start, cancel } = await setup();
 
-    await fire(downloadClicked, 'a');
+    await start('a');
     callOf('a.pdf').onProgress(60);
-    await fire(cancelClicked, 'a');
-    await fire(downloadClicked, 'a');
+    await cancel('a');
+    await start('a');
 
     expect(calls).toHaveLength(2);
     expect(file('a')).toMatchObject({ loaded: 0, status: 'idle' });
@@ -114,36 +125,38 @@ describe('downloads model', () => {
   });
 
   test('removing a file on the way aborts its request', async () => {
-    const { scope, fire, callOf } = await setup();
+    const { scope, fire, callOf, loadingIds, start } = await setup();
 
-    await fire(downloadClicked, 'a');
+    await start('a');
     await fire(removeClicked, 'a');
 
     expect(callOf('a.pdf').signal.aborted).toBe(true);
-    expect(scope.getState(Files.$ids)).toEqual(['b', 'c']);
-    expect(scope.getState(download.$pending)).toEqual({});
+    expect(scope.getState(Files.$keys)).toEqual(['b', 'c']);
+    expect(scope.getState($activeCount)).toBe(0);
+    expect(loadingIds()).toEqual([]);
   });
 
   test('a failed download can be retried', async () => {
-    const { scope, fire, file, callOf } = await setup();
+    const { scope, file, callOf, loadingIds, start } = await setup();
 
-    await fire(downloadClicked, 'a');
+    await start('a');
     callOf('a.pdf').fail();
     await allSettled(scope);
 
-    expect(file('a')?.status).toBe('failed');
+    expect(file('a').status).toBe('failed');
 
-    await fire(downloadClicked, 'a');
-    expect(scope.getState(download.$pending)).toEqual({ a: true });
+    await start('a');
+    expect(loadingIds()).toEqual(['a']);
   });
 
   test('"download all" starts what is not busy and not downloaded; "cancel all" stops everything', async () => {
-    const { scope, fire, file, callOf, calls, tick } = await setup();
+    const { scope, calls, fire, file, callOf, tick, loadingIds, start } =
+      await setup();
 
-    await fire(downloadClicked, 'a');
+    await start('a');
     callOf('a.pdf').finish();
     await tick();
-    await fire(downloadClicked, 'b');
+    await start('b');
 
     await fire(allStarted);
 
@@ -156,7 +169,7 @@ describe('downloads model', () => {
     expect(scope.getState($activeCount)).toBe(0);
     expect(callOf('b.zip').signal.aborted).toBe(true);
     expect(callOf('c.mp4').signal.aborted).toBe(true);
-    expect([file('a')?.status, file('b')?.status, file('c')?.status]).toEqual([
+    expect([file('a').status, file('b').status, file('c').status]).toEqual([
       'done',
       'cancelled',
       'cancelled',
@@ -164,6 +177,6 @@ describe('downloads model', () => {
 
     // Everything that is not downloaded starts again, each with its own run.
     await fire(allStarted);
-    expect(scope.getState(download.$pending)).toEqual({ b: true, c: true });
+    expect(loadingIds()).toEqual(['b', 'c']);
   });
 });
