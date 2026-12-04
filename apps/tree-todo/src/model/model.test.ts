@@ -175,6 +175,56 @@ describe('редактирование', () => {
     });
   });
 
+  test('«+» с пустым черновиком открывает пустую подзадачу для ввода', async () => {
+    const scope = await seeded();
+
+    await allSettled(subtaskAdded, { scope, params: 'seed-2' });
+
+    expect(scope.getState(todos.$idsByParent)['seed-2']).toEqual(['todo-1']);
+    expect(scope.getState(Todos.$instances)['todo-1']).toMatchObject({
+      title: '',
+      editing: true,
+    });
+
+    await allSettled(Todos.events.draftChanged, {
+      scope,
+      params: { id: 'todo-1', payload: ' Typed in place ' },
+    });
+    await allSettled(Todos.events.draftSaved, {
+      scope,
+      params: { id: 'todo-1' },
+    });
+
+    expect(scope.getState(Todos.$instances)['todo-1']).toMatchObject({
+      title: 'Typed in place',
+      editing: false,
+    });
+  });
+
+  test('подзадача без заголовка удаляется по окончании редактирования', async () => {
+    for (const action of ['draftSaved', 'editCancelled'] as const) {
+      const scope = await seeded();
+
+      await allSettled(subtaskAdded, { scope, params: 'seed-2' });
+      await allSettled(Todos.events[action], {
+        scope,
+        params: { id: 'todo-1' },
+      });
+
+      expect(scope.getState(Todos.$ids)).not.toContain('todo-1');
+      expect(scope.getState($totalSize)).toBe(7);
+    }
+  });
+
+  test('редактируемая задача видна при любом фильтре', async () => {
+    const scope = await seeded();
+
+    await allSettled(filterModeChanged, { scope, params: 'completed' });
+    await allSettled(subtaskAdded, { scope, params: 'seed-2' });
+
+    expect(scope.getState(todoStats.$instances)['todo-1']?.visible).toBe(true);
+  });
+
   test('пустой заголовок не сохраняется', async () => {
     const scope = await seeded();
     await event(scope, 'editStarted');
