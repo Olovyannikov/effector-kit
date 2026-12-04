@@ -413,8 +413,8 @@ function task(model, { effect, map?, optimistic? }): Task<Params, Done, Fail>;
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
-    order: { restaurant: id, dishes: params },
+  map: ({ id, signal }, dishes: DishOrder[]) => ({
+    order: { restaurant: id, dishes },
     signal,
   }),
 });
@@ -424,7 +424,7 @@ const submission = task(Orders, {
 | --- | --- |
 | `model` | модель, к экземплярам которой относится работа |
 | `effect` | эффект, который делает работу. В тестах подменяется как обычно — через `fork({ handlers })` |
-| `map` | необязательно: `({ id, state, params, signal }) => параметрыЭффекта`. `id` — настоящий id, `state` — экземпляр в момент запуска, `signal` — `AbortSignal`, который отменяется вместе с запуском. Без `map` эффект получает `params` как есть |
+| `map` | необязательно: `({ id, state, params, signal }) => параметрыЭффекта`. `id` — настоящий id, `state` — экземпляр в момент запуска, `signal` — `AbortSignal`, который отменяется вместе с запуском. Без `map` эффект получает `params` как есть Параметры запуска приходят и вторым аргументом, поэтому их тип указывают один раз: `({ id, signal }, params: Draft) => …`. |
 | `optimistic` | необязательно: `(state, params) => state` — оптимистичная запись. Экземпляр меняется при запуске, не дожидаясь эффекта. Если эффект завершился ошибкой или запуск отменили, запись откатывается по полям: возвращаются только поля, которые она поменяла, и только если в них всё ещё записанное ею значение |
 
 | Поле | Тип | Описание |

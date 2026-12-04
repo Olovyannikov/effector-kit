@@ -1,4 +1,4 @@
-import { task, type TaskContext } from '@effector-tools/models';
+import { task } from '@effector-tools/models';
 import {
   attach,
   createEffect,
@@ -56,12 +56,8 @@ const pinNoteFx = attach({
 // If it refuses, only the pin goes back — whatever was typed meanwhile stays.
 export const pinning = task(Notes, {
   effect: pinNoteFx,
-  map: ({ id, params, signal }: TaskContext<unknown, boolean>) => ({
-    id,
-    pinned: params,
-    signal,
-  }),
-  optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
+  map: ({ id, signal }, pinned: boolean) => ({ id, pinned, signal }),
+  optimistic: (note, pinned) => ({ ...note, pinned }),
 });
 
 sample({

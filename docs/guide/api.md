@@ -414,8 +414,8 @@ at most one run per instance.
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
-    order: { restaurant: id, dishes: params },
+  map: ({ id, signal }, dishes: DishOrder[]) => ({
+    order: { restaurant: id, dishes },
     signal,
   }),
 });
@@ -425,7 +425,7 @@ const submission = task(Orders, {
 | --- | --- |
 | `model` | the model whose instances the work belongs to |
 | `effect` | the effect that does the work. In tests it is replaced as usual, with `fork({ handlers })` |
-| `map` | optional: `({ id, state, params, signal }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start, `signal` is an `AbortSignal` aborted together with the run. Without `map` the effect gets `params` as they are |
+| `map` | optional: `({ id, state, params, signal }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start, `signal` is an `AbortSignal` aborted together with the run. Without `map` the effect gets `params` as they are The parameters of the start also come as the second argument, so their type is written once: `({ id, signal }, params: Draft) => …`. |
 | `optimistic` | optional: `(state, params) => state` — an optimistic write. The instance changes at the start, without waiting for the effect. If the effect fails or the run is aborted, the write is rolled back field by field: only the fields it changed go back, and only those that still hold the value it wrote |
 
 | Field | Type | Description |
