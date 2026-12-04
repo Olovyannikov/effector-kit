@@ -185,9 +185,38 @@ too — for fields edited often, send and restore single fields.
 A change that spans several models is shown in
 [Several models in one action](./transactions).
 
-To create an instance before the server answered, see the
-[notes example](./examples#notes-optimistic-creation): `rename` and an
-alias.
+## Create before the server answers
+
+An instance is created under a temporary id and moved to the id of the
+server when it comes — with `rename` and an [alias](./keyed-models#aliases):
+
+```ts
+// The note appears at once, under a temporary id.
+sample({
+  clock: draftRequested,
+  fn: id => ({ id, data: { title: 'New note' } }),
+  target: Notes.create,
+});
+sample({ clock: draftRequested, fn: draftId => ({ draftId }), target: saveNoteFx });
+
+// The server answered: the instance moves to its id in one step, with
+// everything typed meanwhile.
+sample({
+  clock: saveNoteFx.doneData,
+  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
+  target: Notes.rename,
+});
+
+// The old id keeps working: whatever still holds it reads the same note.
+sample({
+  clock: Notes.renamed,
+  fn: ({ from, to }) => ({ alias: from, id: to }),
+  target: Notes.alias,
+});
+```
+
+`renamed` is a fact: it does not fire if the draft was deleted before the
+answer came, so nothing is brought back.
 
 ## Keep a model between sessions
 

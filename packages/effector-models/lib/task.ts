@@ -7,7 +7,6 @@ import {
   type Event,
   type EventCallable,
   merge,
-  scopeBind,
   type Store,
 } from 'effector';
 
@@ -32,12 +31,6 @@ export interface TaskContext<State, Params> {
   params: Params;
   /** Отменяется вместе с задачей: его передают в `fetch` или проверяют сами. */
   signal: AbortSignal;
-  /**
-   * Запись в экземпляр по ходу работы — прогресс, промежуточный результат. Её можно
-   * вызывать откуда угодно, в том числе из таймера или колбэка запроса. Когда запуск
-   * завершён или остановлен, запись ничего не делает.
-   */
-  update: (data: Partial<State> | ((state: State) => State)) => void;
 }
 
 export interface TaskConfig<State, Params, EffectParams, Done, Fail> {
@@ -69,13 +62,8 @@ export type TaskStart<Params> = [Params] extends [void]
  * запуска не доходит ни до `done`, ни до `failed`.
  */
 export interface Task<Params, Done, Fail = Error> {
-  /**
-   * Запускает работу над экземпляром — или над несколькими, если передан список.
-   * Пока она идёт, повторный запуск ничего не делает.
-   */
-  readonly start: EventCallable<
-    TaskStart<Params> | readonly TaskStart<Params>[]
-  >;
+  /** Запускает работу над экземпляром. Пока она идёт, повторный запуск ничего не делает. */
+  readonly start: EventCallable<TaskStart<Params>>;
   /** Отменяет работу над экземплярами — по id или алиасу. */
   readonly abort: EventCallable<string | readonly string[]>;
   /** Экземпляры, над которыми идёт работа: `{ [id]: true }`. */
@@ -100,8 +88,6 @@ interface Launch {
   patch: Record<string, { before: unknown; after: unknown }>;
   /** Запуск принят и не отменён. Заявка на занятый экземпляр остаётся `false`. */
   live: boolean;
-  /** Эффект закончил работу. */
-  settled: boolean;
 }
 
 interface Stop {
@@ -191,24 +177,13 @@ export function task<State, Params, EffectParams, Done, Fail>(
             controller: new AbortController(),
             patch: {},
             live: false,
-            settled: false,
           }
         : null;
     },
   });
-  // Список запусков раскладывается на отдельные вызовы: вызов эффекта из обработчика
-  // остаётся в том же scope.
-  const startFx = createEffect(
-    (list: readonly { id: string; params?: unknown }[]): void => {
-      for (const item of list) {
-        void openFx(item);
-      }
-    },
+  const start = openFx.prepend<{ id: string; params?: unknown }>(
+    params => params,
   );
-  const start = startFx.prepend<
-    | { id: string; params?: unknown }
-    | readonly { id: string; params?: unknown }[]
-  >(params => (Array.isArray(params) ? params : [params]));
   const claimed = openFx.doneData.filterMap(launch => launch ?? undefined);
 
   // Заявка и проверка — одна запись: из нескольких `start` одного экземпляра проходит первая.
@@ -234,17 +209,6 @@ export function task<State, Params, EffectParams, Done, Fail>(
       return SKIPPED;
     }
 
-    // Запись по ходу работы вызывают и вне эффектора — она привязана к scope запуска.
-    const write = scopeBind(model.update, { safe: true });
-    const update = (data: UpdateParams<State>['data']): void => {
-      if (launch.live && !launch.settled) {
-        write({ id: launch.id, data });
-      }
-    };
-    const settle = (): void => {
-      launch.settled = true;
-    };
-
     const { optimistic } = config;
     const { id, params, patch } = launch;
 
@@ -268,7 +232,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
       });
     }
 
-    const work = config.effect(
+    return config.effect(
       (config.map === undefined
         ? params
         : config.map(
@@ -277,15 +241,10 @@ export function task<State, Params, EffectParams, Done, Fail>(
               state: launch.state as State,
               params: params as Params,
               signal: launch.controller.signal,
-              update,
             },
             params as Params,
           )) as EffectParams,
     );
-
-    void work.then(settle, settle);
-
-    return work;
   });
 
   pipe(claimed, runFx);
@@ -381,9 +340,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
   });
 
   return {
-    start: start as EventCallable<
-      TaskStart<Params> | readonly TaskStart<Params>[]
-    >,
+    start: start as EventCallable<TaskStart<Params>>,
     abort,
     $pending: $runs.map(runs =>
       Object.fromEntries(Object.keys(runs).map(id => [id, true as const])),

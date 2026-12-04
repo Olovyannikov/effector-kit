@@ -1,0 +1,130 @@
+import { model } from '@effector-tools/models';
+import {
+  attach,
+  createEffect,
+  createEvent,
+  createStore,
+  sample,
+} from 'effector';
+import { requestPinFx, saveNoteFx } from './api';
+
+export const serverFailsToggled = createEvent<boolean>();
+
+/** A switch for the demo: with it on, the server rejects the next requests. */
+export const $serverFails = createStore(false).on(
+  serverFailsToggled,
+  (_, fails) => fails,
+);
+
+interface PinAttempt {
+  pinned: boolean;
+  request: AbortController;
+}
+
+// One note with everything that happens to it: typing, saving in the
+// background and pinning. The key of an instance is the id the note was
+// created with, and it never changes: the id given by the server is a field.
+export const Note = model(({ key, removed }) => {
+  const id = key ?? '';
+
+  const titleChanged = createEvent<string>();
+  const textChanged = createEvent<string>();
+  /** A note that already lives on the server. */
+  const loaded = createEvent<{ title: string; text: string }>();
+  /** A new note: it is saved in the background. */
+  const created = createEvent();
+  const pinToggled = createEvent();
+
+  const $title = createStore('New note')
+    .on(titleChanged, (_, title) => title)
+    .on(loaded, (_, note) => note.title);
+  const $text = createStore('')
+    .on(textChanged, (_, text) => text)
+    .on(loaded, (_, note) => note.text);
+  /** The id the server knows the note by; `null` while it is being saved. */
+  const $serverId = createStore<string | null>(null).on(loaded, () => id);
+
+  // Saving does not touch the title and the text: whatever is typed while the
+  // request is on the way stays where it is.
+  const saveFx = attach({
+    effect: saveNoteFx,
+    mapParams: () => ({ draftId: id }),
+  });
+
+  sample({ clock: created, target: saveFx });
+  $serverId.on(saveFx.doneData, (_, saved) => saved.id);
+
+  // Pinning is optimistic: the pin shows at once, the server is asked
+  // afterwards. If it refuses, the pin goes back.
+  const $pinned = createStore(false);
+  const $pinRequest = createStore<AbortController | null>(null, {
+    serialize: 'ignore',
+  });
+  const $pinRefused = createStore(false);
+
+  const pinFx = attach({
+    source: $serverFails,
+    effect: (fail, { pinned, request }: PinAttempt) =>
+      requestPinFx({ id, pinned, signal: request.signal, fail }),
+  });
+  const abortFx = createEffect((request: AbortController) => request.abort());
+
+  const pinStarted = sample({
+    clock: pinToggled,
+    source: { pinned: $pinned, request: $pinRequest },
+    filter: ({ request }) => request === null,
+    fn: ({ pinned }): PinAttempt => ({
+      pinned: !pinned,
+      request: new AbortController(),
+    }),
+  });
+
+  sample({ clock: pinStarted, target: pinFx });
+
+  // The answer of a request that was aborted is thrown away.
+  const pinSettled = sample({
+    clock: pinFx.finally,
+    source: $pinRequest,
+    filter: (request, { params }) => request === params.request,
+    fn: (_, result) => result,
+  });
+  const pinRefused = pinSettled.filter({
+    fn: ({ status }) => status === 'fail',
+  });
+
+  // A removed note stops its request by itself. The request is read before the
+  // store is cleared: clearing on `removed` directly would leave nothing to abort.
+  const pinAborted = sample({
+    clock: removed,
+    source: $pinRequest,
+    filter: Boolean,
+  });
+
+  sample({ clock: pinAborted, target: abortFx });
+
+  $pinRequest
+    .on(pinStarted, (_, { request }) => request)
+    .reset(pinSettled, pinAborted);
+  $pinned
+    .on(pinStarted, (_, { pinned }) => pinned)
+    // Only what this attempt wrote goes back.
+    .on(pinRefused, (pinned, { params }) =>
+      pinned === params.pinned ? !params.pinned : pinned,
+    );
+  $pinRefused.on(pinRefused, () => true).reset(pinStarted);
+
+  return {
+    title: $title,
+    text: $text,
+    serverId: $serverId,
+    saved: $serverId.map(serverId => serverId !== null),
+    pinned: $pinned,
+    pinning: $pinRequest.map(request => request !== null),
+    pinRefused: $pinRefused,
+    titleChanged,
+    textChanged,
+    pinToggled,
+    loaded,
+    created,
+  };
+});

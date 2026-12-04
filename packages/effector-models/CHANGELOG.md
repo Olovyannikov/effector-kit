@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+### Removed
+
+- **`update` in the context of a `task`** and **`start` with a list**. Both
+  were added for an example that is now written as a model with an
+  interface, and no example used them any more. Progress of a request and
+  several instances started at once are shown by
+  [`apps/downloads`](../../apps/downloads) in the new form.
+
+### Changed
+
+- `$instances` of a collection of models with an interface is created
+  together with the collection, not on first access: a state changed before
+  the first access did not get into it.
+
 ## 0.3.3
 
 ### Added

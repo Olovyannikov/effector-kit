@@ -182,7 +182,7 @@ documentation.
 | [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`      |
 | [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                 |
 | [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself     |
-| [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts           |
+| [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself   |
 | [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors     |
 | [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request    |
 

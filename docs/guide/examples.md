@@ -84,16 +84,20 @@ reference application.
 
 ## Notes: optimistic creation
 
-A note appears at once under a draft id and is saved in the background.
-Create a note and start typing before it is saved; pin it and let the server
-refuse.
+A note appears at once and is saved in the background. Create a note and
+start typing before it is saved; pin it and let the server refuse.
 
-- `rename` moves the instance to the server id together with what was typed
-- the draft id stays as an [alias](./keyed-models#aliases): the
-  selection is never rewritten
-- hooks read and write by the id as it is, real or alias
-- pinning is an optimistic [task](./keyed-models#tasks): turn on "the server
-  refuses" and the pin goes back, while the typed text stays
+- a note is a [model with an interface](./keyed-models#setup): typing,
+  saving and pinning are inside one function, and the screen reads only what
+  it returns
+- the key of an instance is the id the note was created with and never
+  changes; the id given by the server is a field, so nothing has to be moved
+  or rewritten when the answer comes
+- the title, the text and the pin are separate stores: a refused pin goes
+  back, and the text typed meanwhile is not touched
+- a note deleted while its request is on the way aborts it by itself
+- the same scenario on a collection of data — `rename` and an alias — is a
+  [recipe](./recipes#create-before-the-server-answers)
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
 

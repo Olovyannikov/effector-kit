@@ -173,6 +173,10 @@ test('keyed: состояние экземпляров в scope — изоляц
   expect(data).toEqual({
     'effector-models:setup-scope:keys': ['a'],
     'effector-models:setup-scope:a|submitted': true,
+    // Свод состояний сохраняется вместе со сторами экземпляров.
+    'effector-models:setup-scope:instances': {
+      a: { $submitted: true, $pending: false },
+    },
   });
 
   // Экземпляр, юнитов которого ещё нет: значение приходит из гидрации.
@@ -408,7 +412,6 @@ test('keyed: состояние экземпляра остаётся в scope �
   }).keyed('setup-survives');
   const scope = fork();
 
-  // Свод подключён после того, как экземпляры уже созданы.
   await allSettled(Counters.add, { scope, params: 'a' });
   await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
 

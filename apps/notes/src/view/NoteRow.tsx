@@ -1,6 +1,5 @@
 import { useUnit } from 'effector-react';
-import { useInstance } from '@effector-tools/models/react';
-import { noteSelected, Notes } from '../model';
+import { Notes, noteSelected } from '../model';
 
 interface Props {
   id: string;
@@ -9,11 +8,8 @@ interface Props {
 
 export function NoteRow({ id, selected }: Props) {
   const onSelect = useUnit(noteSelected);
-  const note = useInstance(Notes, id);
-
-  if (!note) {
-    return null;
-  }
+  // The row reads the units of its own note only.
+  const { title, pinned, saved } = useUnit(Notes.instance(id));
 
   return (
     <li>
@@ -23,10 +19,10 @@ export function NoteRow({ id, selected }: Props) {
         onClick={() => onSelect(id)}
       >
         <span className="title">
-          {note.pinned && <span aria-label="Pinned">★ </span>}
-          {note.title || 'Untitled'}
+          {pinned && <span aria-label="Pinned">★ </span>}
+          {title || 'Untitled'}
         </span>
-        {!note.saved && <span className="badge">saving…</span>}
+        {!saved && <span className="badge">saving…</span>}
       </button>
     </li>
   );

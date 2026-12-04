@@ -90,8 +90,7 @@ export interface Keyed<Api> {
   readonly $keys: Store<string[]>;
   /**
    * Состояния всех экземпляров коллекции по ключу — для списков, фильтров и сводных
-   * значений. Экземпляр, который не менялся, сохраняет ссылку. Стор создаётся при
-   * первом обращении: объявляйте его на уровне модуля.
+   * значений. Экземпляр, который не менялся, сохраняет ссылку.
    */
   readonly $instances: Store<Record<string, InstanceState<Api>>>;
   /** Добавляет экземпляры; существующий ключ пропускается. */
@@ -264,27 +263,22 @@ export function setup<Api extends ModelApi>(
 
       cache.set(key, instance);
 
-      if (tracking !== undefined) {
-        track(key, instance, tracking);
+      if (stateful.length > 0) {
+        track(key, instance);
       }
 
       return instance;
     };
 
-    // Сводный стор нужен не всем, а стоит памяти на каждый экземпляр: он создаётся
-    // при первом обращении, и с этого момента экземпляры сообщают в него состояние.
+    // Сводный стор: экземпляры сообщают в него состояние с момента создания.
+    // Ленивым он быть не может — состояние, изменённое до подключения, в него бы не попало.
     type States = Record<string, Record<string, unknown>>;
-    interface Tracking {
-      stateSet: EventCallable<{ key: string; state: Record<string, unknown> }>;
-      $instances: Store<States>;
-    }
-    let tracking: Tracking | undefined;
+    const stateSet = createEvent<{
+      key: string;
+      state: Record<string, unknown>;
+    }>({ name: `${name}/stateSet` });
 
-    const track = (
-      key: string,
-      instance: Instance<Api>,
-      { stateSet }: Tracking,
-    ): void => {
+    const track = (key: string, instance: Instance<Api>): void => {
       withRegion(instance.region, () => {
         const sync = createEvent<void>();
         const $state = combine(
@@ -308,46 +302,6 @@ export function setup<Api extends ModelApi>(
       });
     };
 
-    const startTracking = (): Tracking => {
-      const stateSet = createEvent<{
-        key: string;
-        state: Record<string, unknown>;
-      }>({ name: `${name}/stateSet` });
-      // Всё, что сообщили экземпляры, — в том числе убранные из коллекции.
-      const $reported = createStore<States>(
-        {},
-        {
-          sid: `effector-models:${name}:instances`,
-          name: `${name}/$reported`,
-        },
-      )
-        .on(stateSet, (states, { key, state }) => ({ ...states, [key]: state }))
-        .on(removed, (states, gone) => {
-          const next = { ...states };
-
-          for (const key of gone) {
-            delete next[key];
-          }
-
-          return next;
-        });
-      const $instances = combine($keys, $reported, (keys, reported) =>
-        Object.fromEntries(
-          keys.map(key => [
-            key,
-            Object.hasOwn(reported, key) ? reported[key]! : initialState,
-          ]),
-        ),
-      );
-      const started = { stateSet, $instances };
-
-      for (const [key, instance] of cache) {
-        track(key, instance, started);
-      }
-
-      return started;
-    };
-
     // Экземпляр узнаёт об удалении, пока его ключ ещё в коллекции: так он успевает
     // остановить свои процессы через собственные юниты.
     const removeFx = attach({
@@ -366,6 +320,33 @@ export function setup<Api extends ModelApi>(
     });
     const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
     const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
+
+    // Всё, что сообщили экземпляры, — в том числе убранные из коллекции.
+    const $reported = createStore<States>(
+      {},
+      {
+        sid: `effector-models:${name}:instances`,
+        name: `${name}/$reported`,
+      },
+    )
+      .on(stateSet, (states, { key, state }) => ({ ...states, [key]: state }))
+      .on(removed, (states, gone) => {
+        const next = { ...states };
+
+        for (const key of gone) {
+          delete next[key];
+        }
+
+        return next;
+      });
+    const $instances = combine($keys, $reported, (keys, reported) =>
+      Object.fromEntries(
+        keys.map(key => [
+          key,
+          Object.hasOwn(reported, key) ? reported[key]! : initialState,
+        ]),
+      ),
+    );
 
     $keys
       .on(add, (keys, added) => {
@@ -417,11 +398,7 @@ export function setup<Api extends ModelApi>(
     return {
       name,
       $keys,
-      get $instances() {
-        tracking ??= startTracking();
-
-        return tracking.$instances as Store<Record<string, InstanceState<Api>>>;
-      },
+      $instances: $instances as Store<Record<string, InstanceState<Api>>>,
       add,
       remove,
       removed,

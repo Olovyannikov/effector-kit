@@ -13,7 +13,7 @@ of the documentation.
 | [`tickets`](./tickets)     | `@effector-tools/forms`: rows as cards, `variants`      |
 | [`booking`](./booking)     | `union`, `ref`, `useModel` with a union                 |
 | [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth     |
-| [`notes`](./notes)         | optimistic creation: `rename`, aliases, facts           |
+| [`notes`](./notes)         | `model(() => ...)`: a note that saves and pins itself   |
 | [`form`](./form)           | `@effector-tools/forms`: rules, rows, server errors     |
 | [`downloads`](./downloads) | `model(() => ...)`: an instance with its own request    |
 
