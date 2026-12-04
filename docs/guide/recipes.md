@@ -182,6 +182,9 @@ The rollback restores the whole instance as it was before the write. If the
 user changed it again while the request was in flight, that change is lost
 too — for fields edited often, send and restore single fields.
 
+A change that spans several models is shown in
+[Several models in one action](./transactions).
+
 To create an instance before the server answered, see the
 [notes example](./examples#notes-optimistic-creation): `rename` and an
 alias.
