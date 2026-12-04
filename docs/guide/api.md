@@ -42,9 +42,12 @@ const Todos = model({
 | `defaults` | `State` | the values of a new instance; `State` is inferred from it |
 | `events` | `Record<string, (state, payload) => State>` | instance events: pure reducers. The type of the payload is taken from the second argument |
 | `autoCreate` | `boolean` | `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. Default: `false` |
+| `createId` | `(index: number) => string` | the id of an instance created by `add`, by its number (from one). Default: `<name>-<number>` |
 
 A reducer that returns the same object means "nothing changed": no store
-update, no `applied` fact, no rerender. With `autoCreate` this also means
+update, no `applied` fact, no rerender. A reducer that returns `null` deletes
+the instance — with its aliases, the `deleted` fact and the cascade over
+relations, like `delete`. With `autoCreate` this also means
 that no instance is created.
 
 ### Stores
@@ -65,6 +68,7 @@ alias works in place of an id — except in `create`.
 | Command | Payload | Behaviour |
 | --- | --- | --- |
 | `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position. An alias with this id is removed: a real id always wins |
+| `add` | `data`, an array of them, or nothing | creates instances with ids the model gives itself — see `createId`. The ids are never reused, also after a deletion; `created` reports them |
 | `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
 | `set` | an array of `{ id, data? }` | replaces the collection with the list: instances that are not in it are deleted, new ones are created, the rest are replaced by `defaults` and `data`. An instance whose values did not change keeps its reference; the order of the ids becomes the order of the list. Ids are taken as they are, as in `create` |
 | `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
@@ -551,10 +555,10 @@ The real id for an id that may be an alias. Accepts anything with
 | `Model<State, Payloads>` | the result of `model` |
 | `ModelConfig<State, Payloads>` | the argument of `model` |
 | `ModelLike<State>` | the part of a model the relations need: a model with any instance events fits |
-| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string> }` |
+| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — the number of the last id given by `add` — appears with the first `add` |
 | `Instances<State>` | `Record<string, State>` |
 | `Ids` | `string \| readonly string[]` |
-| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State` |
+| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State \| null` |
 | `Reducers<State, Payloads>` | reducers by the types of their payloads |
 | `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
 | `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |

@@ -67,6 +67,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `$instances`    | —                                                  | `Record<id, State>`, derived from `$state`                                                  |
 | `$ids`          | —                                                  | `string[]` in creation order; updates only when the set or the order changes                |
 | `create`        | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                                 |
+| `add`           | `data` or array                                    | creates with an id the model gives itself (`createId`); ids are never reused                |
 | `upsert`        | `{ id, data? }` or array                           | merges into existing or creates with defaults                                               |
 | `set`           | array of `{ id, data? }`                           | replaces the collection: deletes the missing, creates the new, replaces the rest            |
 | `update`        | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                               |

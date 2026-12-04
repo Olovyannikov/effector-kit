@@ -1,5 +1,5 @@
 import { lens, model } from '@effector-tools/models';
-import { combine, createEvent, sample } from 'effector';
+import { combine, sample } from 'effector';
 import type { Additive, AdditiveOrder } from '../types';
 import { calculateDishOrderPrice, isAdditiveSimple } from './calculateUtils';
 import { DishOrders } from './orders';
@@ -37,14 +37,14 @@ export const DraftAdditives = model({
       draft.choice === choice
         ? { ...draft, amount: draft.amount + 1 }
         : { additive, choice, amount: 1 },
-    reduced: draft => ({ ...draft, amount: draft.amount - 1 }),
+    // One portion less; with the last portion the additive itself goes away:
+    // `null` from a reducer deletes the instance.
+    reduced: draft =>
+      draft.amount > 1 ? { ...draft, amount: draft.amount - 1 } : null,
   },
 });
 
-const draft = lens(DraftAdditives);
-const spent = draft.where(additive => additive.amount <= 0);
-
-export const $draftAdditives = draft.$items;
+export const $draftAdditives = lens(DraftAdditives).$items;
 
 export const additiveAdded = DraftAdditives.events.chosen.prepend(
   (payload: { additive: string; choice: string }) => ({
@@ -52,18 +52,9 @@ export const additiveAdded = DraftAdditives.events.chosen.prepend(
     payload,
   }),
 );
-export const additiveRemoved = createEvent<string>();
-
-// Two writes in a row: take one portion away, then drop what has none left.
-sample({
-  clock: additiveRemoved,
-  target: [
-    DraftAdditives.events.reduced.prepend((additive: string) => ({
-      id: additive,
-    })),
-    spent.delete.prepend(() => {}),
-  ],
-});
+export const additiveRemoved = DraftAdditives.events.reduced.prepend(
+  (additive: string) => ({ id: additive }),
+);
 
 // Opening a dish that is already in the order continues from what was chosen.
 sample({

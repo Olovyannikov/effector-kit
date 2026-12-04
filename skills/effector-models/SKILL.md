@@ -331,6 +331,8 @@ tests wrap the tree in `<Provider value={scope}>`.
 | removing ids of deleted instances from another model by hand                                                        | `ref({ from, field, to })`                                                         |
 | scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                               |
 | `flatMap` over a nested answer of a backend and a `sample` per model to store it                                    | `normalize(Model, { id, nested: { key: { relation, id } } })` and its `set`        |
+| a counter store and a `sample` to make ids for new instances                                                        | `model({ createId: index => `todo-${index}` })` and `Model.add(data)`              |
+| an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                            |
 | a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useModel(Model, id, { value: computedValue })` |
 | `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                            |
 | deleting children in a `sample` on the parent's delete                                                              | `child({ parent, model, key })`                                                    |

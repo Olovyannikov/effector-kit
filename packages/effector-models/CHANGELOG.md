@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.11
+
+### Added
+
+- **A reducer may return `null`** to delete its instance: "one less, and the
+  last one takes the line away" is one instance event. The deletion is an
+  ordinary one — with aliases, the `deleted` fact and the cascade over
+  relations. Events of a lens behave the same.
+- **`model.add(data)`** creates instances with ids the model gives itself.
+  `createId` in the config turns the number of an instance into its id
+  (default: `<name>-<number>`). The ids are never reused, also after
+  `delete` and `clear`: the counter is kept in the state as `lastId` and is
+  serialized with it. `created` reports the ids.
+
+The state of a model has `lastId` only after the first `add`; models that do
+not use it are stored as before.
+
 ## 0.2.10
 
 ### Added

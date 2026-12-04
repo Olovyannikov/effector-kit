@@ -248,7 +248,7 @@ function createLens<
 
   const applies = <Payload>(
     action: string,
-    change: (payload: Payload) => (instance: State) => State,
+    change: (payload: Payload) => (instance: State) => State | null,
   ): EventCallable<Payload> =>
     command<Payload>('applySelected', ({ payload, context }) => ({
       action,
@@ -388,7 +388,7 @@ function createLens<
       events[action] = applies<unknown>(
         action,
         payload => instance =>
-          (reducer as (state: State, payload: unknown) => State)(
+          (reducer as (state: State, payload: unknown) => State | null)(
             instance,
             payload,
           ),
