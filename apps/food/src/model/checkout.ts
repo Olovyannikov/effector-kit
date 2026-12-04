@@ -13,6 +13,16 @@ export const $isInOrder = combine(
   (orders, restaurant, dish) => Object.hasOwn(orders, dishId(restaurant, dish)),
 );
 
+// An order that is being placed is closed for changes. Placing an order cannot
+// be taken back from the client: aborting the request would not tell whether the
+// backend has already accepted it, and placing the changed order again could
+// make a second one. So the user waits for the answer instead.
+export const $isOrderLocked = combine(
+  submission.$pending,
+  $restaurantName,
+  (pending, restaurant) => Object.hasOwn(pending, restaurant),
+);
+
 // A dish goes into the order only with every required additive chosen.
 const dishOrdered = sample({
   clock: dishAddedToOrder,
@@ -21,16 +31,9 @@ const dishOrdered = sample({
     dish: $dishName,
     additives: $draftAdditives,
     missing: $missingAdditives,
+    locked: $isOrderLocked,
   },
-  filter: ({ missing }) => missing.length === 0,
-});
-
-// The order changed while it was being placed: what is on the way is no longer
-// the order. The request is aborted, the user places the new order again.
-sample({
-  clock: dishOrdered,
-  fn: ({ restaurant }) => restaurant,
-  target: submission.abort,
+  filter: ({ missing, locked }) => missing.length === 0 && !locked,
 });
 
 sample({

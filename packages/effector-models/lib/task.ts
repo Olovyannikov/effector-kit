@@ -62,8 +62,13 @@ export type TaskStart<Params> = [Params] extends [void]
  * запуска не доходит ни до `done`, ни до `failed`.
  */
 export interface Task<Params, Done, Fail = Error> {
-  /** Запускает работу над экземпляром. Пока она идёт, повторный запуск ничего не делает. */
-  readonly start: EventCallable<TaskStart<Params>>;
+  /**
+   * Запускает работу над экземпляром — или над несколькими, если передан список.
+   * Пока она идёт, повторный запуск ничего не делает.
+   */
+  readonly start: EventCallable<
+    TaskStart<Params> | readonly TaskStart<Params>[]
+  >;
   /** Отменяет работу над экземплярами — по id или алиасу. */
   readonly abort: EventCallable<string | readonly string[]>;
   /** Экземпляры, над которыми идёт работа: `{ [id]: true }`. */
@@ -181,9 +186,19 @@ export function task<State, Params, EffectParams, Done, Fail>(
         : null;
     },
   });
-  const start = openFx.prepend<{ id: string; params?: unknown }>(
-    params => params,
+  // Список запусков раскладывается на отдельные вызовы: вызов эффекта из обработчика
+  // остаётся в том же scope.
+  const startFx = createEffect(
+    (list: readonly { id: string; params?: unknown }[]): void => {
+      for (const item of list) {
+        void openFx(item);
+      }
+    },
   );
+  const start = startFx.prepend<
+    | { id: string; params?: unknown }
+    | readonly { id: string; params?: unknown }[]
+  >(params => (Array.isArray(params) ? params : [params]));
   const claimed = openFx.doneData.filterMap(launch => launch ?? undefined);
 
   // Заявка и проверка — одна запись: из нескольких `start` одного экземпляра проходит первая.
@@ -340,7 +355,9 @@ export function task<State, Params, EffectParams, Done, Fail>(
   });
 
   return {
-    start: start as EventCallable<TaskStart<Params>>,
+    start: start as EventCallable<
+      TaskStart<Params> | readonly TaskStart<Params>[]
+    >,
     abort,
     $pending: $runs.map(runs =>
       Object.fromEntries(Object.keys(runs).map(id => [id, true as const])),

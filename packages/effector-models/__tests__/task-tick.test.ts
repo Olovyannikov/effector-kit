@@ -107,3 +107,39 @@ test('несколько завершений и остановок в одно�
   expect(aborted.sort()).toEqual(['a', 'b', 'c']);
   expect(scope.getState(hang.$pending)).toEqual({});
 });
+
+test('start со списком: запускается каждый экземпляр, повтор и неизвестный id — нет', async () => {
+  const Notes = model({ name: 'task-tick-list', defaults: { title: '' } });
+  const seen: { id: string; params: number }[] = [];
+  const fx = createEffect(async (call: { id: string; params: number }) => {
+    seen.push(call);
+    await new Promise(resolve => setTimeout(resolve, 5));
+  });
+  const save = task(Notes, {
+    effect: fx,
+    map: ({ id }, params: number) => ({ id, params }),
+  });
+  const scope = fork();
+
+  await allSettled(Notes.create, { scope, params: [{ id: 'a' }, { id: 'b' }] });
+
+  const settled = allSettled(save.start, {
+    scope,
+    params: [
+      { id: 'a', params: 1 },
+      { id: 'b', params: 2 },
+      { id: 'a', params: 3 },
+      { id: 'nobody', params: 4 },
+    ],
+  });
+
+  await new Promise(resolve => setTimeout(resolve));
+  expect(scope.getState(save.$pending)).toEqual({ a: true, b: true });
+
+  await settled;
+  expect(seen).toEqual([
+    { id: 'a', params: 1 },
+    { id: 'b', params: 2 },
+  ]);
+  expect(scope.getState(save.$pending)).toEqual({});
+});

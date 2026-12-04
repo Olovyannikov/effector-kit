@@ -413,10 +413,7 @@ function task(model, { effect, map?, optimistic? }): Task<Params, Done, Fail>;
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, signal }, dishes: DishOrder[]) => ({
-    order: { restaurant: id, dishes },
-    signal,
-  }),
+  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
 });
 ```
 
@@ -429,7 +426,7 @@ const submission = task(Orders, {
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
-| `start` | `EventCallable<{ id, params }>` | запускает работу над экземпляром — по id или алиасу. Ничего не делает, пока у экземпляра есть запуск, и когда такого экземпляра нет. Если у задачи нет параметров, `params` не указывают |
+| `start` | `EventCallable<{ id, params } \| { id, params }[]>` | запускает работу над экземпляром — по id или алиасу; список запускает работу над каждым экземпляром из него. Ничего не делает, пока у экземпляра есть запуск, и когда такого экземпляра нет. Если у задачи нет параметров, `params` не указывают |
 | `abort` | `EventCallable<string \| string[]>` | останавливает запуски экземпляров |
 | `$pending` | `Store<{ [id]: true }>` | экземпляры, у которых есть запуск |
 | `done` | `Event<{ id, params, result }>` | запуск завершился |
@@ -443,6 +440,8 @@ const submission = task(Orders, {
   его ответ никто не услышит.
 - Несколько вызовов `start` и `abort` в одном такте обрабатываются все;
   пропускается только повторный `start` занятого экземпляра.
+- Отменять стоит чтение; запрос, который что-то меняет на сервере, лучше не
+  отменять — см. [«Остановка запуска»](./keyed-models#task-abort).
 - В React — [`useTaskPending`](#usetaskpending).
 
 ## aliases {#aliases}

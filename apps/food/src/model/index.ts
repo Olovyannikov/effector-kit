@@ -1,6 +1,6 @@
 export { loadRestaurantsFx, submitOrderFx } from '../api';
 export { isAdditiveSimple } from './calculateUtils';
-export { $isInOrder, dishAddedToOrder } from './checkout';
+export { $isInOrder, $isOrderLocked, dishAddedToOrder } from './checkout';
 export {
   $currentDishTotalPrice,
   $dish,

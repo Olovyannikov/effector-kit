@@ -5,6 +5,7 @@ import {
   $dish,
   $dishAdditives,
   $isInOrder,
+  $isOrderLocked,
   $missingAdditives,
   additiveAdded,
   additiveRemoved,
@@ -154,9 +155,10 @@ const DishAdditives = () => (
 );
 
 export const DishView = () => {
-  const { currentPrice, isInOrder, missing, onSubmit } = useUnit({
+  const { currentPrice, isInOrder, locked, missing, onSubmit } = useUnit({
     currentPrice: $currentDishTotalPrice,
     isInOrder: $isInOrder,
+    locked: $isOrderLocked,
     missing: $missingAdditives,
     onSubmit: dishAddedToOrder,
   });
@@ -169,8 +171,11 @@ export const DishView = () => {
         {showAdditives && <DishAdditives />}
       </div>
 
-      <AddToOrder onClick={onSubmit} disabled={missing.length > 0}>
-        {missing.length > 0 ? (
+      {/* The order of this restaurant is on its way: it cannot be changed. */}
+      <AddToOrder onClick={onSubmit} disabled={locked || missing.length > 0}>
+        {locked ? (
+          <>Заказ оформляется</>
+        ) : missing.length > 0 ? (
           <>Выберите: {missing.join(', ')}</>
         ) : isInOrder ? (
           <>Обновить заказ ({currentPrice}₸)</>

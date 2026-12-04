@@ -14,34 +14,9 @@ export const loadRestaurantsFx = createEffect(
   },
 );
 
-export interface SubmitOrder {
-  order: Order;
-  /** Aborted when the order is cancelled: the request stops waiting. */
-  signal: AbortSignal;
-}
-
-// What a `fetch` with a signal does: an aborted request rejects.
-const waitFor = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const aborted = () => {
-      clearTimeout(timer);
-      reject(new Error('The request was aborted'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', aborted);
-      resolve();
-    }, ms);
-
-    if (signal.aborted) {
-      aborted();
-    } else {
-      signal.addEventListener('abort', aborted, { once: true });
-    }
-  });
-
 export const submitOrderFx = createEffect(
-  async ({ order, signal }: SubmitOrder): Promise<Order> => {
-    await waitFor(2000, signal);
+  async (order: Order): Promise<Order> => {
+    await wait(2000);
 
     return order;
   },

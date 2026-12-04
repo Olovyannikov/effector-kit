@@ -347,7 +347,7 @@ import { task } from '@effector-tools/models';
 
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, state, signal }) => ({ restaurant: id, order: state, signal }),
+  map: ({ id, state }) => ({ restaurant: id, order: state }),
 });
 
 sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
@@ -356,9 +356,8 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 
 - an instance has at most one run: a repeated `start` while it is on the way
   does nothing, and other instances run independently
-- `submission.abort(id)` stops a run; deleting the instance stops it too
-- `signal` is aborted together with the run — pass it to `fetch`
-- the result of a stopped run reaches neither `done` nor `failed`
+- `start` also takes a list — `start([{ id: 'a' }, { id: 'b' }])` — and
+  starts a run for every instance in it
 - `useTaskPending(submission, id)` tells a component whether its instance is
   busy
 
@@ -374,6 +373,59 @@ const pinning = task(Notes, {
 
 The rollback touches only the fields the write changed, and only if nobody
 changed them since: the text typed while the request was on the way stays.
+
+### Stopping a run {#task-abort}
+
+`abort(id)` stops a run, and so does deleting the instance. The result of a
+stopped run reaches neither `done` nor `failed`. `map` gets a `signal`
+that is aborted together with the run — pass it to `fetch`, and the request
+stops too:
+
+```ts
+const loadReviewsFx = createEffect(
+  ({ restaurant, signal }: { restaurant: string; signal: AbortSignal }) =>
+    fetch(`/api/restaurants/${restaurant}/reviews`, { signal }).then(
+      (response): Promise<Review[]> => response.json(),
+    ),
+);
+
+const reviews = task(Restaurants, {
+  effect: loadReviewsFx,
+  map: ({ id, signal }) => ({ restaurant: id, signal }),
+});
+
+sample({ clock: restaurantOpened, fn: id => ({ id }), target: reviews.start });
+// The user left: nobody needs the answer any more.
+sample({ clock: restaurantClosed, target: reviews.abort });
+sample({
+  clock: reviews.done,
+  fn: ({ id, result }) => ({ id, data: { reviews: result } }),
+  target: Restaurants.update,
+});
+```
+
+The [downloads](./examples#downloads-work-that-can-be-cancelled) example
+runs this live: every file has its own run with a cancel button.
+
+Abort what can be thrown away: loading, search, a preview. A request that
+changes something on the server — placing an order, a payment — is a
+different matter. Aborting it on the client does not undo it: the server may
+have accepted the order already, the client will never hear the answer, and
+placing the order again makes a second one. For such work do not abort; close
+the instance for changes while its run is on the way instead:
+
+```ts
+// An order that is being placed is closed for changes.
+const $isOrderLocked = combine(
+  submission.$pending,
+  $restaurantName,
+  (pending, restaurant) => Object.hasOwn(pending, restaurant),
+);
+```
+
+This is what the [food order](./examples#food-order) example does: a dish
+cannot be added to an order that is being placed, so what was sent is what
+the user sees.
 
 The full description is in the [reference](./api#task).
 

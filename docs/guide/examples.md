@@ -40,8 +40,12 @@ reference application.
   what was chosen joined with the prices from the menu; the total is computed
   over the rows
 - placing an order is a [task](./keyed-models#tasks) of this order: orders of
-  different restaurants are placed independently, and changing an order that
-  is on the way aborts its request
+  different restaurants are placed independently
+- an order that is being placed is closed for changes: a dish of its
+  restaurant cannot be added until the answer comes. The request is not
+  aborted on purpose — the server may have accepted the order already, and
+  placing the changed order again would make a second one
+  ([more](./keyed-models#task-abort))
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
@@ -92,6 +96,24 @@ refuse.
   refuses" and the pin goes back, while the typed text stays
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
+
+## Downloads: work that can be cancelled
+
+Files are downloaded independently, each with its progress. Start all of
+them, cancel one, remove another on the way.
+
+- a download is a [task](./keyed-models#tasks) of its file: every file has
+  its own run, and "Download all" starts them with one `start` of a list
+- "Cancel" is `abort`: the `signal` given to the request is aborted, and the
+  request [stops by itself](./keyed-models#task-abort) — the progress freezes
+  where it was
+- removing a file on the way needs no command: deleting an instance stops
+  its run
+- how a download ended — downloaded, cancelled, failed — is written from the
+  facts `done`, `aborted` and `failed`
+- the row of a file is one `useModel` and `useTaskPending`
+
+<Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
 
 ## Run locally
 

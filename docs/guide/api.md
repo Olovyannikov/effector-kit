@@ -414,10 +414,7 @@ at most one run per instance.
 ```ts
 const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, signal }, dishes: DishOrder[]) => ({
-    order: { restaurant: id, dishes },
-    signal,
-  }),
+  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
 });
 ```
 
@@ -430,7 +427,7 @@ const submission = task(Orders, {
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `start` | `EventCallable<{ id, params }>` | starts the work over an instance, by its id or an alias. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
+| `start` | `EventCallable<{ id, params } \| { id, params }[]>` | starts the work over an instance, by its id or an alias; a list starts a run for every instance in it. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
 | `abort` | `EventCallable<string \| string[]>` | stops the runs of the instances |
 | `$pending` | `Store<{ [id]: true }>` | the instances that have a run |
 | `done` | `Event<{ id, params, result }>` | a run finished |
@@ -442,6 +439,8 @@ const submission = task(Orders, {
   An effect that ignores `signal` keeps working, but nobody hears its answer.
 - Several `start` and `abort` calls in one tick are all handled; only a
   repeated `start` of a busy instance is ignored.
+- Abort reads; a request that changes something on the server is better
+  not aborted — see [Stopping a run](./keyed-models#task-abort).
 - In React use [`useTaskPending`](#usetaskpending).
 
 ## aliases {#aliases}
