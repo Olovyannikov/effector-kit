@@ -358,6 +358,19 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 - `useTaskPending(submission, id)` tells a component whether its instance is
   busy
 
+With `optimistic` the instance changes at once, and the write is rolled back
+if the effect fails:
+
+```ts
+const pinning = task(Notes, {
+  effect: pinNoteFx,
+  optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
+});
+```
+
+The rollback touches only the fields the write changed, and only if nobody
+changed them since: the text typed while the request was on the way stays.
+
 The full description is in the [reference](./api#task).
 
 ## Aliases

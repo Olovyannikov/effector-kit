@@ -22,7 +22,10 @@ export function NoteRow({ id, selected }: Props) {
         aria-pressed={selected}
         onClick={() => onSelect(id)}
       >
-        <span className="title">{note.title || 'Untitled'}</span>
+        <span className="title">
+          {note.pinned && <span aria-label="Pinned">★ </span>}
+          {note.title || 'Untitled'}
+        </span>
         {!note.saved && <span className="badge">saving…</span>}
       </button>
     </li>

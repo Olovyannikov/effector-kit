@@ -1,15 +1,16 @@
 import {
+  attach,
   createEffect,
-  createEvent,
+  createNode,
   createStore,
   type Effect,
   type Event,
   type EventCallable,
-  sample,
+  merge,
   type Store,
 } from 'effector';
 
-import { type Instances, resolveAlias } from './model';
+import { type Instances, resolveAlias, type UpdateParams } from './model';
 
 /** Часть модели, нужная задаче. */
 export interface TaskTarget<State> {
@@ -18,6 +19,7 @@ export interface TaskTarget<State> {
   readonly $aliases: Store<Record<string, string>>;
   readonly deleted: Event<string[]>;
   readonly renamed: Event<{ from: string; to: string }>;
+  readonly update: EventCallable<UpdateParams<State>>;
 }
 
 /** Что известно о запуске, когда строятся параметры эффекта. */
@@ -39,6 +41,12 @@ export interface TaskConfig<State, Params, EffectParams, Done, Fail> {
    * и не узнаёт об отмене: его результат просто отбрасывается.
    */
   map?: ((context: TaskContext<State, Params>) => EffectParams) | undefined;
+  /**
+   * Оптимистичная запись: экземпляр меняется сразу, не дожидаясь эффекта. Если эффект
+   * завершился ошибкой или запуск отменили, запись откатывается — по полям: возвращаются
+   * только те поля, которые она поменяла и которые с тех пор никто не трогал.
+   */
+  optimistic?: ((state: State, params: Params) => State) | undefined;
 }
 
 export type TaskStart<Params> = [Params] extends [void]
@@ -65,17 +73,29 @@ export interface Task<Params, Done, Fail = Error> {
   readonly '~kind': 'task';
 }
 
-interface Run {
-  controller: AbortController;
-  params: unknown;
-}
-
-interface Launch extends Run {
+// Один запуск. Объект живёт столько же, сколько запуск, и меняется вместе с ним:
+// по нему эффекты узнают, что случилось с запуском к моменту их выполнения.
+interface Launch {
+  /** Настоящий id экземпляра; меняется вместе с ним при `rename`. */
   id: string;
   state: unknown;
+  params: unknown;
+  controller: AbortController;
+  /** Что поменяла оптимистичная запись: поле → значение до и после. */
+  patch: Record<string, { before: unknown; after: unknown }>;
+  /** Запуск принят и не отменён. Заявка на занятый экземпляр остаётся `false`. */
+  live: boolean;
 }
 
-type Runs = Record<string, Run>;
+interface Stop {
+  ids: readonly string[];
+  /** Удалённому экземпляру откатывать нечего. */
+  rollback: boolean;
+  /** Запуски, которые эта остановка действительно прервала. */
+  stopped: Launch[];
+}
+
+type Runs = Record<string, Launch>;
 
 const without = (runs: Runs, ids: readonly string[]): Runs => {
   const next = { ...runs };
@@ -87,138 +107,218 @@ const without = (runs: Runs, ids: readonly string[]): Runs => {
   return next;
 };
 
-// Запуск ищется по своему контроллеру: id экземпляра мог смениться через `rename`.
-const idOf = (runs: Runs, controller: AbortController): string | undefined =>
-  Object.keys(runs).find(id => runs[id]!.controller === controller);
+// Откат по полям: поле возвращается, только если в нём всё ещё оптимистичное значение.
+const revert = <State>(state: State, patch: Launch['patch']): State => {
+  const current = state as Record<string, unknown>;
+  const fields = Object.keys(patch).filter(field =>
+    Object.is(current[field], patch[field]!.after),
+  );
+
+  return fields.length === 0
+    ? state
+    : ({
+        ...current,
+        ...Object.fromEntries(
+          fields.map(field => [field, patch[field]!.before]),
+        ),
+      } as State);
+};
+
+// Передаёт каждый вызов как есть. `sample` за такт срабатывает один раз и из нескольких
+// вызовов запомнил бы последний — а запусков и остановок за такт бывает несколько.
+const pipe = <Payload>(
+  from: Event<Payload>,
+  to: EventCallable<Payload> | Effect<Payload, any, any>,
+): void => {
+  createNode({ parent: [from], node: [], child: [to] });
+};
+
+const SKIPPED = Symbol('skipped');
 
 export function task<State, Params, Done, Fail = Error>(
   model: TaskTarget<State>,
-  config: { effect: Effect<Params, Done, Fail>; map?: undefined },
+  config: {
+    effect: Effect<Params, Done, Fail>;
+    map?: undefined;
+    optimistic?: (state: State, params: Params) => State;
+  },
 ): Task<Params, Done, Fail>;
 export function task<State, EffectParams, Done, Fail = Error, Params = void>(
   model: TaskTarget<State>,
   config: {
     effect: Effect<EffectParams, Done, Fail>;
     map: (context: TaskContext<State, Params>) => EffectParams;
+    optimistic?: (state: State, params: Params) => State;
   },
 ): Task<Params, Done, Fail>;
 export function task<State, Params, EffectParams, Done, Fail>(
   model: TaskTarget<State>,
   config: TaskConfig<State, Params, EffectParams, Done, Fail>,
 ): Task<Params, Done, Fail> {
-  const start = createEvent<{ id: string; params?: unknown }>();
-  const abort = createEvent<string | readonly string[]>();
   const $runs = createStore<Runs>({}, { serialize: 'ignore' });
 
-  const runFx = createEffect<Launch, Done, Fail>(
-    ({ id, state, params, controller }) =>
-      config.effect(
-        (config.map === undefined
-          ? params
-          : config.map({
-              id,
-              state: state as State,
-              params: params as Params,
-              signal: controller.signal,
-            })) as EffectParams,
-      ),
-  );
-
-  const launched = sample({
-    clock: start,
-    source: {
-      instances: model.$instances,
-      aliases: model.$aliases,
-      runs: $runs,
-    },
-    filter: ({ instances, aliases, runs }, { id }) => {
+  // Состояние модели читается на каждый вызов отдельно.
+  const openFx = attach({
+    source: { instances: model.$instances, aliases: model.$aliases },
+    effect: (
+      { instances, aliases },
+      { id, params }: { id: string; params?: unknown },
+    ): Launch | null => {
       const real = resolveAlias(aliases, id);
 
-      return Object.hasOwn(instances, real) && !Object.hasOwn(runs, real);
-    },
-    fn: ({ instances, aliases }, { id, params }): Launch => {
-      const real = resolveAlias(aliases, id);
-
-      return {
-        id: real,
-        state: instances[real],
-        params,
-        controller: new AbortController(),
-      };
+      return Object.hasOwn(instances, real)
+        ? {
+            id: real,
+            state: instances[real],
+            params,
+            controller: new AbortController(),
+            patch: {},
+            live: false,
+          }
+        : null;
     },
   });
+  const start = openFx.prepend<{ id: string; params?: unknown }>(
+    params => params,
+  );
+  const claimed = openFx.doneData.filterMap(launch => launch ?? undefined);
 
-  // Запись о запуске появляется в том же такте: второй `start` его уже видит.
-  $runs.on(launched, (runs, { id, controller, params }) => ({
-    ...runs,
-    [id]: { controller, params },
+  // Заявка и проверка — одна запись: из нескольких `start` одного экземпляра проходит первая.
+  $runs.on(claimed, (runs, launch) => {
+    if (Object.hasOwn(runs, launch.id)) {
+      return runs;
+    }
+
+    launch.live = true;
+
+    return { ...runs, [launch.id]: launch };
+  });
+
+  const rollback = ({ id, patch }: Launch): void => {
+    if (Object.keys(patch).length > 0) {
+      model.update({ id, data: state => revert(state, patch) });
+    }
+  };
+
+  // Эффекты выполняются после записей такта: к этому моменту заявка уже принята или нет.
+  const runFx = createEffect<Launch, Done | typeof SKIPPED, Fail>(launch => {
+    if (!launch.live) {
+      return SKIPPED;
+    }
+
+    const { optimistic } = config;
+    const { id, params, patch } = launch;
+
+    if (optimistic !== undefined) {
+      model.update({
+        id,
+        data: current => {
+          const next = optimistic(current, params as Params);
+
+          for (const field of Object.keys(next as object)) {
+            const before = (current as Record<string, unknown>)[field];
+            const after = (next as Record<string, unknown>)[field];
+
+            if (!Object.is(before, after)) {
+              patch[field] = { before, after };
+            }
+          }
+
+          return next;
+        },
+      });
+    }
+
+    return config.effect(
+      (config.map === undefined
+        ? params
+        : config.map({
+            id,
+            state: launch.state as State,
+            params: params as Params,
+            signal: launch.controller.signal,
+          })) as EffectParams,
+    );
+  });
+
+  pipe(claimed, runFx);
+
+  $runs.on(runFx.finally, (runs, { params: launch }) =>
+    runs[launch.id] === launch ? without(runs, [launch.id]) : runs,
+  );
+
+  // Результат отменённого запуска и пропущенной заявки никуда не идёт.
+  const done = runFx.done.filterMap(({ params: launch, result }) =>
+    launch.live
+      ? {
+          id: launch.id,
+          params: launch.params as Params,
+          result: result as Done,
+        }
+      : undefined,
+  );
+  const failedRun = runFx.fail.filterMap(({ params: launch, error }) =>
+    launch.live ? { launch, error } : undefined,
+  );
+  const failed = failedRun.map(({ launch, error }) => ({
+    id: launch.id,
+    params: launch.params as Params,
+    error,
   }));
 
-  sample({ clock: launched, target: runFx });
+  if (config.optimistic !== undefined) {
+    // Эффект не справился: оптимистичная запись откатывается.
+    pipe(
+      failedRun.map(({ launch }) => launch),
+      createEffect(rollback),
+    );
+  }
 
-  // Дошёл результат запуска, который ещё числится: отменённые сюда не попадают.
-  const settled = sample({
-    clock: runFx.finally,
-    source: $runs,
-    filter: (runs, { params }) => idOf(runs, params.controller) !== undefined,
-    fn: (runs, result) => ({
-      ...result,
-      id: idOf(runs, result.params.controller)!,
-    }),
-  });
-
-  $runs.on(settled, (runs, { id }) => without(runs, [id]));
-
-  const done = settled.filterMap(result =>
-    result.status === 'done'
-      ? {
-          id: result.id,
-          params: result.params.params as Params,
-          result: result.result,
-        }
-      : undefined,
-  );
-  const failed = settled.filterMap(result =>
-    result.status === 'fail'
-      ? {
-          id: result.id,
-          params: result.params.params as Params,
-          error: result.error,
-        }
-      : undefined,
-  );
-
-  const abortFx = createEffect((controllers: AbortController[]) => {
-    for (const controller of controllers) {
-      controller.abort();
-    }
-  });
-
-  const stopped = sample({
-    clock: [abort, model.deleted],
-    source: { aliases: model.$aliases, runs: $runs },
-    fn: ({ aliases, runs }, ids) => {
-      const real = [
+  const resolveFx = attach({
+    source: model.$aliases,
+    effect: (aliases, ids: string | readonly string[]): Stop => ({
+      ids: [
         ...new Set(
           (typeof ids === 'string' ? [ids] : ids).map(id =>
             resolveAlias(aliases, id),
           ),
         ),
-      ].filter(id => Object.hasOwn(runs, id));
+      ],
+      rollback: true,
+      stopped: [],
+    }),
+  });
+  const abort = resolveFx.prepend<string | readonly string[]>(ids => ids);
+  const stopRequested = merge([
+    resolveFx.doneData,
+    // `deleted` перечисляет настоящие id: искать их по алиасам уже не нужно.
+    model.deleted.map((ids): Stop => ({ ids, rollback: false, stopped: [] })),
+  ]);
 
-      return { ids: real, controllers: real.map(id => runs[id]!.controller) };
-    },
+  $runs.on(stopRequested, (runs, stop) => {
+    const ids = stop.ids.filter(id => Object.hasOwn(runs, id));
+
+    for (const id of ids) {
+      runs[id]!.live = false;
+      stop.stopped.push(runs[id]!);
+    }
+
+    return ids.length === 0 ? runs : without(runs, ids);
   });
 
-  const cancelled = stopped.filter({ fn: ({ ids }) => ids.length > 0 });
+  const stopFx = createEffect((stop: Stop): string[] => {
+    for (const launch of stop.stopped) {
+      launch.controller.abort();
 
-  $runs.on(cancelled, (runs, { ids }) => without(runs, ids));
+      if (stop.rollback) {
+        rollback(launch);
+      }
+    }
 
-  sample({
-    clock: cancelled,
-    fn: ({ controllers }) => controllers,
-    target: abortFx,
+    return stop.stopped.map(launch => launch.id);
   });
+
+  pipe(stopRequested, stopFx);
 
   // Экземпляр переехал на новый id — запуск переезжает следом.
   $runs.on(model.renamed, (runs, { from, to }) => {
@@ -226,9 +326,11 @@ export function task<State, Params, EffectParams, Done, Fail>(
       return runs;
     }
 
-    const { [from]: run, ...rest } = runs;
+    const { [from]: launch, ...rest } = runs;
 
-    return { ...rest, [to]: run! };
+    launch!.id = to;
+
+    return { ...rest, [to]: launch! };
   });
 
   return {
@@ -239,7 +341,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
     ),
     done,
     failed,
-    aborted: cancelled.map(({ ids }) => ids),
+    aborted: stopFx.doneData.filter({ fn: ids => ids.length > 0 }),
     $aliases: model.$aliases,
     '~kind': 'task',
   };

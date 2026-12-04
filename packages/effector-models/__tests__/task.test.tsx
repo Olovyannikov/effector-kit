@@ -241,3 +241,130 @@ describe('task', () => {
     expect(screen.getByTestId('a').textContent).toBe('idle');
   });
 });
+
+describe('task: optimistic', () => {
+  function setupPin() {
+    const Notes = model({
+      name: uniq('pin'),
+      defaults: { title: '', pinned: false },
+    });
+    const calls: {
+      resolve: () => void;
+      reject: (error: Error) => void;
+    }[] = [];
+    const pinFx = createEffect<{ pinned: boolean; signal: AbortSignal }, void>(
+      () => {},
+    );
+    const pin = task(Notes, {
+      effect: pinFx,
+      map: ({ params, signal }: { params: boolean; signal: AbortSignal }) => ({
+        pinned: params,
+        signal,
+      }),
+      optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
+    });
+    const scope = fork({
+      handlers: [
+        [
+          pinFx,
+          ({ signal }: { signal: AbortSignal }) =>
+            new Promise<void>((resolve, reject) => {
+              calls.push({ resolve, reject });
+              signal.addEventListener('abort', () =>
+                reject(new Error('aborted')),
+              );
+            }),
+        ],
+      ],
+    });
+    const note = (id: string) => scope.getState(Notes.$instances)[id];
+
+    return { Notes, pin, scope, calls, note };
+  }
+
+  test('экземпляр меняется сразу; успех оставляет запись', async () => {
+    const { Notes, pin, scope, calls, note } = setupPin();
+
+    await allSettled(Notes.create, { scope, params: { id: 'a' } });
+    void allSettled(pin.start, { scope, params: { id: 'a', params: true } });
+    await settle();
+
+    expect(note('a')).toEqual({ title: '', pinned: true });
+
+    calls[0]!.resolve();
+    await allSettled(scope);
+
+    expect(note('a')).toEqual({ title: '', pinned: true });
+  });
+
+  test('ошибка откатывает запись, но не чужие правки', async () => {
+    const { Notes, pin, scope, calls, note } = setupPin();
+
+    await allSettled(Notes.create, { scope, params: { id: 'a' } });
+    void allSettled(pin.start, { scope, params: { id: 'a', params: true } });
+    await settle();
+    void allSettled(Notes.update, {
+      scope,
+      params: { id: 'a', data: { title: 'Typed meanwhile' } },
+    });
+    await settle();
+
+    calls[0]!.reject(new Error('offline'));
+    await allSettled(scope);
+
+    expect(note('a')).toEqual({ title: 'Typed meanwhile', pinned: false });
+  });
+
+  test('поле, которое успели поменять, откат не трогает', async () => {
+    const Counters = model({ name: uniq('likes'), defaults: { likes: 0 } });
+    let fail!: () => void;
+    const likeFx = createEffect(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = () => reject(new Error('no'));
+        }),
+    );
+    const like = task(Counters, {
+      effect: likeFx,
+      optimistic: counter => ({ likes: counter.likes + 1 }),
+    });
+    const scope = fork();
+
+    await allSettled(Counters.create, { scope, params: { id: 'a' } });
+    void allSettled(like.start, { scope, params: { id: 'a' } });
+    await settle();
+    void allSettled(Counters.update, {
+      scope,
+      params: { id: 'a', data: { likes: 10 } },
+    });
+    await settle();
+    fail();
+    await allSettled(scope);
+
+    expect(scope.getState(Counters.$instances).a).toEqual({ likes: 10 });
+  });
+
+  test('abort откатывает запись; удаление экземпляра — нет', async () => {
+    const { Notes, pin, scope, note } = setupPin();
+    const missed: unknown[] = [];
+
+    createWatch({ unit: Notes.missed, scope, fn: fact => missed.push(fact) });
+
+    await allSettled(Notes.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
+    void allSettled(pin.start, { scope, params: { id: 'a', params: true } });
+    void allSettled(pin.start, { scope, params: { id: 'b', params: true } });
+    await settle();
+    void allSettled(pin.abort, { scope, params: 'a' });
+    await settle();
+
+    expect(note('a')).toEqual({ title: '', pinned: false });
+    expect(note('b')).toEqual({ title: '', pinned: true });
+
+    await allSettled(Notes.delete, { scope, params: 'b' });
+
+    expect(missed).toEqual([]);
+  });
+});

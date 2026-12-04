@@ -1,6 +1,12 @@
 import { useUnit } from 'effector-react';
-import { useModel } from '@effector-tools/models/react';
-import { Notes, selectedDeleted } from '../model';
+import { useModel, useTaskPending } from '@effector-tools/models/react';
+import {
+  $pinFailedId,
+  Notes,
+  pinning,
+  pinToggled,
+  selectedDeleted,
+} from '../model';
 
 interface Props {
   /** The id the note was opened with: a real id or a draft id that became an alias. */
@@ -8,7 +14,12 @@ interface Props {
 }
 
 export function Editor({ id }: Props) {
-  const onDelete = useUnit(selectedDeleted);
+  const { onDelete, onPinToggle, pinFailedId } = useUnit({
+    onDelete: selectedDeleted,
+    onPinToggle: pinToggled,
+    pinFailedId: $pinFailedId,
+  });
+  const pinPending = useTaskPending(pinning, id);
   // The hook takes the id as it is: an alias reads and writes the same note.
   // `realId` is the id the note is stored under.
   const { state: note, events, id: realId } = useModel(Notes, id);
@@ -47,10 +58,27 @@ export function Editor({ id }: Props) {
       </dl>
 
       <div className="editor-footer">
-        <span data-testid="status">{note.saved ? 'Saved' : 'Saving…'}</span>
-        <button type="button" onClick={() => onDelete()}>
-          Delete
-        </button>
+        <span data-testid="status">
+          {pinFailedId === realId
+            ? 'The server refused: the pin went back'
+            : pinPending
+              ? 'Pinning…'
+              : note.saved
+                ? 'Saved'
+                : 'Saving…'}
+        </span>
+        <div className="actions">
+          <button
+            type="button"
+            aria-pressed={note.pinned}
+            onClick={() => onPinToggle(id)}
+          >
+            {note.pinned ? 'Unpin' : 'Pin'}
+          </button>
+          <button type="button" onClick={() => onDelete()}>
+            Delete
+          </button>
+        </div>
       </div>
     </section>
   );
