@@ -210,20 +210,22 @@ test('keyed: remove убирает ключ, destroy уничтожает юни
   expect(Submissions.instance('a')).not.toBe(before);
 });
 
-test('ограничение: событие снаружи доходит до юнитов экземпляра в любом scope', async () => {
+test('событие снаружи: без $active доходит до юнитов в любом scope, с $active — только где экземпляр есть', async () => {
   const pinged: string[] = [];
   const pingAll = createEvent();
-  let created = 0;
-  const Rows = model(() => {
-    const index = (created += 1);
-    const pingFx: Effect<void, void> = createEffect(() => {
-      pinged.push(`row-${index}`);
+  const Rows = model(({ key, $active }) => {
+    const looseFx: Effect<void, void> = createEffect(() => {
+      pinged.push(`loose:${key}`);
+    });
+    const guardedFx: Effect<void, void> = createEffect(() => {
+      pinged.push(`guarded:${key}`);
     });
 
-    sample({ clock: pingAll, target: pingFx });
+    sample({ clock: pingAll, target: looseFx });
+    sample({ clock: pingAll, filter: $active, target: guardedFx });
 
-    return { pingFx };
-  }).keyed('setup-limit');
+    return { looseFx };
+  }).keyed('setup-active');
   const first = fork();
   const second = fork();
 
@@ -231,14 +233,43 @@ test('ограничение: событие снаружи доходит до 
   await allSettled(pingAll, { scope: first });
   expect(pinged).toEqual([]);
 
-  await allSettled(Rows.add, { scope: first, params: 'a' });
+  await allSettled(Rows.add, { scope: first, params: ['a', 'b'] });
   await allSettled(pingAll, { scope: first });
-  expect(pinged).toEqual(['row-2']);
+  expect(pinged.sort()).toEqual([
+    'guarded:a',
+    'guarded:b',
+    'loose:a',
+    'loose:b',
+  ]);
 
-  // Во втором scope ключа нет, но юниты общие: логика экземпляра выполняется.
+  // Во втором scope ключей нет, но юниты общие: неограниченная подписка срабатывает.
   pinged.length = 0;
   await allSettled(pingAll, { scope: second });
-  expect(pinged).toEqual(['row-2']);
+  expect(pinged.sort()).toEqual(['loose:a', 'loose:b']);
+
+  // То же после удаления: юниты живы, экземпляра в коллекции нет.
+  pinged.length = 0;
+  await allSettled(Rows.remove, { scope: first, params: 'a' });
+  await allSettled(pingAll, { scope: first });
+  expect(pinged.sort()).toEqual(['guarded:b', 'loose:a', 'loose:b']);
+});
+
+test('single: $active всегда true', async () => {
+  const ping = createEvent();
+  let calls = 0;
+
+  model(({ $active }) => {
+    const pingFx = createEffect(() => {
+      calls += 1;
+    });
+
+    sample({ clock: ping, filter: $active, target: pingFx });
+
+    return {};
+  }).single('setup-active-single');
+
+  await allSettled(ping, { scope: fork() });
+  expect(calls).toBe(1);
 });
 
 test('keyed: экземпляр знает свой ключ и узнаёт об удалении; api принимает список', async () => {

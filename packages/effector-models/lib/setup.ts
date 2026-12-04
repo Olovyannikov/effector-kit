@@ -35,6 +35,14 @@ export interface SetupContext {
    * процессы: запросы, таймеры, подписки. У единственного экземпляра не срабатывает.
    */
   readonly removed: Event<void>;
+  /**
+   * Экземпляр есть в коллекции текущего scope. Юниты экземпляра общие для всех scope,
+   * поэтому событие снаружи доходит до них и там, где такого ключа нет, и после
+   * удаления. Подписку на внешнее событие ограничивают этим стором:
+   * `sample({ clock: outside, filter: $active, target })`.
+   * У единственного экземпляра всегда `true`.
+   */
+  readonly $active: Store<boolean>;
 }
 
 // Параметр вызываемого юнита; у юнита без параметра он необязателен.
@@ -154,13 +162,30 @@ export function setup<Api extends ModelApi>(
   const run = (
     sid: string,
     key: string | null,
+    $keys?: Store<string[]>,
   ): { api: Api; removed: EventCallable<void> } =>
     withFactory({
       sid,
       fn: () => {
         const removed = createEvent<void>();
+        let $active: Store<boolean> | undefined;
 
-        return { api: create({ key, removed }), removed };
+        return {
+          api: create({
+            key,
+            removed,
+            // Нужен не каждому описанию: создаётся при первом обращении.
+            get $active() {
+              $active ??=
+                $keys === undefined || key === null
+                  ? createStore(true, { serialize: 'ignore' })
+                  : $keys.map(keys => keys.includes(key));
+
+              return $active;
+            },
+          }),
+          removed,
+        };
       },
     });
 
@@ -180,7 +205,7 @@ export function setup<Api extends ModelApi>(
     // Интерфейс известен до первого экземпляра: пробный запуск описания, юниты
     // которого сразу уничтожаются.
     const probe = createNode({ regional: true });
-    const shape = withRegion(probe, () => run('probe', null).api);
+    const shape = withRegion(probe, () => run('probe', null, $keys).api);
     const names = Object.keys(shape);
     const callable = names.filter(
       field =>
@@ -217,7 +242,7 @@ export function setup<Api extends ModelApi>(
 
       const region = createNode({ regional: true });
       const made = withRegion(region, () => {
-        const units = run(`effector-models:${name}:${key}`, key);
+        const units = run(`effector-models:${name}:${key}`, key, $keys);
 
         // Каждое срабатывание события экземпляра уходит в общее событие с ключом.
         // Узел, а не `sample`: `sample` за такт помнит только последний вызов.
