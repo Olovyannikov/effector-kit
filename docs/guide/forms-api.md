@@ -394,6 +394,20 @@ function useFormValues(form, id?): FormValues<V, L>;
 All the values of the form — for a preview or for debugging. Rerenders when
 any value changes.
 
+## Solid
+
+Import from `@effector-tools/forms/solid`. The hooks work with the scope
+from `Provider` of `effector-solid` (Solid 1.x). The set of hooks, their
+arguments and the fields of the results are the same as [in React](#react);
+the differences:
+
+| | React | Solid |
+| --- | --- | --- |
+| `id` of the form, `row` | a value | a value or a function that reads it |
+| `useForm`, `useField`, `useList`, `useListField`, `useListRow` | an object, new when something changed | one object; its properties are tracked when read, like `props` |
+| `useFormValues` | the values | an accessor |
+| actions | bound to the id and the row of the render | read them at the moment of the call |
+
 ## Types
 
 | Type | Description |

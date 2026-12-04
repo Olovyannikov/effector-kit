@@ -17,6 +17,8 @@ this form step by step. Every export with its signature is listed in the
 pnpm add @effector-tools/forms @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
+# Solid bindings
+pnpm add effector-solid solid-js
 ```
 
 Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
@@ -271,6 +273,57 @@ function OrderForm() {
 
 Typing in one field rerenders that field only: neither the form nor the
 other fields.
+
+## Solid
+
+The same hooks for Solid, from `@effector-tools/forms/solid`, on top of
+`effector-solid` (Solid 1.x).
+
+```tsx
+import { useField, useForm } from '@effector-tools/forms/solid';
+
+function EmailField() {
+  const email = useField(order, 'email');
+
+  return (
+    <label>
+      Email
+      <input
+        value={email.value}
+        onInput={event => email.change(event.currentTarget.value)}
+        onBlur={email.blur}
+      />
+      <Show when={email.error}>
+        <span role="alert">{email.error}</span>
+      </Show>
+    </label>
+  );
+}
+
+function OrderForm() {
+  const view = useForm(order);
+
+  return (
+    <form noValidate onSubmit={view.onSubmit}>
+      <EmailField />
+      <button type="button" disabled={!view.isDirty} onClick={() => view.reset()}>
+        Reset
+      </button>
+      <button type="submit">Place order</button>
+    </form>
+  );
+}
+```
+
+The names, the arguments and the fields of the results are the same as in
+React. The differences follow from how Solid works — a component runs once:
+
+- The results are read like `props`: `email.value`, `view.isDirty`. Each
+  property is tracked when read; destructuring breaks the tracking.
+- `useFormValues` returns an accessor: `useFormValues(order)()`.
+- The id of the form and the id of a row may be functions:
+  `useListField(order, 'items', () => props.row, 'title')`. The actions read
+  them at the moment of the call.
 
 ## Lists
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.9
+
+### Added
+
+- **Solid bindings** — `@effector-tools/forms/solid`: `useForm`,
+  `useField`, `useList`, `useListField`, `useListRow` and
+  `useFormValues` on top of `effector-solid` (Solid 1.x).
+
+  ```tsx
+  const email = useField(order, 'email');
+
+  <input
+    value={email.value}
+    onInput={event => email.change(event.currentTarget.value)}
+  />;
+  ```
+
+  The results are read like `props` — each property is tracked when read;
+  the id of the form and the id of a row may be functions. Needs
+  `@effector-tools/models` 0.2.15. `effector-solid` and `solid-js` are
+  optional peer dependencies.
+
 ## 0.3.8
 
 ### Changed
