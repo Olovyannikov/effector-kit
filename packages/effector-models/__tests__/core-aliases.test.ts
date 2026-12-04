@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { aliases, child, model, ref, union } from '../lib';
+import { child, model, ref, union } from '../lib';
 
 const createChats = (name: string) =>
   model({
@@ -215,25 +215,6 @@ describe('алиасы в ядре модели', () => {
     expect(Object.keys(serialize(scope))).toEqual([
       'effector-models:core-alias-clean',
     ]);
-  });
-
-  test('обёртка aliases() из alpha.2 работает поверх ядра', async () => {
-    const Chats = createChats('core-alias-compat');
-    const legacy = aliases(Chats);
-    const scope = await seed(Chats);
-
-    await allSettled(legacy.add, {
-      scope,
-      params: { alias: 'draft-1', id: 'route-1' },
-    });
-    await allSettled(legacy.resolved(Chats.events.renamed), {
-      scope,
-      params: { id: 'draft-1', payload: 'Legacy' },
-    });
-    await allSettled(legacy.remove, { scope, params: 'route-1' });
-
-    expect(scope.getState(legacy.$aliases)).toEqual({ 'draft-1': 'server-1' });
-    expect(scope.getState(Chats.$instances)['server-1']?.title).toBe('Legacy');
   });
 });
 

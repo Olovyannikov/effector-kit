@@ -466,8 +466,8 @@ Chats.unalias('route-id'); // экземпляр остаётся
 ```
 
 ```tsx
-const chat = useInstance(Chats, routeId);
-const { renamed } = useInstanceEvents(Chats, routeId);
+const chat = useModel(Chats, routeId);
+chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
 
@@ -567,7 +567,6 @@ if (passenger?.kind === 'kid') {
 | `useInstance(model, id)`           | экземпляр или `undefined`                               |
 | `useInstance(model, id, selector)` | выбранное значение; перерисовка только при его смене    |
 | `useInstanceIds(model)`            | id; перерисовка при смене их набора или порядка         |
-| `useInstanceEvents(model, id)`     | события экземпляра, привязанные к id и scope            |
 | `useChildIds(relation, parentId)`  | id детей одного родителя                                |
 | `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |

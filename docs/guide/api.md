@@ -6,8 +6,8 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task), [`aliases`](#aliases) (deprecated) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -443,16 +443,6 @@ const submission = task(Orders, {
   not aborted — see [Stopping a run](./keyed-models#task-abort).
 - In React use [`useTaskPending`](#usetaskpending).
 
-## aliases {#aliases}
-
-```ts
-/** @deprecated */
-function aliases(model): Aliases;
-```
-
-A wrapper kept for code written before aliases moved into the model. Use
-`model.$aliases`, `model.alias` and `model.unalias` instead.
-
 ## React
 
 Import from `@effector-tools/models/react`. The hooks work with the scope
@@ -521,14 +511,6 @@ function useInstanceIds(model): string[];
 
 The ids of the model. Rerenders only when their set or order changes.
 Accepts anything with `$ids` — a model or a [lens](#lens).
-
-### useInstanceEvents {#useinstanceevents}
-
-```ts
-function useInstanceEvents(model, id): { [name]: (payload) => void };
-```
-
-Instance events bound to the id (or to several ids) and to the scope.
 
 ### useChildIds {#usechildids}
 
@@ -618,7 +600,7 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 | id, parent id, reference | a value | a value or a function that reads it |
 | `useModel(model, id, related?)` | an object, new when something changed | one object; its properties are tracked when read, like `props` |
 | `useModel(union, ref)` and the other hooks | a value | an accessor |
-| actions and `useInstanceEvents` | bound to the id of the render | read the id at the moment of the call |
+| actions | bound to the id of the render | read the id at the moment of the call |
 | the set of keys in `related` | must be constant | fixed at the call |
 
 An accessor changes exactly when the React hook would rerender: on a change
@@ -642,7 +624,7 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | id, parent id, reference | a value | a value, a ref or a getter |
 | `useModel(model, id, related?)` | an object, new when something changed | one plain object; its properties are tracked when read |
 | `useModel(union, ref)` and the other hooks | a value | a `ComputedRef` |
-| actions and `useInstanceEvents` | bound to the id of the render | read the id at the moment of the call |
+| actions | bound to the id of the render | read the id at the moment of the call |
 | the set of keys in `related` | must be constant | fixed at the call |
 
 A `ComputedRef` changes exactly when the React hook would rerender.

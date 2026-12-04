@@ -124,28 +124,6 @@ export function useInstanceIds(model: IdsSource): string[] {
   });
 }
 
-/** События экземпляра, привязанные к id и к scope из Provider. */
-export function useInstanceEvents<
-  State extends object,
-  Payloads extends Record<string, unknown>,
->(model: Model<State, Payloads>, id: Ids): BoundEvents<Payloads> {
-  const bound = useUnit(model.events) as Record<
-    string,
-    (params: { id: Ids; payload?: unknown }) => void
-  >;
-
-  return useMemo(() => {
-    const result: Record<string, (payload?: unknown) => void> = {};
-
-    for (const [action, fire] of Object.entries(bound)) {
-      result[action] = payload => fire({ id, payload });
-    }
-
-    return result as BoundEvents<Payloads>;
-    // id массивом сравниваем по содержимому
-  }, [bound, typeof id === 'string' ? id : id.join('\u0000')]);
-}
-
 /** Id детей одного родителя (по его id или алиасу); перерисовывает, только когда меняется их набор или порядок. */
 export function useChildIds(
   relation: Pick<Child, '$idsByParent'> & Partial<Pick<Child, 'parent'>>,

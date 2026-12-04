@@ -11,7 +11,7 @@ import {
   useChildIds,
   useChildren,
   useInstance,
-  useInstanceEvents,
+  useModel,
   useUnionInstance,
 } from '../lib/react';
 
@@ -117,9 +117,9 @@ describe('хуки и алиасы', () => {
     expect(result.current).toEqual({ title: 'Changed' });
   });
 
-  test('useInstanceEvents пишет в экземпляр по алиасу', async () => {
+  test('useModel: события пишут в экземпляр по алиасу', async () => {
     const scope = await seed();
-    const { result } = renderHook(() => useInstanceEvents(Chats, 'route-1'), {
+    const { result } = renderHook(() => useModel(Chats, 'route-1').events, {
       wrapper: wrapperFor(scope),
     });
 

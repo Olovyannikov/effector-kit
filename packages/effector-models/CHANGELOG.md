@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0
+
+The public API gets smaller: what duplicated other API and was used by no
+example is removed.
+
+### Removed
+
+- **`aliases()`**, with the types `Aliases` and `AliasTarget` — the wrapper
+  deprecated since aliases moved into the model. Use `model.$aliases`,
+  `model.alias` and `model.unalias`; `useResolvedId` takes the model itself.
+- **`useInstanceEvents`** in the React, Solid and Vue bindings — the same
+  bound events are `useModel(model, id).events`.
+
+  ```ts
+  // before
+  const { renamed } = useInstanceEvents(Chats, id);
+  // after
+  const { events } = useModel(Chats, id);
+  events.renamed('New title');
+  ```
+
 ## 0.2.18
 
 ### Added

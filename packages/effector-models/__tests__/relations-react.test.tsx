@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { aliases, child, model, union } from '../lib';
+import { child, model, union } from '../lib';
 import {
   useChildIds,
   useChildren,
@@ -248,7 +248,6 @@ describe('useChildren', () => {
 
 describe('useResolvedId', () => {
   test('отдаёт настоящий id и следует за алиасами', async () => {
-    const todoAliases = aliases(Todos);
     const scope = fork();
 
     await allSettled(Todos.create, {
@@ -257,14 +256,14 @@ describe('useResolvedId', () => {
     });
 
     const { result } = renderHook(
-      () => useInstance(Todos, useResolvedId(todoAliases, 'route-1')),
+      () => useInstance(Todos, useResolvedId(Todos, 'route-1')),
       { wrapper: wrapperFor(scope) },
     );
 
     expect(result.current).toBeUndefined();
 
     await act(async () => {
-      await allSettled(todoAliases.add, {
+      await allSettled(Todos.alias, {
         scope,
         params: { alias: 'route-1', id: 'server-1' },
       });
