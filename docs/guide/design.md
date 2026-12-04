@@ -348,7 +348,9 @@ access to internals.
 
 The chosen approach is not universal.
 
-- **An instance cannot own a process.** A timer, a socket subscription, a
+- **An instance cannot own a process.** The synchronous logic of an instance
+  can be described apart from the collection and nested — that is a
+  [part](./keyed-models#parts) — but effects cannot. A timer, a socket subscription, a
   state machine with asynchronous transitions per instance are described
   outside: the state of the process is in the instance, the process itself is
   in an effect that knows the id. If the logic of an instance is by nature a

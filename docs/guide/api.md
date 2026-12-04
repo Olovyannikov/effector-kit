@@ -41,6 +41,7 @@ const Todos = model({
 | `name` | `string` | required and unique: the sid of the state is `effector-models:<name>` |
 | `defaults` | `State` | the values of a new instance; `State` is inferred from it |
 | `events` | `Record<string, (state, payload) => State>` | instance events: pure reducers. The type of the payload is taken from the second argument |
+| `parts` | `{ [field]: Part }` | [parts](#part) by the fields of an instance. Their events are `Model.parts.<field>.events.<name>({ id, payload })`; in `applied` the action is the path, `document.notServedChanged` |
 | `autoCreate` | `boolean` | `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. Default: `false` |
 | `createId` | `(index: number) => string` | the id of an instance created by `add`, by its number (from one). Default: `<name>-<number>` |
 
@@ -113,6 +114,41 @@ inside the same model is a single `deleted`.
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
 | `defaults` | `State` | the defaults from the config |
+
+## part {#part}
+
+```ts
+function part(config: { defaults; events?; parts? }): Part<State, Payloads, Parts>;
+```
+
+Describes a unit of logic without a place: see
+[Parts](./keyed-models#parts). Creates no units.
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `defaults` | `State` | the default value; `State` is inferred from it |
+| `events` | `Record<string, (state, payload) => State>` | pure reducers. Returning the same object means "nothing changed" |
+| `parts` | `{ [field]: Part }` | nested parts by the fields of `State`; the type of a field must be the state of its part |
+
+The result has the same three fields, so it is spread into the config of
+`single` and `model`. `part.events.<name>` is the reducer itself — call it
+in a test as a function.
+
+## single {#single}
+
+```ts
+function single(config: { name; defaults; events?; parts? }): Single<State, Payloads, Parts>;
+```
+
+Runs a description as one instance: `single({ name: 'document', ...document })`.
+
+| Property | Type | Behaviour |
+| --- | --- | --- |
+| `$state` | `StoreWritable<State>` | the value; its sid is `effector-models:single:<name>` |
+| `events.<name>` | `EventCallable<Payload>` | an event of the description, without an id |
+| `update` | `EventCallable<Partial<State> \| (state) => State>` | merges fields or applies a function |
+| `reset` | `EventCallable<void>` | returns `defaults` |
+| `parts.<field>` | `{ $state, events, parts }` | a nested part: the value of its field and its events |
 
 ## modelState {#modelstate}
 
@@ -651,7 +687,10 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 
 | Type | Description |
 | --- | --- |
-| `Model<State, Payloads>` | the result of `model` |
+| `Model<State, Payloads, Parts>` | the result of `model` |
+| `Part<State, Payloads, Parts>`, `PartConfig<State, Payloads, Parts>` | the result and the argument of `part` |
+| `Single<State, Payloads, Parts>`, `SingleConfig<State, Payloads, Parts>` | the result and the argument of `single` |
+| `PartsShape<State>` | the constraint on `parts`: a field → a part with the state of that field |
 | `ModelConfig<State, Payloads>` | the argument of `model` |
 | `ModelLike<State>` | the part of a model the relations need: a model with any instance events fits |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — the number of the last id given by `add` — appears with the first `add` |

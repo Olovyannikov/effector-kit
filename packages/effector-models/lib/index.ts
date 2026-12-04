@@ -41,6 +41,18 @@ export {
   type NormalizeSpec,
 } from './normalize';
 export {
+  type ModelParts,
+  part,
+  type Part,
+  type PartConfig,
+  type PartReducers,
+  type PartsShape,
+  single,
+  type Single,
+  type SingleConfig,
+  type SingleParts,
+} from './part';
+export {
   child,
   type Child,
   type ChildConfig,

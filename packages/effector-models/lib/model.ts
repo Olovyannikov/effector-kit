@@ -7,6 +7,8 @@ import {
   type StoreWritable,
 } from 'effector';
 
+import { type ModelParts, mountParts, type PartsShape } from './part';
+
 export type Instances<State> = Record<string, State>;
 
 /**
@@ -95,11 +97,17 @@ export interface ModelState<State> {
 export interface ModelConfig<
   State extends object,
   Payloads extends Record<string, unknown>,
+  Parts extends PartsShape<State> = Record<never, never>,
 > {
   /** Уникальное имя модели: из него строится sid стора экземпляров (serialize/hydrate). */
   name: string;
   defaults: State;
   events?: Reducers<State, Payloads>;
+  /**
+   * Части по полям экземпляра: логика поля описана отдельно (`part`), её события
+   * адресуются id экземпляра — `Model.parts.<поле>.events.<имя>({ id, payload })`.
+   */
+  parts?: Parts;
   /**
    * Создавать экземпляр при первой записи: `update` и события экземпляра, адресованные
    * отсутствующему id, применяются к `defaults`, а не уходят в `missed`.
@@ -123,6 +131,7 @@ export interface Applied<State> {
 export interface Model<
   State extends object,
   Payloads extends Record<string, unknown>,
+  Parts extends PartsShape<State> = Record<never, never>,
 > {
   readonly name: string;
   readonly defaults: State;
@@ -192,6 +201,11 @@ export interface Model<
       InstanceEventParams<Payloads[K]>
     >;
   };
+  /**
+   * События частей: те же события экземпляра, но редьюсер видит только своё поле.
+   * В `applied` действие названо путём — `document.notServedChanged`.
+   */
+  readonly parts: ModelParts<Parts>;
   readonly missed: Event<Missed>;
   /**
    * Факт записи через `update` или событие экземпляра: имя действия и экземпляры до и после.
@@ -564,7 +578,8 @@ function removeFrom<State>(
 export function model<
   State extends object,
   Payloads extends Record<string, unknown> = Record<never, unknown>,
->(config: ModelConfig<State, Payloads>): Model<State, Payloads> {
+  Parts extends PartsShape<State> = Record<never, never>,
+>(config: ModelConfig<State, Payloads, Parts>): Model<State, Payloads, Parts> {
   const { name, defaults } = config;
   const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
 
@@ -1124,19 +1139,27 @@ export function model<
     EventCallable<{ id: Ids; payload?: unknown }>
   >;
 
-  for (const [action, reducer] of Object.entries(reducers)) {
+  const instanceEvent = (
+    action: string,
+    reducer: (state: State, payload: unknown) => State | null,
+  ): EventCallable<{ id: Ids; payload?: unknown }> => {
     const event = createEvent<{ id: Ids; payload?: unknown }>({
       name: `${name}/${action}`,
     });
     on(event, (state, { id, payload }) =>
       applyTo(state, action, id, stamp, implicit, instance =>
-        (reducer as (state: State, payload: unknown) => State | null)(
-          instance,
-          payload,
-        ),
+        reducer(instance, payload),
       ),
     );
-    events[action] = event;
+
+    return event;
+  };
+
+  for (const [action, reducer] of Object.entries(reducers)) {
+    events[action] = instanceEvent(
+      action,
+      reducer as (state: State, payload: unknown) => State | null,
+    );
   }
 
   return {
@@ -1161,6 +1184,7 @@ export function model<
     move,
     clear,
     events: events as Model<State, Payloads>['events'],
+    parts: mountParts(config.parts, instanceEvent) as ModelParts<Parts>,
     missed,
     applied,
     '~link': link,

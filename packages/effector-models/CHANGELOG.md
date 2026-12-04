@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.19
+
+### Added
+
+- **`part`** — a unit of logic described without a place: a default value,
+  events and nested parts. Its reducers are plain functions, so it is tested
+  on its own.
+
+  ```ts
+  const document = part({
+    defaults: { notServed: false, startDate: null as Date | null },
+    events: {
+      notServedChanged: (document, notServed: boolean) =>
+        notServed
+          ? { ...document, notServed, startDate: null }
+          : { ...document, notServed },
+    },
+  });
+  ```
+
+- **`single`** — runs a description as one instance, without a collection
+  and ids: `single({ name: 'document', ...document })` gives `$state`,
+  `events`, `update` and `reset`. The same description as a collection is
+  `model({ name: 'documents', ...document })`.
+- **`parts` in `model`** — a part mounted into a field of an instance:
+  `Passengers.parts.document.events.notServedChanged({ id, payload })`.
+  Parts nest, and `applied` names the action by the path.
+
 ## 0.2.18
 
 ### Added

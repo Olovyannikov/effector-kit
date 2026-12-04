@@ -565,6 +565,41 @@ The values are nested on the way out: in `submitted`, `getValues` and
 `useFormValues`. The state of the form keeps fields by path —
 `state.values['address.city']`, `state.errors['address.city']`.
 
+### Parts of a group
+
+The rules of a group — "without a mark about the service there is no date of
+its start" — can be described apart from the form, as a
+[part](./keyed-models#parts), and tested without it:
+
+```ts
+import { part } from '@effector-tools/models';
+
+const address = part({
+  defaults: { city: '', zip: '' },
+  events: {
+    cityChanged: (address, city: string) =>
+      address.city === city ? address : { city, zip: '' },
+  },
+});
+
+const order = form({
+  name: 'order',
+  initial: { customer: '', address: group(address) },
+});
+
+order.parts.address.events.cityChanged({ payload: 'Lisbon' });
+```
+
+`group(part)` takes the fields from `defaults` of the part, and its nested
+parts become nested groups. The reducer gets the value of the group; all
+the fields it changed are written at once, so the rules never see one
+without the other. A group of a row is addressed by the row:
+`order.lists.passengers.parts.document.events.notServedChanged({ row, payload })`.
+
+For a group with [variants](#variants) the part is the third argument —
+`variants('type', cases, { part: document })` — and its reducer gets the
+value of the current variant.
+
 ## Several instances
 
 A form description can have many independent instances: an edit form for

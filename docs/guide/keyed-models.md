@@ -162,6 +162,61 @@ sample({
 });
 ```
 
+## Parts
+
+A model is a collection, and the logic of an instance is written for the
+collection. `part` describes a unit of logic that does not know where it
+lives — a default value and events — and is mounted afterwards:
+
+```ts
+import { model, part, single } from '@effector-tools/models';
+
+const document = part({
+  defaults: { notServed: false, startDate: null as Date | null },
+  events: {
+    notServedChanged: (document, notServed: boolean) =>
+      notServed
+        ? { ...document, notServed, startDate: null }
+        : { ...document, notServed },
+  },
+});
+```
+
+One description runs in three ways:
+
+```ts
+// One instance: a store and events without an id.
+const Document = single({ name: 'document', ...document });
+Document.events.notServedChanged(true);
+
+// A collection.
+const Documents = model({ name: 'documents', ...document });
+Documents.events.notServedChanged({ id: 'd1', payload: true });
+
+// A field of another instance, one to one, without an id of its own.
+const Passengers = model({
+  name: 'passengers',
+  defaults: { name: '', document: document.defaults },
+  parts: { document },
+});
+Passengers.parts.document.events.notServedChanged({ id: 'p1', payload: true });
+```
+
+- a part is tested on its own: its reducers are plain functions —
+  `document.events.notServedChanged(state, true)` — and `single` runs it
+  without the model around it
+- parts nest: `part({ defaults, events, parts: { address } })` keeps the
+  logic of every level at its level, and the events of a nested part are
+  reached by the same path — `Passengers.parts.document.parts.address.events`
+- an event of a part is an instance event: it reports `applied` with the
+  action named by the path, `document.notServedChanged`, and leaves the
+  instance alone when its field did not change
+- a group of a form takes a part too: see
+  [forms](./forms#parts-of-a-group)
+
+A part holds reducers only. Effects of an instance stay outside, as
+[tasks](#tasks).
+
 ## Relations
 
 A reference is an ordinary field with an id. A relation only keeps those

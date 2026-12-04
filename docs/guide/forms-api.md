@@ -86,6 +86,7 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 | `patch` | `{ row, values, id? }` | sets several fields of the row in one write |
 | `blur` | `{ row, field, id? }` | marks the field of the row as touched |
 | `setErrors` | `{ row, errors, id? }` | sets or clears (`null`) errors of the fields of the row |
+| `parts.<group>.events.<name>` | `{ row, payload, id? }` | an event of the [part](#group) of a group of the row |
 | `initial` | — | not a unit: the values of a new row from the config, by the paths of the fields |
 
 ### State
@@ -221,6 +222,7 @@ message is `'Required'`.
 
 ```ts
 function group<Fields extends object>(fields: Fields): Group<Fields>;
+function group(part: Part): PartGroup<Part>;
 ```
 
 Marks a nested object in `initial` as a group of fields. A field of a group
@@ -244,6 +246,13 @@ const order = form({
 - An object without the mark is one value of one field.
 - The name of a list must differ from the names of groups, as from the
   names of fields.
+- `group(part)` builds a group from a [part](./api#part): the fields are
+  its `defaults`, its nested parts are nested groups, and its events appear
+  in `form.parts.<group>.events` — `{ payload, id? }` — and, for a group of
+  a row, in `form.lists.<name>.parts.<group>.events` — `{ row, payload, id? }`.
+  The reducer gets the value of the group; the fields it changed are written
+  in one write and checked like a `patch`. Nested groups are under `parts`
+  of their group.
 - Rows of a list have groups too: mark them in `initial` of the list. The
   fields of a row are named by path in the units of the list and in
   `useListField`, and the second argument of a rule of a row is the nested
@@ -255,7 +264,7 @@ const order = form({
 function variants<Key extends string, Cases>(
   key: Key,
   cases: Cases,
-  initial?: keyof Cases,
+  initial?: keyof Cases | { initial?: keyof Cases; part: Part },
 ): Variants<Key, Cases>;
 ```
 
@@ -285,6 +294,9 @@ document: variants('type', {
 - `reset` and `append` take any variant and fill in what is not given from
   its initial values.
 - The initial variant is the first key of `cases`, or `initial`.
+- `{ part }` gives the group its logic, as `group(part)` does: the state of
+  the part is the union of the variants, and its reducer gets the current
+  one.
 - Variants cannot contain groups.
 
 ## DEFAULT_FORM_ID {#default-form-id}
@@ -430,6 +442,9 @@ the same as [in React](#react); the differences:
 | `FormConfig<V, L, Output>` | the argument of `form` |
 | `ListConfig<Row, Root>` | the description of one list: `{ initial, validate? }` |
 | `FormList<Row>` | the units of one list: `form.lists.<name>` |
+| `GroupParts<V, Where>` | the events of the parts by groups: `form.parts`, `form.lists.<name>.parts` |
+| `PartGroup<Part>` | a group built by `group(part)` |
+| `VariantValues<Key, Cases>` | the value of a group with variants: the union a part of such a group works with |
 | `FormState<V, L>` | the state of one form instance |
 | `FieldsState<V>` | the state of a set of fields: of the form or of one row |
 | `ListState<Row>` | the state of one list |

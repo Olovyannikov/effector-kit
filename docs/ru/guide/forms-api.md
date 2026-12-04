@@ -86,6 +86,7 @@ const order = form({
 | `patch` | `{ row, values, id? }` | записывает несколько полей строки одной записью |
 | `blur` | `{ row, field, id? }` | отмечает поле строки как тронутое |
 | `setErrors` | `{ row, errors, id? }` | ставит или снимает (`null`) ошибки полей строки |
+| `parts.<группа>.events.<имя>` | `{ row, payload, id? }` | событие [части](#group) группы строки |
 | `initial` | — | не юнит: значения новой строки из конфигурации, по путям полей |
 
 ### Состояние
@@ -220,6 +221,7 @@ function required(message?: string): Validator<unknown, unknown, unknown>;
 
 ```ts
 function group<Fields extends object>(fields: Fields): Group<Fields>;
+function group(part: Part): PartGroup<Part>;
 ```
 
 Помечает вложенный объект в `initial` как группу полей. Поле группы названо
@@ -242,6 +244,13 @@ const order = form({
   пути: `['address', 'city']` — в `'address.city'`.
 - Объект без пометки — одно значение одного поля.
 - Имя списка не должно совпадать с именами групп, как и с именами полей.
+- `group(part)` строит группу из [части](./api#part): поля — её `defaults`,
+  вложенные части — вложенные группы, а её события появляются в
+  `form.parts.<группа>.events` — `{ payload, id? }` — и, для группы строки,
+  в `form.lists.<имя>.parts.<группа>.events` — `{ row, payload, id? }`.
+  Редьюсер получает значение группы; поля, которые он поменял, записываются
+  одной записью и проверяются как при `patch`. Вложенные группы — в `parts`
+  своей группы.
 - У строк списка тоже есть группы: пометьте их в `initial` списка. Поля
   строки названы путями в юнитах списка и в `useListField`, а второй
   аргумент правила строки — вложенная строка.
@@ -252,7 +261,7 @@ const order = form({
 function variants<Key extends string, Cases>(
   key: Key,
   cases: Cases,
-  initial?: keyof Cases,
+  initial?: keyof Cases | { initial?: keyof Cases; part: Part },
 ): Variants<Key, Cases>;
 ```
 
@@ -282,6 +291,8 @@ document: variants('type', {
 - `reset` и `append` принимают любой вариант и дополняют непереданное его
   начальными значениями.
 - Начальный вариант — первый ключ `cases` или `initial`.
+- `{ part }` задаёт логику группы, как `group(part)`: состояние части —
+  объединение вариантов, а её редьюсер получает текущий.
 - Внутри вариантов групп быть не может.
 
 ## DEFAULT_FORM_ID {#default-form-id}
@@ -426,6 +437,9 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `FormConfig<V, L, Output>` | аргумент `form` |
 | `ListConfig<Row, Root>` | описание одного списка: `{ initial, validate? }` |
 | `FormList<Row>` | юниты одного списка: `form.lists.<имя>` |
+| `GroupParts<V, Where>` | события частей по группам: `form.parts`, `form.lists.<имя>.parts` |
+| `PartGroup<Part>` | группа, построенная через `group(part)` |
+| `VariantValues<Key, Cases>` | значение группы с вариантами: объединение, с которым работает часть такой группы |
 | `FormState<V, L>` | состояние одного экземпляра формы |
 | `FieldsState<V>` | состояние набора полей: формы или одной строки |
 | `ListState<Row>` | состояние одного списка |

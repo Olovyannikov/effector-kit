@@ -164,6 +164,61 @@ sample({
 });
 ```
 
+## Части
+
+Модель — это коллекция, и логика экземпляра пишется для коллекции. `part`
+описывает единицу логики, которая не знает, где живёт, — значение по
+умолчанию и события, — а монтируют её потом:
+
+```ts
+import { model, part, single } from '@effector-tools/models';
+
+const document = part({
+  defaults: { notServed: false, startDate: null as Date | null },
+  events: {
+    notServedChanged: (document, notServed: boolean) =>
+      notServed
+        ? { ...document, notServed, startDate: null }
+        : { ...document, notServed },
+  },
+});
+```
+
+Одно описание запускается тремя способами:
+
+```ts
+// Один экземпляр: стор и события без id.
+const Document = single({ name: 'document', ...document });
+Document.events.notServedChanged(true);
+
+// Коллекция.
+const Documents = model({ name: 'documents', ...document });
+Documents.events.notServedChanged({ id: 'd1', payload: true });
+
+// Поле другого экземпляра, один к одному, без собственного id.
+const Passengers = model({
+  name: 'passengers',
+  defaults: { name: '', document: document.defaults },
+  parts: { document },
+});
+Passengers.parts.document.events.notServedChanged({ id: 'p1', payload: true });
+```
+
+- часть проверяется сама по себе: её редьюсеры — обычные функции,
+  `document.events.notServedChanged(state, true)`, а `single` запускает её
+  без окружающей модели
+- части вкладываются: `part({ defaults, events, parts: { address } })`
+  оставляет логику каждого уровня на своём уровне, а события вложенной части
+  доступны по тому же пути — `Passengers.parts.document.parts.address.events`
+- событие части — событие экземпляра: оно сообщает `applied` с действием,
+  названным по пути, `document.notServedChanged`, и не трогает экземпляр,
+  если его поле не поменялось
+- группа формы тоже принимает часть: см.
+  [формы](./forms#части-группы)
+
+В части только редьюсеры. Эффекты экземпляра остаются снаружи — это
+[задачи](#задачи).
+
 ## Связи
 
 Ссылка — это обычное поле с id. Связь лишь поддерживает такие поля в

@@ -34,6 +34,9 @@ reference application.
 - a document is a group with [variants](./forms#variants): only the fields
   of the current type exist, their rules run only for that type, and
   switching the type starts the document over
+- what a document does is a [part](./forms#parts-of-a-group) described in
+  its own file and tested without the form and the passenger; the group
+  mounts it
 - errors are ordinary rules of the form: synchronous, so they never lag
   behind the values
 - the amount of passengers adds rows at the end or removes them from the

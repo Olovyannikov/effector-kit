@@ -7,6 +7,7 @@ import {
 } from '@effector-tools/forms';
 import { createEvent, sample } from 'effector';
 import type { ForeignId, MilitaryTicket, PersonError } from '../types';
+import { document } from './document';
 
 const need = (field: string) => required(`${field} is a required field`);
 
@@ -19,7 +20,8 @@ const military = {
 
 // The passengers of an order are rows of a form. A document is a group whose
 // fields depend on its type: `variants` keeps only the fields of the current
-// type, and switching the type starts the document over.
+// type, and switching the type starts the document over. What a document does
+// is described by its own part and mounted into the group.
 export const order = form({
   name: 'tickets',
   initial: {},
@@ -34,18 +36,23 @@ export const order = form({
         birthday: null as Date | null,
         isChild: false,
         seat: 50,
-        document: variants('type', {
-          'national-id': { documentNumber: '' },
-          'birth-id': { documentNumber: '' },
-          'foreign-id': {
-            documentNumber: '',
-            citizenship: null as ForeignId['citizenship'],
+        document: variants(
+          'type',
+          {
+            'national-id': { documentNumber: '' },
+            'birth-id': { documentNumber: '' },
+            'foreign-id': {
+              documentNumber: '',
+              citizenship: null as ForeignId['citizenship'],
+            },
+            'international-id': { documentNumber: '' },
+            'military-ticket': military,
+            'seaman-id': { documentNumber: '' },
+            'serviceman-ticket': military,
           },
-          'international-id': { documentNumber: '' },
-          'military-ticket': military,
-          'seaman-id': { documentNumber: '' },
-          'serviceman-ticket': military,
-        }),
+          // The rules of the document itself: see `./document`.
+          { part: document },
+        ),
       },
       validate: {
         firstname: need('firstname'),
@@ -91,10 +98,14 @@ export const birthdayChanged = createEvent<{
   birthday: Date | null;
   now: Date;
 }>();
-export const notServedChanged = createEvent<{
-  row: string;
-  notServed: boolean;
-}>();
+/** An event of the document part, addressed by the row it belongs to. */
+export const notServedChanged =
+  passengers.parts.document.events.notServedChanged.prepend(
+    ({ row, notServed }: { row: string; notServed: boolean }) => ({
+      row,
+      payload: notServed,
+    }),
+  );
 
 const $form = order.model.$instances.map(
   instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
@@ -167,18 +178,6 @@ sample({
   fn: ({ row, birthday, now }) => ({
     row,
     values: { birthday, isChild: isChildAt(birthday, now) },
-  }),
-  target: passengers.patch,
-});
-
-// Without a mark about the service there is no date of its start.
-sample({
-  clock: notServedChanged,
-  fn: ({ row, notServed }) => ({
-    row,
-    values: notServed
-      ? { 'document.notServed': notServed, 'document.startDate': null }
-      : { 'document.notServed': notServed },
   }),
   target: passengers.patch,
 });

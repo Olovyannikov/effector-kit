@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.11
+
+### Added
+
+- **Parts of a group** — the logic of a group described apart from the form
+  as a `part` of `@effector-tools/models` and tested without it.
+  `group(part)` builds the group from the part, with nested parts as nested
+  groups; `variants(key, cases, { part })` gives the logic to a group with
+  variants. The events are in `form.parts.<group>.events` and
+  `form.lists.<name>.parts.<group>.events`; the fields a reducer changed are
+  written in one write.
+
+  ```ts
+  const order = form({
+    name: 'order',
+    initial: { address: group(address) },
+  });
+
+  order.parts.address.events.cityChanged({ payload: 'Lisbon' });
+  ```
+
 ## 0.3.10
 
 ### Added

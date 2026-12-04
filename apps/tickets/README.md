@@ -10,6 +10,8 @@ What it shows:
 
 - rows of a form as cards: `useListRow` — a card rerenders alone
 - `variants` — a document whose fields depend on its type
+- `part` — the logic of a document lives in `src/model/document.ts`, is
+  tested on its own (`document.test.ts`) and is mounted into the group
 - rules that read the row: a middle name is required unless there is none
 - `append` with `count` and `remove` of several rows for "the amount of
   passengers"

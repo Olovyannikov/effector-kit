@@ -4,8 +4,12 @@ import { createEffect, type Event, type EventCallable, sample } from 'effector';
 import {
   type FieldsOf,
   flatten,
+  type GroupParts,
   isAbsent,
   nest,
+  type PartAction,
+  partActions,
+  partTree,
   pathsOf,
   type ResetValues,
   settleVariants,
@@ -215,6 +219,11 @@ export interface FormList<Row extends Values> {
   readonly setErrors: EventCallable<
     Target & { row: string; errors: ErrorsPatch<FieldsOf<Row>> }
   >;
+  /**
+   * События частей по группам строки: `parts.document.events.<имя>({ row, payload })`.
+   * Редьюсер части получает значение группы; проверка видит все его изменения сразу.
+   */
+  readonly parts: GroupParts<Row, Target & { row: string }>;
   /** Значения новой строки по путям полей. */
   readonly initial: FieldsOf<Row>;
 }
@@ -273,6 +282,11 @@ export interface Form<
   readonly rejected: Event<{ id: string; state: FormState<V, L> }>;
 
   readonly lists: { [K in keyof L]: FormList<L[K]> };
+  /**
+   * События частей по группам формы: `parts.address.events.<имя>({ payload })`.
+   * Редьюсер части получает значение группы; проверка видит все его изменения сразу.
+   */
+  readonly parts: GroupParts<V, Target>;
 
   /** Значения формы целиком из её состояния. */
   readonly getValues: (state: FormState<V, L>) => FormValues<V, L>;
@@ -459,6 +473,38 @@ export function form<
   const nestRow = (list: string, values: Dict): Dict =>
     nest(values, rowShape[list]!, rowPaths[list]!);
   const rowVariants: Record<string, VariantGroup[]> = {};
+  // Логика групп: события частей, привязанных к группам формы и строк.
+  const formParts = partActions(config.initial as Dict);
+  const rowParts: Record<string, Record<string, PartAction>> = {};
+  // Что событие части поменяло в полях: значения по путям, только изменившиеся.
+  const partPatch = (
+    values: Dict,
+    nestedValues: Dict,
+    groupShape: Shape,
+    { path, reducer }: PartAction,
+    payload: unknown,
+  ): Dict => {
+    const current = path.reduce<unknown>(
+      (value, name) => (value as Dict)[name],
+      nestedValues,
+    );
+    const next = reducer(current, payload);
+
+    if (next === current) {
+      return {};
+    }
+
+    const wrapped = path.reduceRight<unknown>(
+      (value, name) => ({ [name]: value }),
+      next,
+    );
+
+    return Object.fromEntries(
+      Object.entries(flatten(wrapped as Dict, groupShape)).filter(
+        ([field, value]) => !Object.is(values[field], value),
+      ),
+    );
+  };
   const flatRow = (list: string, values: Partial<Dict> | undefined): Dict =>
     settleVariants(
       mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!)),
@@ -478,6 +524,7 @@ export function form<
     rowPaths[list] = pathsOf(rowShape[list]);
     rowInitial[list] = flatten(listConfigs[list]!.initial, rowShape[list]);
     rowVariants[list] = variantGroups(listConfigs[list]!.initial);
+    rowParts[list] = partActions(listConfigs[list]!.initial);
     rowNames[list] = namesOf(rowInitial[list], {
       ...listConfigs[list]!.validate,
       ...listConfigs[list]!.validateAsync,
@@ -1161,6 +1208,29 @@ export function form<
           mode === 'change' ? { fields: Object.keys(values) } : undefined,
         ),
 
+      partApplied: (
+        state,
+        { action, payload }: { action: string; payload?: unknown },
+      ) => {
+        const values = partPatch(
+          state.values,
+          nest(state.values, shape, paths),
+          shape,
+          formParts[action]!,
+          payload,
+        );
+
+        return Object.keys(values).length === 0
+          ? state
+          : then(
+              state,
+              withFields(state, fields =>
+                setValues(fields, fieldNames, values, formVariants),
+              ),
+              mode === 'change' ? { fields: Object.keys(values) } : undefined,
+            );
+      },
+
       blurred: (state, { field }: { field: string }) =>
         then(
           state,
@@ -1442,6 +1512,48 @@ export function form<
             : undefined,
         ),
 
+      rowPartApplied: (
+        state,
+        {
+          list,
+          row,
+          action,
+          payload,
+        }: { list: string; row: string; action: string; payload?: unknown },
+      ) => {
+        const rows = state.lists[list]?.rows ?? {};
+        const fields = Object.hasOwn(rows, row) ? rows[row] : undefined;
+
+        if (fields === undefined) {
+          return state;
+        }
+
+        const values = partPatch(
+          fields.values,
+          nestRow(list, fields.values),
+          rowShape[list]!,
+          rowParts[list]![action]!,
+          payload,
+        );
+
+        return Object.keys(values).length === 0
+          ? state
+          : then(
+              state,
+              withRow(state, list, row, current =>
+                setValues(
+                  current,
+                  rowNames[list] ?? [],
+                  values,
+                  rowVariants[list] ?? [],
+                ),
+              ),
+              mode === 'change'
+                ? { list, row, fields: Object.keys(values) }
+                : undefined,
+            );
+      },
+
       rowBlurred: (
         state,
         { list, row, field }: { list: string; row: string; field: string },
@@ -1650,6 +1762,18 @@ export function form<
           },
         }),
       ),
+      parts: partTree(listConfigs[list]!.initial, action =>
+        events.rowPartApplied.prepend(
+          ({
+            id,
+            row,
+            payload,
+          }: Target & { row: string; payload?: unknown }) => ({
+            id: id ?? DEFAULT_FORM_ID,
+            payload: { list, row, action, payload },
+          }),
+        ),
+      ),
       remove: events.rowRemoved.prepend(
         ({ id, row }: Target & { row: string | readonly string[] }) => ({
           id: id ?? DEFAULT_FORM_ID,
@@ -1713,6 +1837,14 @@ export function form<
     submitted,
     rejected,
     lists,
+    parts: partTree(config.initial as Dict, action =>
+      events.partApplied.prepend(
+        ({ id, payload }: Target & { payload?: unknown }) => ({
+          id: id ?? DEFAULT_FORM_ID,
+          payload: { action, payload },
+        }),
+      ),
+    ),
     getValues,
     isValid,
     isDirty,

@@ -559,6 +559,40 @@ order.lists.passengers.change({ row, field: 'document.type', value: 'foreign' })
 `useFormValues`. Состояние формы хранит поля по путям —
 `state.values['address.city']`, `state.errors['address.city']`.
 
+### Части группы
+
+Правила группы — «без отметки о службе нет даты её начала» — можно описать
+отдельно от формы, как [часть](./keyed-models#части), и проверить без неё:
+
+```ts
+import { part } from '@effector-tools/models';
+
+const address = part({
+  defaults: { city: '', zip: '' },
+  events: {
+    cityChanged: (address, city: string) =>
+      address.city === city ? address : { city, zip: '' },
+  },
+});
+
+const order = form({
+  name: 'order',
+  initial: { customer: '', address: group(address) },
+});
+
+order.parts.address.events.cityChanged({ payload: 'Lisbon' });
+```
+
+`group(part)` берёт поля из `defaults` части, а её вложенные части становятся
+вложенными группами. Редьюсер получает значение группы; все поля, которые он
+поменял, записываются сразу — правила не видят одно без другого. Группа
+строки адресуется строкой:
+`order.lists.passengers.parts.document.events.notServedChanged({ row, payload })`.
+
+У группы с [вариантами](#варианты) часть передаётся третьим аргументом —
+`variants('type', cases, { part: document })`, — и её редьюсер получает
+значение текущего варианта.
+
 ## Несколько экземпляров
 
 У одного описания формы может быть много независимых экземпляров: форма

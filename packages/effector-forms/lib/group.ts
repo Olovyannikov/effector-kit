@@ -1,4 +1,8 @@
+import type { Part } from '@effector-tools/models';
+import type { EventCallable } from 'effector';
+
 declare const groupBrand: unique symbol;
+declare const partBrand: unique symbol;
 
 /**
  * Группа полей: вложенный объект, у каждого поля которого свои ошибка, `touched` и правила.
@@ -9,6 +13,49 @@ export type Group<Fields extends object> = Fields & {
 };
 
 type Branded = { readonly [groupBrand]: unknown };
+
+/** Группа с логикой: события её части по типам их payload. */
+type WithPart<Payloads> = { readonly [partBrand]: Payloads };
+
+/** Поля группы по описанию части: вложенные части — вложенные группы. */
+export type PartFields<State, Parts> = {
+  [Name in keyof State]: Name extends keyof Parts
+    ? PartGroup<NonNullable<Parts[Name]>>
+    : State[Name];
+};
+
+/** Группа, построенная из части: поля — её `defaults`, логика — её события. */
+export type PartGroup<P> =
+  P extends Part<infer State, infer Payloads, infer Parts>
+    ? Group<PartFields<State, Parts>> & WithPart<Payloads>
+    : never;
+
+type PartPayload<Payload> = unknown extends Payload
+  ? { payload?: undefined }
+  : [Payload] extends [void | undefined]
+    ? { payload?: undefined }
+    : { payload: Payload };
+
+type Simple<Type> = { [Name in keyof Type]: Type[Name] };
+
+/**
+ * События частей по группам: `parts.document.events.notServedChanged`. Событие получает
+ * адрес (`Where` — id формы, для списка ещё и строка) и payload редьюсера части.
+ */
+export type GroupParts<V, Where> = {
+  readonly [Name in GroupKeys<V>]: {
+    readonly events: V[Name] extends WithPart<infer Payloads>
+      ? {
+          readonly [Action in keyof Payloads]: EventCallable<
+            Simple<Where & PartPayload<Payloads[Action]>>
+          >;
+        }
+      : Record<never, never>;
+    readonly parts: V[Name] extends { readonly [groupBrand]: infer Inner }
+      ? GroupParts<Inner, Where>
+      : never;
+  };
+};
 
 /** Ключи, под которыми в `initial` лежат группы. */
 type GroupKeys<V> = {
@@ -81,12 +128,15 @@ export type ResetValues<V> = V extends unknown
  * Значение такой группы — объединение вариантов, различимое по переключателю.
  */
 export type Variants<Key extends string, Cases> = Group<
-  {
-    [Kind in keyof Cases & string]: Simplify<
-      { [Name in Key]: Kind } & Cases[Kind]
-    >;
-  }[keyof Cases & string]
+  VariantValues<Key, Cases>
 >;
+
+/** Значение группы с вариантами: объединение вариантов, различимое по переключателю. */
+export type VariantValues<Key extends string, Cases> = {
+  [Kind in keyof Cases & string]: Simplify<
+    { [Name in Key]: Kind } & Cases[Kind]
+  >;
+}[keyof Cases & string];
 
 // Какие объекты из `initial` — группы. Сам объект остаётся обычным: пометка снаружи.
 const groups = new WeakSet<object>();
@@ -104,13 +154,109 @@ const groups = new WeakSet<object>();
  *
  * Объект без пометки остаётся одним значением поля — диапазон дат, координаты.
  */
-export function group<Fields extends object>(fields: Fields): Group<Fields> {
-  groups.add(fields);
+export function group<Fields extends object>(
+  fields: Fields,
+): Fields extends Part<any, any, any> ? PartGroup<Fields> : Group<Fields>;
+export function group(fields: object): unknown {
+  if (!isPart(fields)) {
+    groups.add(fields);
 
-  return fields as Group<Fields>;
+    return fields;
+  }
+
+  // Группа из части: поля — её значение по умолчанию, вложенные части — вложенные группы.
+  const values: Dict = { ...fields.defaults };
+
+  for (const [name, inner] of Object.entries(fields.parts)) {
+    if (inner !== undefined) {
+      values[name] = group(inner as AnyPart);
+    }
+  }
+
+  groups.add(values);
+  groupParts.set(values, fields);
+
+  return values;
 }
 
 type Dict = Record<string, unknown>;
+
+interface AnyPart {
+  defaults: Dict;
+  events: Record<string, (state: any, payload: any) => unknown>;
+  parts: Record<string, unknown>;
+  '~kind': 'part';
+}
+
+const isPart = (value: object): value is AnyPart =>
+  (value as { '~kind'?: unknown })['~kind'] === 'part';
+
+// Логика групп: чьи события применяются к значению группы.
+const groupParts = new WeakMap<object, AnyPart>();
+
+/** Событие части в координатах формы. */
+export interface PartAction {
+  /** Путь группы: `['document']`. */
+  path: string[];
+  reducer: (state: any, payload: any) => unknown;
+}
+
+/** События частей по именам действий: `'document.notServedChanged'`. */
+export function partActions(
+  initial: Dict,
+  path: string[] = [],
+  found: Record<string, PartAction> = {},
+): Record<string, PartAction> {
+  for (const [name, value] of Object.entries(initial)) {
+    if (typeof value !== 'object' || value === null || !groups.has(value)) {
+      continue;
+    }
+
+    const at = [...path, name];
+
+    for (const [action, reducer] of Object.entries(
+      groupParts.get(value)?.events ?? {},
+    )) {
+      found[`${at.join('.')}.${action}`] = { path: at, reducer };
+    }
+
+    // У группы с вариантами вложенных групп нет.
+    if (!variantInfo.has(value)) {
+      partActions(value as Dict, at, found);
+    }
+  }
+
+  return found;
+}
+
+/** Дерево событий частей: для каждого действия `make` создаёт событие. */
+export function partTree(
+  initial: Dict,
+  make: (action: string) => unknown,
+  path: string[] = [],
+): Dict {
+  const tree: Dict = {};
+
+  for (const [name, value] of Object.entries(initial)) {
+    if (typeof value !== 'object' || value === null || !groups.has(value)) {
+      continue;
+    }
+
+    const at = [...path, name];
+
+    tree[name] = {
+      events: Object.fromEntries(
+        Object.keys(groupParts.get(value)?.events ?? {}).map(action => [
+          action,
+          make(`${at.join('.')}.${action}`),
+        ]),
+      ),
+      parts: variantInfo.has(value) ? {} : partTree(value as Dict, make, at),
+    };
+  }
+
+  return tree;
+}
 
 interface VariantInfo {
   key: string;
@@ -134,21 +280,43 @@ const variantInfo = new WeakMap<object, VariantInfo>();
  * Смена переключателя начинает группу заново — с полями нового варианта. Правила полей,
  * которых в текущем варианте нет, не запускаются, а в значениях лежит только текущий вариант.
  * Начальный вариант — третий аргумент, по умолчанию первый из описанных.
+ * Логику группы задаёт часть: `variants('type', cases, { part: document })` — её события
+ * получают значение текущего варианта.
  */
 export function variants<
   const Key extends string,
   Cases extends Record<string, object>,
+>(key: Key, cases: Cases, initial?: keyof Cases & string): Variants<Key, Cases>;
+export function variants<
+  const Key extends string,
+  Cases extends Record<string, object>,
+  Payloads extends Record<string, unknown>,
 >(
   key: Key,
   cases: Cases,
-  initial: keyof Cases & string = Object.keys(cases)[0] as keyof Cases & string,
-): Variants<Key, Cases> {
+  options: {
+    initial?: keyof Cases & string;
+    part: Part<VariantValues<Key, Cases>, Payloads, any>;
+  },
+): Variants<Key, Cases> & WithPart<Payloads>;
+export function variants(
+  key: string,
+  cases: Record<string, Dict>,
+  options?: string | { initial?: string; part: AnyPart },
+): unknown {
+  const initial =
+    (typeof options === 'string' ? options : options?.initial) ??
+    Object.keys(cases)[0]!;
   const fields = { [key]: initial, ...cases[initial] };
 
   groups.add(fields);
-  variantInfo.set(fields, { key, cases: cases as Record<string, Dict> });
+  variantInfo.set(fields, { key, cases });
 
-  return fields as unknown as Variants<Key, Cases>;
+  if (typeof options === 'object') {
+    groupParts.set(fields, options.part);
+  }
+
+  return fields;
 }
 
 /** Группа с вариантами в координатах формы: все имена — пути полей. */

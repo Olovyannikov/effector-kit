@@ -2,10 +2,13 @@ export {
   type FieldsOf,
   group,
   type Group,
+  type GroupParts,
+  type PartGroup,
   type ResetValues,
   type ValuesIn,
   variants,
   type Variants,
+  type VariantValues,
 } from './group';
 export {
   type AsyncCheck,

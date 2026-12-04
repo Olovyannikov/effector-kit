@@ -41,6 +41,7 @@ const Todos = model({
 | `name` | `string` | обязательное уникальное имя: sid состояния — `effector-models:<name>` |
 | `defaults` | `State` | значения нового экземпляра; из них выводится `State` |
 | `events` | `Record<string, (state, payload) => State>` | события экземпляра: чистые редьюсеры. Тип payload берётся из второго аргумента |
+| `parts` | `{ [поле]: Part }` | [части](#part) по полям экземпляра. Их события — `Model.parts.<поле>.events.<имя>({ id, payload })`; в `applied` действие названо путём, `document.notServedChanged` |
 | `autoCreate` | `boolean` | `update` и события экземпляра, адресованные отсутствующему id, применяются к `defaults`, а не уходят в `missed`. По умолчанию `false` |
 | `createId` | `(index: number) => string` | id экземпляра, созданного через `add`, по его номеру (с единицы). По умолчанию — `<name>-<номер>` |
 
@@ -113,6 +114,41 @@ const Todos = model({
 | --- | --- | --- |
 | `name` | `string` | имя из конфигурации |
 | `defaults` | `State` | значения по умолчанию из конфигурации |
+
+## part {#part}
+
+```ts
+function part(config: { defaults; events?; parts? }): Part<State, Payloads, Parts>;
+```
+
+Описывает единицу логики без привязки к месту: см.
+[Части](./keyed-models#части). Юнитов не создаёт.
+
+| Опция | Тип | Описание |
+| --- | --- | --- |
+| `defaults` | `State` | значение по умолчанию; `State` выводится из него |
+| `events` | `Record<string, (state, payload) => State>` | чистые редьюсеры. Тот же объект в ответе значит «ничего не поменялось» |
+| `parts` | `{ [поле]: Part }` | вложенные части по полям `State`; тип поля должен совпадать с состоянием его части |
+
+В результате те же три поля, поэтому его разворачивают в конфигурацию
+`single` и `model`. `part.events.<имя>` — сам редьюсер: в тесте его вызывают
+как функцию.
+
+## single {#single}
+
+```ts
+function single(config: { name; defaults; events?; parts? }): Single<State, Payloads, Parts>;
+```
+
+Запускает описание в одном экземпляре: `single({ name: 'document', ...document })`.
+
+| Свойство | Тип | Поведение |
+| --- | --- | --- |
+| `$state` | `StoreWritable<State>` | значение; его sid — `effector-models:single:<name>` |
+| `events.<имя>` | `EventCallable<Payload>` | событие описания, без id |
+| `update` | `EventCallable<Partial<State> \| (state) => State>` | дополняет поля или применяет функцию |
+| `reset` | `EventCallable<void>` | возвращает `defaults` |
+| `parts.<поле>` | `{ $state, events, parts }` | вложенная часть: значение её поля и её события |
 
 ## modelState {#modelstate}
 
@@ -650,7 +686,10 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 
 | Тип | Описание |
 | --- | --- |
-| `Model<State, Payloads>` | результат `model` |
+| `Model<State, Payloads, Parts>` | результат `model` |
+| `Part<State, Payloads, Parts>`, `PartConfig<State, Payloads, Parts>` | результат и аргумент `part` |
+| `Single<State, Payloads, Parts>`, `SingleConfig<State, Payloads, Parts>` | результат и аргумент `single` |
+| `PartsShape<State>` | ограничение на `parts`: поле → часть с состоянием этого поля |
 | `ModelConfig<State, Payloads>` | аргумент `model` |
 | `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |
