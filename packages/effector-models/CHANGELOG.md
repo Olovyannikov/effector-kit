@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.13
+
+### Added
+
+- **`optimistic` in `task`** — an optimistic write: the instance changes at
+  the start, and the write is rolled back if the effect fails or the run is
+  aborted. The rollback goes field by field: only the fields the write
+  changed, and only those nobody changed since.
+
+  ```ts
+  const pinning = task(Notes, {
+    effect: pinNoteFx,
+    optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
+  });
+  ```
+
+### Fixed
+
+- `task`: several `start` calls in one tick started only the last one, and
+  several runs finishing or being aborted in one tick settled only the last
+  one. Every call is handled now.
+
 ## 0.2.12
 
 ### Added

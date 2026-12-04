@@ -356,6 +356,19 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 - результат остановленного запуска не доходит ни до `done`, ни до `failed`
 - `useTaskPending(submission, id)` сообщает компоненту, занят ли его экземпляр
 
+С `optimistic` экземпляр меняется сразу, а запись откатывается, если эффект
+не справился:
+
+```ts
+const pinning = task(Notes, {
+  effect: pinNoteFx,
+  optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
+});
+```
+
+Откат трогает только поля, которые поменяла запись, и только если их с тех
+пор никто не менял: текст, набранный, пока шёл запрос, остаётся.
+
 Полное описание — в [справочнике](./api#task).
 
 ## Алиасы

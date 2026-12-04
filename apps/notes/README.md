@@ -13,6 +13,8 @@ What it shows:
   returns the real one
 - `useResolvedId` — the real id behind the selection, to highlight the row
 - `renamed` and `deleted` — facts to react to instead of commands
+- `task` with `optimistic` — pinning: the pin shows at once and goes back if
+  the server refuses, while the text typed meanwhile stays
 
 ```bash
 pnpm --filter @examples/notes dev

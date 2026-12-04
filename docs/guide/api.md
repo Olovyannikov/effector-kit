@@ -405,7 +405,7 @@ const stats = computed(
 
 ```ts
 function task(model, { effect }): Task<Params, Done, Fail>;
-function task(model, { effect, map }): Task<Params, Done, Fail>;
+function task(model, { effect, map?, optimistic? }): Task<Params, Done, Fail>;
 ```
 
 Work over an instance of a model: an effect that runs for one instance, with
@@ -426,6 +426,7 @@ const submission = task(Orders, {
 | `model` | the model whose instances the work belongs to |
 | `effect` | the effect that does the work. In tests it is replaced as usual, with `fork({ handlers })` |
 | `map` | optional: `({ id, state, params, signal }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start, `signal` is an `AbortSignal` aborted together with the run. Without `map` the effect gets `params` as they are |
+| `optimistic` | optional: `(state, params) => state` — an optimistic write. The instance changes at the start, without waiting for the effect. If the effect fails or the run is aborted, the write is rolled back field by field: only the fields it changed go back, and only those that still hold the value it wrote |
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -439,6 +440,8 @@ const submission = task(Orders, {
 - Deleting an instance stops its run; `rename` moves the run to the new id.
 - The result of a stopped run is dropped: neither `done` nor `failed` fires.
   An effect that ignores `signal` keeps working, but nobody hears its answer.
+- Several `start` and `abort` calls in one tick are all handled; only a
+  repeated `start` of a busy instance is ignored.
 - In React use [`useTaskPending`](#usetaskpending).
 
 ## aliases {#aliases}
