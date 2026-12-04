@@ -48,7 +48,8 @@
     "paths": {
       "@effector-tools/models": ["../effector-models/lib/index.ts"],
       "@effector-tools/models/react": ["../effector-models/lib/react.ts"],
-      "@effector-tools/models/solid": ["../effector-models/lib/solid.ts"]
+      "@effector-tools/models/solid": ["../effector-models/lib/solid.ts"],
+      "@effector-tools/models/vue": ["../effector-models/lib/vue.ts"]
     }
   }
 }

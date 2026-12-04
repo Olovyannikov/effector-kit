@@ -19,6 +19,8 @@ pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react
 # биндинги для Solid
 pnpm add effector-solid solid-js
+# биндинги для Vue
+pnpm add effector-vue vue
 ```
 
 До версии 0.3.0 включительно пакет публиковался как `@olovyannikov/effector-forms`.
@@ -320,6 +322,49 @@ function OrderForm() {
   свойство отслеживается при чтении; деструктуризация эту связь разрывает.
 - `useFormValues` возвращает функцию чтения: `useFormValues(order)()`.
 - Id формы и id строки можно передать функциями:
+  `useListField(order, 'items', () => props.row, 'title')`. Действия читают
+  их в момент вызова.
+
+## Vue
+
+Те же хуки для Vue 3 — из `@effector-tools/forms/vue`, поверх
+`effector-vue/composition`.
+
+```vue
+<script setup lang="ts">
+import { useField, useForm } from '@effector-tools/forms/vue';
+
+const email = useField(order, 'email');
+const view = useForm(order);
+</script>
+
+<template>
+  <form novalidate @submit="view.onSubmit">
+    <label>
+      Email
+      <input
+        :value="email.value"
+        @input="email.change(($event.target as HTMLInputElement).value)"
+        @blur="email.blur"
+      />
+      <span v-if="email.error" role="alert">{{ email.error }}</span>
+    </label>
+    <button type="button" :disabled="!view.isDirty" @click="view.reset()">
+      Reset
+    </button>
+    <button type="submit">Place order</button>
+  </form>
+</template>
+```
+
+Имена, аргументы и поля результатов те же, что в React. Отличия:
+
+- Результаты — обычные объекты, которые читаются как `props`:
+  `email.value`, `view.isDirty`. Каждое свойство отслеживается при чтении;
+  деструктуризация эту связь разрывает. `email` — не ref: `email.value` и в
+  шаблоне означает значение поля.
+- `useFormValues` возвращает `ComputedRef`.
+- Id формы и id строки можно передать ref-ом или функцией:
   `useListField(order, 'items', () => props.row, 'title')`. Действия читают
   их в момент вызова.
 

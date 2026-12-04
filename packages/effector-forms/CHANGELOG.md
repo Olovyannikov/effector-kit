@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.10
+
+### Added
+
+- **Vue bindings** — `@effector-tools/forms/vue`: `useForm`, `useField`,
+  `useList`, `useListField`, `useListRow` and `useFormValues` on top of
+  `effector-vue/composition` (Vue 3.4 and later).
+
+  ```html
+  <input :value="email.value" @input="email.change($event.target.value)" />
+  ```
+
+  The results are plain objects whose properties are tracked when read; the
+  id of the form and the id of a row may be refs or getters. Needs
+  `@effector-tools/models` 0.2.16. `effector-vue` and `vue` are optional
+  peer dependencies.
+
 ## 0.3.9
 
 ### Added

@@ -15,6 +15,8 @@ pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react
 # Solid bindings
 pnpm add effector-solid solid-js
+# Vue bindings
+pnpm add effector-vue vue
 ```
 
 Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
@@ -101,6 +103,7 @@ function OrderForm() {
 - **React**: `useForm`, `useField`, `useList`, `useListField`,
   `useListRow`, `useFormValues`
 - **Solid**: the same hooks from `@effector-tools/forms/solid`
+- **Vue**: the same hooks from `@effector-tools/forms/vue`
 - **Scope support**: the state is serialized and hydrated like any store
 
 Asynchronous rules go into `validateAsync`: a rule returns a promise with an

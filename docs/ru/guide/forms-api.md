@@ -404,6 +404,20 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `useFormValues` | значения | функция чтения |
 | действия | привязаны к id и строке рендера | читают их в момент вызова |
 
+## Vue
+
+Импортируются из `@effector-tools/forms/vue`. Хуки работают со scope,
+переданным в `EffectorScopePlugin` из `effector-vue/composition` (Vue 3.4 и
+новее). Набор хуков, их аргументы и поля результатов те же, что
+[в React](#react); отличия:
+
+| | React | Vue |
+| --- | --- | --- |
+| `id` формы, `row` | значение | значение, ref или функция |
+| `useForm`, `useField`, `useList`, `useListField`, `useListRow` | объект, новый при каждом изменении | один обычный объект; его свойства отслеживаются при чтении |
+| `useFormValues` | значения | `ComputedRef` |
+| действия | привязаны к id и строке рендера | читают их в момент вызова |
+
 ## Типы
 
 | Тип | Описание |

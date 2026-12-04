@@ -379,6 +379,9 @@ importers:
       effector-solid:
         specifier: 0.23.0
         version: 0.23.0(effector@23.5.2)(solid-js@1.9.20)
+      effector-vue:
+        specifier: 23.3.1
+        version: 23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2))
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -394,6 +397,9 @@ importers:
       valibot:
         specifier: ^1.5.0
         version: 1.5.0(typescript@7.0.2)
+      vue:
+        specifier: ^3.5.46
+        version: 3.5.46(typescript@7.0.2)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -423,13 +429,16 @@ importers:
         version: 23.3.0(effector@23.5.2)(react@19.3.1)
       effector-refetch:
         specifier: 0.26.3
-        version: 0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2))
+        version: 0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector-vue@23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2)))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2))
       effector-solid:
         specifier: 0.23.0
         version: 0.23.0(effector@23.5.2)(solid-js@1.9.20)
       effector-storage:
         specifier: 8.0.1
         version: 8.0.1(effector@23.5.2)
+      effector-vue:
+        specifier: 23.3.1
+        version: 23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2))
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -442,6 +451,9 @@ importers:
       solid-js:
         specifier: ^1.9.20
         version: 1.9.20
+      vue:
+        specifier: ^3.5.46
+        version: 3.5.46(typescript@7.0.2)
 
 packages:
 
@@ -2205,6 +2217,15 @@ packages:
     resolution: {integrity: sha512-QzIaDfundPUuOB2Vk1py90J+83Pvx3yQuUoImxmd3D6HgPqZE5Hqr/Lyl0QIkp5UY7H7JhhyXVFxxLT+BLFiNg==}
     peerDependencies:
       effector: ^23.0.0
+
+  effector-vue@23.3.1:
+    resolution: {integrity: sha512-8rh69UYeRu7SbF3JCnsvOomkjoEo9oaJHXKZ3Mgjqt0qNbBS/egm4Te3r+q28bd+a2h3GQpC4N9ls9TBu9R1RA==}
+    engines: {node: '>=11.0.0'}
+    peerDependencies:
+      '@vue/reactivity': ^3.3.0
+      '@vue/runtime-core': ^3.3.0
+      effector: ^23.0.0
+      vue: 2 || >=3.3.0
 
   effector@23.5.2:
     resolution: {integrity: sha512-mPIvVcUCdTMAmBJqCIoVM4310ikUtkduYf8wQnw6DpZTzudH39K56Ghatu/oz0eUvbpBaq6Tzj41gyzaWrJGHw==}
@@ -4378,12 +4399,13 @@ snapshots:
       react: 19.3.1
       use-sync-external-store: 1.7.0(react@19.3.1)
 
-  effector-refetch@0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2)):
+  effector-refetch@0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector-vue@23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2)))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2)):
     dependencies:
       effector: 23.5.2
     optionalDependencies:
       effector-react: 23.3.0(effector@23.5.2)(react@19.3.1)
       effector-solid: 0.23.0(effector@23.5.2)(solid-js@1.9.20)
+      effector-vue: 23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2))
       react: 19.3.1
       solid-js: 1.9.20
       vue: 3.5.46(typescript@7.0.2)
@@ -4396,6 +4418,13 @@ snapshots:
   effector-storage@8.0.1(effector@23.5.2):
     dependencies:
       effector: 23.5.2
+
+  effector-vue@23.3.1(@vue/reactivity@3.5.46)(@vue/runtime-core@3.5.46)(effector@23.5.2)(vue@3.5.46(typescript@7.0.2)):
+    dependencies:
+      '@vue/reactivity': 3.5.46
+      '@vue/runtime-core': 3.5.46
+      effector: 23.5.2
+      vue: 3.5.46(typescript@7.0.2)
 
   effector@23.5.2: {}
 

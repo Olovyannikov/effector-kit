@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.16
+
+### Added
+
+- **Vue bindings** — `@effector-tools/models/vue`: the same hooks as for
+  React, on top of `effector-vue/composition` (Vue 3.4 and later).
+
+  ```ts
+  const todo = useModel(Todos, () => props.id, {
+    done: childrenOf(subtasks, countCompleted),
+  });
+  ```
+
+  ```html
+  <li v-if="todo.state" @click="todo.events.toggled()">
+    {{ todo.state.title }} ({{ todo.done }})
+  </li>
+  ```
+
+  An id may be a ref or a getter, `useModel` of a model returns a plain
+  object whose properties are tracked when read, the other hooks return a
+  `ComputedRef`. `effector-vue` and `vue` are optional peer dependencies.
+
 ## 0.2.15
 
 ### Added

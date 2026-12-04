@@ -53,6 +53,8 @@ try {
     'effector-solid',
     'react',
     'solid-js@1',
+    'effector-vue',
+    'vue',
     '@types/react',
     'typescript',
   ]);
@@ -123,6 +125,15 @@ import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
 import * as formsReact from '@effector-tools/forms/react';
 import * as formsSolid from '@effector-tools/forms/solid';
+import * as vue from '@effector-tools/models/vue';
+import * as formsVue from '@effector-tools/forms/vue';
+
+if (typeof vue.useModel !== 'function') {
+  throw new Error('vue entry is broken');
+}
+if (typeof formsVue.useField !== 'function') {
+  throw new Error('forms vue entry is broken');
+}
 
 if (typeof formsSolid.useField !== 'function') {
   throw new Error('forms solid entry is broken');
@@ -152,6 +163,13 @@ const { child, model } = require('@effector-tools/models');
 const react = require('@effector-tools/models/react');
 const { form, required } = require('@effector-tools/forms');
 const formsReact = require('@effector-tools/forms/react');
+
+if (typeof require('@effector-tools/models/vue').useModel !== 'function') {
+  throw new Error('vue entry is broken');
+}
+if (typeof require('@effector-tools/forms/vue').useForm !== 'function') {
+  throw new Error('forms vue entry is broken');
+}
 
 if (typeof require('@effector-tools/forms/solid').useForm !== 'function') {
   throw new Error('forms solid entry is broken');
@@ -235,6 +253,23 @@ export function useChecks() {
 }
 import { useModel as useSolidModel } from '@effector-tools/models/solid';
 import { useField as useSolidField } from '@effector-tools/forms/solid';
+
+import { useModel as useVueModel } from '@effector-tools/models/vue';
+import { useField as useVueField } from '@effector-tools/forms/vue';
+
+export function vueChecks() {
+  const kid = useVueModel(Kids, () => 'k1');
+  const age: number | undefined = kid.state?.age;
+  const instance = useVueModel(passengers, passenger).value;
+  const passport: string | undefined =
+    instance?.kind === 'adult' ? instance.state.passport : undefined;
+  const urgent: boolean = useVueField(order, 'urgent', () => 'one').value;
+
+  // @ts-expect-error there is no such field
+  useVueField(order, 'missing');
+
+  return { age, passport, urgent };
+}
 
 export function solidFormChecks() {
   const urgent: boolean = useSolidField(order, 'urgent', () => 'one').value;
