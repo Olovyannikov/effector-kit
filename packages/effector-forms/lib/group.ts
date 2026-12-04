@@ -30,13 +30,21 @@ type UnionToIntersection<Union> = (
   ? Intersection
   : never;
 
+// Группа с вариантами — объединение наборов полей: ключи и значения берутся по всем вариантам.
+type KeysOfUnion<Union> = Union extends unknown ? keyof Union : never;
+type ValueAt<Union, Name extends PropertyKey> = Union extends unknown
+  ? Name extends keyof Union
+    ? Union[Name]
+    : never
+  : never;
+
 type FlatGroup<Fields, Prefix extends string> = {
-  [Name in keyof Fields & string]: Fields[Name] extends {
+  [Name in KeysOfUnion<Fields> & string]: ValueAt<Fields, Name> extends {
     readonly [groupBrand]: infer Inner;
   }
     ? FlatGroup<Inner, `${Prefix}${Name}.`>
-    : { [Path in `${Prefix}${Name}`]: Fields[Name] };
-}[keyof Fields & string];
+    : { [Path in `${Prefix}${Name}`]: ValueAt<Fields, Name> };
+}[KeysOfUnion<Fields> & string];
 
 type Simplify<Type> = { [Name in keyof Type]: Type[Name] };
 
@@ -60,11 +68,25 @@ export type FieldsOf<V> = [GroupKeys<V>] extends [never]
     >;
 
 /** Значения для `reset`: любая часть значений формы, группы — тоже частично. */
-export type ResetValues<V> = {
-  [Name in keyof V]?: V[Name] extends { readonly [groupBrand]: infer Inner }
-    ? ResetValues<Inner>
-    : V[Name];
-};
+export type ResetValues<V> = V extends unknown
+  ? {
+      [Name in keyof V]?: V[Name] extends { readonly [groupBrand]: infer Inner }
+        ? ResetValues<Inner>
+        : V[Name];
+    }
+  : never;
+
+/**
+ * Группа, набор полей которой зависит от значения одного её поля — переключателя.
+ * Значение такой группы — объединение вариантов, различимое по переключателю.
+ */
+export type Variants<Key extends string, Cases> = Group<
+  {
+    [Kind in keyof Cases & string]: Simplify<
+      { [Name in Key]: Kind } & Cases[Kind]
+    >;
+  }[keyof Cases & string]
+>;
 
 // Какие объекты из `initial` — группы. Сам объект остаётся обычным: пометка снаружи.
 const groups = new WeakSet<object>();
@@ -90,6 +112,145 @@ export function group<Fields extends object>(fields: Fields): Group<Fields> {
 
 type Dict = Record<string, unknown>;
 
+interface VariantInfo {
+  key: string;
+  cases: Record<string, Dict>;
+}
+
+// Какие группы — с вариантами, и как они устроены.
+const variantInfo = new WeakMap<object, VariantInfo>();
+
+/**
+ * Группа полей, набор которых зависит от переключателя:
+ *
+ * ```ts
+ * document: variants('type', {
+ *   passport: { number: '' },
+ *   'foreign-id': { number: '', citizenship: null as string | null },
+ * })
+ * ```
+ *
+ * Поля адресуются путём, как у обычной группы: `'document.type'`, `'document.citizenship'`.
+ * Смена переключателя начинает группу заново — с полями нового варианта. Правила полей,
+ * которых в текущем варианте нет, не запускаются, а в значениях лежит только текущий вариант.
+ * Начальный вариант — третий аргумент, по умолчанию первый из описанных.
+ */
+export function variants<
+  const Key extends string,
+  Cases extends Record<string, object>,
+>(
+  key: Key,
+  cases: Cases,
+  initial: keyof Cases & string = Object.keys(cases)[0] as keyof Cases & string,
+): Variants<Key, Cases> {
+  const fields = { [key]: initial, ...cases[initial] };
+
+  groups.add(fields);
+  variantInfo.set(fields, { key, cases: cases as Record<string, Dict> });
+
+  return fields as unknown as Variants<Key, Cases>;
+}
+
+/** Группа с вариантами в координатах формы: все имена — пути полей. */
+export interface VariantGroup {
+  /** Путь поля-переключателя. */
+  discriminator: string;
+  initialKind: string;
+  /** Поля каждого варианта с начальными значениями, без переключателя. */
+  cases: Record<string, Dict>;
+  /** Все поля всех вариантов, без переключателя. */
+  fields: string[];
+}
+
+export function variantGroups(initial: Dict, prefix = ''): VariantGroup[] {
+  const found: VariantGroup[] = [];
+
+  for (const [name, value] of Object.entries(initial)) {
+    if (typeof value !== 'object' || value === null || !groups.has(value)) {
+      continue;
+    }
+
+    const info = variantInfo.get(value);
+
+    if (info === undefined) {
+      found.push(...variantGroups(value as Dict, `${prefix}${name}.`));
+      continue;
+    }
+
+    const path = `${prefix}${name}.`;
+    const cases: Record<string, Dict> = {};
+
+    for (const [kind, fields] of Object.entries(info.cases)) {
+      cases[kind] = Object.fromEntries(
+        Object.entries(fields).map(([field, start]) => [path + field, start]),
+      );
+    }
+
+    found.push({
+      discriminator: path + info.key,
+      initialKind: String((value as Dict)[info.key]),
+      cases,
+      fields: [...new Set(Object.values(cases).flatMap(Object.keys))],
+    });
+  }
+
+  return found;
+}
+
+const kindOf = (values: Dict, group: VariantGroup): string => {
+  const kind = values[group.discriminator];
+
+  return typeof kind === 'string' && Object.hasOwn(group.cases, kind)
+    ? kind
+    : group.initialKind;
+};
+
+/** Поле относится к группе с вариантами, но в её текущем варианте его нет. */
+export function isAbsent(
+  values: Dict,
+  field: string,
+  variantList: VariantGroup[],
+): boolean {
+  return variantList.some(
+    group =>
+      group.fields.includes(field) &&
+      !Object.hasOwn(group.cases[kindOf(values, group)]!, field),
+  );
+}
+
+/**
+ * Приводит значения к текущим вариантам групп: лишние поля убираются, недостающие
+ * получают начальные значения. Если всё на месте, возвращаются те же значения.
+ */
+export function settleVariants(
+  values: Dict,
+  variantList: VariantGroup[],
+): Dict {
+  let next = values;
+  const write = (): Dict => (next === values ? (next = { ...values }) : next);
+
+  for (const group of variantList) {
+    const kind = kindOf(values, group);
+    const fields = group.cases[kind]!;
+
+    if (values[group.discriminator] !== kind) {
+      write()[group.discriminator] = kind;
+    }
+
+    for (const field of group.fields) {
+      if (Object.hasOwn(fields, field)) {
+        if (!Object.hasOwn(next, field)) {
+          write()[field] = fields[field];
+        }
+      } else if (Object.hasOwn(next, field)) {
+        delete write()[field];
+      }
+    }
+  }
+
+  return next;
+}
+
 /** Устройство полей формы: группа — вложенное описание, поле — `null`. */
 export interface Shape {
   [name: string]: Shape | null;
@@ -104,10 +265,22 @@ export function shapeOf(initial: Dict): Shape {
   const shape: Shape = {};
 
   for (const [name, value] of Object.entries(initial)) {
+    if (typeof value !== 'object' || value === null || !groups.has(value)) {
+      shape[name] = null;
+      continue;
+    }
+
+    const info = variantInfo.get(value);
+
+    // У группы с вариантами полями считаются поля всех вариантов.
     shape[name] =
-      typeof value === 'object' && value !== null && groups.has(value)
+      info === undefined
         ? shapeOf(value as Dict)
-        : null;
+        : Object.fromEntries(
+            [info.key, ...Object.values(info.cases).flatMap(Object.keys)].map(
+              field => [field, null],
+            ),
+          );
   }
 
   return shape;

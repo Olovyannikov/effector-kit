@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.5
+
+### Added
+
+- **`variants(key, cases)`** — a group whose set of fields depends on the
+  value of one of them: a document with different fields for every type.
+
+  ```ts
+  document: variants('type', {
+    passport: { number: '' },
+    foreign: { number: '', citizenship: null as string | null },
+  });
+  ```
+
+  - Writing the switch starts the group over with the fields of the new
+    variant.
+  - The rules of a field that the current variant does not have are not
+    run; such a field cannot be written or given an error.
+  - The values hold the current variant only, and their type is a union
+    told apart by the switch.
+  - Works in the form and in the rows of a list.
+
 ## 0.3.4
 
 ### Added

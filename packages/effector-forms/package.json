@@ -1,6 +1,6 @@
 {
   "name": "@effector-tools/forms",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": false,
   "description": "Forms for Effector on top of keyed models: pure reducers, sync validation, field lists, scope-safe",
   "keywords": [

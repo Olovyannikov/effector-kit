@@ -4,6 +4,8 @@ export {
   type Group,
   type ResetValues,
   type ValuesIn,
+  variants,
+  type Variants,
 } from './group';
 export {
   type AsyncCheck,
