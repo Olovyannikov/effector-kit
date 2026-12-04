@@ -1,17 +1,20 @@
 import { StrictMode } from 'react';
-import { fork } from 'effector';
+import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { seedValues } from '../model';
+import { initialTodos, outline } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
 
-function setup() {
+async function setup() {
+  const scope = fork();
+
+  await allSettled(outline.set, { scope, params: initialTodos });
   render(
     <StrictMode>
-      <Provider value={fork({ values: seedValues })}>
+      <Provider value={scope}>
         <App />
       </Provider>
     </StrictMode>,
@@ -27,8 +30,8 @@ const shown = () =>
     node => node.textContent,
   );
 
-test('показывает дерево со счётчиками подзадач', () => {
-  setup();
+test('показывает дерево со счётчиками подзадач', async () => {
+  await setup();
 
   expect(shown()).toEqual([
     '🖱 Double-click to edit',
@@ -43,8 +46,8 @@ test('показывает дерево со счётчиками подзада
   expect(count()).toBe('7 items');
 });
 
-test('добавляет задачу по Enter и подзадачу кнопкой «+»', () => {
-  setup();
+test('добавляет задачу по Enter и подзадачу кнопкой «+»', async () => {
+  await setup();
 
   type('Buy milk');
   fireEvent.keyDown(draft(), { key: 'Enter' });
@@ -58,8 +61,8 @@ test('добавляет задачу по Enter и подзадачу кноп�
   expect(count()).toBe('9 items');
 });
 
-test('двойной клик включает редактирование: Enter сохраняет, Escape отменяет', () => {
-  setup();
+test('двойной клик включает редактирование: Enter сохраняет, Escape отменяет', async () => {
+  await setup();
 
   fireEvent.doubleClick(screen.getByText('Effector models'));
   const input = screen.getByLabelText('Edit Effector models');
@@ -77,8 +80,8 @@ test('двойной клик включает редактирование: Ent
   expect(shown()).not.toContain('Nope');
 });
 
-test('фильтр скрывает ветку выполненной задачи; «Clear completed» удаляет её', () => {
-  setup();
+test('фильтр скрывает ветку выполненной задачи; «Clear completed» удаляет её', async () => {
+  await setup();
 
   fireEvent.click(screen.getByLabelText('Complete subtask #1'));
   fireEvent.click(screen.getByText('Active'));
@@ -105,8 +108,8 @@ test('фильтр скрывает ветку выполненной задач
   expect(count()).toBe('4 items');
 });
 
-test('«отметить все» и удаление задачи с веткой', () => {
-  setup();
+test('«отметить все» и удаление задачи с веткой', async () => {
+  await setup();
   const toggleAll = screen.getByLabelText('Toggle all') as HTMLInputElement;
 
   fireEvent.click(toggleAll);

@@ -1,4 +1,4 @@
-export { seedValues } from './seed';
+export { initialTodos, outline, type InputTodo } from './seed';
 export {
   $allCompleted,
   $filterMode,

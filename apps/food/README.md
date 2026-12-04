@@ -9,8 +9,8 @@ chosen for it.
 
 What it shows:
 
-- nested data from a backend put into two models with `set`: restaurants and
-  their dishes, a `child` relation
+- `normalize` — nested data from a backend put into two models: restaurants
+  and their dishes, a `child` relation
 - a lens with a source — the filter by cuisine
 - a model with `autoCreate` for the additives being chosen
 - one order per restaurant; `child` deletes its dishes together with it

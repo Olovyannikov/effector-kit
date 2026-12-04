@@ -1,12 +1,13 @@
-import { modelState, type ModelState } from '@effector-tools/models';
-import { $lastId, Todos, type Todo } from './tree';
+import { normalize } from '@effector-tools/models';
+import { Todos, todos } from './tree';
 
-interface InputTodo {
+export interface InputTodo {
   title: string;
   subtasks?: InputTodo[];
 }
 
-const initialTodos: InputTodo[] = [
+/** The tree the application starts with. */
+export const initialTodos: InputTodo[] = [
   { title: '🖱 Double-click to edit' },
   { title: 'Effector models' },
   {
@@ -18,33 +19,11 @@ const initialTodos: InputTodo[] = [
   },
 ];
 
-// A nested document becomes a flat dictionary: every todo gets an id and
-// remembers the id of its parent.
-function flatten(inputs: InputTodo[]) {
-  const instances: Record<string, Todo> = {};
-  let lastId = 0;
-
-  const visit = (items: InputTodo[], parentId: string | null) => {
-    for (const { title, subtasks = [] } of items) {
-      const id = `todo-${(lastId += 1)}`;
-
-      instances[id] = { ...Todos.defaults, parentId, title };
-      visit(subtasks, id);
-    }
-  };
-
-  visit(inputs, null);
-
-  return { instances, lastId };
-}
-
-const seed = flatten(initialTodos);
-
-/** Values for `fork({ values })`: the tree the application starts with. */
-export const seedValues: [
-  [typeof Todos.$state, ModelState<Todo>],
-  [typeof $lastId, number],
-] = [
-  [Todos.$state, modelState(seed.instances)],
-  [$lastId, seed.lastId],
-];
+// A nested document becomes a flat model: every todo gets an id made of its
+// position, and `parentId` is filled by the relation. The level of subtasks
+// is described as "the same as this one", so the depth is not limited.
+export const outline = normalize(Todos, {
+  id: (_: InputTodo, { parentId, index }) =>
+    parentId === null ? `seed-${index + 1}` : `${parentId}.${index + 1}`,
+  nested: { subtasks: { relation: todos, recursive: true } },
+});

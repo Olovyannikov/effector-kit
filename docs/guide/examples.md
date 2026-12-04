@@ -29,8 +29,8 @@ it. The interface repeats the
 [food-order](https://github.com/effector/model/tree/main/apps/food-order)
 reference application.
 
-- the menu comes from the backend as one nested document and is put into two
-  models with `set`: restaurants and their dishes, a `child` relation
+- the menu comes from the backend as one nested document; `normalize` puts
+  it into two models — restaurants and their dishes, a `child` relation
 - the filter by cuisine is a [lens with a source](./lenses#a-predicate-with-a-source)
 - the additives being chosen are a model with `autoCreate`: an instance
   appears with the first choice and is deleted when nothing is left
@@ -89,8 +89,8 @@ reference application.
 - the counters of a todo depend on its branch and on the filter: a
   [computed value](./keyed-models#computed-values) that reads the values of
   the subtasks
-- the application starts from `fork({ values })` with a tree built by
-  `modelState`
+- the initial tree is a nested document put into the model with
+  `normalize`: the level of subtasks is `recursive`
 
 <Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 

@@ -6,7 +6,7 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (устарел) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (устарел) |
 | `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
@@ -169,6 +169,7 @@ function child<Parent extends object, State extends object>(config: {
 | Результат | Тип | Описание |
 | --- | --- | --- |
 | `model` | `ModelLike<State>` | модель детей |
+| `key` | `string` | поле ребёнка с id его родителя |
 | `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке модели детей |
 | `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
 
@@ -178,6 +179,58 @@ function child<Parent extends object, State extends object>(config: {
 - `parent.rename` переписывает ключ у детей
 - ребёнок, записанный в том же такте уже после удаления родителя, остаётся:
   он относится к новому родителю с тем же id
+
+## normalize {#normalize}
+
+```ts
+function normalize(model, spec): { set; upsert };
+```
+
+Раскладывает вложенный документ — ответ бэкенда, где дети лежат внутри
+родителей, — по моделям одним событием.
+
+```ts
+const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+
+const menu = normalize(Restaurants, {
+  id: (restaurant: RestaurantDto) => restaurant.name,
+  nested: {
+    dishes: {
+      relation: dishes,
+      // имя блюда уникально только внутри своего ресторана
+      id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+    },
+  },
+});
+
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+```
+
+| Параметр | Описание |
+| --- | --- |
+| `id` | `(item, { parentId, index }) => string`: id экземпляра. На верхнем уровне `parentId` равен `null` |
+| `data` | необязательная `(item, context) => Partial<State>`: данные экземпляра. По умолчанию — элемент без вложенных списков |
+| `nested` | необязательный: ключ элемента со списком → куда идёт этот список |
+
+Вложенный список описывается связью [`child`](#child) и теми же параметрами:
+
+| Параметр | Описание |
+| --- | --- |
+| `relation` | связь: экземпляры уходят в её модель, а её ключ — поле с id родителя — заполняется сам |
+| `id`, `data`, `nested` | как выше; `parentId` здесь всегда строка |
+| `recursive` | `true` вместо `id`, `data` и `nested`: дети устроены так же, как этот уровень. Это дерево любой глубины |
+
+| Результат | Тип | Описание |
+| --- | --- | --- |
+| `set` | `EventCallable<Input[]>` | заменяет содержимое всех моделей, которые затрагивает документ, как `model.set`: пропавшее удаляется, новое создаётся, неизменённое сохраняет ссылку |
+| `upsert` | `EventCallable<Input \| Input[]>` | дополняет модели документом, как `model.upsert`; ничего не удаляет |
+
+- Экземпляры появляются в порядке обхода документа: родитель, затем его
+  дети.
+- Каждая модель получает свою запись по тому же событию. Дерево — одна
+  модель на всех уровнях: её экземпляры собираются в один список.
+- Тип элемента берётся из аннотации первого аргумента `id`; элементы
+  вложенных списков выводятся из него.
 
 ## ref {#ref}
 
@@ -510,6 +563,7 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
 | `Missed` | `{ action: string; ids: string[] }` |
 | `Child<State>`, `ChildConfig<Parent, State>` | результат и аргумент `child` |
+| `Normalizer<Input>`, `NormalizeSpec`, `NestedSpec`, `NormalizeContext`, `NestedContext` | результат `normalize`, его описание уровня и вложенного списка и второй аргумент `id` и `data` |
 | `Ref<Target>`, `RefConfig<State, Target>` | результат и аргумент `ref` |
 | `Referrers` | `Record<string, string[]>`: id ссылающихся по id цели |
 | `StateOf<M>` | тип экземпляра модели: `StateOf<typeof Todos>` |

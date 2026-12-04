@@ -192,6 +192,8 @@ export interface ChildConfig<Parent extends object, State extends object> {
 export interface Child<State extends object = object> {
   /** Модель дочерних экземпляров. */
   readonly model: ModelLike<State>;
+  /** Поле дочернего экземпляра с id родителя. */
+  readonly key: string;
   /** Алиасы родителя: по ним хуки находят детей, когда родитель задан алиасом. */
   readonly parent: { readonly $aliases: Store<Record<string, string>> };
   /** Id дочерних экземпляров по настоящему id родителя, в порядке модели детей. */
@@ -275,7 +277,7 @@ export function child<Parent extends object, State extends object>(
     },
   });
 
-  return { model, parent: { $aliases: parent.$aliases }, $idsByParent };
+  return { model, key, parent: { $aliases: parent.$aliases }, $idsByParent };
 }
 
 // --- ref ---------------------------------------------------------------------

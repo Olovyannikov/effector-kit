@@ -104,6 +104,34 @@ invalidate({ on: addTodo, refetch: todosQuery });
 After `addTodo.mutate('Buy milk')` the model gets one `created` fact with
 the new id; the todos that were already there keep their references.
 
+### A nested answer
+
+A backend often returns children inside their parents: restaurants with
+their menus, todos with subtasks. `normalize` describes once how such a
+document maps to models, and gives `set` and `upsert` for the whole of it:
+
+```ts
+import { child, normalize } from '@effector-tools/models';
+
+const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+
+const menu = normalize(Restaurants, {
+  id: (restaurant: RestaurantDto) => restaurant.name,
+  nested: {
+    dishes: {
+      relation: dishes,
+      id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+    },
+  },
+});
+
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+```
+
+The field of the relation is filled by itself, and both models are written
+by one event. For a tree, the level of children is `recursive: true`. See
+the [API reference](./api#normalize).
+
 ## React to new instances
 
 `created` is a fact: it fires for `create`, `upsert`, `set` and the first
