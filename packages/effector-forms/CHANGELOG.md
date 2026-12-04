@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.4
+
+### Added
+
+- **Groups in the rows of a list.** `group` in `initial` of a list works as
+  in the form itself: the fields of a row are addressed by path in
+  `change`, `blur`, `setErrors`, the rules and `useListField`.
+
+  ```ts
+  lists: {
+    passengers: {
+      initial: { name: '', document: group({ type: 'passport', number: '' }) },
+      validate: { 'document.number': required('Enter the number') },
+    },
+  }
+  ```
+
+  The second argument of a rule of a row is the nested row; `append` and
+  `reset` take nested rows; an issue of the schema of the form goes to the
+  field of the row named by its path.
+
+### Fixed
+
+- The nested values of a form with groups keep their references while the
+  values are the same: `useFormValues` no longer rerenders on a write that
+  changes no value.
+
 ## 0.3.3
 
 ### Added

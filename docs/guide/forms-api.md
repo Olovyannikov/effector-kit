@@ -84,7 +84,7 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 | `change` | `{ row, field, value, id? }` | sets the value of a field of the row |
 | `blur` | `{ row, field, id? }` | marks the field of the row as touched |
 | `setErrors` | `{ row, errors, id? }` | sets or clears (`null`) errors of the fields of the row |
-| `initial` | — | not a unit: the values of a new row from the config |
+| `initial` | — | not a unit: the values of a new row from the config, by the paths of the fields |
 
 ### State
 
@@ -241,7 +241,11 @@ const order = form({
   its path: `['address', 'city']` to `'address.city'`.
 - An object without the mark is one value of one field.
 - The name of a list must differ from the names of groups, as from the
-  names of fields. Rows of a list cannot contain groups.
+  names of fields.
+- Rows of a list have groups too: mark them in `initial` of the list. The
+  fields of a row are named by path in the units of the list and in
+  `useListField`, and the second argument of a rule of a row is the nested
+  row.
 
 ## DEFAULT_FORM_ID {#default-form-id}
 

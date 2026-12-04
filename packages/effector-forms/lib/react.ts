@@ -53,7 +53,7 @@ export interface FormView<V extends Values, L extends ListsShape<L>> {
   /** Без аргументов — к начальному состоянию; с ними — загрузить новые начальные значения. */
   readonly reset: (params?: {
     values?: ResetValues<V>;
-    lists?: { [K in keyof L]?: Partial<L[K]>[] };
+    lists?: { [K in keyof L]?: ResetValues<L[K]>[] };
   }) => void;
   /** Для `<form onSubmit>`: отменяет отправку браузером и отправляет форму. */
   readonly onSubmit: (event?: { preventDefault: () => void }) => void;
@@ -185,7 +185,7 @@ export interface ListView<Row extends Values> {
   readonly rowIds: string[];
   /** Ошибка самого списка от схемы формы — например, «нужна хотя бы одна строка». */
   readonly error: string | undefined;
-  readonly append: (values?: Partial<Row>) => void;
+  readonly append: (values?: ResetValues<Row>) => void;
   readonly remove: (row: string) => void;
   readonly move: (row: string, to: number) => void;
 }
@@ -229,14 +229,14 @@ export function useListField<
   V extends Values,
   L extends ListsShape<L>,
   K extends keyof L & string,
-  F extends keyof L[K] & string,
+  F extends keyof FieldsOf<L[K]> & string,
 >(
   form: Form<V, L, any>,
   list: K,
   row: string,
   field: F,
   id: string = DEFAULT_FORM_ID,
-): FieldView<L[K][F]> {
+): FieldView<FieldsOf<L[K]>[F]> {
   const select = useCallback(
     (state: FormState<V, L>): FieldSnapshot => {
       const fields = state.lists[list].rows[row];
@@ -274,7 +274,7 @@ export function useListField<
         ...snapshot,
         change: (value: unknown) => bound.change({ id, row, field, value }),
         blur: () => bound.blur({ id, row, field }),
-      }) as FieldView<L[K][F]>,
+      }) as FieldView<FieldsOf<L[K]>[F]>,
     [id, row, field, snapshot, bound],
   );
 }

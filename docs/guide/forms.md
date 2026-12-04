@@ -391,6 +391,28 @@ const city = useField(order, 'address.city');
 - An object that is not marked stays one value of one field — a date range,
   coordinates.
 
+Rows of a list have groups in the same way — in `initial` of the list — and
+their fields are addressed by path too:
+
+```ts
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: { name: '', document: group({ type: 'passport', number: '' }) },
+      validate: { 'document.number': required('Enter the number') },
+    },
+  },
+});
+
+order.lists.passengers.change({ row, field: 'document.number', value: '42' });
+```
+
+```tsx
+const number = useListField(order, 'passengers', row, 'document.number');
+```
+
 The values are nested on the way out: in `submitted`, `getValues` and
 `useFormValues`. The state of the form keeps fields by path —
 `state.values['address.city']`, `state.errors['address.city']`.
@@ -442,10 +464,6 @@ test('an invalid form is not sent', async () => {
 ```
 
 `allSettled` requires `params` for the events without a payload — pass `{}`.
-
-## What is not here yet
-
-- groups inside the rows of a list — the fields of a row are flat
 
 ## Example
 
