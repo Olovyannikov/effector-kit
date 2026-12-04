@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.14
+
+### Changed
+
+- `map` of a `task` gets the parameters of the start as the second argument
+  too. Their type is written once and everything else is inferred — the
+  state from the model, the payloads of `start`, `done` and `failed` from
+  the parameters:
+
+  ```ts
+  task(Orders, {
+    effect: submitOrderFx,
+    map: ({ id, signal }, dishes: DishOrder[]) => ({ id, dishes, signal }),
+  });
+  ```
+
+  `params` in the first argument stays.
+
 ## 0.2.13
 
 ### Added

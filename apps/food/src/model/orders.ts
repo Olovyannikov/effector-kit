@@ -1,10 +1,4 @@
-import {
-  child,
-  computed,
-  model,
-  task,
-  type TaskContext,
-} from '@effector-tools/models';
+import { child, computed, model, task } from '@effector-tools/models';
 import { createEvent, sample } from 'effector';
 import { submitOrderFx } from '../api';
 import type { AdditiveOrder, DishOrder } from '../types';
@@ -103,8 +97,8 @@ export const orderTotals = computed(
 // was at the moment of the click and a signal to stop.
 export const submission = task(Orders, {
   effect: submitOrderFx,
-  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
-    order: { restaurant: id, dishes: params },
+  map: ({ id, signal }, dishes: DishOrder[]) => ({
+    order: { restaurant: id, dishes },
     signal,
   }),
 });

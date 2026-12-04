@@ -37,10 +37,13 @@ export interface TaskConfig<State, Params, EffectParams, Done, Fail> {
   /** Эффект, который делает работу. В тестах подменяется как обычно — через `fork`. */
   effect: Effect<EffectParams, Done, Fail>;
   /**
-   * Параметры эффекта по запуску. Без `map` эффект получает `params` как есть —
+   * Параметры эффекта по запуску. Параметры запуска приходят и вторым аргументом:
+   * так их тип достаточно указать один раз — `({ id, signal }, params: Draft) => …`. Без `map` эффект получает `params` как есть —
    * и не узнаёт об отмене: его результат просто отбрасывается.
    */
-  map?: ((context: TaskContext<State, Params>) => EffectParams) | undefined;
+  map?:
+    | ((context: TaskContext<State, Params>, params: Params) => EffectParams)
+    | undefined;
   /**
    * Оптимистичная запись: экземпляр меняется сразу, не дожидаясь эффекта. Если эффект
    * завершился ошибкой или запуск отменили, запись откатывается — по полям: возвращаются
@@ -147,7 +150,7 @@ export function task<State, EffectParams, Done, Fail = Error, Params = void>(
   model: TaskTarget<State>,
   config: {
     effect: Effect<EffectParams, Done, Fail>;
-    map: (context: TaskContext<State, Params>) => EffectParams;
+    map: (context: TaskContext<State, Params>, params: Params) => EffectParams;
     optimistic?: (state: State, params: Params) => State;
   },
 ): Task<Params, Done, Fail>;
@@ -232,12 +235,15 @@ export function task<State, Params, EffectParams, Done, Fail>(
     return config.effect(
       (config.map === undefined
         ? params
-        : config.map({
-            id,
-            state: launch.state as State,
-            params: params as Params,
-            signal: launch.controller.signal,
-          })) as EffectParams,
+        : config.map(
+            {
+              id,
+              state: launch.state as State,
+              params: params as Params,
+              signal: launch.controller.signal,
+            },
+            params as Params,
+          )) as EffectParams,
     );
   });
 
