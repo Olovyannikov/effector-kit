@@ -388,6 +388,28 @@ const city = useField(order, 'address.city');
 - Объект без пометки остаётся одним значением одного поля — диапазон дат,
   координаты.
 
+У строк списка группы объявляются так же — в `initial` списка, — и их поля
+тоже адресуются путём:
+
+```ts
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: { name: '', document: group({ type: 'passport', number: '' }) },
+      validate: { 'document.number': required('Enter the number') },
+    },
+  },
+});
+
+order.lists.passengers.change({ row, field: 'document.number', value: '42' });
+```
+
+```tsx
+const number = useListField(order, 'passengers', row, 'document.number');
+```
+
 Вложенными значения становятся на выходе: в `submitted`, `getValues` и
 `useFormValues`. Состояние формы хранит поля по путям —
 `state.values['address.city']`, `state.errors['address.city']`.
@@ -440,10 +462,6 @@ test('an invalid form is not sent', async () => {
 ```
 
 Для событий без payload `allSettled` требует `params` — передавайте `{}`.
-
-## Чего пока нет
-
-- группы внутри строк списка — поля строки плоские
 
 ## Пример
 

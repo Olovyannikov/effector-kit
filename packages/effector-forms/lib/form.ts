@@ -7,6 +7,7 @@ import {
   nest,
   pathsOf,
   type ResetValues,
+  type Shape,
   shapeOf,
   type ValuesIn,
 } from './group';
@@ -58,13 +59,13 @@ export interface FieldsState<V> {
 export interface ListState<Row> {
   /** Id строк в порядке отображения. */
   ids: string[];
-  rows: Record<string, FieldsState<Row>>;
+  rows: Record<string, FieldsState<FieldsOf<Row>>>;
   /** Счётчик для id новых строк; при `reset` не сбрасывается. */
   nextId: number;
   /** Id строк на момент последнего `reset` — с ними сравнивается `dirty`. */
   initialIds: string[];
   /** Значения этих строк: к ним возвращает `reset` без аргументов. */
-  initialRows: Record<string, Row>;
+  initialRows: Record<string, FieldsOf<Row>>;
   /** Ошибка самого списка от схемы формы — например, «нужна хотя бы одна строка». */
   error: string | undefined;
 }
@@ -98,7 +99,7 @@ export type FormValues<
   V extends Values,
   L extends ListsShape<L>,
 > = ValuesIn<V> & {
-  [K in keyof L]: L[K][];
+  [K in keyof L]: ValuesIn<L[K]>[];
 };
 
 /**
@@ -116,9 +117,9 @@ export interface ListConfig<Row extends Values, Root = unknown> {
   /** Значения новой строки. */
   initial: Row;
   /** Правила полей строки: `(value, row, form)`. */
-  validate?: Rules<Row, Row, Root>;
+  validate?: Rules<FieldsOf<Row>, ValuesIn<Row>, Root>;
   /** Асинхронные правила полей строки: `(value, row, form) => Promise`. */
-  validateAsync?: AsyncRules<Row, Row, Root>;
+  validateAsync?: AsyncRules<FieldsOf<Row>, ValuesIn<Row>, Root>;
 }
 
 export interface FormConfig<
@@ -176,23 +177,28 @@ type FieldChange<V> = {
 type ErrorsPatch<V> = { [K in keyof V]?: string | null };
 
 type ListsValues<L extends ListsShape<L>> = {
-  [K in keyof L]?: Partial<L[K]>[];
+  [K in keyof L]?: ResetValues<L[K]>[];
 };
 
 export interface FormList<Row extends Values> {
   /** Добавляет строку в конец; значения дополняют `initial` списка. */
-  readonly append: EventCallable<(Target & { values?: Partial<Row> }) | void>;
+  readonly append: EventCallable<
+    (Target & { values?: ResetValues<Row> }) | void
+  >;
   readonly remove: EventCallable<Target & { row: string }>;
   /** Переставляет строку на позицию `to`. */
   readonly move: EventCallable<Target & { row: string; to: number }>;
-  readonly change: EventCallable<Target & { row: string } & FieldChange<Row>>;
+  readonly change: EventCallable<
+    Target & { row: string } & FieldChange<FieldsOf<Row>>
+  >;
   readonly blur: EventCallable<
-    Target & { row: string; field: keyof Row & string }
+    Target & { row: string; field: keyof FieldsOf<Row> & string }
   >;
   readonly setErrors: EventCallable<
-    Target & { row: string; errors: ErrorsPatch<Row> }
+    Target & { row: string; errors: ErrorsPatch<FieldsOf<Row>> }
   >;
-  readonly initial: Row;
+  /** Значения новой строки по путям полей. */
+  readonly initial: FieldsOf<Row>;
 }
 
 export interface Form<
@@ -421,6 +427,14 @@ export function form<
   >;
   const listNames = Object.keys(listConfigs);
   const rowNames: Record<string, string[]> = {};
+  const rowShape: Record<string, Shape> = {};
+  const rowPaths: Record<string, Record<string, string[]>> = {};
+  const rowInitial: Record<string, Dict> = {};
+  // Значения строки для правил и для выдачи наружу — вложенные.
+  const nestRow = (list: string, values: Dict): Dict =>
+    nest(values, rowShape[list]!, rowPaths[list]!);
+  const flatRow = (list: string, values: Partial<Dict> | undefined): Dict =>
+    mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!));
 
   for (const list of listNames) {
     // Значения формы — один объект: список и поле с одним именем затёрли бы друг друга.
@@ -430,7 +444,11 @@ export function form<
       );
     }
 
-    rowNames[list] = namesOf(listConfigs[list]!.initial, {
+    // Группы в строках устроены так же, как в самой форме: плоско, по путям.
+    rowShape[list] = shapeOf(listConfigs[list]!.initial);
+    rowPaths[list] = pathsOf(rowShape[list]);
+    rowInitial[list] = flatten(listConfigs[list]!.initial, rowShape[list]);
+    rowNames[list] = namesOf(rowInitial[list], {
       ...listConfigs[list]!.validate,
       ...listConfigs[list]!.validateAsync,
     });
@@ -452,9 +470,7 @@ export function form<
 
       state.nextId += 1;
       state.ids.push(id);
-      state.rows[id] = emptyFields(
-        mergeDefined(listConfigs[list]!.initial, values),
-      );
+      state.rows[id] = emptyFields(flatRow(list, values));
     }
 
     state.initialIds = [...state.ids];
@@ -485,12 +501,12 @@ export function form<
   const initialState = stateOf();
 
   const getValues = (state: AnyForm): Dict => {
-    const values: Dict = nest(state.values, shape, paths);
+    const values: Dict = { ...nest(state.values, shape, paths) };
 
     for (const list of listNames) {
       const { ids, rows } = state.lists[list]!;
 
-      values[list] = ids.map(id => rows[id]!.values);
+      values[list] = ids.map(id => nestRow(list, rows[id]!.values));
     }
 
     return values;
@@ -498,17 +514,19 @@ export function form<
 
   // Поле, к которому относится путь замечания схемы: самое длинное начало пути, названное
   // полем. `['address', 'city']` — поле группы, `['tags', 0]` — поле `tags`.
-  const fieldAt = (path: string[]): string | undefined => {
+  const nameAt = (path: string[], names: string[]): string | undefined => {
     for (let length = path.length; length > 0; length -= 1) {
       const name = path.slice(0, length).join('.');
 
-      if (fieldNames.includes(name)) {
+      if (names.includes(name)) {
         return name;
       }
     }
 
     return undefined;
   };
+  const fieldAt = (path: string[]): string | undefined =>
+    nameAt(path, fieldNames);
 
   // Проверка формы целиком: правила полей и строк, затем схема формы.
   const inspect = (state: AnyForm): Report => {
@@ -539,12 +557,14 @@ export function form<
         const row = current.rows[id]!;
         const found: Record<string, string | undefined> = {};
 
+        const nested = nestRow(list, row.values);
+
         for (const field of rowNames[list]!) {
           found[field] = fieldError(
             listConfigs[list]!.validate,
             field,
             own(row.values, field),
-            row.values,
+            nested,
             all,
           );
         }
@@ -557,7 +577,7 @@ export function form<
     // списку. Что не нашло места — ошибка всей формы: потерять её нельзя,
     // иначе форма с ошибкой уйдёт в `submitted`.
     for (const { path, message } of schemaIssues(config.schema, all)) {
-      const [head, index, field] = path;
+      const [head, index] = path;
 
       if (head !== undefined && listNames.includes(head)) {
         const rowId =
@@ -569,11 +589,12 @@ export function form<
         const found =
           rowId === undefined ? undefined : report.rows[head]![rowId];
 
-        if (
-          found !== undefined &&
-          field !== undefined &&
-          rowNames[head]!.includes(field)
-        ) {
+        const field =
+          found === undefined
+            ? undefined
+            : nameAt(path.slice(2), rowNames[head]!);
+
+        if (found !== undefined && field !== undefined) {
           found[field] ??= message;
         } else {
           report.lists[head] ??= message;
@@ -1171,9 +1192,7 @@ export function form<
               ids: [...current.ids, id],
               rows: {
                 ...current.rows,
-                [id]: emptyFields(
-                  mergeDefined(listConfigs[list]!.initial, values),
-                ),
+                [id]: emptyFields(flatRow(list, values)),
               },
               nextId: current.nextId + 1,
             };
@@ -1398,7 +1417,10 @@ export function form<
                 values:
                   check.list === undefined || check.row === undefined
                     ? all
-                    : prev.lists[check.list]!.rows[check.row]!.values,
+                    : nestRow(
+                        check.list,
+                        prev.lists[check.list]!.rows[check.row]!.values,
+                      ),
                 form: all,
               }));
             })
@@ -1426,7 +1448,7 @@ export function form<
 
   for (const list of listNames) {
     lists[list] = {
-      initial: listConfigs[list]!.initial,
+      initial: rowInitial[list]!,
       append: events.rowAppended.prepend(
         (params: (Target & { values?: Partial<Dict> }) | void) => ({
           id: idOf(params),

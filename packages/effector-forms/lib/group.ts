@@ -151,12 +151,29 @@ export function pathsOf(
   return paths;
 }
 
-/** Значения по путям → вложенные значения. Группа есть в результате, даже если пуста. */
+// Вложенный вид одних и тех же значений — один и тот же объект: подписчики
+// не видят изменения там, где его нет.
+const nested = new WeakMap<object, Dict>();
+
+/**
+ * Значения по путям → вложенные значения. Группа есть в результате, даже если пуста.
+ * Без групп возвращаются сами значения; результат нельзя изменять.
+ */
 export function nest(
   flat: Dict,
   shape: Shape,
   paths: Record<string, string[]>,
 ): Dict {
+  if (Object.keys(paths).length === 0) {
+    return flat;
+  }
+
+  const known = nested.get(flat);
+
+  if (known !== undefined) {
+    return known;
+  }
+
   const containers = (node: Shape): Dict => {
     const result: Dict = {};
 
@@ -186,6 +203,8 @@ export function nest(
 
     target[path.at(-1)!] = value;
   }
+
+  nested.set(flat, values);
 
   return values;
 }
