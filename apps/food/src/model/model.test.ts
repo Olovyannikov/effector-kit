@@ -1,5 +1,6 @@
 import { allSettled, fork, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
+import type { SubmitOrder } from '../api';
 import { restaurants } from '../api/mocks';
 import type { Restaurant } from '../types';
 import {
@@ -26,6 +27,7 @@ import {
   orderTotals,
   restaurantOpened,
   Restaurants,
+  submission,
   submitOrderFx,
   visibleRestaurants,
 } from './index';
@@ -38,7 +40,7 @@ async function start(response: Restaurant[] = restaurants) {
   const scope = fork({
     handlers: [
       [loadRestaurantsFx, () => answer.restaurants],
-      [submitOrderFx, (restaurant: string) => restaurant],
+      [submitOrderFx, ({ order }: SubmitOrder) => order],
     ],
   });
 
@@ -258,5 +260,138 @@ describe('заказ', () => {
     expect(scope.getState(Orders.$ids)).toEqual([BELLA]);
     expect(scope.getState(DishOrders.$ids)).toEqual([`${BELLA}/Панна Котта`]);
     expect(scope.getState($route)).toEqual({ name: 'restaurants' });
+  });
+});
+
+describe('оформление заказа', () => {
+  interface Call extends SubmitOrder {
+    resolve: () => void;
+  }
+
+  // The backend answers when the test says so; an aborted request rejects.
+  async function withSlowBackend() {
+    const calls: Call[] = [];
+    const scope = fork({
+      handlers: [
+        [loadRestaurantsFx, () => restaurants],
+        [
+          submitOrderFx,
+          ({ order, signal }: SubmitOrder) =>
+            new Promise((resolve, reject) => {
+              calls.push({ order, signal, resolve: () => resolve(order) });
+              signal.addEventListener('abort', () =>
+                reject(new Error('aborted')),
+              );
+            }),
+        ],
+      ],
+    });
+
+    await allSettled(appStarted, { scope });
+
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    // `allSettled` would wait for the request that is still on the way.
+    const visit = async (restaurant: string, dish?: string) => {
+      void allSettled(restaurantOpened, { scope, params: restaurant });
+      await tick();
+
+      if (dish !== undefined) {
+        void allSettled(dishOpened, { scope, params: dish });
+        await tick();
+      }
+    };
+    const order = async (restaurant: string, dish: string) => {
+      await visit(restaurant, dish);
+      void allSettled(dishAddedToOrder, { scope });
+      await tick();
+    };
+    const submit = async (restaurant: string) => {
+      await visit(restaurant);
+      void allSettled(orderSubmitted, { scope });
+      await tick();
+    };
+
+    return { scope, calls, order, submit, tick };
+  }
+
+  test('на бэкенд уходит сам заказ — ресторан и его блюда', async () => {
+    const { calls, order, submit } = await withSlowBackend();
+
+    await order(BELLA, 'Панна Котта');
+    await submit(BELLA);
+
+    expect(calls.map(call => call.order)).toEqual([
+      { restaurant: BELLA, dishes: [{ dish: 'Панна Котта', additives: [] }] },
+    ]);
+  });
+
+  test('пустой заказ и повторное нажатие не отправляются', async () => {
+    const { scope, calls, order, submit } = await withSlowBackend();
+
+    await submit(CAFE);
+    expect(calls).toHaveLength(0);
+
+    await order(BELLA, 'Панна Котта');
+    await submit(BELLA);
+    await submit(BELLA);
+
+    expect(calls).toHaveLength(1);
+    expect(scope.getState(submission.$pending)).toEqual({ [BELLA]: true });
+  });
+
+  test('заказы разных ресторанов оформляются независимо', async () => {
+    const { scope, calls, order, submit, tick } = await withSlowBackend();
+
+    await order(BELLA, 'Панна Котта');
+    await order(CAFE, 'Лимонный сорбет');
+    await submit(BELLA);
+    await submit(CAFE);
+
+    expect(scope.getState(submission.$pending)).toEqual({
+      [BELLA]: true,
+      [CAFE]: true,
+    });
+
+    // The first order is placed while the user looks at the second one:
+    // it goes away, the user stays where they are.
+    calls[0]!.resolve();
+    await tick();
+
+    expect(scope.getState(Orders.$ids)).toEqual([CAFE]);
+    expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: CAFE });
+
+    calls[1]!.resolve();
+    await allSettled(scope);
+
+    expect(scope.getState(Orders.$ids)).toEqual([]);
+    expect(scope.getState($route)).toEqual({ name: 'restaurants' });
+  });
+
+  test('заказ изменили, пока он оформлялся: запрос отменён, заказ цел', async () => {
+    const { scope, calls, order, submit } = await withSlowBackend();
+
+    await order(BELLA, 'Панна Котта');
+    await submit(BELLA);
+
+    await order(BELLA, 'Брускетта с томатами');
+
+    expect(calls[0]!.signal.aborted).toBe(true);
+    expect(scope.getState(submission.$pending)).toEqual({});
+    expect(scope.getState(DishOrders.$ids)).toEqual([
+      `${BELLA}/Панна Котта`,
+      `${BELLA}/Брускетта с томатами`,
+    ]);
+
+    // The new order is placed as a whole.
+    await submit(BELLA);
+    expect(calls[1]!.order.dishes.map(item => item.dish)).toEqual([
+      'Панна Котта',
+      'Брускетта с томатами',
+    ]);
+
+    calls[1]!.resolve();
+    await allSettled(scope);
+
+    expect(scope.getState(Orders.$ids)).toEqual([]);
   });
 });

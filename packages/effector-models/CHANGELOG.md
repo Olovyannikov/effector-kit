@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.12
+
+### Added
+
+- **`task(model, { effect, map? })`** — work over an instance: an effect
+  that runs for one instance, with at most one run per instance.
+
+  ```ts
+  const submission = task(Orders, {
+    effect: submitOrderFx,
+    map: ({ id, state, signal }) => ({ restaurant: id, order: state, signal }),
+  });
+  ```
+
+  `start({ id, params })`, `abort(id)`, `$pending`, `done`, `failed`,
+  `aborted`. Deleting an instance stops its run, `rename` moves it; `signal`
+  is aborted together with the run, and the result of a stopped run is
+  dropped.
+
+- **`useTaskPending(task, id)`** — whether the instance has a run.
+
 ## 0.2.11
 
 ### Added

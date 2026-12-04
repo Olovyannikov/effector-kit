@@ -6,8 +6,8 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (deprecated) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task), [`aliases`](#aliases) (deprecated) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -401,6 +401,46 @@ const stats = computed(
 );
 ```
 
+## task {#task}
+
+```ts
+function task(model, { effect }): Task<Params, Done, Fail>;
+function task(model, { effect, map }): Task<Params, Done, Fail>;
+```
+
+Work over an instance of a model: an effect that runs for one instance, with
+at most one run per instance.
+
+```ts
+const submission = task(Orders, {
+  effect: submitOrderFx,
+  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
+    order: { restaurant: id, dishes: params },
+    signal,
+  }),
+});
+```
+
+| Parameter | Description |
+| --- | --- |
+| `model` | the model whose instances the work belongs to |
+| `effect` | the effect that does the work. In tests it is replaced as usual, with `fork({ handlers })` |
+| `map` | optional: `({ id, state, params, signal }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start, `signal` is an `AbortSignal` aborted together with the run. Without `map` the effect gets `params` as they are |
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `start` | `EventCallable<{ id, params }>` | starts the work over an instance, by its id or an alias. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
+| `abort` | `EventCallable<string \| string[]>` | stops the runs of the instances |
+| `$pending` | `Store<{ [id]: true }>` | the instances that have a run |
+| `done` | `Event<{ id, params, result }>` | a run finished |
+| `failed` | `Event<{ id, params, error }>` | a run failed |
+| `aborted` | `Event<string[]>` | the ids of the instances whose runs were stopped |
+
+- Deleting an instance stops its run; `rename` moves the run to the new id.
+- The result of a stopped run is dropped: neither `done` nor `failed` fires.
+  An effect that ignores `signal` keeps working, but nobody hears its answer.
+- In React use [`useTaskPending`](#usetaskpending).
+
 ## aliases {#aliases}
 
 ```ts
@@ -517,6 +557,15 @@ function useComputed(computed, id): Result | undefined;
 
 The [computed value](#computed) of one instance, by its id or an alias.
 The component is subscribed to its own value only.
+
+### useTaskPending {#usetaskpending}
+
+```ts
+function useTaskPending(task, id): boolean;
+```
+
+Whether a [task](#task) has a run for the instance, by its id or an alias.
+The component re-renders only when the answer for its instance changes.
 
 ### useReferrerIds {#usereferrerids}
 

@@ -1,6 +1,6 @@
 import { combine, createEvent, sample } from 'effector';
 import { $draftAdditives, $missingAdditives, DraftAdditives } from './dish';
-import { DishOrders, Orders } from './orders';
+import { DishOrders, Orders, submission } from './orders';
 import { dishId } from './restaurants';
 import { $dishName, $restaurantName, menuOpened } from './route';
 
@@ -23,6 +23,14 @@ const dishOrdered = sample({
     missing: $missingAdditives,
   },
   filter: ({ missing }) => missing.length === 0,
+});
+
+// The order changed while it was being placed: what is on the way is no longer
+// the order. The request is aborted, the user places the new order again.
+sample({
+  clock: dishOrdered,
+  fn: ({ restaurant }) => restaurant,
+  target: submission.abort,
 });
 
 sample({

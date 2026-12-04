@@ -57,3 +57,11 @@ export {
   type UnionModels,
   type UnionRef,
 } from './relations';
+export {
+  task,
+  type Task,
+  type TaskConfig,
+  type TaskContext,
+  type TaskStart,
+  type TaskTarget,
+} from './task';

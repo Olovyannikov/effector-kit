@@ -1,5 +1,5 @@
 import { createEffect } from 'effector';
-import type { Restaurant } from '../types';
+import type { Order, Restaurant } from '../types';
 import { restaurants } from './mocks';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -14,8 +14,35 @@ export const loadRestaurantsFx = createEffect(
   },
 );
 
-export const submitOrderFx = createEffect(async (restaurant: string) => {
-  await wait(2000);
+export interface SubmitOrder {
+  order: Order;
+  /** Aborted when the order is cancelled: the request stops waiting. */
+  signal: AbortSignal;
+}
 
-  return restaurant;
-});
+// What a `fetch` with a signal does: an aborted request rejects.
+const waitFor = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const aborted = () => {
+      clearTimeout(timer);
+      reject(new Error('The request was aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', aborted);
+      resolve();
+    }, ms);
+
+    if (signal.aborted) {
+      aborted();
+    } else {
+      signal.addEventListener('abort', aborted, { once: true });
+    }
+  });
+
+export const submitOrderFx = createEffect(
+  async ({ order, signal }: SubmitOrder): Promise<Order> => {
+    await waitFor(2000, signal);
+
+    return order;
+  },
+);

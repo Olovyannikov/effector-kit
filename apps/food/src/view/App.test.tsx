@@ -3,6 +3,7 @@ import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
+import type { SubmitOrder } from '../api';
 import { restaurants } from '../api/mocks';
 import { appStarted, loadRestaurantsFx, submitOrderFx } from '../model';
 import { App } from './App';
@@ -17,7 +18,7 @@ async function setup() {
   const scope = fork({
     handlers: [
       [loadRestaurantsFx, () => restaurants],
-      [submitOrderFx, (restaurant: string) => restaurant],
+      [submitOrderFx, ({ order }: SubmitOrder) => order],
     ],
   });
 

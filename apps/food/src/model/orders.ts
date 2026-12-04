@@ -1,7 +1,13 @@
-import { child, computed, model } from '@effector-tools/models';
+import {
+  child,
+  computed,
+  model,
+  task,
+  type TaskContext,
+} from '@effector-tools/models';
 import { createEvent, sample } from 'effector';
 import { submitOrderFx } from '../api';
-import type { AdditiveOrder } from '../types';
+import type { AdditiveOrder, DishOrder } from '../types';
 import {
   calculateAdditiveOrderPrice,
   calculateDishOrderPrice,
@@ -29,8 +35,6 @@ export const dishOrders = child({
 });
 
 export const orderSubmitted = createEvent();
-
-export const $submitInProgress = submitOrderFx.pending;
 
 // The order appears with the first visit and lives while the user browses
 // other restaurants.
@@ -94,14 +98,48 @@ export const orderTotals = computed(
     ),
 );
 
+// Placing an order is work over one order: every restaurant has its own, and
+// several of them can be on the way at once. The request gets the order as it
+// was at the moment of the click and a signal to stop.
+export const submission = task(Orders, {
+  effect: submitOrderFx,
+  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
+    order: { restaurant: id, dishes: params },
+    signal,
+  }),
+});
+
 sample({
   clock: orderSubmitted,
-  source: { restaurant: $restaurantName, inProgress: $submitInProgress },
-  filter: ({ inProgress }) => !inProgress,
-  fn: ({ restaurant }) => restaurant,
-  target: submitOrderFx,
+  source: {
+    restaurant: $restaurantName,
+    idsByOrder: dishOrders.$idsByParent,
+    rows: DishOrders.$instances,
+  },
+  filter: ({ restaurant, idsByOrder }) =>
+    (idsByOrder[restaurant] ?? []).length > 0,
+  fn: ({ restaurant, idsByOrder, rows }) => ({
+    id: restaurant,
+    params: (idsByOrder[restaurant] ?? []).map(id => ({
+      dish: rows[id]!.dish,
+      additives: rows[id]!.additives,
+    })),
+  }),
+  target: submission.start,
 });
 
 // A placed order is deleted together with its dishes.
-sample({ clock: submitOrderFx.doneData, target: Orders.delete });
-sample({ clock: submitOrderFx.doneData, target: restaurantsOpened });
+sample({
+  clock: submission.done,
+  fn: ({ id }) => id,
+  target: Orders.delete,
+});
+
+// The user goes back to the restaurants only from the order that was placed:
+// by that time they may be choosing dishes somewhere else.
+sample({
+  clock: submission.done,
+  source: $restaurantName,
+  filter: (current, { id }) => current === id,
+  target: restaurantsOpened,
+});

@@ -6,8 +6,8 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (устарел) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task), [`aliases`](#aliases) (устарел) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -400,6 +400,48 @@ const stats = computed(
 );
 ```
 
+## task {#task}
+
+```ts
+function task(model, { effect }): Task<Params, Done, Fail>;
+function task(model, { effect, map }): Task<Params, Done, Fail>;
+```
+
+Работа над экземпляром модели: эффект, который запускается для одного
+экземпляра, — не больше одного запуска на экземпляр.
+
+```ts
+const submission = task(Orders, {
+  effect: submitOrderFx,
+  map: ({ id, params, signal }: TaskContext<unknown, DishOrder[]>) => ({
+    order: { restaurant: id, dishes: params },
+    signal,
+  }),
+});
+```
+
+| Параметр | Описание |
+| --- | --- |
+| `model` | модель, к экземплярам которой относится работа |
+| `effect` | эффект, который делает работу. В тестах подменяется как обычно — через `fork({ handlers })` |
+| `map` | необязательно: `({ id, state, params, signal }) => параметрыЭффекта`. `id` — настоящий id, `state` — экземпляр в момент запуска, `signal` — `AbortSignal`, который отменяется вместе с запуском. Без `map` эффект получает `params` как есть |
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `start` | `EventCallable<{ id, params }>` | запускает работу над экземпляром — по id или алиасу. Ничего не делает, пока у экземпляра есть запуск, и когда такого экземпляра нет. Если у задачи нет параметров, `params` не указывают |
+| `abort` | `EventCallable<string \| string[]>` | останавливает запуски экземпляров |
+| `$pending` | `Store<{ [id]: true }>` | экземпляры, у которых есть запуск |
+| `done` | `Event<{ id, params, result }>` | запуск завершился |
+| `failed` | `Event<{ id, params, error }>` | запуск завершился ошибкой |
+| `aborted` | `Event<string[]>` | id экземпляров, запуски которых остановлены |
+
+- Удаление экземпляра останавливает его запуск; `rename` переносит запуск на
+  новый id.
+- Результат остановленного запуска отбрасывается: не срабатывает ни `done`,
+  ни `failed`. Эффект, который не смотрит на `signal`, продолжит работу, но
+  его ответ никто не услышит.
+- В React — [`useTaskPending`](#usetaskpending).
+
 ## aliases {#aliases}
 
 ```ts
@@ -515,6 +557,15 @@ function useComputed(computed, id): Result | undefined;
 
 [Вычисляемое значение](#computed) одного экземпляра — по id или алиасу.
 Компонент подписан только на своё значение.
+
+### useTaskPending {#usetaskpending}
+
+```ts
+function useTaskPending(task, id): boolean;
+```
+
+Есть ли у [задачи](#task) запуск для экземпляра — по id или алиасу. Компонент
+перерисовывается, только когда меняется ответ для его экземпляра.
 
 ### useReferrerIds {#usereferrerids}
 

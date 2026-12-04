@@ -39,6 +39,9 @@ reference application.
 - a row of an order is a [computed value](./keyed-models#computed-values):
   what was chosen joined with the prices from the menu; the total is computed
   over the rows
+- placing an order is a [task](./keyed-models#tasks) of this order: orders of
+  different restaurants are placed independently, and changing an order that
+  is on the way aborts its request
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
