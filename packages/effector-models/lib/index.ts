@@ -32,6 +32,13 @@ export {
   type UpdateParams,
 } from './model';
 export {
+  type Keyed,
+  type KeyedApi,
+  type KeyedEvents,
+  type ModelApi,
+  type ModelSetup,
+} from './setup';
+export {
   type NestedContext,
   type NestedSpec,
   normalize,

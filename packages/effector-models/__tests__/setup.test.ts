@@ -1,0 +1,236 @@
+import {
+  allSettled,
+  combine,
+  createEffect,
+  createEvent,
+  createStore,
+  createWatch,
+  type Effect,
+  type EventCallable,
+  fork,
+  sample,
+  serialize,
+  type Store,
+} from 'effector';
+import { expect, expectTypeOf, test } from 'vitest';
+
+import { model } from '../lib';
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Модель с собственным графом: наружу — только то, что вернула функция.
+const describeSubmission = (calls: string[], finish: (() => void)[]) =>
+  model(() => {
+    const submit = createEvent<string>();
+    const reset = createEvent();
+    const $submitted = createStore(false, { sid: 'submitted' });
+    const submitFx = createEffect(async (by: string) => {
+      calls.push(by);
+      await new Promise<void>(resolve => finish.push(resolve));
+    });
+    const unsubmitFx = createEffect(() => {});
+    const $pending = combine(
+      submitFx.pending,
+      unsubmitFx.pending,
+      (submitting, unsubmitting) => submitting || unsubmitting,
+    );
+
+    sample({ clock: submit, target: submitFx });
+    sample({ clock: reset, target: unsubmitFx });
+    $submitted.on(submitFx.done, () => true).on(unsubmitFx.done, () => false);
+
+    return { $submitted, $pending, submit, reset, submitted: submitFx.done };
+  });
+
+test('single: один экземпляр, наружу — интерфейс из функции', async () => {
+  const finish: (() => void)[] = [];
+  const submission = describeSubmission([], finish).single('setup-single');
+  const scope = fork();
+
+  expectTypeOf(submission.submit).toEqualTypeOf<EventCallable<string>>();
+  expectTypeOf(submission.$pending).toEqualTypeOf<Store<boolean>>();
+  // Внутренние эффекты наружу не попали.
+  expect(Object.keys(submission)).toEqual([
+    '$submitted',
+    '$pending',
+    'submit',
+    'reset',
+    'submitted',
+  ]);
+
+  void allSettled(submission.submit, { scope, params: 'me' });
+  await tick();
+  expect(scope.getState(submission.$pending)).toBe(true);
+
+  finish[0]!();
+  await allSettled(scope);
+  expect(scope.getState(submission.$submitted)).toBe(true);
+  expect(serialize(scope)).toEqual({
+    'effector-models:setup-single|submitted': true,
+  });
+});
+
+test('keyed: экземпляры работают параллельно и независимо', async () => {
+  const calls: string[] = [];
+  const finish: (() => void)[] = [];
+  const Submissions = describeSubmission(calls, finish).keyed('setup-keyed');
+  const scope = fork();
+  const seen: { key: string; payload: unknown }[] = [];
+
+  createWatch({
+    unit: Submissions.any.submitted,
+    scope,
+    fn: fact => seen.push(fact),
+  });
+
+  await allSettled(Submissions.add, { scope, params: ['a', 'b'] });
+  await allSettled(Submissions.add, { scope, params: 'a' });
+  expect(scope.getState(Submissions.$keys)).toEqual(['a', 'b']);
+
+  // Адресация из статического графа — по ключу.
+  void allSettled(Submissions.api.submit, {
+    scope,
+    params: { key: 'a', params: 'first' },
+  });
+  void allSettled(Submissions.api.submit, {
+    scope,
+    params: { key: 'b', params: 'second' },
+  });
+  void allSettled(Submissions.api.submit, {
+    scope,
+    params: { key: 'nobody', params: 'lost' },
+  });
+  await tick();
+
+  const a = Submissions.instance('a');
+  const b = Submissions.instance('b');
+
+  expect(calls).toEqual(['first', 'second']);
+  expect([scope.getState(a.$pending), scope.getState(b.$pending)]).toEqual([
+    true,
+    true,
+  ]);
+
+  // Второй завершился раньше первого.
+  finish[1]!();
+  await tick();
+  expect([scope.getState(a.$submitted), scope.getState(b.$submitted)]).toEqual([
+    false,
+    true,
+  ]);
+  expect([scope.getState(a.$pending), scope.getState(b.$pending)]).toEqual([
+    true,
+    false,
+  ]);
+  expect(seen.map(fact => fact.key)).toEqual(['b']);
+
+  finish[0]!();
+  await allSettled(scope);
+  await allSettled(Submissions.api.reset, { scope, params: { key: 'b' } });
+  expect([scope.getState(a.$submitted), scope.getState(b.$submitted)]).toEqual([
+    true,
+    false,
+  ]);
+
+  expectTypeOf(Submissions.api.submit).toEqualTypeOf<
+    EventCallable<{ key: string; params: string }>
+  >();
+  expectTypeOf(Submissions.api.reset).toEqualTypeOf<
+    EventCallable<{ key: string; params?: undefined }>
+  >();
+  expectTypeOf(Submissions.any.submitted).parameter(0).not.toBeAny();
+});
+
+test('keyed: состояние экземпляров в scope — изоляция, serialize и hydrate', async () => {
+  const finish: (() => void)[] = [];
+  const Submissions = describeSubmission([], finish).keyed('setup-scope');
+  const first = fork();
+  const second = fork();
+
+  await allSettled(Submissions.add, { scope: first, params: 'a' });
+  void allSettled(Submissions.api.submit, {
+    scope: first,
+    params: { key: 'a', params: 'x' },
+  });
+  await tick();
+  finish[0]!();
+  await allSettled(first);
+
+  const a = Submissions.instance('a');
+
+  expect(first.getState(a.$submitted)).toBe(true);
+  expect(second.getState(a.$submitted)).toBe(false);
+  expect(second.getState(Submissions.$keys)).toEqual([]);
+
+  const data = serialize(first);
+
+  expect(data).toEqual({
+    'effector-models:setup-scope:keys': ['a'],
+    'effector-models:setup-scope:a|submitted': true,
+  });
+
+  // Экземпляр, юнитов которого ещё нет: значение приходит из гидрации.
+  const hydrated = fork({
+    values: {
+      'effector-models:setup-scope:keys': ['z'],
+      'effector-models:setup-scope:z|submitted': true,
+    },
+  });
+
+  expect(hydrated.getState(Submissions.instance('z').$submitted)).toBe(true);
+});
+
+test('keyed: remove убирает ключ, destroy уничтожает юниты', async () => {
+  const calls: string[] = [];
+  const finish: (() => void)[] = [];
+  const Submissions = describeSubmission(calls, finish).keyed('setup-destroy');
+  const scope = fork();
+
+  await allSettled(Submissions.add, { scope, params: 'a' });
+
+  const before = Submissions.instance('a');
+
+  await allSettled(Submissions.remove, { scope, params: 'a' });
+  expect(scope.getState(Submissions.$keys)).toEqual([]);
+  // Ключа нет — вызов по ключу ничего не делает, юниты те же.
+  await allSettled(Submissions.api.submit, {
+    scope,
+    params: { key: 'a', params: 'x' },
+  });
+  expect(calls).toEqual([]);
+  expect(Submissions.instance('a')).toBe(before);
+
+  Submissions.destroy('a');
+  expect(Submissions.instance('a')).not.toBe(before);
+});
+
+test('ограничение: событие снаружи доходит до юнитов экземпляра в любом scope', async () => {
+  const pinged: string[] = [];
+  const pingAll = createEvent();
+  let created = 0;
+  const Rows = model(() => {
+    const index = (created += 1);
+    const pingFx: Effect<void, void> = createEffect(() => {
+      pinged.push(`row-${index}`);
+    });
+
+    sample({ clock: pingAll, target: pingFx });
+
+    return { pingFx };
+  }).keyed('setup-limit');
+  const first = fork();
+  const second = fork();
+
+  // Пробный запуск описания не оставляет живых юнитов.
+  await allSettled(pingAll, { scope: first });
+  expect(pinged).toEqual([]);
+
+  await allSettled(Rows.add, { scope: first, params: 'a' });
+  await allSettled(pingAll, { scope: first });
+  expect(pinged).toEqual(['row-2']);
+
+  // Во втором scope ключа нет, но юниты общие: логика экземпляра выполняется.
+  pinged.length = 0;
+  await allSettled(pingAll, { scope: second });
+  expect(pinged).toEqual(['row-2']);
+});

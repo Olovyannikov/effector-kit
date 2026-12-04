@@ -18,7 +18,13 @@ whose name starts with `~` are internal and are not part of the public API.
 function model<State extends object, Payloads = {}>(
   config: ModelConfig<State, Payloads>,
 ): Model<State, Payloads>;
+function model<Api>(create: () => Api): ModelSetup<Api>; // experimental
 ```
+
+Given a function, `model` describes a
+[model with an interface](./keyed-models#setup): `single(name)` runs it as
+one instance, `keyed(name)` as a collection by key. The rest of this section
+is about the first form — a collection of data.
 
 Creates a collection of instances addressed by id.
 
@@ -644,6 +650,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | Type | Description |
 | --- | --- |
 | `Model<State, Payloads>` | the result of `model` |
+| `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [A model with an interface](./keyed-models#setup) |
 | `ModelConfig<State, Payloads>` | the argument of `model` |
 | `ModelLike<State>` | the part of a model the relations need: a model with any instance events fits |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — the number of the last id given by `add` — appears with the first `add` |

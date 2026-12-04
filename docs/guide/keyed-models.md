@@ -55,7 +55,7 @@ problems.
 | Synchronous logic of an instance: toggling, renaming, a derived field | [instance events](#model) — pure reducers |
 | A request or another effect per instance, several of them in parallel | a [task](#tasks) |
 | A unit of logic with its own graph — stores, effects, `sample` — whose number is known when modules load | a factory: a plain function or [`@withease/factories`](https://withease.effector.dev/factories/) |
-| The same graph for every item of a collection, with nested graphs inside | not covered: see below |
+| The same graph for every item of a collection | a [model with an interface](#setup) — experimental, for tens and hundreds of items |
 
 A factory describes a piece of the graph once and nests naturally:
 
@@ -109,10 +109,99 @@ What is lost compared with a factory:
 - an instance cannot own a process — a timer, a subscription, a state
   machine with effects; see [How it works](./design#where-it-does-not-fit)
 
-If the logic of an item is mostly such a graph, units per item — the
-approach of
-[`@effector-kit/models`](https://github.com/movpushmov/effector-kit) — fit
-better than this package.
+If the logic of an item is mostly such a graph, describe it as a
+[model with an interface](#setup): every instance then gets its own units.
+
+## A model with an interface {#setup}
+
+::: warning Experimental
+The API may change in a minor version. Read the limits below before using
+it for a large collection or with server rendering.
+:::
+
+A model is not only state. Given a function, `model` describes a unit with
+an interface: any units and logic inside, and outside — only what the
+function returns.
+
+```ts
+import { model } from '@effector-tools/models';
+
+const Submission = model(() => {
+  const submit = createEvent<string>();
+  const reset = createEvent();
+  const $submitted = createStore(false);
+  const submitFx = createEffect((by: string) => {});
+  const unsubmitFx = createEffect(() => {});
+  const $pending = combine(
+    submitFx.pending,
+    unsubmitFx.pending,
+    (submitting, unsubmitting) => submitting || unsubmitting,
+  );
+
+  sample({ clock: submit, target: submitFx });
+  sample({ clock: reset, target: unsubmitFx });
+  $submitted.on(submitFx.done, () => true).on(unsubmitFx.done, () => false);
+
+  // The interface: nothing else is visible from outside.
+  return { $submitted, $pending, submit, reset };
+});
+```
+
+The description creates nothing by itself. It is run as one instance or as
+a collection, and the logic is the same in both:
+
+```ts
+// One instance: plain units, created here.
+const submission = Submission.single('submission');
+submission.submit('me');
+
+// A collection by key.
+const Submissions = Submission.keyed('submissions');
+
+Submissions.add(['a', 'b']);
+Submissions.api.submit({ key: 'a', params: 'me' }); // from the static graph
+Submissions.instance('a').$pending; // the units of one instance
+Submissions.any.submit; // Event<{ key, payload }> from every instance
+```
+
+| Property of a collection | Type | Behaviour |
+| --- | --- | --- |
+| `$keys` | `Store<string[]>` | the keys, in the order they were added |
+| `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
+| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection |
+| `instance(key)` | the interface | the units of one instance, created on first access and cached |
+| `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key. A key that is not in the collection is ignored |
+| `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
+| `destroy(key)` | `(key) => void` | destroys the units of an instance |
+
+In a component the units of an instance are read as usual:
+`useUnit(Submissions.instance(id))`.
+
+Every instance runs on its own: two instances may wait for their effects at
+the same time, each with its own `$pending`.
+
+### Limits
+
+Every instance gets its own units — this is the "units per instance"
+approach from [How it works](./design), with its price.
+
+- **Memory grows with the data.** A store with an event takes about 12 KB,
+  an effect about 50 KB; the model above is about 130 KB per instance. It
+  fits tens and hundreds of instances, not thousands — for those keep the
+  data in a [collection of data](#model) and the effects in
+  [tasks](#tasks).
+- **The units are shared between scopes; the state is not.** The state of
+  an instance and the list of keys live in a scope, as usual. But a clock
+  from outside that the description subscribed to reaches the units of
+  every created instance in every scope, also where the key is absent.
+  Address instances through `api`, which checks the key.
+- **`remove` does not destroy units.** Another scope may still use them.
+  Call `destroy(key)` when the key is not needed anywhere.
+- **Serialization needs sids.** The stores of an instance are saved when
+  they have sids — from the Effector plugin or given by hand; the name of
+  the collection and the key are added to them.
+- **The function must be pure.** It is called once per instance and once
+  more to learn the shape of the interface.
 
 ## Model
 
