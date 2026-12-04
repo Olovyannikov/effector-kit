@@ -5,36 +5,44 @@ import { createStore, type EventCallable, type Store } from 'effector';
 
 import type { Computed } from './computed';
 import type { Task } from './task';
-import {
-  type Ids,
-  type InstanceEventParams,
-  type Instances,
-  type Model,
-  resolveAlias,
-} from './model';
+import { type Ids, type Instances, type Model, resolveAlias } from './model';
 import type {
   Child,
   ModelLike,
   Ref,
   Referrers,
   Union,
-  UnionInstances,
   UnionModels,
   UnionRef,
 } from './relations';
+import {
+  $noAliases,
+  type AliasesSource,
+  type BoundEvents,
+  type IdsSource,
+  type InstancesSource,
+  isChildrenSpec,
+  isComputed,
+  type ModelView,
+  noIds,
+  readMember,
+  type RelatedSpec,
+  type RelatedValues,
+  type ReservedKeys,
+  sameIds,
+  sameItems,
+  separator,
+  type UnionInstance,
+  type UnionModelView,
+} from './view';
 
-/** Хукам чтения нужна только часть модели — подходит любая модель с этими сторами. */
-type AliasesSource = { readonly $aliases: Store<Record<string, string>> };
-type InstancesSource<State> = {
-  readonly $instances: Store<Instances<State>>;
-} & Partial<AliasesSource>;
-
-// Для источников без алиасов; в serialize не попадает.
-const $noAliases = createStore<Record<string, string>>(
-  {},
-  { serialize: 'ignore' },
-);
-type IdsSource = { readonly $ids: Store<string[]> };
+export {
+  childrenOf,
+  type ChildrenSpec,
+  type ModelView,
+  type UnionInstance,
+  type UnionModelView,
+} from './view';
 
 interface Boxed<T> {
   value: T;
@@ -106,9 +114,6 @@ export function useInstance<State extends object, Selected>(
   return boxed.value;
 }
 
-const sameIds = (next: string[], prev: string[]) =>
-  next.length === prev.length && next.every((id, index) => id === prev[index]);
-
 /** Id экземпляров модели; перерисовывает, только когда меняется их набор или порядок. */
 export function useInstanceIds(model: IdsSource): string[] {
   return useStoreMap({
@@ -118,18 +123,6 @@ export function useInstanceIds(model: IdsSource): string[] {
     updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
   });
 }
-
-type BoundEvents<Payloads extends Record<string, unknown>> = {
-  readonly [K in keyof Payloads]: (
-    ...args: InstanceEventParams<Payloads[K]> extends { payload: infer P }
-      ? [payload: P]
-      : InstanceEventParams<Payloads[K]> extends { payload?: infer P }
-        ? unknown extends P
-          ? [payload?: undefined]
-          : [payload?: P]
-        : [payload?: undefined]
-  ) => void;
-};
 
 /** События экземпляра, привязанные к id и к scope из Provider. */
 export function useInstanceEvents<
@@ -152,8 +145,6 @@ export function useInstanceEvents<
     // id массивом сравниваем по содержимому
   }, [bound, typeof id === 'string' ? id : id.join('\u0000')]);
 }
-
-const noIds: string[] = [];
 
 /** Id детей одного родителя (по его id или алиасу); перерисовывает, только когда меняется их набор или порядок. */
 export function useChildIds(
@@ -265,15 +256,6 @@ export function useTaskPending(
   });
 }
 
-/** Экземпляр объединения вместе с ключом его модели: по `kind` сужается тип `state`. */
-export type UnionInstance<Models extends UnionModels> = {
-  [K in keyof Models & string]: {
-    kind: K;
-    id: string;
-    state: UnionInstances<Models>[K][string];
-  };
-}[keyof Models & string];
-
 /**
  * Экземпляр по ссылке `{ kind, id }`; id может быть алиасом, в результате — настоящий id.
  * Подписан только на свой экземпляр, результат сохраняет ссылку, пока экземпляр не поменялся.
@@ -326,22 +308,6 @@ export function useUnionInstance<Models extends UnionModels>(
   );
 }
 
-// Значения могут оказаться не массивами, если между рендерами сменился вид запроса
-// (например, убрали селектор): тогда они считаются разными.
-const sameItems = (next: unknown, prev: unknown) =>
-  Array.isArray(next) &&
-  Array.isArray(prev) &&
-  next.length === prev.length &&
-  next.every((item, index) => item === prev[index]);
-
-const readMember = (
-  instances: Instances<object> | undefined,
-  id: string | null,
-): object | undefined =>
-  instances === undefined || id === null || !Object.hasOwn(instances, id)
-    ? undefined
-    : instances[id];
-
 /**
  * Дети одного родителя (или выбранное из них значение — сумма, счётчик).
  * Без селектора массив сохраняет ссылку, пока не поменялся ни один ребёнок;
@@ -393,70 +359,6 @@ export function useChildren<State extends object, Selected>(
 
   return boxed.value;
 }
-
-/** Описание данных о детях для `useModel`: сами дети или выбранное из них значение. */
-export interface ChildrenSpec<State extends object, Selected> {
-  readonly '~kind': 'children';
-  readonly relation: Child<State>;
-  readonly selector: ((children: State[]) => Selected) | undefined;
-  readonly isEqual: ((next: Selected, prev: Selected) => boolean) | undefined;
-}
-
-/**
- * Для `useModel`: дети экземпляра (или выбранное из них значение — сумма, счётчик).
- * Сама связь без `childrenOf` даёт только id детей.
- */
-export function childrenOf<State extends object>(
-  relation: Child<State>,
-): ChildrenSpec<State, State[]>;
-export function childrenOf<State extends object, Selected>(
-  relation: Child<State>,
-  selector: (children: State[]) => Selected,
-  isEqual?: (next: Selected, prev: Selected) => boolean,
-): ChildrenSpec<State, Selected>;
-export function childrenOf<State extends object, Selected>(
-  relation: Child<State>,
-  selector?: (children: State[]) => Selected,
-  isEqual?: (next: Selected, prev: Selected) => boolean,
-): ChildrenSpec<State, Selected> {
-  return { '~kind': 'children', relation, selector, isEqual };
-}
-
-type RelatedSpec = Child<any> | ChildrenSpec<any, any> | Computed<any>;
-
-/** Имена, занятые самим `useModel`: связям их давать нельзя. */
-type ReservedKeys = 'id' | 'exists' | 'state' | 'events' | 'update' | 'remove';
-
-type RelatedValues<Related> = {
-  readonly [K in keyof Related]: Related[K] extends ChildrenSpec<
-    any,
-    infer Selected
-  >
-    ? Selected
-    : Related[K] extends Computed<infer Result>
-      ? Result | undefined
-      : string[];
-};
-
-export interface ModelView<
-  State extends object,
-  Payloads extends Record<string, unknown>,
-> {
-  /** Настоящий id экземпляра (если передан алиас — id, на который он указывает). */
-  readonly id: string | null;
-  readonly exists: boolean;
-  readonly state: State | undefined;
-  /** События экземпляра, привязанные к его id. */
-  readonly events: BoundEvents<Payloads>;
-  readonly update: (data: Partial<State> | ((state: State) => State)) => void;
-  readonly remove: () => void;
-}
-
-const isChildrenSpec = (spec: RelatedSpec): spec is ChildrenSpec<any, any> =>
-  '~kind' in spec && spec['~kind'] === 'children';
-
-const isComputed = (spec: RelatedSpec): spec is Computed<any> =>
-  '~kind' in spec && spec['~kind'] === 'computed';
 
 // Для вычисляемого значения дети не нужны, но набор хуков должен остаться тем же.
 const noChildren: Pick<Child, '$idsByParent'> = {
@@ -526,43 +428,6 @@ function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
 }
 
 const noRelated: Record<string, RelatedSpec> = {};
-
-type BoundFrom<Events> = {
-  readonly [K in keyof Events]: Events[K] extends EventCallable<infer Params>
-    ? Params extends { payload: infer Payload }
-      ? (payload: Payload) => void
-      : Params extends { payload?: infer Payload }
-        ? unknown extends Payload
-          ? (payload?: undefined) => void
-          : (payload?: Payload) => void
-        : (payload?: undefined) => void
-    : never;
-};
-
-type MemberState<Member> =
-  Member extends ModelLike<infer State> ? State : never;
-
-/** Экземпляр объединения со всем, что нужно компоненту; по `kind` сужаются `state` и `events`. */
-export type UnionModelView<Models extends UnionModels> = {
-  [K in keyof Models & string]: {
-    readonly kind: K;
-    /** Настоящий id экземпляра. */
-    readonly id: string;
-    readonly state: MemberState<Models[K]>;
-    /** События модели этого вида, привязанные к id. */
-    readonly events: Models[K] extends { readonly events: infer Events }
-      ? BoundFrom<Events>
-      : Record<never, never>;
-    readonly update: (
-      data:
-        | Partial<MemberState<Models[K]>>
-        | ((state: MemberState<Models[K]>) => MemberState<Models[K]>),
-    ) => void;
-    readonly remove: () => void;
-  };
-}[keyof Models & string];
-
-const separator = '\u0000';
 
 function useUnionModel<Models extends UnionModels>(
   union: Union<Models>,

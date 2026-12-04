@@ -34,6 +34,8 @@ in the [recipes](./recipes).
 pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
+# Solid bindings
+pnpm add effector-solid solid-js
 ```
 
 Up to 0.2.4 the package was published as `@olovyannikov/effector-models`;
@@ -501,6 +503,66 @@ subscribe to a single field.
 | `useReferrerIds(ref, targetId)` | ids of the instances that refer to a target of a `ref` |
 | `useComputed(computed, id)` | the computed value of one instance |
 | `useResolvedId(model, id)` | the real id for an id that may be an alias |
+
+## Solid
+
+The same hooks for Solid, from `@effector-tools/models/solid`. They work
+with the scope from `Provider` of `effector-solid`.
+
+```tsx
+import { For, Show } from 'solid-js';
+import {
+  childrenOf,
+  useInstanceIds,
+  useModel,
+} from '@effector-tools/models/solid';
+
+function TodoItem(props: { id: string }) {
+  const todo = useModel(Todos, () => props.id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
+
+  return (
+    <Show when={todo.state}>
+      {state => (
+        <li>
+          <label>
+            <input
+              type="checkbox"
+              checked={state().completed}
+              onChange={() => todo.events.toggled()}
+            />
+            {state().title} ({todo.done}/{todo.subtaskIds.length})
+          </label>
+          <button onClick={() => todo.remove()}>×</button>
+        </li>
+      )}
+    </Show>
+  );
+}
+
+function TodoList() {
+  const ids = useInstanceIds(Todos);
+
+  return <For each={ids()}>{id => <TodoItem id={id} />}</For>;
+}
+```
+
+The names and the arguments are the same as in React. The differences follow
+from how Solid works — a component runs once:
+
+- An id, a parent id or a reference may be a function: `() => props.id`.
+  The result follows it. A plain value is read once.
+- `useModel(model, id, related?)` returns an object whose properties are
+  read like `props`: `todo.state`, `todo.done`. Each one is tracked
+  separately; destructuring breaks the tracking.
+- The other hooks — and `useModel(union, ref)` — return an accessor:
+  `useInstance(Todos, id)()`.
+- The actions read the id at the moment of the call, so they always go to
+  the current instance.
+
+`effector-solid` 0.23 works with Solid 1.x only, and so do these bindings.
 
 ## Tests and SSR
 

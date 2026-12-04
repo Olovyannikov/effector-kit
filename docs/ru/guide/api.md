@@ -600,6 +600,31 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 Настоящий id по id, который может быть алиасом. Принимает всё, у чего есть
 `$aliases`.
 
+## Solid
+
+Импортируются из `@effector-tools/models/solid`. Хуки работают со scope из
+`Provider` пакета `effector-solid` (Solid 1.x). Набор хуков и их аргументы
+те же, что [в React](#react); отличия:
+
+```ts
+type MaybeAccessor<T> = T | (() => T);
+
+function useModel(model, id: MaybeAccessor<Id>, related?): ModelView & RelatedValues;
+function useModel(union, ref: MaybeAccessor<Ref>): () => UnionModelView | undefined;
+function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+```
+
+| | React | Solid |
+| --- | --- | --- |
+| id, id родителя, ссылка | значение | значение или функция, которая его читает |
+| `useModel(model, id, related?)` | объект, новый при каждом изменении | один объект; его свойства отслеживаются при чтении, как у `props` |
+| `useModel(union, ref)` и остальные хуки | значение | функция чтения |
+| действия и `useInstanceEvents` | привязаны к id рендера | читают id в момент вызова |
+| набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
+
+Функция чтения меняется ровно тогда, когда хук React вызвал бы перерисовку:
+при изменении своего экземпляра, набора id, выбранного значения.
+
 ## Типы
 
 | Тип | Описание |

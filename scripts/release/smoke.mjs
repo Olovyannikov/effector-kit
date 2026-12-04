@@ -50,7 +50,9 @@ try {
     ...tarballs,
     'effector',
     'effector-react',
+    'effector-solid',
     'react',
+    'solid-js@1',
     '@types/react',
     'typescript',
   ]);
@@ -117,6 +119,7 @@ if (submitted?.values.items[0].title !== 'Tea') {
     `import { allSettled, createWatch, fork } from 'effector';
 import { child, model, ref, union } from '@effector-tools/models';
 import * as react from '@effector-tools/models/react';
+import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
 import * as formsReact from '@effector-tools/forms/react';
 
@@ -129,6 +132,9 @@ if (typeof ref !== 'function' || typeof union !== 'function') {
 }
 if (typeof react.useInstance !== 'function') {
   throw new Error('react entry is broken');
+}
+if (typeof solid.useModel !== 'function') {
+  throw new Error('solid entry is broken');
 }
 ${scenario}
 console.log('esm ok');
@@ -148,6 +154,9 @@ if (typeof formsReact.useForm !== 'function') {
 
 if (typeof react.useChildren !== 'function') {
   throw new Error('react entry is broken');
+}
+if (typeof require('@effector-tools/models/solid').useModel !== 'function') {
+  throw new Error('solid entry is broken');
 }
 
 (async () => {${scenario}
@@ -214,6 +223,17 @@ export function useChecks() {
   Kids.events.aged({ id: 'k1', payload: 'five' });
 
   return { age, total, passport };
+}
+import { useModel as useSolidModel } from '@effector-tools/models/solid';
+
+export function solidChecks() {
+  const kid = useSolidModel(Kids, () => 'k1');
+  const age: number | undefined = kid.state?.age;
+  const instance = useSolidModel(passengers, passenger)();
+  const passport: string | undefined =
+    instance?.kind === 'adult' ? instance.state.passport : undefined;
+
+  return { age, passport };
 }
 `,
   );

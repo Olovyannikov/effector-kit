@@ -36,6 +36,8 @@
 pnpm add @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
+# Solid bindings
+pnpm add effector-solid solid-js
 ```
 
 До версии 0.2.4 включительно пакет публиковался как `@olovyannikov/effector-models`; API
@@ -498,6 +500,66 @@ if (passenger?.kind === 'kid') {
 | `useReferrerIds(ref, targetId)` | id экземпляров, которые ссылаются на цель связи `ref` |
 | `useComputed(computed, id)` | вычисляемое значение одного экземпляра |
 | `useResolvedId(model, id)` | настоящий id по id, который может быть алиасом |
+
+## Solid
+
+Те же хуки для Solid — из `@effector-tools/models/solid`. Они работают со
+scope из `Provider` пакета `effector-solid`.
+
+```tsx
+import { For, Show } from 'solid-js';
+import {
+  childrenOf,
+  useInstanceIds,
+  useModel,
+} from '@effector-tools/models/solid';
+
+function TodoItem(props: { id: string }) {
+  const todo = useModel(Todos, () => props.id, {
+    subtaskIds: subtasks,
+    done: childrenOf(subtasks, countCompleted),
+  });
+
+  return (
+    <Show when={todo.state}>
+      {state => (
+        <li>
+          <label>
+            <input
+              type="checkbox"
+              checked={state().completed}
+              onChange={() => todo.events.toggled()}
+            />
+            {state().title} ({todo.done}/{todo.subtaskIds.length})
+          </label>
+          <button onClick={() => todo.remove()}>×</button>
+        </li>
+      )}
+    </Show>
+  );
+}
+
+function TodoList() {
+  const ids = useInstanceIds(Todos);
+
+  return <For each={ids()}>{id => <TodoItem id={id} />}</For>;
+}
+```
+
+Имена и аргументы те же, что в React. Отличия следуют из устройства Solid —
+компонент выполняется один раз:
+
+- Id, id родителя и ссылку можно передать функцией: `() => props.id`.
+  Результат следует за ней. Обычное значение читается один раз.
+- `useModel(model, id, related?)` возвращает объект, свойства которого
+  читаются как свойства `props`: `todo.state`, `todo.done`. Каждое
+  отслеживается отдельно; деструктуризация эту связь разрывает.
+- Остальные хуки — и `useModel(union, ref)` — возвращают функцию чтения:
+  `useInstance(Todos, id)()`.
+- Действия читают id в момент вызова, поэтому всегда уходят текущему
+  экземпляру.
+
+`effector-solid` 0.23 работает только с Solid 1.x — и эти привязки тоже.
 
 ## Тесты и SSR
 
