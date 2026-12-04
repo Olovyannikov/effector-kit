@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import {
   $allCompleted,
   $rootIds,
-  $stats,
   $todoDraft,
   $totalSize,
   allToggled,
@@ -14,6 +13,7 @@ import {
   subtaskAdded,
   todoAdded,
   Todos,
+  todoStats,
   todos,
 } from './index';
 
@@ -191,12 +191,12 @@ describe('фильтр и счётчики подзадач', () => {
   test('без фильтра показаны все подзадачи любой глубины', () => {
     const scope = seeded();
 
-    expect(scope.getState($stats)['todo-3']).toEqual({
+    expect(scope.getState(todoStats.$instances)['todo-3']).toEqual({
       visible: true,
       subtasksTotal: 4,
       subtasksVisible: 4,
     });
-    expect(scope.getState($stats)['todo-4']).toMatchObject({
+    expect(scope.getState(todoStats.$instances)['todo-4']).toMatchObject({
       subtasksTotal: 2,
       subtasksVisible: 2,
     });
@@ -208,7 +208,7 @@ describe('фильтр и счётчики подзадач', () => {
 
     await allSettled(filterModeChanged, { scope, params: 'active' });
 
-    const stats = scope.getState($stats);
+    const stats = scope.getState(todoStats.$instances);
     // subtask #1 выполнена и скрыта вместе с Foo и Bar: видна только subtask #2.
     expect(stats['todo-4']).toEqual({
       visible: false,
@@ -222,6 +222,6 @@ describe('фильтр и счётчики подзадач', () => {
     });
 
     await allSettled(filterModeChanged, { scope, params: 'completed' });
-    expect(scope.getState($stats)['todo-3']?.visible).toBe(false);
+    expect(scope.getState(todoStats.$instances)['todo-3']?.visible).toBe(false);
   });
 });

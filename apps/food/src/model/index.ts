@@ -12,13 +12,13 @@ export {
   DraftAdditives,
 } from './dish';
 export {
-  $orderedDishes,
-  $orderTotals,
   $submitInProgress,
   DishOrders,
   dishOrders,
+  orderedDishes,
   Orders,
   orderSubmitted,
+  orderTotals,
   type OrderedDish,
 } from './orders';
 export {

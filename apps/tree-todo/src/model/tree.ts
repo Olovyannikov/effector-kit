@@ -1,4 +1,10 @@
-import { child, lens, model, type StateOf } from '@effector-tools/models';
+import {
+  child,
+  computed,
+  lens,
+  model,
+  type StateOf,
+} from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 
 export type FilterMode = 'all' | 'active' | 'completed';
@@ -105,41 +111,29 @@ export interface TodoStats {
 const isVisible = (todo: Todo, mode: FilterMode): boolean =>
   mode === 'all' || (mode === 'completed') === todo.completed;
 
-// Numbers of a todo depend on its whole branch and on the filter. They are
-// computed for the tree in one pass, from the leaves up.
-export const $stats = combine(
-  Todos.$instances,
-  todos.$idsByParent,
-  $filterMode,
-  (instances, idsByParent, mode) => {
-    const stats: Record<string, TodoStats> = {};
+// Numbers of a todo depend on its whole branch and on the filter: a computed
+// value reads the values of the subtasks through `get`, from the leaves up.
+export const todoStats = computed(
+  Todos,
+  { idsByParent: todos.$idsByParent, mode: $filterMode },
+  (todo, { idsByParent, mode }, id, get): TodoStats => {
+    const visible = isVisible(todo, mode);
+    let subtasksTotal = 0;
+    let subtasksVisible = 0;
 
-    const visit = (id: string): TodoStats => {
-      const visible = isVisible(instances[id]!, mode);
-      let subtasksTotal = 0;
-      let subtasksVisible = 0;
+    for (const subtaskId of idsByParent[id] ?? []) {
+      const subtask = get(subtaskId);
 
-      for (const childId of idsByParent[id] ?? []) {
-        const childStats = visit(childId);
-
-        subtasksTotal += childStats.subtasksTotal + 1;
-        subtasksVisible +=
-          childStats.subtasksVisible + (childStats.visible ? 1 : 0);
-      }
-
-      return (stats[id] = {
-        visible,
-        subtasksTotal,
-        subtasksVisible: visible ? subtasksVisible : 0,
-      });
-    };
-
-    for (const [id, todo] of Object.entries(instances)) {
-      if (todo.parentId === null) {
-        visit(id);
+      if (subtask !== undefined) {
+        subtasksTotal += subtask.subtasksTotal + 1;
+        subtasksVisible += subtask.subtasksVisible + (subtask.visible ? 1 : 0);
       }
     }
 
-    return stats;
+    return {
+      visible,
+      subtasksTotal,
+      subtasksVisible: visible ? subtasksVisible : 0,
+    };
   },
 );

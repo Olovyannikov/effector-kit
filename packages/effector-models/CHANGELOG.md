@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.9
+
+### Added
+
+- **`computed(model, fn)`** — a value computed for every instance: a price
+  that depends on another model, the errors of a row, counters over a
+  branch of a tree.
+
+  ```ts
+  const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
+    total: (menu[line.dish]?.price ?? 0) * line.amount,
+  }));
+
+  useModel(OrderLines, id, { row: rows }).row?.total;
+  ```
+
+  - A source — a store or an object of stores — lets the value see other
+    models.
+  - Only the instances that changed are computed again; a result with the
+    same fields keeps its reference.
+  - `get(id)`, the last argument of the function, reads the value of another
+    instance of the same computation.
+
+- **`useComputed(computed, id)`**, and a computed value in `related` of
+  `useModel`.
+
 ## 0.2.8
 
 ### Added

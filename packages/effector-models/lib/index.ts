@@ -1,4 +1,10 @@
 export {
+  computed,
+  type Computed,
+  type ComputedGet,
+  type ComputedTarget,
+} from './computed';
+export {
   type FieldLens,
   lens,
   type Lens,

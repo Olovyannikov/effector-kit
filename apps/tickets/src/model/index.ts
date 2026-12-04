@@ -1,9 +1,9 @@
 export { categories, citizenships, documents } from './data';
 export {
-  $errors,
   $errorsList,
   emptyErrors,
-  validatePassengers,
+  passengerErrors,
+  validatePassenger,
 } from './errors';
 export {
   $passengers,

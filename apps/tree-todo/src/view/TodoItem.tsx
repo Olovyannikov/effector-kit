@@ -6,8 +6,14 @@ import {
   useRef,
 } from 'react';
 import { useModel } from '@effector-tools/models/react';
-import { useStoreMap, useUnit } from 'effector-react';
-import { $stats, subtaskAdded, Todos, todos, type TodoStats } from '../model';
+import { useUnit } from 'effector-react';
+import {
+  subtaskAdded,
+  Todos,
+  todos,
+  todoStats,
+  type TodoStats,
+} from '../model';
 
 const noStats: TodoStats = {
   visible: true,
@@ -17,22 +23,14 @@ const noStats: TodoStats = {
 
 // The component renders itself for every subtask: the tree has no depth limit.
 export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
-  // The todo, its actions and the ids of its subtasks — in one hook.
+  // The todo, its actions, the ids of its subtasks and its counters — in one hook.
   const {
     state: todo,
     events,
     remove,
     subtaskIds,
-  } = useModel(Todos, id, { subtaskIds: todos });
-  const stats = useStoreMap({
-    store: $stats,
-    keys: [id],
-    fn: (all, [key]) => all[key] ?? noStats,
-    updateFilter: (next, prev) =>
-      next.visible !== prev.visible ||
-      next.subtasksTotal !== prev.subtasksTotal ||
-      next.subtasksVisible !== prev.subtasksVisible,
-  });
+    stats = noStats,
+  } = useModel(Todos, id, { subtaskIds: todos, stats: todoStats });
   const onSubtaskAdd = useUnit(subtaskAdded);
   const editInput = useRef<HTMLInputElement>(null);
   const editing = todo?.editing ?? false;

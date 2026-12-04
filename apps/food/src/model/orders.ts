@@ -1,5 +1,5 @@
-import { child, model } from '@effector-tools/models';
-import { combine, createEvent, sample } from 'effector';
+import { child, computed, model } from '@effector-tools/models';
+import { createEvent, sample } from 'effector';
 import { submitOrderFx } from '../api';
 import type { AdditiveOrder } from '../types';
 import {
@@ -56,53 +56,42 @@ export interface OrderedDish {
   additives: OrderedAdditive[];
 }
 
-// An order stores only what was chosen. Prices live in the menu, so the rows
-// of an order are a join of two models — computed here, in one place.
-export const $orderedDishes = combine(
-  dishOrders.$idsByParent,
-  DishOrders.$instances,
+// An order stores only what was chosen; prices live in the menu. A row of an
+// order is a value computed for every ordered dish from both models.
+export const orderedDishes = computed(
+  DishOrders,
   Dishes.$instances,
-  (idsByOrder, orders, menu) => {
-    const byRestaurant: Record<string, OrderedDish[]> = {};
+  (order, menu, id): OrderedDish | null => {
+    const key = dishId(order.restaurant, order.dish);
+    const dish = Object.hasOwn(menu, key) ? menu[key]! : undefined;
 
-    for (const [restaurant, ids] of Object.entries(idsByOrder)) {
-      byRestaurant[restaurant] = ids.flatMap(id => {
-        const order = orders[id]!;
-        const dish = Object.hasOwn(menu, dishId(restaurant, order.dish))
-          ? menu[dishId(restaurant, order.dish)]!
-          : undefined;
-
-        // The dish is gone from the menu: it cannot be ordered any more.
-        if (dish === undefined) {
-          return [];
-        }
-
-        return [
-          {
-            id,
-            dish: order.dish,
-            totalPrice: calculateDishOrderPrice(dish, order),
-            additives: order.additives.map(additive => ({
-              ...additive,
-              showAmount: getOrderedPerItemType(dish, additive) === 'many',
-              totalPrice: calculateAdditiveOrderPrice(dish, additive),
-            })),
-          },
-        ];
-      });
+    // The dish is gone from the menu: it cannot be ordered any more.
+    if (dish === undefined) {
+      return null;
     }
 
-    return byRestaurant;
+    return {
+      id,
+      dish: order.dish,
+      totalPrice: calculateDishOrderPrice(dish, order),
+      additives: order.additives.map(additive => ({
+        ...additive,
+        showAmount: getOrderedPerItemType(dish, additive) === 'many',
+        totalPrice: calculateAdditiveOrderPrice(dish, additive),
+      })),
+    };
   },
 );
 
-export const $orderTotals = $orderedDishes.map(byRestaurant =>
-  Object.fromEntries(
-    Object.entries(byRestaurant).map(([restaurant, rows]) => [
-      restaurant,
-      rows.reduce((sum, row) => sum + row.totalPrice, 0),
-    ]),
-  ),
+// The total of an order is computed over the rows of its dishes.
+export const orderTotals = computed(
+  Orders,
+  { idsByOrder: dishOrders.$idsByParent, rows: orderedDishes.$instances },
+  (_, { idsByOrder, rows }, restaurant) =>
+    (idsByOrder[restaurant] ?? []).reduce(
+      (sum, id) => sum + (rows[id]?.totalPrice ?? 0),
+      0,
+    ),
 );
 
 sample({

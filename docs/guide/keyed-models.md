@@ -288,6 +288,33 @@ the model. Stores and events are created on first access, so declare lenses
 at module level. A lens with a source reads it the way a `sample` with
 `source` does.
 
+## Computed values
+
+Something that is derived for every instance — a price that depends on
+another model, the errors of a row, counters over a branch — is a computed
+value. It is one declaration, and a component gets it together with the
+instance:
+
+```ts
+import { computed } from '@effector-tools/models';
+
+// The price of an order line lives in the menu: the source is another model.
+const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
+  total: (menu[line.dish]?.price ?? 0) * line.amount,
+}));
+```
+
+```tsx
+const line = useModel(OrderLines, id, { row: rows });
+
+line.row?.total;
+```
+
+Only the instances that changed are computed again, and a result with the
+same fields keeps its reference. The last argument of the function, `get`,
+reads the value of another instance — this is how a value over a branch of
+a tree is written. See the [API reference](./api#computed).
+
 ## Aliases
 
 One instance reachable by several ids — a route id next to the server id.
@@ -414,6 +441,7 @@ subscribe to a single field.
 | `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |
 | `useReferrerIds(ref, targetId)` | ids of the instances that refer to a target of a `ref` |
+| `useComputed(computed, id)` | the computed value of one instance |
 | `useResolvedId(model, id)` | the real id for an id that may be an alias |
 
 ## Tests and SSR
