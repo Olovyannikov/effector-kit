@@ -417,7 +417,10 @@ importers:
         version: 23.3.0(effector@23.5.2)(react@19.3.1)
       effector-refetch:
         specifier: 0.26.3
-        version: 0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector@23.5.2)(react@19.3.1)(vue@3.5.46(typescript@7.0.2))
+        version: 0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2))
+      effector-solid:
+        specifier: 0.23.0
+        version: 0.23.0(effector@23.5.2)(solid-js@1.9.20)
       effector-storage:
         specifier: 8.0.1
         version: 8.0.1(effector@23.5.2)
@@ -430,6 +433,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      solid-js:
+        specifier: ^1.9.20
+        version: 1.9.20
 
 packages:
 
@@ -2182,6 +2188,13 @@ packages:
       vue:
         optional: true
 
+  effector-solid@0.23.0:
+    resolution: {integrity: sha512-2y+tdrkAe4Av21bEtXjEZ+rSSKOGxDDJNbYIFW/y3Q9io5zsJSVtaF19/Smr7qYLD6SzhhKZEUUdWmtpfD9R9Q==}
+    engines: {node: '>=11.0.0'}
+    peerDependencies:
+      effector: ^23.0.0
+      solid-js: '>= 1.3.0'
+
   effector-storage@8.0.1:
     resolution: {integrity: sha512-QzIaDfundPUuOB2Vk1py90J+83Pvx3yQuUoImxmd3D6HgPqZE5Hqr/Lyl0QIkp5UY7H7JhhyXVFxxLT+BLFiNg==}
     peerDependencies:
@@ -2644,8 +2657,21 @@ packages:
   search-insights@2.17.3:
     resolution: {integrity: sha512-RQPdCYTa8A68uM2jwxoY842xDhvx3E5LFL1LxvxCNMev4o5mLuokczhzjAgGwUZBAmOKZknArSxLKmXtIi2AxQ==}
 
+  seroval-plugins@1.6.12:
+    resolution: {integrity: sha512-+reiwp/lYxiyctSrdvX7OQ1YLrcbWYgBiZrhSFL+V43b0/DGRLNVSDyZINbQe+tWplPOI2fw2dPrdv6hcc09kQ==}
+    engines: {node: '>=10'}
+    peerDependencies:
+      seroval: ^1.0
+
+  seroval@1.6.12:
+    resolution: {integrity: sha512-CqbIVfk/7GL3ITwZI55lcPbpQbjHZ2DD5cUj4iH7E9YsCfHNJV1mx7yNp86Z84w5IpmkZZS/2s5vPOWmVWSdQg==}
+    engines: {node: '>=10'}
+
   shiki@2.5.0:
     resolution: {integrity: sha512-mI//trrsaiCIPsja5CNfsyNOqgAZUb6VpJA+340toL42UpzQlXpwRV9nch69X6gaUxrr9kaOOa6e3y3uAkGFxQ==}
+
+  solid-js@1.9.20:
+    resolution: {integrity: sha512-7zEbPxRU5/hHX8O/rYtQ34p/wq44w09gv0u4+myOW5Ode8unKhoG5FbcGlqRXKqqDuDW9yOJ1OXoHgUUl/1f3Q==}
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -4346,13 +4372,20 @@ snapshots:
       react: 19.3.1
       use-sync-external-store: 1.7.0(react@19.3.1)
 
-  effector-refetch@0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector@23.5.2)(react@19.3.1)(vue@3.5.46(typescript@7.0.2)):
+  effector-refetch@0.26.3(effector-react@23.3.0(effector@23.5.2)(react@19.3.1))(effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20))(effector@23.5.2)(react@19.3.1)(solid-js@1.9.20)(vue@3.5.46(typescript@7.0.2)):
     dependencies:
       effector: 23.5.2
     optionalDependencies:
       effector-react: 23.3.0(effector@23.5.2)(react@19.3.1)
+      effector-solid: 0.23.0(effector@23.5.2)(solid-js@1.9.20)
       react: 19.3.1
+      solid-js: 1.9.20
       vue: 3.5.46(typescript@7.0.2)
+
+  effector-solid@0.23.0(effector@23.5.2)(solid-js@1.9.20):
+    dependencies:
+      effector: 23.5.2
+      solid-js: 1.9.20
 
   effector-storage@8.0.1(effector@23.5.2):
     dependencies:
@@ -4893,6 +4926,12 @@ snapshots:
 
   search-insights@2.17.3: {}
 
+  seroval-plugins@1.6.12(seroval@1.6.12):
+    dependencies:
+      seroval: 1.6.12
+
+  seroval@1.6.12: {}
+
   shiki@2.5.0:
     dependencies:
       '@shikijs/core': 2.5.0
@@ -4903,6 +4942,12 @@ snapshots:
       '@shikijs/types': 2.5.0
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
+
+  solid-js@1.9.20:
+    dependencies:
+      csstype: 3.2.4
+      seroval: 1.6.12
+      seroval-plugins: 1.6.12(seroval@1.6.12)
 
   source-map-js@1.3.0: {}
 

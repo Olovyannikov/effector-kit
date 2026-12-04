@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.15
+
+### Added
+
+- **Solid bindings** — `@effector-tools/models/solid`: the same hooks as
+  for React, on top of `effector-solid` (Solid 1.x).
+
+  ```tsx
+  const todo = useModel(Todos, () => props.id, {
+    done: childrenOf(subtasks, countCompleted),
+  });
+
+  todo.state?.title;
+  todo.done;
+  todo.events.toggled();
+  ```
+
+  An id may be a function, `useModel` of a model returns an object whose
+  properties are tracked when read, the other hooks return accessors.
+  `effector-solid` and `solid-js` are optional peer dependencies.
+
 ## 0.2.14
 
 ### Changed

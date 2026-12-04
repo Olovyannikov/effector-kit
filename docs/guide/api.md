@@ -600,6 +600,31 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 The real id for an id that may be an alias. Accepts anything with
 `$aliases`.
 
+## Solid
+
+Import from `@effector-tools/models/solid`. The hooks work with the scope
+from `Provider` of `effector-solid` (Solid 1.x). The set of hooks and
+their arguments are the same as [in React](#react); the differences:
+
+```ts
+type MaybeAccessor<T> = T | (() => T);
+
+function useModel(model, id: MaybeAccessor<Id>, related?): ModelView & RelatedValues;
+function useModel(union, ref: MaybeAccessor<Ref>): () => UnionModelView | undefined;
+function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+```
+
+| | React | Solid |
+| --- | --- | --- |
+| id, parent id, reference | a value | a value or a function that reads it |
+| `useModel(model, id, related?)` | an object, new when something changed | one object; its properties are tracked when read, like `props` |
+| `useModel(union, ref)` and the other hooks | a value | an accessor |
+| actions and `useInstanceEvents` | bound to the id of the render | read the id at the moment of the call |
+| the set of keys in `related` | must be constant | fixed at the call |
+
+An accessor changes exactly when the React hook would rerender: on a change
+of its own instance, of the set of ids, of the selected value.
+
 ## Types
 
 | Type | Description |
