@@ -204,6 +204,62 @@ cannot be called, pass `useUnit` the stores and the callable events only.
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
 
+### Nesting {#setup-nesting}
+
+A description may run other descriptions inside — one instance with
+`single` or a collection with `keyed`. The logic of every level stays at its
+level:
+
+```ts
+const Subtask = model(() => {
+  const toggle = createEvent();
+  const $done = createStore(false).on(toggle, done => !done);
+
+  return { done: $done, toggle };
+});
+
+const Todo = model(({ removed }) => {
+  const subtaskAdded = createEvent<string>();
+  const subtaskToggled = createEvent<string>();
+
+  // Every todo has its own collection of subtasks.
+  const subtasks = Subtask.keyed('subtasks');
+
+  sample({ clock: subtaskAdded, target: subtasks.add });
+  sample({
+    clock: subtaskToggled,
+    fn: key => ({ key }),
+    target: subtasks.api.toggle,
+  });
+  // The todo is removed — its subtasks go with it.
+  sample({ clock: removed, source: subtasks.$keys, target: subtasks.remove });
+
+  // A value over the nested collection is the logic of the todo.
+  const $progress = subtasks.$instances.map(items => {
+    const all = Object.values(items);
+
+    return { done: all.filter(item => item.done).length, total: all.length };
+  });
+
+  return { progress: $progress, subtaskAdded, subtaskToggled, subtasks };
+});
+
+const Todos = Todo.keyed('todos');
+```
+
+- every parent gets its own nested collection: subtasks of different todos
+  with the same key are different instances, also after serialization
+- a component reaches a nested instance through its parent —
+  `Todos.instance(id).subtasks.instance(key)` — and calls its units directly
+- from the static graph a nested instance is addressed through an event of
+  the parent, like `subtaskToggled` above: `api` of a nested collection
+  belongs to one parent
+- removing the parent does not remove the nested instances by itself: pass
+  it on with `removed`, as above. `destroy` of the parent destroys the units
+  of the nested instances too
+- a nested collection is one more set of units per parent: count it in the
+  memory
+
 ### Limits
 
 Every instance gets its own units — this is the "units per instance"

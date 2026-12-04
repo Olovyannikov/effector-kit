@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- **Nested collections of models with an interface.** A description may run
+  `keyed` inside, and every parent gets its own collection. Two defects of
+  that case are fixed:
+  - the sid of a nested instance did not include the key of its parent, so
+    after `serialize` and `fork({ values })` instances of different parents
+    with the same key got the same state;
+  - `destroy` of a parent left the units of its nested instances alive.
+
+  Nesting is described in the guide, with an example.
+
 ## 0.4.0
 
 ### Removed
