@@ -1,15 +1,46 @@
-import { useStoreMap, useUnit } from 'effector-react';
+import { useChildIds, useComputed } from '@effector-tools/models/react';
+import { useUnit } from 'effector-react';
 import {
-  $orderedDishes,
-  $orderTotals,
   $submitInProgress,
+  dishOrders,
   menuOpened,
+  orderedDishes,
   orderSubmitted,
-  type OrderedDish,
+  orderTotals,
 } from '../model';
 import { AddToOrder, Title } from './components';
 
-const noDishes: OrderedDish[] = [];
+const OrderRow = ({ id }: { id: string }) => {
+  // The row of one ordered dish: its price and additives, joined with the menu.
+  const row = useComputed(orderedDishes, id);
+
+  if (!row) {
+    return null;
+  }
+
+  return (
+    <div className="mb-4">
+      <div className="flex justify-between items-center">
+        <p className="text-lg font-bold">{row.dish}</p>
+        <p className="text-lg text-teal-500">{row.totalPrice}₸</p>
+      </div>
+      <div className="ml-4">
+        {row.additives.map(additive => (
+          <div
+            className="flex justify-between items-center"
+            key={additive.additive}
+          >
+            <p className="text-md">
+              {additive.choice}{' '}
+              {additive.showAmount && <>x {additive.amount}</>}
+            </p>
+            <p className="text-md text-gray-500">{additive.totalPrice}₸</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 export const OrderView = ({ restaurant }: { restaurant: string }) => {
   const { onBack, onSubmit, inProgress } = useUnit({
@@ -17,16 +48,8 @@ export const OrderView = ({ restaurant }: { restaurant: string }) => {
     onSubmit: orderSubmitted,
     inProgress: $submitInProgress,
   });
-  const dishes = useStoreMap({
-    store: $orderedDishes,
-    keys: [restaurant],
-    fn: (byRestaurant, [name]) => byRestaurant[name] ?? noDishes,
-  });
-  const totalPrice = useStoreMap({
-    store: $orderTotals,
-    keys: [restaurant],
-    fn: (totals, [name]) => totals[name] ?? 0,
-  });
+  const dishIds = useChildIds(dishOrders, restaurant);
+  const totalPrice = useComputed(orderTotals, restaurant) ?? 0;
 
   return (
     <>
@@ -35,29 +58,8 @@ export const OrderView = ({ restaurant }: { restaurant: string }) => {
         <div className="p-4">
           <h2 className="text-xl font-bold mb-4">Ваш заказ:</h2>
 
-          {dishes.map(({ id, dish, totalPrice: dishPrice, additives }) => (
-            <div className="mb-4" key={id}>
-              <div className="flex justify-between items-center">
-                <p className="text-lg font-bold">{dish}</p>
-                <p className="text-lg text-teal-500">{dishPrice}₸</p>
-              </div>
-              <div className="ml-4">
-                {additives.map(additive => (
-                  <div
-                    className="flex justify-between items-center"
-                    key={additive.additive}
-                  >
-                    <p className="text-md">
-                      {additive.choice}{' '}
-                      {additive.showAmount && <>x {additive.amount}</>}
-                    </p>
-                    <p className="text-md text-gray-500">
-                      {additive.totalPrice}₸
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {dishIds.map(id => (
+            <OrderRow key={id} id={id} />
           ))}
 
           <div className="flex justify-between items-center border-t border-gray-200 pt-4">
@@ -71,7 +73,7 @@ export const OrderView = ({ restaurant }: { restaurant: string }) => {
 
       <AddToOrder
         onClick={onSubmit}
-        disabled={inProgress || dishes.length === 0}
+        disabled={inProgress || dishIds.length === 0}
       >
         {inProgress ? <>Заказ оформляется</> : <>Оформить заказ</>}
       </AddToOrder>

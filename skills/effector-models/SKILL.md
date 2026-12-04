@@ -322,20 +322,21 @@ tests wrap the tree in `<Provider value={scope}>`.
 
 ## Common mistakes
 
-| Mistake                                                                              | Do instead                                                   |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `model(...)` or `child(...)` inside a component or a factory called on render        | declare at module level                                      |
-| a fetch, a timer or `Math.random()` inside a reducer                                 | an effect plus `sample` into `update`                        |
-| a `sample` with `source: Todos.$instances` that filters ids to delete or update them | `lens(Todos).where(...)` and its `delete` / `update`         |
-| `sample({ clock: Todos.delete, ... })` to react to a deletion                        | `clock: Todos.deleted`                                       |
-| removing ids of deleted instances from another model by hand                         | `ref({ from, field, to })`                                   |
-| scanning `$instances` of another model to find who refers to an instance             | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`         |
-| `typeof Todos.defaults` or a separately declared interface for the state             | `StateOf<typeof Todos>`                                      |
-| deleting children in a `sample` on the parent's delete                               | `child({ parent, model, key })`                              |
-| `useUnit(Todos.$instances)` in every list item                                       | `useModel(Todos, id)`                                        |
-| an inline arrow as a selector on every render                                        | a module-level function                                      |
-| `update` to create an instance                                                       | `create` or `upsert`; `update` only reports `missed`         |
-| `clear` and `create` to load a fresh list from a server                              | `set`: only what is gone is deleted, references survive      |
-| `create` to patch an existing instance                                               | `update` or `upsert`; `create` replaces it with defaults     |
-| deleting and creating to change an id                                                | `rename`, plus `alias` if the old id is still held somewhere |
-| two models with the same `name`                                                      | unique names: the sid is built from the name                 |
+| Mistake                                                                                                             | Do instead                                                                         |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `model(...)` or `child(...)` inside a component or a factory called on render                                       | declare at module level                                                            |
+| a fetch, a timer or `Math.random()` inside a reducer                                                                | an effect plus `sample` into `update`                                              |
+| a `sample` with `source: Todos.$instances` that filters ids to delete or update them                                | `lens(Todos).where(...)` and its `delete` / `update`                               |
+| `sample({ clock: Todos.delete, ... })` to react to a deletion                                                       | `clock: Todos.deleted`                                                             |
+| removing ids of deleted instances from another model by hand                                                        | `ref({ from, field, to })`                                                         |
+| scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                               |
+| a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useModel(Model, id, { value: computedValue })` |
+| `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                            |
+| deleting children in a `sample` on the parent's delete                                                              | `child({ parent, model, key })`                                                    |
+| `useUnit(Todos.$instances)` in every list item                                                                      | `useModel(Todos, id)`                                                              |
+| an inline arrow as a selector on every render                                                                       | a module-level function                                                            |
+| `update` to create an instance                                                                                      | `create` or `upsert`; `update` only reports `missed`                               |
+| `clear` and `create` to load a fresh list from a server                                                             | `set`: only what is gone is deleted, references survive                            |
+| `create` to patch an existing instance                                                                              | `update` or `upsert`; `create` replaces it with defaults                           |
+| deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                       |
+| two models with the same `name`                                                                                     | unique names: the sid is built from the name                                       |

@@ -1,12 +1,12 @@
-import { useModel } from '@effector-tools/models/react';
+import { useComputed, useModel } from '@effector-tools/models/react';
 import clsx from 'clsx';
-import { useStoreMap, useUnit } from 'effector-react';
+import { useUnit } from 'effector-react';
 import {
   $categories,
   $category,
   $loading,
-  $orderTotals,
   categorySelected,
+  orderTotals,
   restaurantOpened,
   Restaurants,
   visibleRestaurants,
@@ -48,11 +48,7 @@ const RestaurantCard = ({ id }: { id: string }) => {
   // Subscribes to one restaurant: the others do not rerender this card.
   const { state } = useModel(Restaurants, id);
   const onOpen = useUnit(restaurantOpened);
-  const total = useStoreMap({
-    store: $orderTotals,
-    keys: [id],
-    fn: (totals, [name]) => totals[name] ?? 0,
-  });
+  const total = useComputed(orderTotals, id) ?? 0;
 
   if (!state) {
     return null;

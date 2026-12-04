@@ -14,7 +14,8 @@ What it shows:
 - a lens with a source — the filter by cuisine
 - a model with `autoCreate` for the additives being chosen
 - one order per restaurant; `child` deletes its dishes together with it
-- a join of two models (an order and the menu) in one `combine`
+- `computed` — a row of an order joined with the menu, and the total over
+  the rows
 - regular effector units (`$route`, effects) next to models
 
 ```bash

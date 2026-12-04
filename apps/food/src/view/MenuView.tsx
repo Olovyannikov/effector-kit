@@ -1,11 +1,15 @@
-import { useChildIds, useModel } from '@effector-tools/models/react';
-import { useStoreMap, useUnit } from 'effector-react';
 import {
-  $orderTotals,
+  useChildIds,
+  useComputed,
+  useModel,
+} from '@effector-tools/models/react';
+import { useUnit } from 'effector-react';
+import {
   Dishes,
   dishes,
   dishOpened,
   orderOpened,
+  orderTotals,
   restaurantsOpened,
 } from '../model';
 import { AddToOrder, Title } from './components';
@@ -38,11 +42,7 @@ export const MenuView = ({ restaurant }: { restaurant: string }) => {
     onBack: restaurantsOpened,
   });
   const dishIds = useChildIds(dishes, restaurant);
-  const totalPrice = useStoreMap({
-    store: $orderTotals,
-    keys: [restaurant],
-    fn: (totals, [name]) => totals[name] ?? 0,
-  });
+  const totalPrice = useComputed(orderTotals, restaurant) ?? 0;
 
   return (
     <>

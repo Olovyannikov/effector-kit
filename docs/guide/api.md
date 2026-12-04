@@ -6,8 +6,8 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (deprecated) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (deprecated) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -285,6 +285,64 @@ them; the methods below narrow the selection and return a new lens. See the
   same event of such a lens called several times in one tick is applied
   once, with the last payload.
 
+## computed {#computed}
+
+```ts
+function computed(model, fn): Computed<Result>;
+function computed(model, source, fn): Computed<Result>;
+```
+
+A value computed for every instance of a model: the price of an order line,
+the errors of a passenger, the counters of a todo.
+
+```ts
+const rows = computed(OrderLines, Dishes.$instances, (line, menu, id) => ({
+  id,
+  total: (menu[line.dish]?.price ?? 0) * line.amount,
+}));
+
+rows.$instances; // Store<Record<id, { id: string; total: number }>>
+```
+
+| Argument | Description |
+| --- | --- |
+| `model` | a model, or another computed value — anything with `$instances`, `$ids` and `$aliases` |
+| `source` | optional: a store or an object of stores, as in `combine`. This is how a value sees other models |
+| `fn` | `(state, id, get) => Result`, or `(state, source, id, get) => Result` with a source |
+
+| Result | Type | Description |
+| --- | --- | --- |
+| `$instances` | `Store<Record<string, Result>>` | the values by the id of the instance |
+| `$ids` | `Store<string[]>` | the ids of the model |
+| `$aliases` | `Store<Record<string, string>>` | the aliases of the model |
+
+- The function runs again only for the instances that changed. A change of
+  the source runs it for all of them.
+- A result with the same fields (compared one level deep) keeps its
+  reference, so subscribers do not rerender.
+- `get(id)` gives the value of another instance of the same computation —
+  for values over a branch of a tree. A value that reads itself through
+  `get` throws.
+- A computed value is read-only: there is nothing to write into.
+- In React use [`useComputed`](#usecomputed), or pass the computed value to
+  `related` of [`useModel`](#usemodel).
+
+When the function uses `get`, annotate its result: the type cannot be
+inferred from a function that refers to its own result.
+
+```ts
+const stats = computed(
+  Todos,
+  todos.$idsByParent,
+  (todo, idsByParent, id, get): { total: number } => ({
+    total: (idsByParent[id] ?? []).reduce(
+      (sum, child) => sum + (get(child)?.total ?? 0) + 1,
+      0,
+    ),
+  }),
+);
+```
+
 ## aliases {#aliases}
 
 ```ts
@@ -314,7 +372,7 @@ Everything about one instance in one hook.
 | --- | --- |
 | `model` | a model |
 | `id` | `string \| null \| undefined` |
-| `related` | optional: an object whose values are a [`child`](#child) relation (gives the ids of the children) or [`childrenOf`](#childrenof) (gives the children or a value selected from them). The keys `id`, `exists`, `state`, `events`, `update` and `remove` are reserved. Keep the set of keys constant between renders |
+| `related` | optional: an object whose values are a [`child`](#child) relation (gives the ids of the children) or [`childrenOf`](#childrenof) (gives the children or a value selected from them), or a [`computed`](#computed) value (gives the value of this instance). The keys `id`, `exists`, `state`, `events`, `update` and `remove` are reserved. Keep the set of keys constant between renders |
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -324,7 +382,7 @@ Everything about one instance in one hook.
 | `events.<name>` | `(payload) => void` | instance events bound to the id and the scope |
 | `update` | `(data) => void` | a patch or a function, as in `model.update` |
 | `remove` | `() => void` | deletes the instance |
-| your keys | `string[]` or the selected value | the values requested in `related` |
+| your keys | `string[]`, the selected value or the computed value | the values requested in `related` |
 
 The component rerenders when the instance changes or when a requested value
 changes. The actions keep their references while the id is the same.
@@ -393,6 +451,15 @@ selector the array keeps its reference until one of the children changes;
 with a selector the component rerenders only when the selected value
 changes.
 
+### useComputed {#usecomputed}
+
+```ts
+function useComputed(computed, id): Result | undefined;
+```
+
+The [computed value](#computed) of one instance, by its id or an alias.
+The component is subscribed to its own value only.
+
 ### useReferrerIds {#usereferrerids}
 
 ```ts
@@ -452,6 +519,7 @@ The real id for an id that may be an alias. Accepts anything with
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` for every key of the union |
 | `UnionInstances<Models>` | the value of `union.$instances` |
 | `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
+| `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | the result of `computed`, what it is built over and the type of `get` |
 | `LensSource`, `LensSourceValue<Source>` | a source of a lens — a store or an object of stores — and its value |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
 

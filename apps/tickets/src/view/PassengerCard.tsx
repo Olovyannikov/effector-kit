@@ -11,8 +11,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
-import { useStoreMap } from 'effector-react';
-import { $errors, documents, emptyErrors, Passengers } from '../model';
+import { documents, emptyErrors, passengerErrors, Passengers } from '../model';
 import type { Passenger } from '../types';
 import { DocumentBlock } from './DocumentBlock';
 
@@ -23,14 +22,10 @@ interface Props {
 }
 
 export const PassengerCard = ({ id, number }: Props) => {
-  // One hook for one passenger: state, events and writes. Typing in this card
+  // One hook for one passenger: state, events, writes and its errors. Typing in this card
   // rerenders this card only.
-  const passenger = useModel(Passengers, id);
-  const errors = useStoreMap({
-    store: $errors,
-    keys: [id],
-    fn: (all, [key]) => all[key] ?? emptyErrors,
-  });
+  const passenger = useModel(Passengers, id, { errors: passengerErrors });
+  const errors = passenger.errors ?? emptyErrors;
   const { state, events, update } = passenger;
 
   if (!state) {

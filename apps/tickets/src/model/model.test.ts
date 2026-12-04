@@ -1,10 +1,10 @@
 import { allSettled, fork, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
-  $errors,
   $errorsList,
   $passengers,
   $passengersCount,
+  passengerErrors,
   Passengers,
   passengersAmountSet,
 } from './index';
@@ -169,7 +169,7 @@ describe('ошибки', () => {
     const scope = fork();
     await setAmount(scope, 1);
 
-    expect(scope.getState($errors).p1).toEqual({
+    expect(scope.getState(passengerErrors.$instances).p1).toEqual({
       firstname: 'firstname is a required field',
       lastname: 'lastname is a required field',
       middlename: 'middlename is a required field',
@@ -200,7 +200,7 @@ describe('ошибки', () => {
       params: { id: 'p2', payload: false },
     });
 
-    const errors = scope.getState($errors);
+    const errors = scope.getState(passengerErrors.$instances);
     expect(errors.p2).toMatchObject({
       firstname: null,
       lastname: null,
@@ -213,7 +213,8 @@ describe('ошибки', () => {
   test('поля документа обязательны только для своего типа', async () => {
     const scope = fork();
     await setAmount(scope, 1);
-    const documentErrors = () => scope.getState($errors).p1!.document;
+    const documentErrors = () =>
+      scope.getState(passengerErrors.$instances).p1!.document;
 
     await allSettled(Passengers.events.documentTypeChanged, {
       scope,

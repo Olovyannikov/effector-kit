@@ -8,8 +8,6 @@ import {
   $draftAdditives,
   $isInOrder,
   $missingAdditives,
-  $orderedDishes,
-  $orderTotals,
   $route,
   additiveAdded,
   additiveRemoved,
@@ -19,10 +17,13 @@ import {
   Dishes,
   dishes,
   DishOrders,
+  dishOrders,
   dishOpened,
   loadRestaurantsFx,
+  orderedDishes,
   Orders,
   orderSubmitted,
+  orderTotals,
   restaurantOpened,
   Restaurants,
   submitOrderFx,
@@ -53,6 +54,14 @@ const open = async (scope: Scope, restaurant: string, dish?: string) => {
     await allSettled(dishOpened, { scope, params: dish });
   }
 };
+
+// The rows of an order: the computed values of its dishes, in their order.
+const rowsOf = (scope: Scope, restaurant: string) =>
+  (scope.getState(dishOrders.$idsByParent)[restaurant] ?? []).flatMap(id => {
+    const row = scope.getState(orderedDishes.$instances)[id];
+
+    return row ? [row] : [];
+  });
 
 const add = (scope: Scope, additive: string, choice = additive) =>
   allSettled(additiveAdded, { scope, params: { additive, choice } });
@@ -113,9 +122,9 @@ describe('меню с бэкенда', () => {
     await allSettled(appStarted, { scope });
 
     expect(scope.getState(Restaurants.$instances)[CAFE]).toBe(before);
-    expect(scope.getState($orderedDishes)[BELLA]?.map(row => row.dish)).toEqual(
-      ['Салат Цезарь'],
-    );
+    expect(rowsOf(scope, BELLA)?.map(row => row.dish)).toEqual([
+      'Салат Цезарь',
+    ]);
   });
 });
 
@@ -165,7 +174,7 @@ describe('добавки блюда', () => {
 
     expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: CAFE });
     expect(scope.getState($draftAdditives)).toEqual([]);
-    expect(scope.getState($orderTotals)[CAFE]).toBe(1050);
+    expect(scope.getState(orderTotals.$instances)[CAFE]).toBe(1050);
   });
 });
 
@@ -186,7 +195,7 @@ describe('заказ', () => {
   test('строки заказа: цены из меню, количество — только у добавок «много»', async () => {
     const { scope } = await withLatte();
 
-    expect(scope.getState($orderedDishes)[CAFE]).toEqual([
+    expect(rowsOf(scope, CAFE)).toEqual([
       {
         id: `${CAFE}/Латте`,
         dish: 'Латте',
@@ -222,7 +231,7 @@ describe('заказ', () => {
     await allSettled(dishAddedToOrder, { scope });
 
     expect(scope.getState(DishOrders.$ids)).toEqual([`${CAFE}/Латте`]);
-    expect(scope.getState($orderTotals)[CAFE]).toBe(1100);
+    expect(scope.getState(orderTotals.$instances)[CAFE]).toBe(1100);
   });
 
   test('у каждого ресторана свой заказ', async () => {
@@ -231,8 +240,11 @@ describe('заказ', () => {
     await open(scope, BELLA, 'Панна Котта');
     await allSettled(dishAddedToOrder, { scope });
 
-    expect(Object.keys(scope.getState($orderTotals))).toEqual([CAFE, BELLA]);
-    expect(scope.getState($orderTotals)[CAFE]).toBe(1150);
+    expect(Object.keys(scope.getState(orderTotals.$instances))).toEqual([
+      CAFE,
+      BELLA,
+    ]);
+    expect(scope.getState(orderTotals.$instances)[CAFE]).toBe(1150);
   });
 
   test('оформление удаляет заказ вместе с блюдами и возвращает к ресторанам', async () => {

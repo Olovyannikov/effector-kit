@@ -6,8 +6,8 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`aliases`](#aliases) (устарел) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (устарел) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -285,6 +285,64 @@ function lens<State extends object, Payloads>(
   же событие такой линзы, вызванное несколько раз за такт, применяется один
   раз, с последним payload.
 
+## computed {#computed}
+
+```ts
+function computed(model, fn): Computed<Result>;
+function computed(model, source, fn): Computed<Result>;
+```
+
+Значение, вычисленное для каждого экземпляра модели: цена строки заказа,
+ошибки пассажира, счётчики задачи.
+
+```ts
+const rows = computed(OrderLines, Dishes.$instances, (line, menu, id) => ({
+  id,
+  total: (menu[line.dish]?.price ?? 0) * line.amount,
+}));
+
+rows.$instances; // Store<Record<id, { id: string; total: number }>>
+```
+
+| Аргумент | Описание |
+| --- | --- |
+| `model` | модель или другое вычисляемое значение — всё, у чего есть `$instances`, `$ids` и `$aliases` |
+| `source` | необязательный стор или объект со сторами, как в `combine`. Так значение видит другие модели |
+| `fn` | `(state, id, get) => Result`, а с источником — `(state, source, id, get) => Result` |
+
+| Результат | Тип | Описание |
+| --- | --- | --- |
+| `$instances` | `Store<Record<string, Result>>` | значения по id экземпляра |
+| `$ids` | `Store<string[]>` | id модели |
+| `$aliases` | `Store<Record<string, string>>` | алиасы модели |
+
+- Функция вызывается заново только для изменившихся экземпляров. Смена
+  источника вызывает её для всех.
+- Результат с теми же полями (сравнение на один уровень) сохраняет ссылку,
+  поэтому подписчики не перерисовываются.
+- `get(id)` даёт значение другого экземпляра того же вычисления — для
+  величин по ветке дерева. Значение, которое читает само себя через `get`,
+  бросает ошибку.
+- Вычисляемое значение только для чтения: писать в него нечего.
+- В React используйте [`useComputed`](#usecomputed) или передайте
+  вычисляемое значение в `related` хука [`useModel`](#usemodel).
+
+Если функция использует `get`, укажите тип её результата: его нельзя вывести
+из функции, которая ссылается на собственный результат.
+
+```ts
+const stats = computed(
+  Todos,
+  todos.$idsByParent,
+  (todo, idsByParent, id, get): { total: number } => ({
+    total: (idsByParent[id] ?? []).reduce(
+      (sum, child) => sum + (get(child)?.total ?? 0) + 1,
+      0,
+    ),
+  }),
+);
+```
+
 ## aliases {#aliases}
 
 ```ts
@@ -314,7 +372,7 @@ function useModel(union, ref): UnionModelView | undefined;
 | --- | --- |
 | `model` | модель |
 | `id` | `string \| null \| undefined` |
-| `related` | необязательный объект, значения которого — связь [`child`](#child) (даёт id детей) или [`childrenOf`](#childrenof) (даёт детей или выбранное из них значение). Ключи `id`, `exists`, `state`, `events`, `update` и `remove` заняты. Набор ключей должен быть постоянным между рендерами |
+| `related` | необязательный объект, значения которого — связь [`child`](#child) (даёт id детей) или [`childrenOf`](#childrenof) (даёт детей или выбранное из них значение) или значение [`computed`](#computed) (даёт значение этого экземпляра). Ключи `id`, `exists`, `state`, `events`, `update` и `remove` заняты. Набор ключей должен быть постоянным между рендерами |
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
@@ -392,6 +450,15 @@ function useChildren(relation, parentId, selector, isEqual?): Selected;
 сохраняет ссылку, пока не поменялся ни один ребёнок; с селектором компонент
 перерисовывается, только когда меняется выбранное значение.
 
+### useComputed {#usecomputed}
+
+```ts
+function useComputed(computed, id): Result | undefined;
+```
+
+[Вычисляемое значение](#computed) одного экземпляра — по id или алиасу.
+Компонент подписан только на своё значение.
+
 ### useReferrerIds {#usereferrerids}
 
 ```ts
@@ -451,6 +518,7 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` для каждого ключа объединения |
 | `UnionInstances<Models>` | значение `union.$instances` |
 | `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
+| `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | результат `computed`, то, над чем оно строится, и тип `get` |
 | `LensSource`, `LensSourceValue<Source>` | источник линзы — стор или объект со сторами — и его значение |
 | `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
 

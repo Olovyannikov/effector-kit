@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 
 import { createStore, type EventCallable, type Store } from 'effector';
 
+import type { Computed } from './computed';
 import {
   type Ids,
   type InstanceEventParams,
@@ -222,6 +223,33 @@ export function useReferrerIds(
   });
 }
 
+/**
+ * Вычисляемое значение одного экземпляра — по id или алиасу. Подписан только на своё
+ * значение: пока оно то же, компонент не перерисовывается.
+ */
+export function useComputed<Result>(
+  value: Computed<Result>,
+  id: string | null | undefined,
+): Result | undefined {
+  const realId = useResolvedId(value, id);
+  const boxed = useStoreMap({
+    store: value.$instances,
+    keys: [realId],
+    fn: (instances, [key]): Boxed<Result | undefined> => ({
+      value:
+        key !== null && Object.hasOwn(instances, key)
+          ? instances[key]
+          : undefined,
+    }),
+    updateFilter: (
+      next: Boxed<Result | undefined>,
+      prev: Boxed<Result | undefined>,
+    ) => next.value !== prev.value,
+  });
+
+  return boxed.value;
+}
+
 /** Экземпляр объединения вместе с ключом его модели: по `kind` сужается тип `state`. */
 export type UnionInstance<Models extends UnionModels> = {
   [K in keyof Models & string]: {
@@ -379,7 +407,7 @@ export function childrenOf<State extends object, Selected>(
   return { '~kind': 'children', relation, selector, isEqual };
 }
 
-type RelatedSpec = Child<any> | ChildrenSpec<any, any>;
+type RelatedSpec = Child<any> | ChildrenSpec<any, any> | Computed<any>;
 
 /** Имена, занятые самим `useModel`: связям их давать нельзя. */
 type ReservedKeys = 'id' | 'exists' | 'state' | 'events' | 'update' | 'remove';
@@ -390,7 +418,9 @@ type RelatedValues<Related> = {
     infer Selected
   >
     ? Selected
-    : string[];
+    : Related[K] extends Computed<infer Result>
+      ? Result | undefined
+      : string[];
 };
 
 export interface ModelView<
@@ -408,20 +438,52 @@ export interface ModelView<
 }
 
 const isChildrenSpec = (spec: RelatedSpec): spec is ChildrenSpec<any, any> =>
-  '~kind' in spec;
+  '~kind' in spec && spec['~kind'] === 'children';
+
+const isComputed = (spec: RelatedSpec): spec is Computed<any> =>
+  '~kind' in spec && spec['~kind'] === 'computed';
+
+// Для вычисляемого значения дети не нужны, но набор хуков должен остаться тем же.
+const noChildren: Pick<Child, '$idsByParent'> = {
+  $idsByParent: createStore<Record<string, string[]>>(
+    {},
+    { serialize: 'ignore' },
+  ),
+};
+const $nothing = createStore<Instances<object>>({}, { serialize: 'ignore' });
 
 // Одно значение из связи: id детей, сами дети или выбранное из них.
 // Набор хуков одинаков для всех вариантов — вид связи может меняться между рендерами.
 function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
+  const own = isComputed(spec);
   const full = isChildrenSpec(spec);
-  const relation: Child<any> = full ? spec.relation : spec;
+  const relation: Child<any> | undefined = own
+    ? undefined
+    : full
+      ? spec.relation
+      : spec;
   const selector = full ? spec.selector : undefined;
   const isEqual = full ? spec.isEqual : undefined;
-  const ids = useChildIds(relation, parentId);
+  const ids = useChildIds(relation ?? noChildren, parentId);
   const boxed = useStoreMap({
-    store: relation.model.$instances as Store<Instances<object>>,
-    keys: [ids, full, selector, isEqual],
-    fn: (instances, [currentIds, withChildren, select]): Boxed<unknown> => {
+    store: (own
+      ? spec.$instances
+      : (relation?.model.$instances ?? $nothing)) as Store<Instances<object>>,
+    keys: [ids, full, selector, isEqual, own, parentId],
+    fn: (
+      instances,
+      [currentIds, withChildren, select, , computedValue, id],
+    ): Boxed<unknown> => {
+      // Вычисляемое значение самого экземпляра.
+      if (computedValue) {
+        return {
+          value:
+            id !== null && Object.hasOwn(instances, id)
+              ? instances[id]
+              : undefined,
+        };
+      }
+
       if (!withChildren) {
         return { value: currentIds };
       }
@@ -435,7 +497,7 @@ function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
       return { value: select ? select(children) : children };
     },
     updateFilter: (next: Boxed<unknown>, prev: Boxed<unknown>) => {
-      if (!full) {
+      if (own || !full) {
         return next.value !== prev.value;
       }
 

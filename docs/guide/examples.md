@@ -36,8 +36,9 @@ reference application.
   appears with the first choice and is deleted when nothing is left
 - one order per restaurant; a placed order is deleted together with its
   dishes
-- the rows of an order are a join of the order and the menu, computed in one
-  `combine`
+- a row of an order is a [computed value](./keyed-models#computed-values):
+  what was chosen joined with the prices from the menu; the total is computed
+  over the rows
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
@@ -53,8 +54,9 @@ reference application.
   keeps those who stay and adds or drops the rest
 - an edit of a document that fits only some of its types is an instance
   event — a reducer that returns the passenger as is for another type
-- errors are a derived store over the model: a yup schema checked
-  synchronously, so they never lag behind the values
+- errors are a [computed value](./keyed-models#computed-values) of every
+  passenger: a yup schema checked synchronously, only for the passenger that
+  changed
 - a card is one `useModel` and rerenders alone
 
 <Demo app="tickets" title="Tickets order · @effector-tools/models" :height="900" />
@@ -84,8 +86,9 @@ reference application.
 - "clear completed" and "toggle all" are [lenses](./lenses): one declaration
   each, for the whole tree at once
 - editing is instance events over a draft kept in the todo
-- the counters of a todo depend on its branch and on the filter; they are
-  computed for the tree in one `combine`
+- the counters of a todo depend on its branch and on the filter: a
+  [computed value](./keyed-models#computed-values) that reads the values of
+  the subtasks
 - the application starts from `fork({ values })` with a tree built by
   `modelState`
 

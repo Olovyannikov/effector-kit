@@ -288,6 +288,32 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 создаются при первом обращении, поэтому линзы объявляются на уровне модуля.
 Линза с источником читает его так же, как `sample` с `source`.
 
+## Вычисляемые значения
+
+То, что выводится для каждого экземпляра, — цена, зависящая от другой
+модели, ошибки строки, счётчики по ветке — это вычисляемое значение. Оно
+объявляется один раз, а компонент получает его вместе с экземпляром:
+
+```ts
+import { computed } from '@effector-tools/models';
+
+// Цена строки заказа лежит в меню: источник — другая модель.
+const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
+  total: (menu[line.dish]?.price ?? 0) * line.amount,
+}));
+```
+
+```tsx
+const line = useModel(OrderLines, id, { row: rows });
+
+line.row?.total;
+```
+
+Пересчитываются только изменившиеся экземпляры, а результат с теми же
+полями сохраняет ссылку. Последний аргумент функции, `get`, читает значение
+другого экземпляра — так записывается величина по ветке дерева. Подробнее —
+в [справочнике по API](./api#computed).
+
 ## Алиасы
 
 Один экземпляр доступен под несколькими id — например, под id из маршрута и
@@ -413,6 +439,7 @@ if (passenger?.kind === 'kid') {
 | `useChildren(relation, parentId, selector?)` | сами дети или агрегат по ним |
 | `useUnionInstance(union, ref)`     | `{ kind, id, state }` или `undefined`                   |
 | `useReferrerIds(ref, targetId)` | id экземпляров, которые ссылаются на цель связи `ref` |
+| `useComputed(computed, id)` | вычисляемое значение одного экземпляра |
 | `useResolvedId(model, id)` | настоящий id по id, который может быть алиасом |
 
 ## Тесты и SSR

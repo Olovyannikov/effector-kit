@@ -10,7 +10,7 @@ What it shows:
 
 - `set` for "the amount of passengers": those who stay are kept as they are
 - instance events as edits that fit only some types of a document
-- errors as a derived store: a yup schema checked synchronously
+- `computed` — the errors of every passenger from a yup schema
 - `useModel` — a card rerenders alone
 
 ```bash
