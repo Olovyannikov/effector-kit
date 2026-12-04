@@ -1,82 +1,250 @@
-import { allSettled, fork } from 'effector';
+import { allSettled, fork, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
+import { restaurants } from '../api/mocks';
+import type { Restaurant } from '../types';
 import {
+  $categories,
+  $currentDishTotalPrice,
+  $draftAdditives,
+  $isInOrder,
+  $missingAdditives,
+  $orderedDishes,
+  $orderTotals,
   $route,
-  calculateTotal,
-  dishAdded,
-  lineId,
-  orderLines,
-  OrderLines,
+  additiveAdded,
+  additiveRemoved,
+  appStarted,
+  categorySelected,
+  dishAddedToOrder,
+  Dishes,
+  dishes,
+  DishOrders,
+  dishOpened,
+  loadRestaurantsFx,
   Orders,
   orderSubmitted,
   restaurantOpened,
-  restaurants,
+  Restaurants,
   submitOrderFx,
+  visibleRestaurants,
 } from './index';
 
-const [napoli, umami] = restaurants;
-const [margherita, diavola] = napoli!.dishes;
+const CAFE = 'Кафе у дома';
+const BELLA = 'La Bella Vita';
 
-describe('food order model', () => {
-  test('adds a dish once and keeps orders of restaurants isolated', async () => {
-    const scope = fork();
-
-    await allSettled(restaurantOpened, { scope, params: napoli!.id });
-    await allSettled(restaurantOpened, { scope, params: umami!.id });
-
-    for (const dish of [margherita!, margherita!, diavola!]) {
-      await allSettled(dishAdded, {
-        scope,
-        params: { restaurant: napoli!.id, dish },
-      });
-    }
-    await allSettled(dishAdded, {
-      scope,
-      params: { restaurant: umami!.id, dish: umami!.dishes[0]! },
-    });
-
-    expect(scope.getState(orderLines.$idsByParent)).toEqual({
-      napoli: ['napoli:margherita', 'napoli:diavola'],
-      umami: ['umami:tonkotsu'],
-    });
+async function start(response: Restaurant[] = restaurants) {
+  const answer = { restaurants: response };
+  const scope = fork({
+    handlers: [
+      [loadRestaurantsFx, () => answer.restaurants],
+      [submitOrderFx, (restaurant: string) => restaurant],
+    ],
   });
 
-  test('reopening a restaurant keeps its order', async () => {
-    const scope = fork();
+  await allSettled(appStarted, { scope });
 
-    await allSettled(restaurantOpened, { scope, params: napoli!.id });
-    await allSettled(dishAdded, {
-      scope,
-      params: { restaurant: napoli!.id, dish: margherita! },
-    });
-    await allSettled(OrderLines.events.increased, {
-      scope,
-      params: { id: lineId(napoli!.id, margherita!.id) },
-    });
-    await allSettled(restaurantOpened, { scope, params: napoli!.id });
+  return { scope, answer };
+}
 
-    const lines = Object.values(scope.getState(OrderLines.$instances));
+const open = async (scope: Scope, restaurant: string, dish?: string) => {
+  await allSettled(restaurantOpened, { scope, params: restaurant });
 
-    expect(lines).toMatchObject([{ name: 'Margherita', amount: 2 }]);
-    expect(calculateTotal(lines)).toBe(18);
+  if (dish !== undefined) {
+    await allSettled(dishOpened, { scope, params: dish });
+  }
+};
+
+const add = (scope: Scope, additive: string, choice = additive) =>
+  allSettled(additiveAdded, { scope, params: { additive, choice } });
+
+describe('меню с бэкенда', () => {
+  test('вложенный ответ раскладывается на рестораны и их блюда', async () => {
+    const { scope } = await start();
+
+    expect(scope.getState(Restaurants.$ids)).toEqual([
+      CAFE,
+      BELLA,
+      'Green & Fit',
+    ]);
+    expect(scope.getState(dishes.$idsByParent)[CAFE]).toEqual([
+      `${CAFE}/Латте`,
+      `${CAFE}/Тост с авокадо и яйцом пашот`,
+      `${CAFE}/Лимонный сорбет`,
+      `${CAFE}/Утиная грудка`,
+    ]);
+    expect(scope.getState(Dishes.$instances)[`${CAFE}/Латте`]?.price).toBe(900);
   });
 
-  test('placing an order deletes it with its lines and opens the confirmation', async () => {
-    const scope = fork({ handlers: [[submitOrderFx, (id: string) => id]] });
+  test('фильтр по категории', async () => {
+    const { scope } = await start();
 
-    await allSettled(restaurantOpened, { scope, params: napoli!.id });
-    await allSettled(restaurantOpened, { scope, params: umami!.id });
-    await allSettled(dishAdded, {
-      scope,
-      params: { restaurant: napoli!.id, dish: margherita! },
-    });
-    await allSettled(orderSubmitted, { scope, params: napoli!.id });
+    expect(scope.getState($categories)).toEqual([
+      'european',
+      'italian',
+      'healthy',
+      'vegetarian',
+    ]);
 
-    expect(Object.keys(scope.getState(Orders.$instances))).toEqual([umami!.id]);
-    expect(scope.getState(OrderLines.$instances)).toEqual({});
-    expect(scope.getState($route)).toEqual({
-      name: 'done',
-      restaurant: napoli!.id,
-    });
+    await allSettled(categorySelected, { scope, params: 'vegetarian' });
+    expect(scope.getState(visibleRestaurants.$ids)).toEqual(['Green & Fit']);
+
+    await allSettled(categorySelected, { scope, params: null });
+    expect(scope.getState(visibleRestaurants.$ids)).toHaveLength(3);
+  });
+
+  test('повторная загрузка сохраняет заказ; блюдо, пропавшее из меню, уходит из заказа', async () => {
+    const { scope, answer } = await start();
+    await open(scope, BELLA, 'Панна Котта');
+    await allSettled(dishAddedToOrder, { scope });
+    await allSettled(dishOpened, { scope, params: 'Салат Цезарь' });
+    await allSettled(dishAddedToOrder, { scope });
+    const before = scope.getState(Restaurants.$instances)[CAFE];
+
+    answer.restaurants = restaurants.map(restaurant =>
+      restaurant.name === BELLA
+        ? {
+            ...restaurant,
+            dishes: restaurant.dishes.filter(
+              dish => dish.name !== 'Панна Котта',
+            ),
+          }
+        : restaurant,
+    );
+    await allSettled(appStarted, { scope });
+
+    expect(scope.getState(Restaurants.$instances)[CAFE]).toBe(before);
+    expect(scope.getState($orderedDishes)[BELLA]?.map(row => row.dish)).toEqual(
+      ['Салат Цезарь'],
+    );
+  });
+});
+
+describe('добавки блюда', () => {
+  test('добавку «много» можно брать несколько раз и убирать по одной', async () => {
+    const { scope } = await start();
+    await open(scope, CAFE, 'Латте');
+
+    await add(scope, 'Сахар');
+    await add(scope, 'Сахар');
+    expect(scope.getState($draftAdditives)).toEqual([
+      { additive: 'Сахар', choice: 'Сахар', amount: 2 },
+    ]);
+    expect(scope.getState($currentDishTotalPrice)).toBe(1000);
+
+    await allSettled(additiveRemoved, { scope, params: 'Сахар' });
+    expect(scope.getState($draftAdditives)[0]?.amount).toBe(1);
+
+    await allSettled(additiveRemoved, { scope, params: 'Сахар' });
+    expect(scope.getState($draftAdditives)).toEqual([]);
+  });
+
+  test('в группе выбран один вариант: другой заменяет его', async () => {
+    const { scope } = await start();
+    await open(scope, CAFE, 'Латте');
+
+    await add(scope, 'Сироп', 'Ванильный сироп');
+    await add(scope, 'Сироп', 'Ореховый сироп');
+
+    expect(scope.getState($draftAdditives)).toEqual([
+      { additive: 'Сироп', choice: 'Ореховый сироп', amount: 1 },
+    ]);
+  });
+
+  test('без обязательной добавки блюдо в заказ не попадает', async () => {
+    const { scope } = await start();
+    await open(scope, CAFE, 'Латте');
+
+    expect(scope.getState($missingAdditives)).toEqual(['Зёрна']);
+    await allSettled(dishAddedToOrder, { scope });
+    expect(scope.getState(DishOrders.$ids)).toEqual([]);
+    expect(scope.getState($route).name).toBe('dish');
+
+    await add(scope, 'Зёрна', 'Индонезийский кофе');
+    expect(scope.getState($missingAdditives)).toEqual([]);
+    await allSettled(dishAddedToOrder, { scope });
+
+    expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: CAFE });
+    expect(scope.getState($draftAdditives)).toEqual([]);
+    expect(scope.getState($orderTotals)[CAFE]).toBe(1050);
+  });
+});
+
+describe('заказ', () => {
+  async function withLatte() {
+    const context = await start();
+    const { scope } = context;
+
+    await open(scope, CAFE, 'Латте');
+    await add(scope, 'Сахар');
+    await add(scope, 'Сахар');
+    await add(scope, 'Зёрна', 'Индонезийский кофе');
+    await allSettled(dishAddedToOrder, { scope });
+
+    return context;
+  }
+
+  test('строки заказа: цены из меню, количество — только у добавок «много»', async () => {
+    const { scope } = await withLatte();
+
+    expect(scope.getState($orderedDishes)[CAFE]).toEqual([
+      {
+        id: `${CAFE}/Латте`,
+        dish: 'Латте',
+        totalPrice: 1150,
+        additives: [
+          {
+            additive: 'Сахар',
+            choice: 'Сахар',
+            amount: 2,
+            showAmount: true,
+            totalPrice: 100,
+          },
+          {
+            additive: 'Зёрна',
+            choice: 'Индонезийский кофе',
+            amount: 1,
+            showAmount: false,
+            totalPrice: 150,
+          },
+        ],
+      },
+    ]);
+  });
+
+  test('блюдо из заказа открывается с выбранными добавками и обновляется, а не дублируется', async () => {
+    const { scope } = await withLatte();
+
+    await allSettled(dishOpened, { scope, params: 'Латте' });
+    expect(scope.getState($isInOrder)).toBe(true);
+    expect(scope.getState($draftAdditives)).toHaveLength(2);
+
+    await allSettled(additiveRemoved, { scope, params: 'Сахар' });
+    await allSettled(dishAddedToOrder, { scope });
+
+    expect(scope.getState(DishOrders.$ids)).toEqual([`${CAFE}/Латте`]);
+    expect(scope.getState($orderTotals)[CAFE]).toBe(1100);
+  });
+
+  test('у каждого ресторана свой заказ', async () => {
+    const { scope } = await withLatte();
+
+    await open(scope, BELLA, 'Панна Котта');
+    await allSettled(dishAddedToOrder, { scope });
+
+    expect(Object.keys(scope.getState($orderTotals))).toEqual([CAFE, BELLA]);
+    expect(scope.getState($orderTotals)[CAFE]).toBe(1150);
+  });
+
+  test('оформление удаляет заказ вместе с блюдами и возвращает к ресторанам', async () => {
+    const { scope } = await withLatte();
+    await open(scope, BELLA, 'Панна Котта');
+    await allSettled(dishAddedToOrder, { scope });
+    await open(scope, CAFE);
+
+    await allSettled(orderSubmitted, { scope });
+
+    expect(scope.getState(Orders.$ids)).toEqual([BELLA]);
+    expect(scope.getState(DishOrders.$ids)).toEqual([`${BELLA}/Панна Котта`]);
+    expect(scope.getState($route)).toEqual({ name: 'restaurants' });
   });
 });

@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
@@ -5,7 +6,7 @@ const fromRoot = (path: string) =>
   decodeURIComponent(new URL(`../../${path}`, import.meta.url).pathname);
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     // Resolve the package from sources: no build is needed to run the app.
     alias: [

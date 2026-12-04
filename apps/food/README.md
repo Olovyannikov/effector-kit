@@ -1,14 +1,21 @@
 # Food order on `@effector-tools/models`
 
-Pick a restaurant, collect an order, place it.
+Pick a restaurant, choose a dish with its additives, collect an order, place
+it. The interface and the data repeat the
+[food-order](https://github.com/effector/model/tree/main/apps/food-order)
+reference application; on top of it there are a filter by cuisine, required
+additives that are really required, and a dish that opens with what was
+chosen for it.
 
 What it shows:
 
-- one order per restaurant: `upsert` keeps an existing order when the
-  restaurant is opened again
-- `child(...)` — order lines are deleted together with the placed order
-- `useChildIds` + `useModel` — changing an amount rerenders one line
-- regular effector units (`$route`, `submitOrderFx`) next to models
+- nested data from a backend put into two models with `set`: restaurants and
+  their dishes, a `child` relation
+- a lens with a source — the filter by cuisine
+- a model with `autoCreate` for the additives being chosen
+- one order per restaurant; `child` deletes its dishes together with it
+- a join of two models (an order and the menu) in one `combine`
+- regular effector units (`$route`, effects) next to models
 
 ```bash
 pnpm --filter @examples/food dev

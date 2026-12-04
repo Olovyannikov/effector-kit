@@ -178,7 +178,7 @@ documentation.
 | App                             | Shows                                                     |
 | ------------------------------- | --------------------------------------------------------- |
 | [`todo`](./apps/todo)           | `model`, `child`, `useModel`                              |
-| [`food`](./apps/food)           | `upsert`, cascade delete, an aggregate over the children  |
+| [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate`   |
 | [`tickets`](./apps/tickets)     | a list of forms: documents of different types, validation |
 | [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                   |
 | [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself       |

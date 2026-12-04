@@ -1,13 +1,19 @@
 # Tree todo list on `@effector-tools/models`
 
-Todos nested to any depth.
+Todos nested to any depth, with filters, editing in place and counters of
+subtasks. The interface and the styles repeat the
+[tree-todo-list](https://github.com/effector/model/tree/main/apps/tree-todo-list)
+reference application.
 
 What it shows:
 
-- a model as a `child` of itself — a tree
-- deleting a node deletes its whole branch
-- a recursive component: every node subscribes to its own instance and to
-  the ids of its children
+- a model as a `child` of itself — a tree; deleting a todo deletes its branch
+- lenses for "clear completed" and "toggle all"
+- instance events for editing over a draft
+- numbers that depend on a whole branch, computed in one `combine`
+- `fork({ values })` with `modelState` for the initial tree
+- a recursive component: every todo subscribes to its own instance and to
+  the ids of its subtasks
 
 ```bash
 pnpm --filter @examples/tree-todo dev

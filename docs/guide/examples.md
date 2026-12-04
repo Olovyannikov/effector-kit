@@ -24,17 +24,22 @@ A todo list with subtasks.
 
 ## Food order
 
-Pick a restaurant, collect an order, place it.
+Pick a restaurant, choose a dish with its additives, collect an order, place
+it. The interface repeats the
+[food-order](https://github.com/effector/model/tree/main/apps/food-order)
+reference application.
 
-- one order per restaurant: `upsert` keeps an existing order, so it survives
-  navigation
-- order lines are a `child` relation and are deleted together with the
-  placed order
-- the total is an aggregate over the children: it rerenders only when the
-  number changes
-- a regular effect places the order
+- the menu comes from the backend as one nested document and is put into two
+  models with `set`: restaurants and their dishes, a `child` relation
+- the filter by cuisine is a [lens with a source](./lenses#a-predicate-with-a-source)
+- the additives being chosen are a model with `autoCreate`: an instance
+  appears with the first choice and is deleted when nothing is left
+- one order per restaurant; a placed order is deleted together with its
+  dishes
+- the rows of an order are a join of the order and the menu, computed in one
+  `combine`
 
-<Demo app="food" title="Food order · @effector-tools/models" :height="620" />
+<Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
 ## Tickets order
 
@@ -70,10 +75,21 @@ A booking with adults and children that have different documents.
 
 ## Tree todo list
 
-Todos nested to any depth: a model is a `child` of itself, and deleting a
-node deletes its whole branch.
+Todos nested to any depth, with filters, editing in place and counters of
+subtasks. The interface repeats the
+[tree-todo-list](https://github.com/effector/model/tree/main/apps/tree-todo-list)
+reference application.
 
-<Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="640" />
+- a model is a `child` of itself: deleting a todo deletes its whole branch
+- "clear completed" and "toggle all" are [lenses](./lenses): one declaration
+  each, for the whole tree at once
+- editing is instance events over a draft kept in the todo
+- the counters of a todo depend on its branch and on the filter; they are
+  computed for the tree in one `combine`
+- the application starts from `fork({ values })` with a tree built by
+  `modelState`
+
+<Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 
 ## Notes: optimistic creation
 

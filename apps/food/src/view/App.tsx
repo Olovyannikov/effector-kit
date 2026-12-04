@@ -1,32 +1,21 @@
 import { useUnit } from 'effector-react';
-import { $route, findRestaurant, restaurantsOpened } from '../model';
-import { Menu } from './Menu';
-import { Restaurants } from './Restaurants';
+import { $route } from '../model';
+import { DishView } from './DishView';
+import { MenuView } from './MenuView';
+import { OrderView } from './OrderView';
+import { RestaurantsView } from './RestaurantsView';
 
 export function App() {
-  const { route, onRestaurantsOpen } = useUnit({
-    route: $route,
-    onRestaurantsOpen: restaurantsOpened,
-  });
-  const restaurant =
-    route.name === 'restaurants' ? undefined : findRestaurant(route.restaurant);
+  const route = useUnit($route);
 
-  return (
-    <main className="app">
-      <h1>Food order</h1>
-
-      {route.name === 'menu' && restaurant ? (
-        <Menu restaurant={restaurant} />
-      ) : route.name === 'done' && restaurant ? (
-        <section className="done">
-          <p>Your order from {restaurant.name} is on its way.</p>
-          <button type="button" onClick={() => onRestaurantsOpen()}>
-            Back to restaurants
-          </button>
-        </section>
-      ) : (
-        <Restaurants />
-      )}
-    </main>
-  );
+  switch (route.name) {
+    case 'menu':
+      return <MenuView restaurant={route.restaurant} />;
+    case 'dish':
+      return <DishView />;
+    case 'order':
+      return <OrderView restaurant={route.restaurant} />;
+    default:
+      return <RestaurantsView />;
+  }
 }

@@ -9,7 +9,7 @@ of the documentation.
 | App                        | Shows                                                     |
 | -------------------------- | --------------------------------------------------------- |
 | [`todo`](./todo)           | `model`, `child`, `useModel`                              |
-| [`food`](./food)           | `upsert`, cascade delete, an aggregate over the children  |
+| [`food`](./food)           | nested data from a backend, `set`, lenses, `autoCreate`   |
 | [`tickets`](./tickets)     | a list of forms: documents of different types, validation |
 | [`booking`](./booking)     | `union`, `ref`, `useModel` with a union                   |
 | [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth       |
