@@ -102,9 +102,11 @@ const $form = order.model.$instances.map(
 
 export const $rowIds = $form.map(state => state.lists.passengers.ids);
 export const $passengersCount = $rowIds.map(ids => ids.length);
-/** Passengers in the order of the cards — what would be sent. */
-export const $passengers = $form.map(
-  state => order.getValues(state).passengers,
+/** Passengers in the order of the cards, each with its place — what the preview shows. */
+export const $passengers = $form.map(state =>
+  order
+    .getValues(state)
+    .passengers.map((passenger, index) => ({ index, ...passenger })),
 );
 
 const amountOf = (amount: number): number =>
