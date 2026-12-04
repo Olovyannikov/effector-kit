@@ -52,10 +52,21 @@ A booking with adults and children that have different documents.
 
 ## Tree todo list
 
-Todos nested to any depth: a model is a `child` of itself, and deleting a
-node deletes its whole branch.
+Todos nested to any depth, with filters, editing in place and counters of
+subtasks. The interface repeats the
+[tree-todo-list](https://github.com/effector/model/tree/main/apps/tree-todo-list)
+reference application.
 
-<Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="640" />
+- a model is a `child` of itself: deleting a todo deletes its whole branch
+- "clear completed" and "toggle all" are [lenses](./lenses): one declaration
+  each, for the whole tree at once
+- editing is instance events over a draft kept in the todo
+- the counters of a todo depend on its branch and on the filter; they are
+  computed for the tree in one `combine`
+- the application starts from `fork({ values })` with a tree built by
+  `modelState`
+
+<Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 
 ## Notes: optimistic creation
 
