@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.8
+
+### Changed
+
+- The values of a form with groups keep the order of its description: a
+  group stays where it is declared instead of moving to the front. What
+  `getValues`, `submitted` and `useFormValues` give reads the same way as
+  `initial` — in a preview and in a request.
+
 ## 0.3.7
 
 ### Added

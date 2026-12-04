@@ -347,34 +347,27 @@ export function nest(
     return known;
   }
 
-  const containers = (node: Shape): Dict => {
+  // Ключи идут в порядке описания формы — так значения читаются в превью и в запросе.
+  const build = (node: Shape, prefix: string): Dict => {
     const result: Dict = {};
 
     for (const [name, inner] of Object.entries(node)) {
       if (inner !== null) {
-        result[name] = containers(inner);
+        result[name] = build(inner, `${prefix}${name}.`);
+      } else if (Object.hasOwn(flat, prefix + name)) {
+        result[name] = flat[prefix + name];
       }
     }
 
     return result;
   };
-  const values = containers(shape);
+  const values = build(shape, '');
 
+  // Поле без начального значения известно только по правилу: в описании его нет.
   for (const [name, value] of Object.entries(flat)) {
-    const path = own(paths, name);
-
-    if (path === undefined) {
+    if (own(paths, name) === undefined && !Object.hasOwn(values, name)) {
       values[name] = value;
-      continue;
     }
-
-    let target = values;
-
-    for (const segment of path.slice(0, -1)) {
-      target = target[segment] as Dict;
-    }
-
-    target[path.at(-1)!] = value;
   }
 
   nested.set(flat, values);
