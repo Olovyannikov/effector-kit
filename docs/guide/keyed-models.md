@@ -194,6 +194,8 @@ const Timer = model(({ key, removed }) => {
 - `key` — the key of the instance in the collection, `null` for a single one
 - `removed` — the instance is being removed from the collection: stop the
   requests, timers and subscriptions here
+- `$active` — the instance is in the collection of the current scope; it
+  limits a subscription to an event from outside, see [Limits](#limits)
 
 In a component the units of an instance are read as usual:
 `useUnit(Submissions.instance(id))`. If the interface has events that
@@ -213,10 +215,22 @@ approach from [How it works](./design), with its price.
   hundreds of instances, not thousands — for those keep the data in a
   [collection of data](#model) and the effects in [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
-  an instance and the list of keys live in a scope, as usual. But a clock
+  an instance and the list of keys live in a scope, as usual. But an event
   from outside that the description subscribed to reaches the units of
-  every created instance in every scope, also where the key is absent.
-  Address instances through `api`, which checks the key.
+  every created instance: in a scope where the key is absent, and after the
+  instance was removed. Limit such a subscription with `$active`:
+
+  ```ts
+  model(({ $active }) => {
+    sample({ clock: appFocused, filter: $active, target: refreshFx });
+    // ...
+  });
+  ```
+
+  Calls through `api` check the key by themselves.
+- **The units are never freed automatically.** With server rendering every
+  request adds the units of its keys to one process, and they stay there.
+  Use this form on a server only when the set of keys is limited.
 - **`remove` does not destroy units.** Another scope may still use them.
   Call `destroy(key)` when the key is not needed anywhere.
 - **The state of an instance stays in a scope after `remove`.** Adding the

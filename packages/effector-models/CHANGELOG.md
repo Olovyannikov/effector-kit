@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.3
+
+### Added
+
+- **`$active` in the context of a model with an interface** — whether the
+  instance is in the collection of the current scope. The units of an
+  instance are shared between scopes, so an event from outside reaches them
+  also where the key is absent and after the instance was removed; `$active`
+  limits such a subscription:
+
+  ```ts
+  model(({ $active }) => {
+    sample({ clock: appFocused, filter: $active, target: refreshFx });
+    // ...
+  });
+  ```
+
 ## 0.3.2
 
 ### Added
