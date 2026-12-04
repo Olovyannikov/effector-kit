@@ -11,7 +11,6 @@ export {
   type LensSource,
   type LensSourceValue,
 } from './lens';
-export { aliases, type Aliases, type AliasTarget } from './aliases';
 export {
   type AliasParams,
   type Applied,

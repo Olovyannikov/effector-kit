@@ -280,7 +280,6 @@ Lower-level hooks, for a component that needs one thing only:
 | ------------------------------------------------------ | ---------------------------------------------- |
 | `useInstance(model, id, selector?, isEqual?)`          | the instance or a selected value               |
 | `useInstanceIds(model)`                                | ids; rerenders when their set or order changes |
-| `useInstanceEvents(model, id)`                         | instance events bound to the id and the scope  |
 | `useChildIds(relation, parentId)`                      | ids of the children of one parent              |
 | `useChildren(relation, parentId, selector?, isEqual?)` | the children or a value selected from them     |
 | `useUnionInstance(union, ref)`                         | `{ kind, id, state }` or `undefined`           |

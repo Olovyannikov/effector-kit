@@ -18,7 +18,6 @@ import type { Task } from './task';
 import {
   $noAliases,
   type AliasesSource,
-  type BoundEvents,
   type IdsSource,
   type InstancesSource,
   isChildrenSpec,
@@ -120,28 +119,6 @@ export function useInstanceIds(model: IdsSource): Accessor<string[]> {
   const ids = useUnit(model.$ids);
 
   return createMemo(ids, undefined, equals(sameIds));
-}
-
-/** События экземпляра, привязанные к id и к scope из Provider. */
-export function useInstanceEvents<
-  State extends object,
-  Payloads extends Record<string, unknown>,
->(
-  model: Model<State, Payloads>,
-  id: MaybeAccessor<Ids>,
-): BoundEvents<Payloads> {
-  const bound = useUnit(model.events) as Record<
-    string,
-    (params: { id: Ids; payload?: unknown }) => void
-  >;
-  const result: Record<string, (payload?: unknown) => void> = {};
-
-  for (const [action, fire] of Object.entries(bound)) {
-    // Id читается в момент вызова: событие всегда уходит текущему экземпляру.
-    result[action] = payload => fire({ id: untrack(() => read(id)), payload });
-  }
-
-  return result as BoundEvents<Payloads>;
 }
 
 /** Id детей одного родителя (по его id или алиасу); меняется, только когда меняется их набор или порядок. */

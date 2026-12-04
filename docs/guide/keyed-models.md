@@ -467,8 +467,8 @@ Chats.unalias('route-id'); // the instance stays
 ```
 
 ```tsx
-const chat = useInstance(Chats, routeId);
-const { renamed } = useInstanceEvents(Chats, routeId);
+const chat = useModel(Chats, routeId);
+chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
 
@@ -569,7 +569,6 @@ subscribe to a single field.
 | `useInstance(model, id)`              | the instance or `undefined`                         |
 | `useInstance(model, id, selector)`    | a selected value; rerenders only when it changes    |
 | `useInstanceIds(model)`               | ids; rerenders when their set or order changes      |
-| `useInstanceEvents(model, id)`        | instance events bound to the id and the scope       |
 | `useChildIds(relation, parentId)`     | ids of the children of one parent                   |
 | `useChildren(relation, parentId, selector?)` | the children or an aggregate over them |
 | `useUnionInstance(union, ref)`        | `{ kind, id, state }` or `undefined`                |

@@ -241,8 +241,8 @@ Chats.unalias('route-id'); // the instance stays
 ```
 
 ```tsx
-const chat = useInstance(Chats, routeId);
-const { renamed } = useInstanceEvents(Chats, routeId);
+const chat = useModel(Chats, routeId);
+chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
 
@@ -339,15 +339,10 @@ component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.
 
 ```tsx
-import {
-  useInstance,
-  useInstanceEvents,
-  useInstanceIds,
-} from '@effector-tools/models/react';
+import { useInstance, useInstanceIds } from '@effector-tools/models/react';
 
 const Slide = ({ id }: { id: string }) => {
   const title = useInstance(SlideModel, id, slide => slide?.title);
-  const { focused } = useInstanceEvents(SlideModel, id);
   // re-renders only when this slide's title changes
 };
 
@@ -357,7 +352,6 @@ const Slides = () =>
 
 - `useInstance(model, id)` — instance or `undefined`, `id` may be an alias; `useInstance(model, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
-- `useInstanceEvents(model, id)` — instance events bound to the id and to the scope from `Provider`.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
 - `useTaskPending(task, id)` — whether `task(Model, { effect, map? })` has a run for the instance: an effect per instance with `start`, `abort`, `done`, `failed`, stopped when the instance is deleted.

@@ -16,7 +16,6 @@ import {
   useChildren,
   useComputed,
   useInstance,
-  useInstanceEvents,
   useInstanceIds,
   useModel,
   useReferrerIds,
@@ -216,10 +215,10 @@ describe('привязки к Solid', () => {
     expect(runs()).toBe(2);
   });
 
-  test('useInstanceEvents: событие уходит текущему id', async () => {
+  test('useModel: событие уходит текущему id', async () => {
     const scope = seed();
     const [id, setId] = createSignal('a');
-    const events = mount(scope, () => useInstanceEvents(Todos, id));
+    const events = mount(scope, () => useModel(Todos, id).events);
 
     events.renamed('One');
     setId('b');

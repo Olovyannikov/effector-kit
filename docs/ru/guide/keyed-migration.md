@@ -285,8 +285,7 @@ function TodoList() {
 }
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useInstance(Todos, id);
-  const { toggled } = useInstanceEvents(Todos, id);
+  const { state: todo, events } = useModel(Todos, id);
 
   if (!todo) return null;
 
@@ -295,7 +294,7 @@ function TodoItem({ id }: { id: string }) {
       <input
         type="checkbox"
         checked={todo.completed}
-        onChange={() => toggled()}
+        onChange={() => events.toggled()}
       />
       {todo.title}
     </label>

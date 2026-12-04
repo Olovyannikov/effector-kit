@@ -7,7 +7,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { model } from '../lib';
-import { useInstance, useInstanceEvents, useInstanceIds } from '../lib/react';
+import { useInstance, useInstanceIds, useModel } from '../lib/react';
 
 interface Slide {
   title: string;
@@ -160,11 +160,11 @@ describe('useInstanceIds', () => {
   });
 });
 
-describe('useInstanceEvents', () => {
+describe('useModel: события', () => {
   test('события привязаны к id и к scope из Provider', async () => {
     const scope = await seeded();
     const Focus = () => {
-      const { focused } = useInstanceEvents(Slides, 'a');
+      const { focused } = useModel(Slides, 'a').events;
 
       return (
         <button type="button" onClick={() => focused('el')}>

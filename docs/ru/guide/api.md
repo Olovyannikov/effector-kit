@@ -6,8 +6,8 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task), [`aliases`](#aliases) (устарел) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -444,16 +444,6 @@ const submission = task(Orders, {
   отменять — см. [«Остановка запуска»](./keyed-models#task-abort).
 - В React — [`useTaskPending`](#usetaskpending).
 
-## aliases {#aliases}
-
-```ts
-/** @deprecated */
-function aliases(model): Aliases;
-```
-
-Обёртка для кода, написанного до того, как алиасы переехали в модель.
-Используйте `model.$aliases`, `model.alias` и `model.unalias`.
-
 ## React
 
 Импортируются из `@effector-tools/models/react`. Хуки работают со scope из
@@ -522,14 +512,6 @@ function useInstanceIds(model): string[];
 
 Id экземпляров модели. Перерисовывает, только когда меняется их набор или
 порядок. Принимает всё, у чего есть `$ids`, — модель или [линзу](#lens).
-
-### useInstanceEvents {#useinstanceevents}
-
-```ts
-function useInstanceEvents(model, id): { [name]: (payload) => void };
-```
-
-События экземпляра, привязанные к id (или к нескольким id) и к scope.
 
 ### useChildIds {#usechildids}
 
@@ -618,7 +600,7 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 | id, id родителя, ссылка | значение | значение или функция, которая его читает |
 | `useModel(model, id, related?)` | объект, новый при каждом изменении | один объект; его свойства отслеживаются при чтении, как у `props` |
 | `useModel(union, ref)` и остальные хуки | значение | функция чтения |
-| действия и `useInstanceEvents` | привязаны к id рендера | читают id в момент вызова |
+| действия | привязаны к id рендера | читают id в момент вызова |
 | набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
 
 Функция чтения меняется ровно тогда, когда хук React вызвал бы перерисовку:
@@ -641,7 +623,7 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | id, id родителя, ссылка | значение | значение, ref или функция |
 | `useModel(model, id, related?)` | объект, новый при каждом изменении | один обычный объект; его свойства отслеживаются при чтении |
 | `useModel(union, ref)` и остальные хуки | значение | `ComputedRef` |
-| действия и `useInstanceEvents` | привязаны к id рендера | читают id в момент вызова |
+| действия | привязаны к id рендера | читают id в момент вызова |
 | набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
 
 `ComputedRef` меняется ровно тогда, когда хук React вызвал бы перерисовку.
