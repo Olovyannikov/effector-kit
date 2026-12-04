@@ -583,6 +583,11 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 
 ## Solid
 
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
+
 Импортируются из `@effector-tools/models/solid`. Хуки работают со scope из
 `Provider` пакета `effector-solid` (Solid 1.x). Набор хуков и их аргументы
 те же, что [в React](#react); отличия:
@@ -607,6 +612,11 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 при изменении своего экземпляра, набора id, выбранного значения.
 
 ## Vue
+
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
 
 Импортируются из `@effector-tools/models/vue`. Хуки работают со scope,
 переданным в `EffectorScopePlugin` из `effector-vue/composition` (Vue 3.4 и

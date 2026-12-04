@@ -583,6 +583,11 @@ The real id for an id that may be an alias. Accepts anything with
 
 ## Solid
 
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
+
 Import from `@effector-tools/models/solid`. The hooks work with the scope
 from `Provider` of `effector-solid` (Solid 1.x). The set of hooks and
 their arguments are the same as [in React](#react); the differences:
@@ -607,6 +612,11 @@ An accessor changes exactly when the React hook would rerender: on a change
 of its own instance, of the set of ids, of the selected value.
 
 ## Vue
+
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
 
 Import from `@effector-tools/models/vue`. The hooks work with the scope
 given to `EffectorScopePlugin` of `effector-vue/composition` (Vue 3.4 and

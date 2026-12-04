@@ -396,6 +396,11 @@ any value changes.
 
 ## Solid
 
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
+
 Import from `@effector-tools/forms/solid`. The hooks work with the scope
 from `Provider` of `effector-solid` (Solid 1.x). The set of hooks, their
 arguments and the fields of the results are the same as [in React](#react);
@@ -409,6 +414,11 @@ the differences:
 | actions | bound to the id and the row of the render | read them at the moment of the call |
 
 ## Vue
+
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
 
 Import from `@effector-tools/forms/vue`. The hooks work with the scope
 given to `EffectorScopePlugin` of `effector-vue/composition` (Vue 3.4 and

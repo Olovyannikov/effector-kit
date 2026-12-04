@@ -102,8 +102,8 @@ function OrderForm() {
 - **Several instances** of one form, addressed by `id`
 - **React**: `useForm`, `useField`, `useList`, `useListField`,
   `useListRow`, `useFormValues`
-- **Solid**: the same hooks from `@effector-tools/forms/solid`
-- **Vue**: the same hooks from `@effector-tools/forms/vue`
+- **Solid**: the same hooks from `@effector-tools/forms/solid` (experimental)
+- **Vue**: the same hooks from `@effector-tools/forms/vue` (experimental)
 - **Scope support**: the state is serialized and hydrated like any store
 
 Asynchronous rules go into `validateAsync`: a rule returns a promise with an

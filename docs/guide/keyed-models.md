@@ -43,6 +43,77 @@ pnpm add effector-vue vue
 Up to 0.2.4 the package was published as `@olovyannikov/effector-models`;
 the API is the same, only the name changed.
 
+## When it fits {#when}
+
+A model is for **data whose amount follows the data**: rows, cards, chats,
+the nodes of a tree. It does not replace factories: the two solve different
+problems.
+
+| The task | What to use |
+| --- | --- |
+| A collection: instances appear and disappear while the application runs | a model |
+| Synchronous logic of an instance: toggling, renaming, a derived field | [instance events](#model) — pure reducers |
+| A request or another effect per instance, several of them in parallel | a [task](#tasks) |
+| A unit of logic with its own graph — stores, effects, `sample` — whose number is known when modules load | a factory: a plain function or [`@withease/factories`](https://withease.effector.dev/factories/) |
+| The same graph for every item of a collection, with nested graphs inside | not covered: see below |
+
+A factory describes a piece of the graph once and nests naturally:
+
+```ts
+const createSubmission = () => {
+  const submit = createEvent<string>();
+  const reset = createEvent<string>();
+  const $submitted = createStore(false);
+  const submitFx = createEffect((id: string) => {});
+  const unsubmitFx = createEffect((id: string) => {});
+
+  sample({ clock: submit, target: submitFx });
+  sample({ clock: reset, target: unsubmitFx });
+  $submitted.on(submitFx.done, () => true).on(unsubmitFx.done, () => false);
+
+  return { $submitted, submit, reset };
+};
+```
+
+For a collection the same logic is written once, outside the instances, and
+addressed by id. The state is a field, the effects are tasks, and the runs
+of different instances do not wait for each other:
+
+```ts
+const Items = model({ name: 'items', defaults: { submitted: false } });
+
+const submitting = task(Items, { effect: submitFx, map: ({ id }) => id });
+const unsubmitting = task(Items, { effect: unsubmitFx, map: ({ id }) => id });
+
+sample({ clock: submit, fn: id => ({ id }), target: submitting.start });
+sample({ clock: reset, fn: id => ({ id }), target: unsubmitting.start });
+sample({
+  clock: submitting.done,
+  fn: ({ id }) => ({ id, data: { submitted: true } }),
+  target: Items.update,
+});
+sample({
+  clock: unsubmitting.done,
+  fn: ({ id }) => ({ id, data: { submitted: false } }),
+  target: Items.update,
+});
+```
+
+What is lost compared with a factory:
+
+- the logic of an instance is not one closed piece: reducers are in the
+  model, `sample` and tasks are next to it, at module level
+- nesting is nesting of data ([`child`](#child)), not of logic: when the
+  top level becomes a collection, the logic of every level below it is
+  written at module level too
+- an instance cannot own a process — a timer, a subscription, a state
+  machine with effects; see [How it works](./design#where-it-does-not-fit)
+
+If the logic of an item is mostly such a graph, units per item — the
+approach of
+[`@effector-kit/models`](https://github.com/movpushmov/effector-kit) — fit
+better than this package.
+
 ## Model
 
 ```ts
@@ -578,6 +649,11 @@ subscribe to a single field.
 
 ## Solid
 
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
+
 The same hooks for Solid, from `@effector-tools/models/solid`. They work
 with the scope from `Provider` of `effector-solid`.
 
@@ -637,6 +713,11 @@ from how Solid works — a component runs once:
 `effector-solid` 0.23 works with Solid 1.x only, and so do these bindings.
 
 ## Vue
+
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
 
 The same hooks for Vue 3, from `@effector-tools/models/vue`. They work with
 the scope given to `EffectorScopePlugin` of `effector-vue/composition`.
