@@ -1,61 +1,131 @@
 import { StrictMode } from 'react';
 import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
+import { MantineProvider } from '@mantine/core';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
-  waitFor,
 } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
-import { appStarted } from '../model';
+import { afterEach, beforeAll, expect, test } from 'vitest';
+import { Passengers } from '../model';
 import { App } from './App';
+
+// jsdom has no layout: Mantine asks for these two.
+beforeAll(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView = () => {};
+});
 
 afterEach(cleanup);
 
-const click = (name: string) =>
-  fireEvent.click(screen.getByRole('button', { name }));
-const input = (label: RegExp) =>
-  screen.getByLabelText(label) as HTMLInputElement;
-
-test('books adults and children with different documents', async () => {
+function setup() {
   const scope = fork();
-
-  await allSettled(appStarted, { scope });
 
   render(
     <StrictMode>
       <Provider value={scope}>
-        <App />
+        <MantineProvider defaultColorScheme="dark">
+          <App />
+        </MantineProvider>
       </Provider>
     </StrictMode>,
   );
 
-  click('+ Adult');
-  click('+ Child');
-  await screen.findByText('2 passengers · $180');
+  return scope;
+}
 
-  fireEvent.change(input(/^Passport of/), { target: { value: '12-34 ab56' } });
-  fireEvent.change(input(/^Birth certificate of/), {
-    target: { value: 'II-AB 123' },
-  });
-  await waitFor(() => {
-    expect(input(/^Passport of/).value).toBe('123456');
-    expect(input(/^Birth certificate of/).value).toBe('II-AB 123');
+const setAmount = (value: string) =>
+  fireEvent.change(screen.getByLabelText('Укажите количество пассажиров'), {
+    target: { value },
   });
 
-  // Infants travel for free.
-  fireEvent.change(input(/^Age of/), { target: { value: '1' } });
-  await screen.findByText('2 passengers · $120');
+test('количество пассажиров управляет карточками; удаление сохраняет остальных', () => {
+  setup();
 
-  click('Clear documents');
-  await waitFor(() => {
-    expect(input(/^Passport of/).value).toBe('');
-    expect(input(/^Birth certificate of/).value).toBe('');
+  expect(screen.getByText('Бро добавь пассажиров пж')).toBeTruthy();
+
+  setAmount('3');
+  expect(screen.getAllByPlaceholderText('Имя')).toHaveLength(3);
+  expect(screen.getByText('3. Взрослый')).toBeTruthy();
+
+  fireEvent.change(screen.getAllByPlaceholderText('Имя')[2]!, {
+    target: { value: 'Ann' },
   });
+  fireEvent.click(screen.getByLabelText('Удалить пассажира 2'));
 
-  fireEvent.click(screen.getByRole('button', { name: /^Remove adult/ }));
-  await screen.findByText('1 passengers · $0');
-  expect(screen.queryByLabelText(/^Passport of/)).toBeNull();
+  // Третий пассажир стал вторым и сохранил введённое.
+  const names = screen.getAllByPlaceholderText('Имя') as HTMLInputElement[];
+  expect(names.map(input => input.value)).toEqual(['', 'Ann']);
+  expect(screen.getByText('2. Взрослый')).toBeTruthy();
+  expect(
+    (screen.getByLabelText('Укажите количество пассажиров') as HTMLInputElement)
+      .value,
+  ).toBe('2');
+
+  setAmount('0');
+  expect(screen.queryByPlaceholderText('Имя')).toBeNull();
+});
+
+test('ошибки показаны под полями и уходят при заполнении', () => {
+  setup();
+  setAmount('1');
+
+  expect(screen.getByText('firstname is a required field')).toBeTruthy();
+
+  fireEvent.change(screen.getByPlaceholderText('Имя'), {
+    target: { value: 'Ann' },
+  });
+  expect(screen.queryByText('firstname is a required field')).toBeNull();
+
+  // «Нет отчества» отключает поле и снимает его ошибку.
+  expect(screen.getByText('middlename is a required field')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Нет отчества'));
+  expect(screen.queryByText('middlename is a required field')).toBeNull();
+  expect(
+    (screen.getByPlaceholderText('Отчество') as HTMLInputElement).disabled,
+  ).toBe(true);
+});
+
+test('поля документа зависят от его типа', async () => {
+  const scope = setup();
+  setAmount('1');
+
+  expect(screen.queryByPlaceholderText('Гражданство')).toBeNull();
+
+  await act(() =>
+    allSettled(Passengers.events.documentTypeChanged, {
+      scope,
+      params: { id: 'p1', payload: 'foreign-id' },
+    }),
+  );
+  expect(screen.getByPlaceholderText('Гражданство')).toBeTruthy();
+  expect(screen.getByText('citizenship is a required field')).toBeTruthy();
+
+  await act(() =>
+    allSettled(Passengers.events.documentTypeChanged, {
+      scope,
+      params: { id: 'p1', payload: 'military-ticket' },
+    }),
+  );
+  expect(screen.getByPlaceholderText('Категория военнослужащего')).toBeTruthy();
+
+  fireEvent.click(screen.getByLabelText('Нет отметки о прохождении службы'));
+  expect(screen.queryByText('startDate is a required field')).toBeNull();
 });

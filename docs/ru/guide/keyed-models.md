@@ -439,6 +439,6 @@ UI-тестом:
 
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — `upsert`, каскадное удаление, `useChildIds`
-- [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — `union`, `ref`, `useModel` с объединением
+- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` с объединением
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — дерево: модель как `child` самой себя
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`

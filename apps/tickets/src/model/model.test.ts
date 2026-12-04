@@ -1,78 +1,257 @@
-import { allSettled, fork } from 'effector';
+import { allSettled, fork, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
-  $booking,
-  $total,
-  Adults,
-  appStarted,
-  Children,
-  documentsCleared,
-  passengerAdded,
-  passengerRemoved,
+  $errors,
+  $errorsList,
+  $passengers,
+  $passengersCount,
+  Passengers,
+  passengersAmountSet,
 } from './index';
 
-async function seed() {
-  const scope = fork();
+const setAmount = (scope: Scope, amount: number) =>
+  allSettled(passengersAmountSet, { scope, params: amount });
+const ids = (scope: Scope) => scope.getState(Passengers.$ids);
+const passenger = (scope: Scope, id: string) =>
+  scope.getState(Passengers.$instances)[id]!;
 
-  await allSettled(appStarted, { scope });
-  await allSettled(passengerAdded, { scope, params: 'adult' });
-  await allSettled(passengerAdded, { scope, params: 'child' });
+describe('количество пассажиров', () => {
+  test('увеличение добавляет в конец, уменьшение убирает с конца', async () => {
+    const scope = fork();
 
-  return scope;
-}
+    await setAmount(scope, 3);
+    expect(ids(scope)).toEqual(['p1', 'p2', 'p3']);
 
-describe('tickets booking model', () => {
-  test('creates passengers of both kinds and references them from the booking', async () => {
-    const scope = await seed();
+    await allSettled(Passengers.update, {
+      scope,
+      params: { id: 'p1', data: { firstname: 'Ann' } },
+    });
+    const first = passenger(scope, 'p1');
 
-    expect(scope.getState($booking)?.passengers).toEqual([
-      { kind: 'adult', id: 'adult-1' },
-      { kind: 'child', id: 'child-2' },
-    ]);
-    expect(scope.getState($total)).toBe(180);
+    await setAmount(scope, 1);
+    expect(ids(scope)).toEqual(['p1']);
+    // Оставшийся пассажир — тот же объект: его карточка не перерисовывается.
+    expect(passenger(scope, 'p1')).toBe(first);
+
+    await setAmount(scope, 2);
+    // Id не используются повторно: это новый пассажир, а не воскресший p2.
+    expect(ids(scope)).toEqual(['p1', 'p4']);
+    expect(scope.getState($passengersCount)).toBe(2);
   });
 
-  test('clears documents of the passengers in the booking only', async () => {
-    const scope = await seed();
+  test('удаление из середины не трогает остальных; номера идут по порядку списка', async () => {
+    const scope = fork();
+    await setAmount(scope, 3);
 
-    await allSettled(Adults.create, {
+    await allSettled(Passengers.delete, { scope, params: 'p2' });
+
+    expect(ids(scope)).toEqual(['p1', 'p3']);
+    expect(scope.getState($errorsList).map(item => item.index)).toEqual([0, 1]);
+  });
+
+  test('мусор вместо числа — ноль пассажиров', async () => {
+    const scope = fork();
+    await setAmount(scope, 2);
+
+    await setAmount(scope, Number.NaN);
+
+    expect(ids(scope)).toEqual([]);
+  });
+});
+
+describe('документ', () => {
+  test('смена типа начинает документ заново с полями этого типа', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    await allSettled(Passengers.events.documentNumberChanged, {
       scope,
-      params: { id: 'stranger', data: { passport: '42' } },
+      params: { id: 'p1', payload: '4510 123456' },
     });
-    await allSettled(Adults.events.passportChanged, {
+
+    await allSettled(Passengers.events.documentTypeChanged, {
       scope,
-      params: { id: 'adult-1', payload: '12ab34' },
-    });
-    await allSettled(Children.events.birthCertificateChanged, {
-      scope,
-      params: { id: 'child-2', payload: 'II-AB' },
+      params: { id: 'p1', payload: 'military-ticket' },
     });
 
-    expect(scope.getState(Adults.$instances)['adult-1']?.passport).toBe('1234');
-
-    await allSettled(documentsCleared, { scope });
-
-    expect(scope.getState(Adults.$instances)).toMatchObject({
-      'adult-1': { passport: '' },
-      stranger: { passport: '42' },
-    });
-    expect(scope.getState(Children.$instances)['child-2']).toMatchObject({
-      birthCertificate: '',
+    expect(passenger(scope, 'p1').document).toEqual({
+      type: 'military-ticket',
+      documentNumber: '',
+      notServed: false,
+      startDate: null,
+      category: null,
     });
   });
 
-  test('removing a passenger deletes the instance and its reference', async () => {
-    const scope = await seed();
+  test('правка поля чужого типа ничего не меняет', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    const before = passenger(scope, 'p1');
 
-    await allSettled(passengerRemoved, {
+    await allSettled(Passengers.events.citizenshipEdited, {
       scope,
-      params: { kind: 'adult', id: 'adult-1' },
+      params: { id: 'p1', payload: 'kz' },
+    });
+    await allSettled(Passengers.events.categoryEdited, {
+      scope,
+      params: { id: 'p1', payload: 'cadet' },
     });
 
-    expect(scope.getState(Adults.$instances)).toEqual({});
-    expect(scope.getState($booking)?.passengers).toEqual([
-      { kind: 'child', id: 'child-2' },
+    expect(passenger(scope, 'p1')).toBe(before);
+  });
+
+  test('«нет отметки о службе» сбрасывает дату начала службы', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    await allSettled(Passengers.events.documentTypeChanged, {
+      scope,
+      params: { id: 'p1', payload: 'serviceman-ticket' },
+    });
+    await allSettled(Passengers.events.startDateEdited, {
+      scope,
+      params: { id: 'p1', payload: new Date(2020, 0, 1) },
+    });
+
+    await allSettled(Passengers.events.notServedEdited, {
+      scope,
+      params: { id: 'p1', payload: true },
+    });
+
+    expect(passenger(scope, 'p1').document).toMatchObject({
+      notServed: true,
+      startDate: null,
+    });
+  });
+});
+
+describe('пассажир', () => {
+  test('«нет отчества» очищает отчество', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    await allSettled(Passengers.update, {
+      scope,
+      params: { id: 'p1', data: { middlename: 'Ivanovna' } },
+    });
+
+    await allSettled(Passengers.events.middlenameToggled, {
+      scope,
+      params: { id: 'p1', payload: false },
+    });
+
+    expect(passenger(scope, 'p1')).toMatchObject({
+      hasMiddlename: false,
+      middlename: null,
+    });
+  });
+
+  test('ребёнок определяется по дате рождения', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    const now = new Date(2026, 5, 15);
+    const born = (birthday: Date | null) =>
+      allSettled(Passengers.events.birthdayChanged, {
+        scope,
+        params: { id: 'p1', payload: { birthday, now } },
+      });
+
+    await born(new Date(2012, 5, 16));
+    expect(passenger(scope, 'p1').isChild).toBe(true);
+
+    await born(new Date(2012, 5, 15));
+    expect(passenger(scope, 'p1').isChild).toBe(false);
+
+    await born(null);
+    expect(passenger(scope, 'p1').isChild).toBe(false);
+  });
+});
+
+describe('ошибки', () => {
+  test('пустой пассажир: обязательные поля, без лишних', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+
+    expect(scope.getState($errors).p1).toEqual({
+      firstname: 'firstname is a required field',
+      lastname: 'lastname is a required field',
+      middlename: 'middlename is a required field',
+      birthday: 'birthday is a required field',
+      gender: 'gender is a required field',
+      document: {
+        documentNumber: 'documentNumber is a required field',
+        citizenship: null,
+        category: null,
+        startDate: null,
+      },
+    });
+  });
+
+  test('ошибки следуют за значениями и относятся к своему пассажиру', async () => {
+    const scope = fork();
+    await setAmount(scope, 2);
+
+    await allSettled(Passengers.update, {
+      scope,
+      params: {
+        id: 'p2',
+        data: { firstname: 'Ann', lastname: 'Lee', gender: 'f' },
+      },
+    });
+    await allSettled(Passengers.events.middlenameToggled, {
+      scope,
+      params: { id: 'p2', payload: false },
+    });
+
+    const errors = scope.getState($errors);
+    expect(errors.p2).toMatchObject({
+      firstname: null,
+      lastname: null,
+      middlename: null,
+      gender: null,
+    });
+    expect(errors.p1?.firstname).toBe('firstname is a required field');
+  });
+
+  test('поля документа обязательны только для своего типа', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    const documentErrors = () => scope.getState($errors).p1!.document;
+
+    await allSettled(Passengers.events.documentTypeChanged, {
+      scope,
+      params: { id: 'p1', payload: 'foreign-id' },
+    });
+    expect(documentErrors()).toMatchObject({
+      citizenship: 'citizenship is a required field',
+      category: null,
+    });
+
+    await allSettled(Passengers.events.documentTypeChanged, {
+      scope,
+      params: { id: 'p1', payload: 'military-ticket' },
+    });
+    expect(documentErrors()).toMatchObject({
+      citizenship: null,
+      category: 'category is a required field',
+      startDate: 'startDate is a required field',
+    });
+
+    await allSettled(Passengers.events.notServedEdited, {
+      scope,
+      params: { id: 'p1', payload: true },
+    });
+    expect(documentErrors().startDate).toBeNull();
+  });
+
+  test('список пассажиров отдаётся в порядке карточек', async () => {
+    const scope = fork();
+    await setAmount(scope, 2);
+    await allSettled(Passengers.update, {
+      scope,
+      params: { id: 'p2', data: { firstname: 'Bob' } },
+    });
+
+    expect(scope.getState($passengers).map(item => item.firstname)).toEqual([
+      '',
+      'Bob',
     ]);
-    expect(scope.getState($total)).toBe(60);
   });
 });

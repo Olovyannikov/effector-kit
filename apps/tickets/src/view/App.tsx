@@ -1,53 +1,33 @@
+import { useInstanceIds } from '@effector-tools/models/react';
+import { NumberInput, Stack, Text, Title } from '@mantine/core';
 import { useUnit } from 'effector-react';
-import { $booking, $total, documentsCleared, passengerAdded } from '../model';
+import { Passengers, passengersAmountSet } from '../model';
+import { CodeBlock } from './CodeBlock';
 import { PassengerCard } from './PassengerCard';
 
-export function App() {
-  const { booking, total, onPassengerAdd, onDocumentsClear } = useUnit({
-    booking: $booking,
-    total: $total,
-    onPassengerAdd: passengerAdded,
-    onDocumentsClear: documentsCleared,
-  });
-
-  if (!booking) {
-    return null;
-  }
+export const App = () => {
+  // Rerenders only when passengers are added or removed, not on typing.
+  const ids = useInstanceIds(Passengers);
+  const onAmountChange = useUnit(passengersAmountSet);
 
   return (
-    <main className="app">
-      <h1>Tickets order</h1>
-      <p className="muted">{booking.route}</p>
+    <Stack mx={12} mt={24}>
+      <NumberInput
+        min={0}
+        value={ids.length}
+        onChange={value => onAmountChange(+value)}
+        label="Укажите количество пассажиров"
+      />
 
-      <ul className="passengers">
-        {/* The booking holds references: every card resolves its own. */}
-        {booking.passengers.map(passenger => (
-          <PassengerCard
-            key={`${passenger.kind}:${passenger.id}`}
-            passenger={passenger}
-          />
-        ))}
-      </ul>
+      <Title order={3}>Пассажиры</Title>
 
-      <div className="actions">
-        <button type="button" onClick={() => onPassengerAdd('adult')}>
-          + Adult
-        </button>
-        <button type="button" onClick={() => onPassengerAdd('child')}>
-          + Child
-        </button>
-        <button
-          type="button"
-          disabled={booking.passengers.length === 0}
-          onClick={() => onDocumentsClear()}
-        >
-          Clear documents
-        </button>
-      </div>
+      {ids.length === 0 && <Text>Бро добавь пассажиров пж</Text>}
 
-      <p className="total" data-testid="total">
-        {booking.passengers.length} passengers · ${total}
-      </p>
-    </main>
+      {ids.map((id, index) => (
+        <PassengerCard key={id} id={id} number={index + 1} />
+      ))}
+
+      <CodeBlock />
+    </Stack>
   );
-}
+};

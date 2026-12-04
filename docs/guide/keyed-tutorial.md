@@ -273,5 +273,5 @@ todo: `useInstance(Todos, draftId)` and
   `missed`, `ref` and `union`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   and
-  [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+  [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking)
   — `upsert`, `ref` and `union` in applications

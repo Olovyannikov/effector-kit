@@ -271,5 +271,5 @@ sample({
   `missed`, `ref` и `union`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   и
-  [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+  [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking)
   — `upsert`, `ref` и `union` в приложениях
