@@ -7,7 +7,12 @@ import {
   type StoreWritable,
 } from 'effector';
 
-import { type ModelApi, type ModelSetup, setup } from './setup';
+import {
+  type ModelApi,
+  type ModelSetup,
+  setup,
+  type SetupContext,
+} from './setup';
 
 export type Instances<State> = Record<string, State>;
 
@@ -567,14 +572,16 @@ function removeFrom<State>(
  * Модель как единица с интерфейсом: внутри функции — любые юниты и логика, наружу —
  * то, что она вернула. Запускается в одном экземпляре или в коллекции по ключу.
  */
-export function model<Api extends ModelApi>(create: () => Api): ModelSetup<Api>;
+export function model<Api extends ModelApi>(
+  create: (context: SetupContext) => Api,
+): ModelSetup<Api>;
 /** Коллекция данных по ключу: экземпляр — значение, события — чистые редьюсеры. */
 export function model<
   State extends object,
   Payloads extends Record<string, unknown> = Record<never, unknown>,
 >(config: ModelConfig<State, Payloads>): Model<State, Payloads>;
 export function model(
-  config: ModelConfig<any, any> | (() => ModelApi),
+  config: ModelConfig<any, any> | ((context: SetupContext) => ModelApi),
 ): Model<any, any> | ModelSetup<ModelApi> {
   return typeof config === 'function' ? setup(config) : collection(config);
 }

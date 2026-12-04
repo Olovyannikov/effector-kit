@@ -9,7 +9,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { downloadFx, type DownloadParams, Files } from '../model';
+import { downloadFx, type DownloadParams, filesLoaded } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
@@ -34,11 +34,11 @@ async function setup() {
     ],
   });
 
-  await allSettled(Files.create, {
+  await allSettled(filesLoaded, {
     scope,
     params: [
-      { id: 'a', data: { name: 'a.pdf', size: 2_000_000 } },
-      { id: 'b', data: { name: 'b.zip', size: 4_000_000 } },
+      { id: 'a', name: 'a.pdf', size: 2_000_000 },
+      { id: 'b', name: 'b.zip', size: 4_000_000 },
     ],
   });
   render(

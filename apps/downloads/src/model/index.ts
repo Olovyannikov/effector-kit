@@ -3,10 +3,8 @@ export {
   $activeCount,
   allCancelled,
   allStarted,
-  cancelClicked,
-  download,
-  downloadClicked,
   Files,
+  filesLoaded,
   removeClicked,
-  type FileState,
 } from './downloads';
+export { File, type FileStatus } from './file';

@@ -37,6 +37,7 @@ export {
   type KeyedEvents,
   type ModelApi,
   type ModelSetup,
+  type SetupContext,
 } from './setup';
 export {
   type NestedContext,

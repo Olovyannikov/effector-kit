@@ -24,10 +24,25 @@ const { withFactory } = effector as unknown as {
 /** Интерфейс модели: то, что вернула функция описания, — любые юниты. */
 export type ModelApi = Record<string, unknown>;
 
+/** Что описание знает о своём экземпляре. */
+export interface SetupContext {
+  /** Ключ экземпляра в коллекции; у единственного экземпляра — `null`. */
+  readonly key: string | null;
+  /**
+   * Экземпляр убирают из коллекции. По этому событию описание останавливает свои
+   * процессы: запросы, таймеры, подписки. У единственного экземпляра не срабатывает.
+   */
+  readonly removed: Event<void>;
+}
+
 // Параметр вызываемого юнита; у юнита без параметра он необязателен.
 type CallParams<Params> = [Params] extends [void]
   ? { key: string; params?: undefined }
   : { key: string; params: Params };
+
+type KeyedCall<Params> = EventCallable<
+  CallParams<Params> | readonly CallParams<Params>[]
+>;
 
 /** Вызываемые юниты интерфейса, адресованные экземпляру по ключу. */
 export type KeyedApi<Api> = {
@@ -36,9 +51,9 @@ export type KeyedApi<Api> = {
       ? K
       : never
   ]: Api[K] extends EventCallable<infer Params>
-    ? EventCallable<CallParams<Params>>
+    ? KeyedCall<Params>
     : Api[K] extends Effect<infer Params, any, any>
-      ? EventCallable<CallParams<Params>>
+      ? KeyedCall<Params>
       : never;
 };
 
@@ -58,16 +73,21 @@ export interface Keyed<Api> {
   readonly $keys: Store<string[]>;
   /** Добавляет экземпляры; существующий ключ пропускается. */
   readonly add: EventCallable<string | readonly string[]>;
-  /** Убирает экземпляры из коллекции. Юниты остаются до `destroy`. */
+  /**
+   * Убирает экземпляры из коллекции: каждый узнаёт об этом по событию `removed`
+   * из своего описания. Юниты остаются до `destroy`.
+   */
   readonly remove: EventCallable<string | readonly string[]>;
+  /** Факт: ключи экземпляров, которые были в коллекции и убраны. */
+  readonly removed: Event<string[]>;
   /**
    * Интерфейс одного экземпляра: те же юниты, что вернула функция описания. Юниты
    * создаются при первом обращении и дальше берутся из кэша; состояние живёт в scope.
    */
   readonly instance: (key: string) => Api;
   /**
-   * Вызываемые юниты интерфейса для статического графа: `api.submit({ key, params })`.
-   * Вызов по ключу, которого нет в коллекции, ничего не делает.
+   * Вызываемые юниты интерфейса для статического графа: `api.submit({ key, params })`
+   * или список таких вызовов. Вызов по ключу, которого нет в коллекции, ничего не делает.
    */
   readonly api: KeyedApi<Api>;
   /** События интерфейса со всех экземпляров: `{ key, payload }`. */
@@ -95,6 +115,12 @@ export interface ModelSetup<Api> {
 interface Instance<Api> {
   region: Node;
   api: Api;
+  removed: EventCallable<void>;
+}
+
+interface Call {
+  key: string;
+  params?: unknown;
 }
 
 const toList = (keys: string | readonly string[]): readonly string[] =>
@@ -105,10 +131,24 @@ const toList = (keys: string | readonly string[]): readonly string[] =>
  * наружу — то, что она вернула.
  */
 export function setup<Api extends ModelApi>(
-  create: () => Api,
+  create: (context: SetupContext) => Api,
 ): ModelSetup<Api> {
+  // Запуск описания: его юниты и событие, которым коллекция сообщает об удалении.
+  const run = (
+    sid: string,
+    key: string | null,
+  ): { api: Api; removed: EventCallable<void> } =>
+    withFactory({
+      sid,
+      fn: () => {
+        const removed = createEvent<void>();
+
+        return { api: create({ key, removed }), removed };
+      },
+    });
+
   const single = (name: string): Api =>
-    withFactory({ sid: `effector-models:${name}`, fn: create });
+    run(`effector-models:${name}`, null).api;
 
   const keyed = (name: string): Keyed<Api> => {
     const $keys = createStore<string[]>([], {
@@ -118,15 +158,12 @@ export function setup<Api extends ModelApi>(
     const add = createEvent<string | readonly string[]>({
       name: `${name}/add`,
     });
-    const remove = createEvent<string | readonly string[]>({
-      name: `${name}/remove`,
-    });
     const cache = new Map<string, Instance<Api>>();
 
     // Интерфейс известен до первого экземпляра: пробный запуск описания, юниты
     // которого сразу уничтожаются.
     const probe = createNode({ regional: true });
-    const shape = withRegion(probe, create);
+    const shape = withRegion(probe, () => run('probe', null).api);
     const names = Object.keys(shape);
     const callable = names.filter(
       field =>
@@ -146,25 +183,22 @@ export function setup<Api extends ModelApi>(
       ]),
     );
 
-    const instance = (key: string): Api => {
+    const materialize = (key: string): Instance<Api> => {
       const known = cache.get(key);
 
       if (known !== undefined) {
-        return known.api;
+        return known;
       }
 
       const region = createNode({ regional: true });
-      const api = withRegion(region, () => {
-        const units = withFactory({
-          sid: `effector-models:${name}:${key}`,
-          fn: create,
-        });
+      const made = withRegion(region, () => {
+        const units = run(`effector-models:${name}:${key}`, key);
 
         // Каждое срабатывание события экземпляра уходит в общее событие с ключом.
         // Узел, а не `sample`: `sample` за такт помнит только последний вызов.
         for (const field of emitting) {
           createNode({
-            parent: [units[field] as Event<unknown>],
+            parent: [units.api[field] as Event<unknown>],
             child: [
               anyEvents[field]!.prepend((payload: unknown) => ({
                 key,
@@ -176,11 +210,31 @@ export function setup<Api extends ModelApi>(
 
         return units;
       });
+      const instance = { region, ...made };
 
-      cache.set(key, { region, api });
+      cache.set(key, instance);
 
-      return api;
+      return instance;
     };
+
+    // Экземпляр узнаёт об удалении, пока его ключ ещё в коллекции: так он успевает
+    // остановить свои процессы через собственные юниты.
+    const removeFx = attach({
+      source: $keys,
+      effect: (keys, removed: string | readonly string[]): string[] => {
+        const gone = [...new Set(toList(removed))].filter(key =>
+          keys.includes(key),
+        );
+
+        for (const key of gone) {
+          cache.get(key)?.removed();
+        }
+
+        return gone;
+      },
+    });
+    const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
+    const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
 
     $keys
       .on(add, (keys, added) => {
@@ -190,17 +244,12 @@ export function setup<Api extends ModelApi>(
 
         return fresh.length === 0 ? keys : [...keys, ...fresh];
       })
-      .on(remove, (keys, removed) => {
-        const gone = toList(removed);
-        const next = keys.filter(key => !gone.includes(key));
-
-        return next.length === keys.length ? keys : next;
-      });
+      .on(removed, (keys, gone) => keys.filter(key => !gone.includes(key)));
 
     // Юниты добавленных экземпляров создаются сразу: так до них доходят и события,
     // на которые описание подписалось снаружи.
     const materializeFx = createEffect((keys: string | readonly string[]) => {
-      toList(keys).forEach(instance);
+      toList(keys).forEach(materialize);
     });
 
     createNode({ parent: [add], child: [materializeFx] });
@@ -209,21 +258,24 @@ export function setup<Api extends ModelApi>(
       callable.map(field => {
         const callFx = attach({
           source: $keys,
-          effect: (
-            keys,
-            { key, params }: { key: string; params?: unknown },
-          ): void => {
-            if (keys.includes(key)) {
-              void (instance(key)[field] as (params: unknown) => unknown)(
-                params,
-              );
+          effect: (keys, calls: Call | readonly Call[]): void => {
+            const list = Array.isArray(calls)
+              ? (calls as readonly Call[])
+              : [calls as Call];
+
+            for (const { key, params } of list) {
+              if (keys.includes(key)) {
+                void (
+                  materialize(key).api[field] as (params: unknown) => unknown
+                )(params);
+              }
             }
           },
         });
 
         return [
           field,
-          callFx.prepend((call: { key: string; params?: unknown }) => call),
+          callFx.prepend((calls: Call | readonly Call[]) => calls),
         ];
       }),
     );
@@ -233,7 +285,8 @@ export function setup<Api extends ModelApi>(
       $keys,
       add,
       remove,
-      instance,
+      removed,
+      instance: key => materialize(key).api,
       api: api as KeyedApi<Api>,
       any: anyEvents as unknown as KeyedEvents<Api>,
       destroy: key => {

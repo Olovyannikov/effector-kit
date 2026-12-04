@@ -102,19 +102,19 @@ refuse.
 Files are downloaded independently, each with its progress. Start all of
 them, cancel one, remove another on the way.
 
-- a download is a [task](./keyed-models#tasks) of its file: every file has
-  its own run, and "Download all" starts them with one `start` of a list
-- "Cancel" is `abort`: the `signal` given to the request is aborted, and the
-  request [stops by itself](./keyed-models#task-abort) — the progress freezes
-  where it was
-- the progress is written by `update` from the
-  [context of the task](./keyed-models#task-update): a callback of the
-  request goes straight into its file
-- removing a file on the way needs no command: deleting an instance stops
-  its run
-- how a download ended — downloaded, cancelled, failed — is written from the
-  facts `done`, `aborted` and `failed`
-- the row of a file is one `useModel` and `useTaskPending`
+- a file is a [model with an interface](./keyed-models#setup): its state,
+  its request and its rules are inside one function, and outside there are
+  only `start`, `cancel` and what the screen reads
+- every file is an instance with its own units, so several downloads go at
+  once and each row knows only about itself
+- "Cancel" aborts the `AbortController` the file keeps for its request; an
+  answer that comes after that is thrown away
+- removing a file on the way needs no command: the instance learns that it
+  is removed and aborts its request by itself
+- "Download all" and "Cancel all" call every instance with one list; a file
+  decides by itself whether there is anything to start or to cancel
+- the counter of active downloads is collected from the facts of the
+  instances, `any.started` and `any.stopped`
 
 <Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
 

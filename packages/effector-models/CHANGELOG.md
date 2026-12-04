@@ -26,6 +26,10 @@
   Submissions.instance('a').$pending;
   ```
 
+  The function gets `{ key, removed }`: the key of its instance and the
+  event "the instance is being removed", by which it stops its requests and
+  timers. `api` takes one call or a list of calls.
+
   Every instance gets its own units, so memory grows with the data: the
   form fits tens and hundreds of instances. The limits are listed in the
   guide.

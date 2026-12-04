@@ -133,10 +133,16 @@ test('keyed: экземпляры работают параллельно и н�
   ]);
 
   expectTypeOf(Submissions.api.submit).toEqualTypeOf<
-    EventCallable<{ key: string; params: string }>
+    EventCallable<
+      | { key: string; params: string }
+      | readonly { key: string; params: string }[]
+    >
   >();
   expectTypeOf(Submissions.api.reset).toEqualTypeOf<
-    EventCallable<{ key: string; params?: undefined }>
+    EventCallable<
+      | { key: string; params?: undefined }
+      | readonly { key: string; params?: undefined }[]
+    >
   >();
   expectTypeOf(Submissions.any.submitted).parameter(0).not.toBeAny();
 });
@@ -233,4 +239,60 @@ test('ограничение: событие снаружи доходит до 
   pinged.length = 0;
   await allSettled(pingAll, { scope: second });
   expect(pinged).toEqual(['row-2']);
+});
+
+test('keyed: экземпляр знает свой ключ и узнаёт об удалении; api принимает список', async () => {
+  const log: string[] = [];
+  const Timers = model(({ key, removed }) => {
+    const start = createEvent();
+    const stopFx = createEffect(() => {
+      log.push(`stop:${key}`);
+    });
+    const $running = createStore(false)
+      .on(start, () => true)
+      .on(stopFx.done, () => false);
+
+    // Экземпляр сам останавливает свой процесс, когда его убирают.
+    sample({
+      clock: removed,
+      source: $running,
+      filter: Boolean,
+      target: stopFx,
+    });
+
+    return { start, $running };
+  }).keyed('setup-lifecycle');
+  const scope = fork();
+  const gone: string[][] = [];
+
+  createWatch({ unit: Timers.removed, scope, fn: keys => gone.push(keys) });
+
+  await allSettled(Timers.add, { scope, params: ['a', 'b', 'c'] });
+  await allSettled(Timers.api.start, {
+    scope,
+    params: [{ key: 'a' }, { key: 'b' }, { key: 'nobody' }],
+  });
+
+  expect(
+    ['a', 'b', 'c'].map(key => scope.getState(Timers.instance(key).$running)),
+  ).toEqual([true, true, false]);
+
+  await allSettled(Timers.remove, { scope, params: ['a', 'c', 'nobody'] });
+
+  // `c` не работал — останавливать нечего; `nobody` в коллекции не было.
+  expect(log).toEqual(['stop:a']);
+  expect(gone).toEqual([['a', 'c']]);
+  expect(scope.getState(Timers.$keys)).toEqual(['b']);
+});
+
+test('single: ключа нет', () => {
+  let seen: string | null = 'unset';
+
+  model(({ key }) => {
+    seen = key;
+
+    return {};
+  }).single('setup-single-key');
+
+  expect(seen).toBeNull();
 });

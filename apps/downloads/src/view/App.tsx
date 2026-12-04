@@ -1,15 +1,14 @@
-import { useInstanceIds } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { $activeCount, allCancelled, allStarted, Files } from '../model';
 import { FileRow } from './FileRow';
 
 export function App() {
-  const { activeCount, onAllStart, onAllCancel } = useUnit({
+  const { ids, activeCount, onAllStart, onAllCancel } = useUnit({
+    ids: Files.$keys,
     activeCount: $activeCount,
     onAllStart: allStarted,
     onAllCancel: allCancelled,
   });
-  const ids = useInstanceIds(Files);
 
   return (
     <main className="app">

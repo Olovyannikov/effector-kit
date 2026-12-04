@@ -168,14 +168,34 @@ Submissions.any.submit; // Event<{ key, payload }> from every instance
 | --- | --- | --- |
 | `$keys` | `Store<string[]>` | the keys, in the order they were added |
 | `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
-| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection |
+| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description |
+| `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
 | `instance(key)` | the interface | the units of one instance, created on first access and cached |
-| `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key. A key that is not in the collection is ignored |
+| `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key; a list of such calls is accepted too. A key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
 | `destroy(key)` | `(key) => void` | destroys the units of an instance |
 
-In a component the units of an instance are read as usual:
-`useUnit(Submissions.instance(id))`.
+The function gets what it knows about its instance:
+
+```ts
+const Timer = model(({ key, removed }) => {
+  const start = createEvent();
+  const stopFx = createEffect(() => {});
+  const $running = createStore(false).on(start, () => true);
+
+  // The instance stops its own process when it is removed.
+  sample({ clock: removed, source: $running, filter: Boolean, target: stopFx });
+
+  return { start, $running };
+});
+```
+
+- `key` — the key of the instance in the collection, `null` for a single one
+- `removed` — the instance is being removed from the collection: stop the
+  requests, timers and subscriptions here
+
+In a component the units of an instance are read as usual, with `useUnit`:
+pass it the stores and the callable events of `Submissions.instance(id)`.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
@@ -583,8 +603,8 @@ sample({
 });
 ```
 
-The [downloads](./examples#downloads-work-that-can-be-cancelled) example
-runs this live: every file has its own run with a cancel button.
+The same scenario written as a [model with an interface](#setup) is the
+[downloads](./examples#downloads-work-that-can-be-cancelled) example.
 
 Abort what can be thrown away: loading, search, a preview. A request that
 changes something on the server — placing an order, a payment — is a
