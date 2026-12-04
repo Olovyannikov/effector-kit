@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.2
+
+### Added
+
+- **`$instances` of a collection of models with an interface** — the states
+  of all the instances by key, for lists, filters and totals:
+
+  ```ts
+  const Files = File.keyed('files');
+
+  const $activeCount = Files.$instances.map(
+    files => Object.values(files).filter(file => file.loading).length,
+  );
+  ```
+
+  A state is the values of the stores of the interface. The store is created
+  on first access, and only then the instances start reporting to it.
+
 ## 0.3.1
 
 ### Added

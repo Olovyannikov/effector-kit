@@ -1,6 +1,7 @@
 import {
   attach,
   clearNode,
+  combine,
   createEffect,
   createEvent,
   createNode,
@@ -10,6 +11,7 @@ import {
   type EventCallable,
   is,
   type Node,
+  sample,
   type Store,
   withRegion,
 } from 'effector';
@@ -66,11 +68,24 @@ export type KeyedEvents<Api> = {
     : never;
 };
 
+/** Состояние экземпляра: значения сторов его интерфейса под теми же именами. */
+export type InstanceState<Api> = {
+  readonly [
+    K in keyof Api as Api[K] extends Store<any> ? K : never
+  ]: Api[K] extends Store<infer Value> ? Value : never;
+};
+
 /** Коллекция экземпляров модели по ключу. */
 export interface Keyed<Api> {
   readonly name: string;
   /** Ключи экземпляров в порядке добавления. */
   readonly $keys: Store<string[]>;
+  /**
+   * Состояния всех экземпляров коллекции по ключу — для списков, фильтров и сводных
+   * значений. Экземпляр, который не менялся, сохраняет ссылку. Стор создаётся при
+   * первом обращении: объявляйте его на уровне модуля.
+   */
+  readonly $instances: Store<Record<string, InstanceState<Api>>>;
   /** Добавляет экземпляры; существующий ключ пропускается. */
   readonly add: EventCallable<string | readonly string[]>;
   /**
@@ -116,6 +131,8 @@ interface Instance<Api> {
   region: Node;
   api: Api;
   removed: EventCallable<void>;
+  /** Отправляет текущее состояние экземпляра в сводный стор. */
+  sync?: EventCallable<void>;
 }
 
 interface Call {
@@ -171,6 +188,14 @@ export function setup<Api extends ModelApi>(
         (is.event(shape[field]) && is.targetable(shape[field])),
     );
     const emitting = names.filter(field => is.event(shape[field]));
+    const stateful = names.filter(field => is.store(shape[field]));
+    // Состояние экземпляра, пока его юниты ещё ничего не сообщили.
+    const initialState = Object.fromEntries(
+      stateful.map(field => [
+        field,
+        (shape[field] as Store<unknown>).defaultState,
+      ]),
+    );
 
     clearNode(probe, { deep: true });
 
@@ -210,11 +235,92 @@ export function setup<Api extends ModelApi>(
 
         return units;
       });
-      const instance = { region, ...made };
+      const instance: Instance<Api> = { region, ...made };
 
       cache.set(key, instance);
 
+      if (tracking !== undefined) {
+        track(key, instance, tracking);
+      }
+
       return instance;
+    };
+
+    // Сводный стор нужен не всем, а стоит памяти на каждый экземпляр: он создаётся
+    // при первом обращении, и с этого момента экземпляры сообщают в него состояние.
+    type States = Record<string, Record<string, unknown>>;
+    interface Tracking {
+      stateSet: EventCallable<{ key: string; state: Record<string, unknown> }>;
+      $instances: Store<States>;
+    }
+    let tracking: Tracking | undefined;
+
+    const track = (
+      key: string,
+      instance: Instance<Api>,
+      { stateSet }: Tracking,
+    ): void => {
+      withRegion(instance.region, () => {
+        const sync = createEvent<void>();
+        const $state = combine(
+          Object.fromEntries(
+            stateful.map(field => [
+              field,
+              instance.api[field] as Store<unknown>,
+            ]),
+          ),
+        );
+
+        // Здесь нужно последнее состояние такта, а не каждый вызов — это и делает `sample`.
+        sample({
+          clock: [sync, $state],
+          source: $state,
+          fn: state => ({ key, state }),
+          target: stateSet,
+        });
+
+        instance.sync = sync;
+      });
+    };
+
+    const startTracking = (): Tracking => {
+      const stateSet = createEvent<{
+        key: string;
+        state: Record<string, unknown>;
+      }>({ name: `${name}/stateSet` });
+      // Всё, что сообщили экземпляры, — в том числе убранные из коллекции.
+      const $reported = createStore<States>(
+        {},
+        {
+          sid: `effector-models:${name}:instances`,
+          name: `${name}/$reported`,
+        },
+      )
+        .on(stateSet, (states, { key, state }) => ({ ...states, [key]: state }))
+        .on(removed, (states, gone) => {
+          const next = { ...states };
+
+          for (const key of gone) {
+            delete next[key];
+          }
+
+          return next;
+        });
+      const $instances = combine($keys, $reported, (keys, reported) =>
+        Object.fromEntries(
+          keys.map(key => [
+            key,
+            Object.hasOwn(reported, key) ? reported[key]! : initialState,
+          ]),
+        ),
+      );
+      const started = { stateSet, $instances };
+
+      for (const [key, instance] of cache) {
+        track(key, instance, started);
+      }
+
+      return started;
     };
 
     // Экземпляр узнаёт об удалении, пока его ключ ещё в коллекции: так он успевает
@@ -249,7 +355,10 @@ export function setup<Api extends ModelApi>(
     // Юниты добавленных экземпляров создаются сразу: так до них доходят и события,
     // на которые описание подписалось снаружи.
     const materializeFx = createEffect((keys: string | readonly string[]) => {
-      toList(keys).forEach(materialize);
+      for (const key of toList(keys)) {
+        // Состояние экземпляра могло остаться в scope с прошлого раза.
+        materialize(key).sync?.();
+      }
     });
 
     createNode({ parent: [add], child: [materializeFx] });
@@ -283,6 +392,11 @@ export function setup<Api extends ModelApi>(
     return {
       name,
       $keys,
+      get $instances() {
+        tracking ??= startTracking();
+
+        return tracking.$instances as Store<Record<string, InstanceState<Api>>>;
+      },
       add,
       remove,
       removed,

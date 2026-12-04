@@ -3,7 +3,6 @@ import {
   createEffect,
   createEvent,
   createStore,
-  merge,
   sample,
   scopeBind,
 } from 'effector';
@@ -97,7 +96,5 @@ export const File = model(({ removed }) => {
     described,
     start,
     cancel,
-    started,
-    stopped: merge([aborted, settled]),
   };
 });

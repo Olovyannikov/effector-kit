@@ -32,6 +32,7 @@ export {
   type UpdateParams,
 } from './model';
 export {
+  type InstanceState,
   type Keyed,
   type KeyedApi,
   type KeyedEvents,
