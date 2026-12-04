@@ -111,9 +111,11 @@ test('несколько завершений и остановок в одно�
 test('start со списком: запускается каждый экземпляр, повтор и неизвестный id — нет', async () => {
   const Notes = model({ name: 'task-tick-list', defaults: { title: '' } });
   const seen: { id: string; params: number }[] = [];
+  // Эффект завершается по команде теста, а не по таймеру.
+  const finish: (() => void)[] = [];
   const fx = createEffect(async (call: { id: string; params: number }) => {
     seen.push(call);
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise<void>(resolve => finish.push(resolve));
   });
   const save = task(Notes, {
     effect: fx,
@@ -136,6 +138,7 @@ test('start со списком: запускается каждый экзем�
   await new Promise(resolve => setTimeout(resolve));
   expect(scope.getState(save.$pending)).toEqual({ a: true, b: true });
 
+  finish.forEach(done => done());
   await settled;
   expect(seen).toEqual([
     { id: 'a', params: 1 },
