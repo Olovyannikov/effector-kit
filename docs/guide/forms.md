@@ -68,6 +68,7 @@ sample({
 | Unit | Payload | Behaviour |
 | --- | --- | --- |
 | `change` | `{ field, value }` | sets the value; validates according to `validateOn` |
+| `patch` | `{ values }` | sets several fields in one write — for fields that change together |
 | `blur` | `{ field }` | marks the field as touched |
 | `setErrors` | `{ errors }` | sets errors, `null` clears one; such an error stays until the field changes or the whole form is checked |
 | `validate` | — | checks the whole form without touching `touched` |

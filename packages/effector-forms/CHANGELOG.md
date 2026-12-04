@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.7
+
+### Added
+
+- **`patch({ values })`** of a form and **`patch({ row, values })`** of a
+  list — several fields in one write. Linked fields change together: the
+  rules never see one of them without the other, and the model is updated
+  once.
+
+  ```ts
+  sample({
+    clock: middlenameToggled,
+    fn: ({ row, hasMiddlename }) => ({
+      row,
+      values: hasMiddlename
+        ? { hasMiddlename }
+        : { hasMiddlename, middlename: null },
+    }),
+    target: order.lists.passengers.patch,
+  });
+  ```
+
+  Fields are named by their paths, as in `change`; `undefined` leaves a
+  field as it is. The switch of a `variants` group is written first, so the
+  fields of the new variant can come in the same write.
+
 ## 0.3.6
 
 ### Added
