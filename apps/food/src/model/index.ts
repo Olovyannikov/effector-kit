@@ -1,24 +1,45 @@
+export { loadRestaurantsFx, submitOrderFx } from '../api';
+export { isAdditiveSimple } from './calculateUtils';
+export { $isInOrder, dishAddedToOrder } from './checkout';
 export {
-  findRestaurant,
-  restaurants,
-  type Dish,
-  type Restaurant,
-} from './menu';
+  $currentDishTotalPrice,
+  $dish,
+  $dishAdditives,
+  $draftAdditives,
+  $missingAdditives,
+  additiveAdded,
+  additiveRemoved,
+  DraftAdditives,
+} from './dish';
 export {
-  calculateTotal,
-  dishAdded,
-  lineId,
-  orderLines,
-  OrderLines,
+  $orderedDishes,
+  $orderTotals,
+  $submitInProgress,
+  DishOrders,
+  dishOrders,
   Orders,
-  type OrderLine,
-} from './order';
-export {
-  $route,
-  $submitting,
   orderSubmitted,
+  type OrderedDish,
+} from './orders';
+export {
+  $categories,
+  $category,
+  $loading,
+  appStarted,
+  categorySelected,
+  Dishes,
+  dishes,
+  dishId,
+  Restaurants,
+  visibleRestaurants,
+} from './restaurants';
+export {
+  $dishName,
+  $restaurantName,
+  $route,
+  dishOpened,
+  menuOpened,
+  orderOpened,
   restaurantOpened,
   restaurantsOpened,
-  submitOrderFx,
-  type Route,
-} from './checkout';
+} from './route';
