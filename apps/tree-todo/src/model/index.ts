@@ -1,9 +1,20 @@
+export { seedValues } from './seed';
 export {
-  $counters,
+  $allCompleted,
+  $filterMode,
   $rootIds,
-  completedCleared,
+  $stats,
+  $todoDraft,
+  $totalSize,
+  allToggled,
+  completedRemoved,
+  draftEdited,
+  filterModeChanged,
+  subtaskAdded,
   todoAdded,
   Todos,
   todos,
+  type FilterMode,
   type Todo,
+  type TodoStats,
 } from './tree';

@@ -1,44 +1,86 @@
+import type { ChangeEvent, KeyboardEvent } from 'react';
 import { useUnit } from 'effector-react';
-import { $counters, $rootIds, completedCleared, todoAdded } from '../model';
-import { NewTodo } from './NewTodo';
-import { TodoNode } from './TodoNode';
+import {
+  $allCompleted,
+  $rootIds,
+  $todoDraft,
+  allToggled,
+  completedRemoved,
+  draftEdited,
+  todoAdded,
+} from '../model';
+import { TodoCount } from './TodoCount';
+import { TodoFilters } from './TodoFilters';
+import { TodoItem } from './TodoItem';
+import './main.css';
 
-export function App() {
-  const { rootIds, counters, onTodoAdd, onCompletedClear } = useUnit({
+export const App = () => {
+  const {
+    rootIds,
+    todoDraft,
+    allCompleted,
+    onDraftEdit,
+    onTodoAdd,
+    onCompletedRemove,
+    onAllToggle,
+  } = useUnit({
     rootIds: $rootIds,
-    counters: $counters,
+    todoDraft: $todoDraft,
+    allCompleted: $allCompleted,
+    onDraftEdit: draftEdited,
     onTodoAdd: todoAdded,
-    onCompletedClear: completedCleared,
+    onCompletedRemove: completedRemoved,
+    onAllToggle: allToggled,
   });
+  const onChangeDraft = (event: ChangeEvent<HTMLInputElement>) => {
+    onDraftEdit(event.target.value);
+  };
+  const onAddTodo = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    onTodoAdd();
+  };
 
   return (
-    <main className="app">
-      <h1>Tree todo list</h1>
-
-      <NewTodo
-        label="New todo"
-        placeholder="What needs to be done?"
-        onSubmit={title => onTodoAdd({ parentId: null, title })}
-      />
-
-      <ul className="tree">
-        {rootIds.map(id => (
-          <TodoNode key={id} id={id} />
-        ))}
-      </ul>
-
-      <footer className="footer">
-        <span data-testid="counter">
-          {counters.completed} of {counters.total} completed
-        </span>
-        <button
-          type="button"
-          disabled={counters.completed === 0}
-          onClick={() => onCompletedClear()}
-        >
-          Clear completed
-        </button>
-      </footer>
-    </main>
+    <section className="todoapp">
+      <div>
+        <header className="header">
+          <h1>TodoApp</h1>
+          <input
+            className="new-todo"
+            placeholder="What needs to be done?"
+            aria-label="New todo"
+            onKeyDown={onAddTodo}
+            onChange={onChangeDraft}
+            value={todoDraft}
+          />
+        </header>
+        <section className="main">
+          <input
+            type="checkbox"
+            className="toggle-all"
+            id="toggle-all"
+            aria-label="Toggle all"
+            checked={allCompleted}
+            onChange={() => onAllToggle()}
+          />
+          <label htmlFor="toggle-all" />
+          {rootIds.map(id => (
+            <TodoItem key={id} id={id} nesting={0} />
+          ))}
+        </section>
+        <footer className="footer">
+          <TodoCount />
+          <TodoFilters />
+          <button
+            type="button"
+            className="clear-completed"
+            onClick={() => onCompletedRemove()}
+          >
+            Clear completed
+          </button>
+        </footer>
+      </div>
+    </section>
   );
-}
+};
