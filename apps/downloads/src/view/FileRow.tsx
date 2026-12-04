@@ -19,17 +19,10 @@ const again: Record<FileStatus, string> = {
 
 export function FileRow({ id }: { id: string }) {
   // The units of this file only: another file on the way does not make this
-  // row busy. Facts of the model are not needed on the screen.
-  const file = Files.instance(id);
-  const { name, size, loaded, status, loading, start, cancel } = useUnit({
-    name: file.name,
-    size: file.size,
-    loaded: file.loaded,
-    status: file.status,
-    loading: file.loading,
-    start: file.start,
-    cancel: file.cancel,
-  });
+  // row busy.
+  const { name, size, loaded, status, loading, start, cancel } = useUnit(
+    Files.instance(id),
+  );
   const onRemove = useUnit(removeClicked);
 
   return (

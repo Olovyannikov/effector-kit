@@ -167,6 +167,7 @@ Submissions.any.submit; // Event<{ key, payload }> from every instance
 | Property of a collection | Type | Behaviour |
 | --- | --- | --- |
 | `$keys` | `Store<string[]>` | the keys, in the order they were added |
+| `$instances` | `Store<Record<key, state>>` | the states of all the instances by key, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. Created on first access: declare it at module level |
 | `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
 | `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description |
 | `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
@@ -194,8 +195,9 @@ const Timer = model(({ key, removed }) => {
 - `removed` — the instance is being removed from the collection: stop the
   requests, timers and subscriptions here
 
-In a component the units of an instance are read as usual, with `useUnit`:
-pass it the stores and the callable events of `Submissions.instance(id)`.
+In a component the units of an instance are read as usual:
+`useUnit(Submissions.instance(id))`. If the interface has events that
+cannot be called, pass `useUnit` the stores and the callable events only.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
@@ -207,7 +209,8 @@ approach from [How it works](./design), with its price.
 
 - **Memory grows with the data.** A store with an event takes about 12 KB,
   an effect about 50 KB; the model above is about 130 KB per instance. It
-  fits tens and hundreds of instances, not thousands — for those keep the
+  fits tens and hundreds of instances, not thousands; `$instances`, once
+  it is used, adds about 17 KB per instance — for those keep the
   data in a [collection of data](#model) and the effects in
   [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
@@ -217,6 +220,9 @@ approach from [How it works](./design), with its price.
   Address instances through `api`, which checks the key.
 - **`remove` does not destroy units.** Another scope may still use them.
   Call `destroy(key)` when the key is not needed anywhere.
+- **The state of an instance stays in a scope after `remove`.** Adding the
+  same key again continues from it. Reset on `removed` what must not
+  survive: `$count.reset(removed)`.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
   the collection and the key are added to them.

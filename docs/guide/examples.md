@@ -113,8 +113,8 @@ them, cancel one, remove another on the way.
   is removed and aborts its request by itself
 - "Download all" and "Cancel all" call every instance with one list; a file
   decides by itself whether there is anything to start or to cancel
-- the counter of active downloads is collected from the facts of the
-  instances, `any.started` and `any.stopped`
+- the counter of active downloads is a value over `$instances`, the states
+  of all the instances by key
 
 <Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
 

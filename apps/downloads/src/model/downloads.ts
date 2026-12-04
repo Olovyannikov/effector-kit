@@ -1,4 +1,4 @@
-import { createEvent, createStore, sample } from 'effector';
+import { createEvent, sample } from 'effector';
 import { File } from './file';
 
 // Every file is an instance of the same model, with its own request.
@@ -41,9 +41,7 @@ sample({
 // A removed file learns about it and aborts its request by itself.
 sample({ clock: removeClicked, target: Files.remove });
 
-// Which files are being downloaded: collected from the facts of the instances.
-const $active = createStore<string[]>([])
-  .on(Files.any.started, (keys, { key }) => [...keys, key])
-  .on(Files.any.stopped, (keys, { key }) => keys.filter(id => id !== key));
-
-export const $activeCount = $active.map(keys => keys.length);
+// A value over all the files: the states of the instances by key.
+export const $activeCount = Files.$instances.map(
+  files => Object.values(files).filter(file => file.loading).length,
+);

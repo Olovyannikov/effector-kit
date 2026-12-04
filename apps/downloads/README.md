@@ -13,8 +13,8 @@ What it shows:
 - `removed` from the context — a file removed on the way aborts its request
   by itself
 - `api` with a list — "Download all" and "Cancel all"
-- `any` — the counter of active downloads is collected from the facts of the
-  instances
+- `$instances` — the counter of active downloads is a value over the states
+  of all the instances
 
 The same application was first written with `task` over a collection of
 data. The comparison is in the pull request that introduced this form.

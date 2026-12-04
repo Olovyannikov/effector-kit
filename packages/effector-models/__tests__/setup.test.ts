@@ -296,3 +296,96 @@ test('single: ключа нет', () => {
 
   expect(seen).toBeNull();
 });
+
+test('keyed: $instances — состояния экземпляров по ключу', async () => {
+  const Counters = model(({ removed }) => {
+    const inc = createEvent();
+    const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+    const $even = $count.map(n => n % 2 === 0);
+
+    // Что не должно пережить удаление, сбрасывается по `removed`.
+    $count.reset(removed);
+
+    return { count: $count, even: $even, inc };
+  }).keyed('setup-instances');
+  const $total = Counters.$instances.map(counters =>
+    Object.values(counters).reduce((sum, { count }) => sum + count, 0),
+  );
+  const scope = fork();
+
+  expectTypeOf(Counters.$instances).toEqualTypeOf<
+    Store<Record<string, { readonly count: number; readonly even: boolean }>>
+  >();
+
+  await allSettled(Counters.add, { scope, params: ['a', 'b'] });
+  expect(scope.getState(Counters.$instances)).toEqual({
+    a: { count: 0, even: true },
+    b: { count: 0, even: true },
+  });
+
+  const before = scope.getState(Counters.$instances);
+
+  await allSettled(Counters.api.inc, {
+    scope,
+    params: [{ key: 'a' }, { key: 'b' }],
+  });
+  await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
+
+  expect(scope.getState(Counters.$instances)).toEqual({
+    a: { count: 2, even: true },
+    b: { count: 1, even: false },
+  });
+  expect(scope.getState($total)).toBe(3);
+
+  // Экземпляр, который не менялся, сохраняет ссылку.
+  const middle = scope.getState(Counters.$instances);
+
+  await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
+  expect(scope.getState(Counters.$instances)['b']).toBe(middle['b']);
+  expect(before).not.toBe(middle);
+
+  // Удалённого экземпляра в своде нет; добавленный снова начинает с начала,
+  // потому что описание сбросило стор по `removed`.
+  await allSettled(Counters.remove, { scope, params: 'a' });
+  expect(Object.keys(scope.getState(Counters.$instances))).toEqual(['b']);
+  expect(scope.getState($total)).toBe(1);
+
+  await allSettled(Counters.add, { scope, params: 'a' });
+  expect(scope.getState(Counters.$instances)['a']).toEqual({
+    count: 0,
+    even: true,
+  });
+
+  // Сводный стор сериализуется вместе со сторами экземпляров и гидрируется согласованно.
+  const hydrated = fork({ values: serialize(scope) });
+
+  expect(hydrated.getState(Counters.$instances)).toEqual(
+    scope.getState(Counters.$instances),
+  );
+  expect(hydrated.getState(Counters.instance('b').count)).toBe(1);
+
+  // Другой scope не затронут.
+  expect(fork().getState(Counters.$instances)).toEqual({});
+});
+
+test('keyed: состояние экземпляра остаётся в scope после remove, если его не сбросить', async () => {
+  const Counters = model(() => {
+    const inc = createEvent();
+    const $count = createStore(0).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  }).keyed('setup-survives');
+  const scope = fork();
+
+  // Свод подключён после того, как экземпляры уже созданы.
+  await allSettled(Counters.add, { scope, params: 'a' });
+  await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
+
+  const { $instances } = Counters;
+
+  await allSettled(Counters.remove, { scope, params: 'a' });
+  await allSettled(Counters.add, { scope, params: 'a' });
+
+  expect(scope.getState(Counters.instance('a').count)).toBe(1);
+  expect(scope.getState($instances)).toEqual({ a: { count: 1 } });
+});
