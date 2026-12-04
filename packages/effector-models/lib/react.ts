@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { createStore, type EventCallable, type Store } from 'effector';
 
 import type { Computed } from './computed';
+import type { Task } from './task';
 import {
   type Ids,
   type InstanceEventParams,
@@ -248,6 +249,20 @@ export function useComputed<Result>(
   });
 
   return boxed.value;
+}
+
+/** Идёт ли работа задачи над экземпляром — по id или алиасу. */
+export function useTaskPending(
+  target: Pick<Task<any, any, any>, '$pending' | '$aliases'>,
+  id: string | null | undefined,
+): boolean {
+  const realId = useResolvedId(target, id);
+
+  return useStoreMap({
+    store: target.$pending,
+    keys: [realId],
+    fn: (pending, [key]) => key !== null && Object.hasOwn(pending, key),
+  });
 }
 
 /** Экземпляр объединения вместе с ключом его модели: по `kind` сужается тип `state`. */

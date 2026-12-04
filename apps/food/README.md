@@ -16,6 +16,8 @@ What it shows:
 - one order per restaurant; `child` deletes its dishes together with it
 - `computed` — a row of an order joined with the menu, and the total over
   the rows
+- `task` — placing an order: per order, with the request aborted when the
+  order changes on the way
 - regular effector units (`$route`, effects) next to models
 
 ```bash

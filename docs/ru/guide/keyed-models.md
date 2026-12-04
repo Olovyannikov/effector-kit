@@ -331,6 +331,33 @@ line.row?.total;
 другого экземпляра — так записывается величина по ветке дерева. Подробнее —
 в [справочнике по API](./api#computed).
 
+## Задачи
+
+Сохранить заметку, оформить заказ, догрузить подробности строки — работа,
+которая относится к одному экземпляру. `task` запускает эффект для экземпляра
+и следит за запуском:
+
+```ts
+import { task } from '@effector-tools/models';
+
+const submission = task(Orders, {
+  effect: submitOrderFx,
+  map: ({ id, state, signal }) => ({ restaurant: id, order: state, signal }),
+});
+
+sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
+sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
+```
+
+- у экземпляра не больше одного запуска: повторный `start`, пока работа идёт,
+  ничего не делает; остальные экземпляры работают независимо
+- `submission.abort(id)` останавливает запуск; удаление экземпляра — тоже
+- `signal` отменяется вместе с запуском — его передают в `fetch`
+- результат остановленного запуска не доходит ни до `done`, ни до `failed`
+- `useTaskPending(submission, id)` сообщает компоненту, занят ли его экземпляр
+
+Полное описание — в [справочнике](./api#task).
+
 ## Алиасы
 
 Один экземпляр доступен под несколькими id — например, под id из маршрута и

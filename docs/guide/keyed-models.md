@@ -332,6 +332,34 @@ same fields keeps its reference. The last argument of the function, `get`,
 reads the value of another instance — this is how a value over a branch of
 a tree is written. See the [API reference](./api#computed).
 
+## Tasks
+
+Saving a note, placing an order, loading the details of a row — work that
+belongs to one instance. `task` runs an effect for an instance and keeps
+track of it:
+
+```ts
+import { task } from '@effector-tools/models';
+
+const submission = task(Orders, {
+  effect: submitOrderFx,
+  map: ({ id, state, signal }) => ({ restaurant: id, order: state, signal }),
+});
+
+sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
+sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
+```
+
+- an instance has at most one run: a repeated `start` while it is on the way
+  does nothing, and other instances run independently
+- `submission.abort(id)` stops a run; deleting the instance stops it too
+- `signal` is aborted together with the run — pass it to `fetch`
+- the result of a stopped run reaches neither `done` nor `failed`
+- `useTaskPending(submission, id)` tells a component whether its instance is
+  busy
+
+The full description is in the [reference](./api#task).
+
 ## Aliases
 
 One instance reachable by several ids — a route id next to the server id.

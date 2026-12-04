@@ -1,12 +1,16 @@
-import { useChildIds, useComputed } from '@effector-tools/models/react';
+import {
+  useChildIds,
+  useComputed,
+  useTaskPending,
+} from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import {
-  $submitInProgress,
   dishOrders,
   menuOpened,
   orderedDishes,
   orderSubmitted,
   orderTotals,
+  submission,
 } from '../model';
 import { AddToOrder, Title } from './components';
 
@@ -43,11 +47,13 @@ const OrderRow = ({ id }: { id: string }) => {
 };
 
 export const OrderView = ({ restaurant }: { restaurant: string }) => {
-  const { onBack, onSubmit, inProgress } = useUnit({
+  const { onBack, onSubmit } = useUnit({
     onBack: menuOpened,
     onSubmit: orderSubmitted,
-    inProgress: $submitInProgress,
   });
+  // Every order is placed on its own: another restaurant's order on the way
+  // does not block this one.
+  const inProgress = useTaskPending(submission, restaurant);
   const dishIds = useChildIds(dishOrders, restaurant);
   const totalPrice = useComputed(orderTotals, restaurant) ?? 0;
 
