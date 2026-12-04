@@ -1,15 +1,17 @@
 # Tickets order on `@effector-tools/models`
 
-A booking with adults and children that have different documents.
+Passengers of an order. Every passenger is a small form with a document, and
+the fields of the document depend on its type. The interface and the data
+repeat the
+[tickets-order](https://github.com/effector/model/tree/main/apps/tickets-order)
+reference application.
 
 What it shows:
 
-- `union(...)` — adults and children as one collection addressed by
-  `{ kind, id }`
-- `ref(...)` — the booking keeps references; a deleted passenger disappears
-  from it by itself
-- `useModel` — a card resolves its reference, `kind` narrows the type
-- derived data (`$total`) as an ordinary `combine`
+- `set` for "the amount of passengers": those who stay are kept as they are
+- instance events as edits that fit only some types of a document
+- errors as a derived store: a yup schema checked synchronously
+- `useModel` — a card rerenders alone
 
 ```bash
 pnpm --filter @examples/tickets dev

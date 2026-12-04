@@ -1,120 +1,137 @@
-import { useUnit } from 'effector-react';
-import { useModel, type UnionModelView } from '@effector-tools/models/react';
+import { useModel } from '@effector-tools/models/react';
 import {
-  calculatePrice,
-  passengerRemoved,
-  passengers,
-  type PassengerRef,
-} from '../model';
+  Card,
+  Checkbox,
+  CloseButton,
+  Flex,
+  Group,
+  SegmentedControl,
+  Select,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { DateInput } from '@mantine/dates';
+import { useStoreMap } from 'effector-react';
+import { $errors, documents, emptyErrors, Passengers } from '../model';
+import type { Passenger } from '../types';
+import { DocumentBlock } from './DocumentBlock';
 
-type Passenger = UnionModelView<typeof passengers.models>;
+interface Props {
+  id: string;
+  /** The position in the list: ids are stable, the numbers are not. */
+  number: number;
+}
 
-export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
-  // One hook for a passenger of any kind: `kind` narrows `state` and `events`.
-  const view = useModel(passengers, passenger);
-  const onRemove = useUnit(passengerRemoved);
+export const PassengerCard = ({ id, number }: Props) => {
+  // One hook for one passenger: state, events and writes. Typing in this card
+  // rerenders this card only.
+  const passenger = useModel(Passengers, id);
+  const errors = useStoreMap({
+    store: $errors,
+    keys: [id],
+    fn: (all, [key]) => all[key] ?? emptyErrors,
+  });
+  const { state, events, update } = passenger;
 
-  if (!view) {
+  if (!state) {
     return null;
   }
 
-  const price =
-    view.kind === 'adult'
-      ? calculatePrice({ variant: 'adult' })
-      : calculatePrice({ variant: 'child', age: view.state.age });
-
   return (
-    <li>
-      {view.kind === 'adult' ? (
-        <AdultFields passenger={view} />
-      ) : (
-        <ChildFields passenger={view} />
-      )}
-      <div className="card-footer">
-        <span>${price}</span>
-        <button
-          type="button"
-          aria-label={`Remove ${view.id}`}
-          onClick={() => onRemove(passenger)}
-        >
-          Remove
-        </button>
-      </div>
-    </li>
+    <Card shadow="sm" padding="md" radius="md" withBorder>
+      <Group justify="space-between">
+        <Text fw={500}>
+          {number}. {state.isChild ? 'Ребёнок' : 'Взрослый'}
+        </Text>
+
+        <CloseButton
+          aria-label={`Удалить пассажира ${number}`}
+          onClick={() => passenger.remove()}
+        />
+      </Group>
+
+      <Flex direction="row" gap="xs" mt="md">
+        <TextInput
+          error={errors.firstname}
+          value={state.firstname}
+          onChange={event => update({ firstname: event.currentTarget.value })}
+          placeholder="Имя"
+        />
+        <TextInput
+          error={errors.lastname}
+          value={state.lastname}
+          onChange={event => update({ lastname: event.currentTarget.value })}
+          placeholder="Фамилия"
+        />
+        <Flex direction="column" gap="xs">
+          <TextInput
+            error={errors.middlename}
+            value={state.middlename ?? ''}
+            onChange={event =>
+              update({ middlename: event.currentTarget.value })
+            }
+            disabled={!state.hasMiddlename}
+            placeholder="Отчество"
+          />
+          <Checkbox
+            checked={!state.hasMiddlename}
+            onChange={event =>
+              events.middlenameToggled(!event.currentTarget.checked)
+            }
+            label="Нет отчества"
+          />
+        </Flex>
+      </Flex>
+
+      <Flex direction="row" gap="xs" align="flex-end">
+        <Flex direction="column" gap={4}>
+          <Text size="xs" {...(errors.gender ? { c: 'red' } : {})}>
+            Пол
+          </Text>
+
+          <SegmentedControl
+            aria-label="Пол"
+            value={state.gender ?? ''}
+            onChange={gender => update({ gender: gender as 'm' | 'f' })}
+            withItemsBorders={false}
+            radius="md"
+            data={[
+              { value: 'm', label: 'М' },
+              { value: 'f', label: 'Ж' },
+            ]}
+          />
+        </Flex>
+
+        <DateInput
+          error={errors.birthday}
+          value={state.birthday}
+          onChange={birthday =>
+            events.birthdayChanged({ birthday, now: new Date() })
+          }
+          placeholder="Дата рождения"
+          maxDate={new Date()}
+          clearable
+        />
+      </Flex>
+
+      <Flex direction="column" gap="xs" mt="md">
+        <Select
+          value={state.document.type}
+          onChange={value =>
+            events.documentTypeChanged(
+              (value as Passenger['document']['type'] | null) ?? 'national-id',
+            )
+          }
+          w="fit-content"
+          label="Документ"
+          data={documents}
+          allowDeselect={false}
+        />
+
+        <Flex gap="xs" direction="row">
+          <DocumentBlock id={id} errors={errors.document} />
+        </Flex>
+      </Flex>
+    </Card>
   );
-}
-
-interface AdultProps {
-  passenger: Extract<Passenger, { kind: 'adult' }>;
-}
-
-function AdultFields({ passenger }: AdultProps) {
-  const { id, state: adult, events } = passenger;
-  const { nameChanged, passportChanged } = events;
-
-  return (
-    <fieldset>
-      <legend>Adult</legend>
-      <label>
-        Name
-        <input
-          aria-label={`Name of ${id}`}
-          value={adult.name}
-          onChange={event => nameChanged(event.target.value)}
-        />
-      </label>
-      <label>
-        Passport
-        <input
-          aria-label={`Passport of ${id}`}
-          inputMode="numeric"
-          placeholder="10 digits"
-          value={adult.passport}
-          onChange={event => passportChanged(event.target.value)}
-        />
-      </label>
-    </fieldset>
-  );
-}
-
-interface ChildProps {
-  passenger: Extract<Passenger, { kind: 'child' }>;
-}
-
-function ChildFields({ passenger }: ChildProps) {
-  const { id, state: child, events } = passenger;
-  const { nameChanged, birthCertificateChanged, ageChanged } = events;
-
-  return (
-    <fieldset>
-      <legend>Child</legend>
-      <label>
-        Name
-        <input
-          aria-label={`Name of ${id}`}
-          value={child.name}
-          onChange={event => nameChanged(event.target.value)}
-        />
-      </label>
-      <label>
-        Birth certificate
-        <input
-          aria-label={`Birth certificate of ${id}`}
-          value={child.birthCertificate}
-          onChange={event => birthCertificateChanged(event.target.value)}
-        />
-      </label>
-      <label>
-        Age
-        <input
-          aria-label={`Age of ${id}`}
-          type="number"
-          min={0}
-          max={17}
-          value={child.age}
-          onChange={event => ageChanged(event.target.valueAsNumber)}
-        />
-      </label>
-    </fieldset>
-  );
-}
+};

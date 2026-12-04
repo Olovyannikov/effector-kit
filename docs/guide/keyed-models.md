@@ -440,6 +440,7 @@ model tests and a UI test:
 
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — nested data from a backend, `set`, a lens with a source, `autoCreate`
-- [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — `union`, `ref`, `useModel` with a union
+- [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — a list of forms: `set`, instance events by the type of a document, derived errors
+- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` with a union
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — a tree: a model as a `child` of itself
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — optimistic creation: `rename`, aliases, `renamed` and `deleted`
