@@ -362,6 +362,9 @@ const Slides = () =>
 
 ## Solid
 
+> **Experimental.** These bindings are covered by tests, but no example
+> application uses them yet. Their API may change in a minor version.
+
 The same hooks for Solid, from `@effector-tools/models/solid`. They work
 with the scope from `Provider` of `effector-solid`.
 
@@ -421,6 +424,9 @@ from how Solid works — a component runs once:
 `effector-solid` 0.23 works with Solid 1.x only, and so do these bindings.
 
 ## Vue
+
+> **Experimental.** These bindings are covered by tests, but no example
+> application uses them yet. Their API may change in a minor version.
 
 The same hooks for Vue 3, from `@effector-tools/models/vue`. They work with
 the scope given to `EffectorScopePlugin` of `effector-vue/composition`.

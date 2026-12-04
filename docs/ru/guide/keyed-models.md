@@ -45,6 +45,77 @@ pnpm add effector-vue vue
 До версии 0.2.4 включительно пакет публиковался как `@olovyannikov/effector-models`; API
 тот же, изменилось только имя.
 
+## Когда подходит {#when}
+
+Модель — для **данных, количество которых определяют сами данные**: строки,
+карточки, чаты, узлы дерева. Фабрики она не заменяет: это решения разных
+задач.
+
+| Задача | Что использовать |
+| --- | --- |
+| Коллекция: экземпляры появляются и исчезают, пока приложение работает | модель |
+| Синхронная логика экземпляра: переключить, переименовать, вычислить поле | [события экземпляра](#модель) — чистые редьюсеры |
+| Запрос или другой эффект на экземпляр, несколько параллельно | [задача](#задачи) |
+| Единица логики со своим графом — сторы, эффекты, `sample`, — число которых известно при загрузке модулей | фабрика: обычная функция или [`@withease/factories`](https://withease.effector.dev/factories/) |
+| Такой же граф на каждый элемент коллекции, с вложенными графами внутри | не покрыто: см. ниже |
+
+Фабрика описывает кусок графа один раз и естественно вкладывается:
+
+```ts
+const createSubmission = () => {
+  const submit = createEvent<string>();
+  const reset = createEvent<string>();
+  const $submitted = createStore(false);
+  const submitFx = createEffect((id: string) => {});
+  const unsubmitFx = createEffect((id: string) => {});
+
+  sample({ clock: submit, target: submitFx });
+  sample({ clock: reset, target: unsubmitFx });
+  $submitted.on(submitFx.done, () => true).on(unsubmitFx.done, () => false);
+
+  return { $submitted, submit, reset };
+};
+```
+
+Для коллекции та же логика пишется один раз, вне экземпляров, и адресуется
+по id. Состояние — поле, эффекты — задачи, а запуски разных экземпляров не
+ждут друг друга:
+
+```ts
+const Items = model({ name: 'items', defaults: { submitted: false } });
+
+const submitting = task(Items, { effect: submitFx, map: ({ id }) => id });
+const unsubmitting = task(Items, { effect: unsubmitFx, map: ({ id }) => id });
+
+sample({ clock: submit, fn: id => ({ id }), target: submitting.start });
+sample({ clock: reset, fn: id => ({ id }), target: unsubmitting.start });
+sample({
+  clock: submitting.done,
+  fn: ({ id }) => ({ id, data: { submitted: true } }),
+  target: Items.update,
+});
+sample({
+  clock: unsubmitting.done,
+  fn: ({ id }) => ({ id, data: { submitted: false } }),
+  target: Items.update,
+});
+```
+
+Что теряется по сравнению с фабрикой:
+
+- логика экземпляра — не один замкнутый кусок: редьюсеры в модели, `sample`
+  и задачи рядом с ней, на уровне модуля
+- вложенность — это вложенность данных ([`child`](#child)), а не логики:
+  когда верхний уровень становится коллекцией, логика всех уровней под ним
+  тоже пишется на уровне модуля
+- экземпляр не может владеть процессом — таймером, подпиской, автоматом с
+  эффектами; см. [Как это устроено](./design#границы-применимости)
+
+Если логика элемента — в основном такой граф, лучше подойдут юниты на
+элемент — подход
+[`@effector-kit/models`](https://github.com/movpushmov/effector-kit), а не
+этот пакет.
+
 ## Модель
 
 ```ts
@@ -576,6 +647,11 @@ if (passenger?.kind === 'kid') {
 
 ## Solid
 
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
+
 Те же хуки для Solid — из `@effector-tools/models/solid`. Они работают со
 scope из `Provider` пакета `effector-solid`.
 
@@ -635,6 +711,11 @@ function TodoList() {
 `effector-solid` 0.23 работает только с Solid 1.x — и эти привязки тоже.
 
 ## Vue
+
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
 
 Те же хуки для Vue 3 — из `@effector-tools/models/vue`. Они работают со
 scope, переданным в `EffectorScopePlugin` из `effector-vue/composition`.

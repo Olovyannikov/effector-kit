@@ -278,6 +278,11 @@ other fields.
 
 ## Solid
 
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
+
 The same hooks for Solid, from `@effector-tools/forms/solid`, on top of
 `effector-solid` (Solid 1.x).
 
@@ -328,6 +333,11 @@ React. The differences follow from how Solid works — a component runs once:
   them at the moment of the call.
 
 ## Vue
+
+::: warning Experimental
+These bindings are covered by tests, but no example application uses them
+yet. Their API may change in a minor version.
+:::
 
 The same hooks for Vue 3, from `@effector-tools/forms/vue`, on top of
 `effector-vue/composition`.

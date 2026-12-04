@@ -393,6 +393,11 @@ function useFormValues(form, id?): FormValues<V, L>;
 
 ## Solid
 
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
+
 Импортируются из `@effector-tools/forms/solid`. Хуки работают со scope из
 `Provider` пакета `effector-solid` (Solid 1.x). Набор хуков, их аргументы и
 поля результатов те же, что [в React](#react); отличия:
@@ -405,6 +410,11 @@ function useFormValues(form, id?): FormValues<V, L>;
 | действия | привязаны к id и строке рендера | читают их в момент вызова |
 
 ## Vue
+
+::: warning Экспериментально
+Привязки покрыты тестами, но ни одно приложение-пример их пока не
+использует. Их API может поменяться в минорной версии.
+:::
 
 Импортируются из `@effector-tools/forms/vue`. Хуки работают со scope,
 переданным в `EffectorScopePlugin` из `effector-vue/composition` (Vue 3.4 и
