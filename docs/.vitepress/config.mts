@@ -95,7 +95,7 @@ const en: Labels = {
   formsTutorial: 'Tutorial: order form',
   api: 'API reference',
   recipes: 'Recipes',
-  transactions: 'Design note: transactions',
+  transactions: 'Several models in one action',
   more: 'More',
 };
 
@@ -115,7 +115,7 @@ const ru: Labels = {
   formsTutorial: 'Учебник: форма заказа',
   api: 'Справочник по API',
   recipes: 'Рецепты',
-  transactions: 'Рассуждение: транзакции',
+  transactions: 'Несколько моделей в одном действии',
   more: 'Дополнительно',
 };
 

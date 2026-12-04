@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 
 import { model, modelState } from '../lib';
 
-// Код из рассуждения о транзакциях (docs/guide/transactions.md, «Как это пишется сейчас»):
+// Код из рассуждения о транзакциях (docs/guide/transactions.md, «Через sample»):
 // тот же, что на странице. Тест фиксирует и то, чем этот способ неудобен.
 
 interface Column {

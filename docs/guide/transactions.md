@@ -1,9 +1,10 @@
-# Transactions: a design note
+# Several models in one action
 
-::: warning Not implemented
-There is no `transaction` in `@effector-tools/models`. This page is a
-discussion: what problem it would solve, what a minimal API could look
-like, and what has to become clear before it is worth adding.
+::: tip In short
+There is no `transaction` in `@effector-tools/models`, and none is planned:
+[`perform`](https://effector.dev/en/api/effector/perform/) from the
+Effector core already gives what it would give. This page shows the problem,
+the solution, and why a separate primitive was considered and dropped.
 :::
 
 ## The problem
@@ -14,7 +15,7 @@ card gets a new column, the old column loses the card, the new one gains
 it. The interface should change at once and return to what it was if the
 server refuses.
 
-### How it is written now
+### With `sample`
 
 ```ts
 interface Move {
@@ -71,40 +72,104 @@ sample({
 This works, and a test in the repository runs exactly this code. What is
 inconvenient about it:
 
-- **The rollback is written by hand and is not exact.** It mirrors the
-  write, so the card comes back to its column but not to its place: it was
-  first and returns last. To restore the place, the position has to be
-  remembered somewhere for the time of the request.
+- **The rollback is not exact.** It mirrors the write, so the card comes
+  back to its column but not to its place: it was first and returns last.
 - **The write can be applied partly.** If the card no longer exists,
   `Cards.update` reports `missed`, and both columns change anyway: a column
   now refers to a card that is not there.
-- **Seven `sample` for one action.** The number grows with every model the
-  action touches, and the write and the rollback have to be kept in sync by
-  hand.
+- **Seven `sample` for one action**, and the write and the rollback have to
+  be kept in sync by hand.
 
-One thing is *not* a problem, and a transaction is not needed for it:
-several writes made in one tick are already seen together. A `combine` over
-both models is computed once, and a component rerenders once. Effector
-gives this for free.
+## With `perform`
 
-[`task`](./keyed-models#tasks) with `optimistic` solves the same for one
-instance of one model: it writes at once and rolls back by fields. A
-transaction would be the same idea across several instances and models.
+`perform` (Effector 23.5.0 and later) describes one synchronous action as a
+function: it reads `source`, decides, and calls the units of `target`. The
+calls are collected and applied together after the function returns — or
+not at all, if it returned early or threw.
 
-## What a transaction would be
+```ts
+interface Request extends Move {
+  /** The lists of the columns before the move — for the rollback. */
+  before: { from: string[]; to: string[] };
+}
 
-Two guarantees, and nothing more:
+const moveCardFx = createEffect<Request, void>(/* ... */);
 
-1. **All or nothing at the start.** Either every write of the action is
-   applied, or none.
-2. **A joint rollback.** If the effect fails, everything the action wrote
-   is returned together.
+// The write: all or nothing. If something is missing, the action does nothing.
+const cardMoved = perform({
+  source: { cards: Cards.$instances, columns: Columns.$instances },
+  target: { card: Cards.update, columns: Columns.upsert, moveCardFx },
+  action: (target, { cards, columns }, { card, from, to }: Move) => {
+    const source = columns[from];
+    const destination = columns[to];
 
-This is not a database transaction. There is no isolation — other code may
-write to the same instances while the request is on the way — and nothing
-is kept between sessions.
+    if (!cards[card] || !source || !destination) return;
 
-## A minimal API
+    target.card({ id: card, data: { columnId: to } });
+    target.columns([
+      { id: from, data: { cardIds: source.cardIds.filter(id => id !== card) } },
+      { id: to, data: { cardIds: [...destination.cardIds, card] } },
+    ]);
+    target.moveCardFx({
+      card,
+      from,
+      to,
+      before: { from: source.cardIds, to: destination.cardIds },
+    });
+  },
+});
+
+// The rollback: the previous lists return as they were.
+perform({
+  clock: moveCardFx.fail,
+  source: { cards: Cards.$instances, columns: Columns.$instances },
+  target: { card: Cards.update, columns: Columns.upsert },
+  action: (target, { cards, columns }, { params }) => {
+    const { card, from, to, before } = params;
+
+    if (cards[card]) target.card({ id: card, data: { columnId: from } });
+
+    target.columns(
+      [
+        { id: from, data: { cardIds: before.from } },
+        { id: to, data: { cardIds: before.to } },
+      ].filter(({ id }) => columns[id] !== undefined),
+    );
+  },
+});
+```
+
+The same two tests run this code, and both drawbacks are gone:
+
+- **All or nothing.** The action checks what it needs in `source` and
+  returns before the first call. Nothing is written and no request is sent.
+- **An exact rollback.** The request carries the lists as they were, so the
+  card returns to its place.
+- **Two units instead of seven.** The write is one function, the rollback
+  is another, and both are read top to bottom.
+
+What to keep in mind:
+
+- **A target is called once per action.** Two columns are therefore one
+  call of `upsert` with a list, not two calls of `update`.
+- **The rollback returns the whole value.** If somebody changed the list of
+  a column while the request was on the way, that change is lost. To avoid
+  it, pass what the action wrote next to `before` and return a field only
+  when it still holds that value — the rule
+  [`task`](./keyed-models#tasks) follows for `optimistic`.
+- **`action` is synchronous.** An asynchronous step is an effect in
+  `target`, and what follows it is another `perform` on its `done` or
+  `fail`, as above.
+
+When a scenario is a chain of several requests with a decision after each,
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+from `effector-action` lets it be written as one `async` function with
+`try`/`catch`. It is a separate package, and its targets also accept one
+call per tick.
+
+## Why not a `transaction` primitive
+
+A dedicated function was sketched first:
 
 ```ts
 const cardMove = transaction({
@@ -116,88 +181,34 @@ const cardMove = transaction({
   },
   effect: moveCardFx,
 });
-
-sample({ clock: cardMoved, target: cardMove.start });
 ```
 
-```ts
-function transaction(config: {
-  models: Record<string, Model>;
-  write: (drafts, params: Params) => void;
-  effect?: Effect<Params, Done, Fail>;
-}): {
-  start: EventCallable<Params>;
-  done: Event<{ params: Params; result: Done }>;
-  failed: Event<{ params: Params; error: Fail }>;
-  $pending: Store<boolean>;
-};
+It would check the writes before applying them and roll them back by
+fields. Compared with `perform`:
 
-// A draft of one model inside `write`.
-interface Draft<State> {
-  get(id: string): State | undefined;
-  update(id: string, data: Partial<State> | ((state: State) => State)): void;
-  create(id: string, data?: Partial<State>): void;
-}
-```
+| | `perform` | `transaction` |
+| --- | --- | --- |
+| All or nothing at the start | yes: an early return or an exception | yes |
+| Rollback | written by hand, about ten lines | automatic, by fields |
+| Where it lives | the Effector core | one more API of this package |
+| What it works with | any units | models only |
+| Deletion with a cascade over relations | written by hand | cannot be restored either |
 
-How it would behave:
+The only gain is the automatic rollback, and it costs a new concept with
+its own rules: drafts, conflicts, what a failure carries. That is not
+enough. If the rollback by fields turns out to be needed in several
+applications, a small helper that builds such a rollback is a better
+candidate than a primitive.
 
-- **`write` works with drafts.** Nothing is written to the models until it
-  returns. A draft reads its own earlier writes, so two updates of one
-  instance compose.
-- **A check before the write.** An `update` of a missing instance, a
-  `create` with an id that is taken, or an exception inside `write` cancel
-  the whole action: nothing is written, the effect does not start,
-  `failed` fires.
-- **One tick.** All the writes are applied together, like the targets of
-  one `sample`.
-- **`effect` is optional.** Without it a transaction is a checked write to
-  several models, and `done` fires at once.
-- **The rollback goes by fields**, as in `task`: a field returns to its
-  previous value only if it still holds what the transaction wrote. In the
-  example the list `cardIds` of the old column is restored as it was, with
-  the card in its place — unless somebody changed that list meanwhile. An
-  instance created by the transaction is deleted.
-- **Runs are independent.** Several transactions may be on the way at the
-  same time; there is no key and no queue.
+## Do you need an optimistic write at all
 
-It can be built on the public API of a model — `$state` to read,
-`update`, `create` and `delete` to write — without changes in the core.
+Often not.
 
-## What the minimal version leaves out
-
-| Left out | Why |
-| --- | --- |
-| `delete` in a draft | a deletion cascades over relations: children go, references are cleaned. Recreating the instance does not bring that back, nor its place in the order |
-| Cancelling a run, `signal` | `task` has it; here it needs an answer to "what is the key of a run" first |
-| Nested transactions | no use case |
-| Isolation, locks, conflict detection | the rollback by fields already avoids overwriting somebody else's change; anything stronger is a different library |
-| Instance events in a draft | an `update` with a function covers it; events can be added without changing the rest |
-
-## Do you need it
-
-Often not, and three simpler ways should be tried first.
-
-- **The change lives in one instance.** Keep the order of cards in the card
-  itself or in one board instance, and `task` with `optimistic` is enough.
+- **The change lives in one instance.** Keep the order of cards in one
+  board instance, and [`task`](./keyed-models#tasks) with `optimistic` is
+  enough.
 - **The server is the source of truth.** For money, stock or anything where
-  showing a wrong value is worse than showing a spinner, do not write
-  optimistically: write the answer of the server with `set` or `upsert`
-  when the request is done.
+  showing a wrong value is worse than showing a spinner, write the answer
+  of the server with `set` or `upsert` when the request is done.
 - **The rollback may be rough.** If "the card returns to the end of the
-  column" is acceptable, the code above is already the solution.
-
-A transaction earns its place when all three are false at once: the change
-spans several instances, the interface must not wait, and the rollback has
-to be exact.
-
-## Open questions
-
-- **A conflict during the rollback.** A field changed by somebody else
-  while the request was on the way is left alone. Should the transaction
-  report that the rollback was partial, and how?
-- **What `failed` carries.** An error of the check and an error of the
-  effect are different things; one event or two?
-- **Does it belong here.** The same can be a recipe of thirty lines for
-  one application. A primitive is justified by repetition: it will be added
-  when two independent examples need it, not earlier.
+  column" is acceptable, the first version is already the solution.
