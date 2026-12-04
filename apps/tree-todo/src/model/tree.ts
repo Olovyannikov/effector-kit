@@ -11,6 +11,7 @@ export type FilterMode = 'all' | 'active' | 'completed';
 
 export const Todos = model({
   name: 'tree-todos',
+  createId: index => `todo-${index}`,
   defaults: {
     /** `null` for a root todo. */
     parentId: null as string | null,
@@ -55,8 +56,6 @@ export const allToggled = createEvent();
 
 export const $filterMode = createStore<FilterMode>('all');
 export const $todoDraft = createStore('');
-// Ids are never reused: the counter only grows.
-const $lastId = createStore(0);
 
 sample({ clock: filterModeChanged, target: $filterMode });
 sample({ clock: draftEdited, target: $todoDraft });
@@ -73,18 +72,15 @@ export const $allCompleted = combine(
   (total, done) => total > 0 && total === done,
 );
 
+// The model gives a new todo its id itself: `add` takes only the data.
 const added = sample({
   clock: [todoAdded.map(() => null), subtaskAdded],
-  source: { draft: $todoDraft, lastId: $lastId },
-  filter: ({ draft }) => draft.trim().length > 0,
-  fn: ({ draft, lastId }, parentId) => ({
-    id: `todo-${lastId + 1}`,
-    data: { parentId, title: draft.trim() },
-  }),
+  source: $todoDraft,
+  filter: draft => draft.trim().length > 0,
+  fn: (draft, parentId) => ({ parentId, title: draft.trim() }),
 });
 
-sample({ clock: added, target: Todos.create });
-sample({ clock: added, source: $lastId, fn: id => id + 1, target: $lastId });
+sample({ clock: added, target: Todos.add });
 sample({ clock: added, target: $todoDraft.reinit });
 
 // Completed todos go together with their branches: `child` cascades.

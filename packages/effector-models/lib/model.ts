@@ -9,15 +9,18 @@ import {
 
 export type Instances<State> = Record<string, State>;
 
-/** Редьюсер события экземпляра: чистая функция, новое состояние или то же — если ничего не поменялось. */
+/**
+ * Редьюсер события экземпляра: чистая функция. Возвращает новое состояние, то же — если
+ * ничего не поменялось, или `null` — если экземпляра больше нет: он удаляется.
+ */
 export type Reducer<State, Payload = void> = (
   state: State,
   payload: Payload,
-) => State;
+) => State | null;
 
 /** Редьюсеры событий по типам их payload. */
 export type Reducers<State, Payloads extends Record<string, unknown>> = {
-  [K in keyof Payloads]: (state: State, payload: Payloads[K]) => State;
+  [K in keyof Payloads]: (state: State, payload: Payloads[K]) => State | null;
 };
 
 export type Ids = string | readonly string[];
@@ -82,6 +85,11 @@ export interface ModelState<State> {
   ids: string[];
   instances: Instances<State>;
   aliases: Record<string, string>;
+  /**
+   * Номер последнего id, выданного через `add`. Появляется с первым `add`
+   * и только растёт: id не повторяются и после удаления экземпляров.
+   */
+  lastId?: number;
 }
 
 export interface ModelConfig<
@@ -98,6 +106,11 @@ export interface ModelConfig<
    * Удобно, когда экземпляр один или появляется сам собой — например, форма.
    */
   autoCreate?: boolean;
+  /**
+   * Id экземпляра, созданного через `add`, по его порядковому номеру (с единицы).
+   * По умолчанию — `<name>-<номер>`.
+   */
+  createId?: (index: number) => string;
 }
 
 /** Факт записи: что `update` или событие экземпляра изменили. */
@@ -135,6 +148,12 @@ export interface Model<
   readonly unalias: EventCallable<Ids>;
   /** Создаёт экземпляры; существующий id заменяется целиком, поля без значения — из defaults. Алиас с таким id вытесняется. */
   readonly create: EventCallable<CreateParams<State> | CreateParams<State>[]>;
+  /**
+   * Создаёт экземпляры с id, которые модель выдаёт сама (`createId` в конфигурации).
+   * Id не повторяются и после удаления; какие id выданы, сообщает факт `created`.
+   * Без аргумента — один экземпляр с defaults.
+   */
+  readonly add: EventCallable<Partial<State> | Partial<State>[] | void>;
   /** Дополняет существующий экземпляр или создаёт новый с defaults. */
   readonly upsert: EventCallable<CreateParams<State> | CreateParams<State>[]>;
   /**
@@ -238,7 +257,7 @@ export type ModelLink<State, Payload> =
       fn: (payload: Payload) => {
         action: string;
         select: (state: ModelState<State>) => string[];
-        change: (instance: State) => State;
+        change: (instance: State) => State | null;
       };
     }
   | {
@@ -385,12 +404,17 @@ function commit<State>(
     ids === state.ids &&
     instances === state.instances &&
     aliases === state.aliases &&
+    (next.lastId ?? state.lastId) === state.lastId &&
     facts.length === 0
   ) {
     return state;
   }
 
-  const result = { ids, instances, aliases };
+  const lastId = next.lastId ?? state.lastId;
+  const result: ModelState<State> =
+    lastId === undefined
+      ? { ids, instances, aliases }
+      : { ids, instances, aliases, lastId };
 
   if (facts.length > 0) {
     factsOf.set(result, facts);
@@ -427,13 +451,14 @@ function applyTo<State>(
   onWrite: (prev: State | undefined, next: State) => void,
   // Если заданы — отсутствующий экземпляр создаётся из них при первой записи.
   defaults: State | undefined,
-  fn: (state: State) => State,
+  fn: (state: State) => State | null,
 ): ModelState<State> {
   const { instances, aliases } = state;
   let next = instances;
   const missing: string[] = [];
   const added: string[] = [];
   const changes: Applied<State>['changes'] = [];
+  const dropped: string[] = [];
 
   // Id и его алиас в одном списке — это одна запись, а не две.
   for (const id of new Set(
@@ -449,12 +474,21 @@ function applyTo<State>(
     const current = exists ? instances[id]! : defaults!;
     const updated = fn(current);
 
+    // Редьюсер сказал, что экземпляра больше нет.
+    if (updated === null) {
+      if (exists) {
+        dropped.push(id);
+      }
+
+      continue;
+    }
+
     if (updated !== current) {
       if (next === instances) {
         next = { ...instances };
       }
 
-      setOwn(next, id, updated);
+      setOwn<State>(next, id, updated);
       onWrite(exists ? current : undefined, updated);
       changes.push({ id, prev: current, next: updated });
 
@@ -478,14 +512,18 @@ function applyTo<State>(
     facts.push({ type: 'created', payload: added });
   }
 
-  return commit(
-    state,
-    {
-      ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
-      instances: next,
-    },
-    facts,
-  );
+  const written = commit(state, {
+    ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
+    instances: next,
+  });
+  // Удаление — обычное: с алиасами, фактом `deleted` и каскадом по связям.
+  const cleaned = dropped.length > 0 ? removeFrom(written, dropped) : written;
+
+  if (cleaned !== written) {
+    facts.push(...takeFacts(cleaned));
+  }
+
+  return facts.length > 0 ? commit(cleaned, {}, facts) : cleaned;
 }
 
 // Удаляет экземпляры по настоящим id вместе с их алиасами.
@@ -690,6 +728,41 @@ export function model<
     );
   };
   on(create, reduceCreate);
+
+  const createId = config.createId ?? ((index: number) => `${name}-${index}`);
+  const add = createEvent<Partial<State> | Partial<State>[] | void>({
+    name: `${name}/add`,
+  });
+  on(add, (state, params) => {
+    const items = params === undefined ? [{}] : toArray(params);
+
+    if (items.length === 0) {
+      return state;
+    }
+
+    let lastId = state.lastId ?? 0;
+    const taken = new Set<string>();
+    const created = items.map(data => {
+      let id: string;
+
+      // Занятый id (экземпляр или алиас с таким именем) пропускается.
+      do {
+        lastId += 1;
+        id = createId(lastId);
+      } while (
+        Object.hasOwn(state.instances, id) ||
+        Object.hasOwn(state.aliases, id) ||
+        taken.has(id)
+      );
+
+      taken.add(id);
+
+      return { id, data };
+    });
+    const next = reduceCreate(state, created);
+
+    return commit(next, { lastId }, takeFacts(next));
+  });
 
   const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({
     name: `${name}/upsert`,
@@ -1057,7 +1130,7 @@ export function model<
     });
     on(event, (state, { id, payload }) =>
       applyTo(state, action, id, stamp, implicit, instance =>
-        (reducer as (state: State, payload: unknown) => State)(
+        (reducer as (state: State, payload: unknown) => State | null)(
           instance,
           payload,
         ),
@@ -1076,6 +1149,7 @@ export function model<
     alias,
     unalias,
     create,
+    add,
     upsert,
     set,
     created,

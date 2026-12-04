@@ -42,9 +42,12 @@ const Todos = model({
 | `defaults` | `State` | значения нового экземпляра; из них выводится `State` |
 | `events` | `Record<string, (state, payload) => State>` | события экземпляра: чистые редьюсеры. Тип payload берётся из второго аргумента |
 | `autoCreate` | `boolean` | `update` и события экземпляра, адресованные отсутствующему id, применяются к `defaults`, а не уходят в `missed`. По умолчанию `false` |
+| `createId` | `(index: number) => string` | id экземпляра, созданного через `add`, по его номеру (с единицы). По умолчанию — `<name>-<номер>` |
 
 Редьюсер, вернувший тот же объект, означает «ничего не поменялось»: стор не
-обновляется, факта `applied` нет, перерисовки нет. С `autoCreate` это значит
+обновляется, факта `applied` нет, перерисовки нет. Редьюсер, вернувший
+`null`, удаляет экземпляр — с алиасами, фактом `deleted` и каскадом по
+связям, как `delete`. С `autoCreate` это значит
 ещё и то, что экземпляр не создаётся.
 
 ### Сторы
@@ -65,6 +68,7 @@ const Todos = model({
 | Команда | Payload | Поведение |
 | --- | --- | --- |
 | `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте. Алиас с таким id убирается: настоящий id всегда важнее |
+| `add` | `data`, их массив или ничего | создаёт экземпляры с id, которые модель выдаёт сама, — см. `createId`. Id не повторяются и после удаления; их сообщает `created` |
 | `upsert` | `{ id, data? }` или массив | дополняет существующий экземпляр полями `data` или создаёт новый из `defaults` и `data` |
 | `set` | массив `{ id, data? }` | заменяет коллекцию списком: экземпляры, которых в нём нет, удаляются, новые создаются, остальные заменяются на `defaults` и `data`. Экземпляр, значения которого не поменялись, сохраняет ссылку; порядок id становится порядком списка. Id берутся как есть, как в `create` |
 | `update` | `{ id, data }` | `data` — патч или функция `(state) => State`. Только существующие экземпляры; отсутствующие id сообщаются в `missed` |
@@ -549,10 +553,10 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 | `Model<State, Payloads>` | результат `model` |
 | `ModelConfig<State, Payloads>` | аргумент `model` |
 | `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
-| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string> }` |
+| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |
 | `Instances<State>` | `Record<string, State>` |
 | `Ids` | `string \| readonly string[]` |
-| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State` |
+| `Reducer<State, Payload>` | `(state: State, payload: Payload) => State \| null` |
 | `Reducers<State, Payloads>` | редьюсеры по типам их payload |
 | `CreateParams<State>` | `{ id: string; data?: Partial<State> }` |
 | `UpdateParams<State>` | `{ id: Ids; data: Partial<State> \| ((state: State) => State) }` |

@@ -61,7 +61,23 @@ export const Todos = model({
 ```
 
 A reducer that returns the same object means "nothing changed": no store
-update and no rerender.
+update and no rerender. A reducer that returns `null` deletes the instance:
+
+```ts
+const Lines = model({
+  name: 'lines',
+  defaults: { title: '', amount: 1 },
+  // ids for `add`: line-1, line-2, …; they are never reused
+  createId: index => `line-${index}`,
+  events: {
+    // one less; the last one takes the line away
+    reduced: line =>
+      line.amount > 1 ? { ...line, amount: line.amount - 1 } : null,
+  },
+});
+
+Lines.add({ title: 'Tea' }); // the model gives the id itself
+```
 
 | Unit            | Payload                          | Behaviour                                   |
 | --------------- | -------------------------------- | ------------------------------------------- |
@@ -69,6 +85,7 @@ update and no rerender.
 | `$instances` | — | `Record<id, State>`, derived from `$state` |
 | `$ids` | — | `string[]` in the order of the model; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
+| `add` | `data` or an array | creates with an id the model gives itself; see `createId` |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
 | `set` | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest |
 | `update`        | `{ id, data }`                   | existing instances only                     |

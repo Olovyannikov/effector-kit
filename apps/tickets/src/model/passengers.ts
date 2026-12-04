@@ -1,5 +1,5 @@
 import { lens, model } from '@effector-tools/models';
-import { createEvent, createStore, sample } from 'effector';
+import { createEvent, sample } from 'effector';
 import type {
   ForeignId,
   MilitaryTicket,
@@ -86,6 +86,8 @@ const MILITARY = ['military-ticket', 'serviceman-ticket'] as const;
 export const Passengers = model({
   name: 'passengers',
   defaults: createPassenger(),
+  // Ids are never reused: a passenger added after a deletion is a new one.
+  createId: index => `p${index}`,
   events: {
     // A passenger without a middle name has no middle name to keep.
     middlenameToggled: (passenger, hasMiddlename: boolean) => ({
@@ -136,35 +138,24 @@ export const $passengersCount = lens(Passengers).$count;
 /** Passengers in the order of the list — what is sent and what is validated. */
 export const $passengers = lens(Passengers).$items;
 
-// Ids are never reused: a passenger added after a deletion is a new one.
-const $lastId = createStore(0);
+const amountOf = (amount: number): number =>
+  Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)) : 0;
 
-// The amount is the whole list: `set` keeps the passengers that stay as they
-// are, drops the ones from the end and creates the missing ones.
-const amountChanged = sample({
-  clock: passengersAmountSet,
-  source: { state: Passengers.$state, lastId: $lastId },
-  fn: ({ state: { ids, instances }, lastId }, amount) => {
-    const count = Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)) : 0;
-    const kept = ids.slice(0, count);
-    const added = Array.from(
-      { length: count - kept.length },
-      (_, index) => `p${lastId + index + 1}`,
-    );
-
-    return {
-      lastId: lastId + added.length,
-      items: [
-        ...kept.map(id => ({ id, data: instances[id]! })),
-        ...added.map(id => ({ id })),
-      ],
-    };
-  },
-});
-
+// More passengers: the model gives the new ones their ids itself.
 sample({
-  clock: amountChanged,
-  fn: ({ items }) => items,
-  target: Passengers.set,
+  clock: passengersAmountSet,
+  source: Passengers.$ids,
+  filter: (ids, amount) => amountOf(amount) > ids.length,
+  fn: (ids, amount) =>
+    Array.from({ length: amountOf(amount) - ids.length }, () => ({})),
+  target: Passengers.add,
 });
-sample({ clock: amountChanged, fn: ({ lastId }) => lastId, target: $lastId });
+
+// Fewer passengers: the ones from the end of the list go away.
+sample({
+  clock: passengersAmountSet,
+  source: Passengers.$ids,
+  filter: (ids, amount) => amountOf(amount) < ids.length,
+  fn: (ids, amount) => ids.slice(amountOf(amount)),
+  target: Passengers.delete,
+});
