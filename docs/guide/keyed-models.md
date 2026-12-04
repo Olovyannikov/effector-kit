@@ -356,6 +356,8 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 
 - an instance has at most one run: a repeated `start` while it is on the way
   does nothing, and other instances run independently
+- `start` also takes a list — `start([{ id: 'a' }, { id: 'b' }])` — and
+  starts a run for every instance in it
 - `useTaskPending(submission, id)` tells a component whether its instance is
   busy
 
@@ -401,6 +403,9 @@ sample({
   target: Restaurants.update,
 });
 ```
+
+The [downloads](./examples#downloads-work-that-can-be-cancelled) example
+runs this live: every file has its own run with a cancel button.
 
 Abort what can be thrown away: loading, search, a preview. A request that
 changes something on the server — placing an order, a payment — is a

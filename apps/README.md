@@ -15,6 +15,7 @@ of the documentation.
 | [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth     |
 | [`notes`](./notes)         | optimistic creation: `rename`, aliases, facts           |
 | [`form`](./form)           | `@effector-tools/forms`: rules, rows, server errors     |
+| [`downloads`](./downloads) | `task`: runs per instance, abort by `signal`            |
 
 Every app resolves the package from sources (see `vite.config.ts` and
 `tsconfig.json`), so nothing has to be built first:

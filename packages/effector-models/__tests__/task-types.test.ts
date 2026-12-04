@@ -24,10 +24,16 @@ test('типы task выводятся: состояние — из модели
     },
   });
 
-  expectTypeOf<UnitValue<typeof withParams.start>>().toEqualTypeOf<{
-    id: string;
-    params: string[];
-  }>();
+  expectTypeOf<UnitValue<typeof withParams.start>>().toEqualTypeOf<
+    | {
+        id: string;
+        params: string[];
+      }
+    | readonly {
+        id: string;
+        params: string[];
+      }[]
+  >();
   expectTypeOf<UnitValue<typeof withParams.done>>().toEqualTypeOf<{
     id: string;
     params: string[];
@@ -44,17 +50,29 @@ test('типы task выводятся: состояние — из модели
     }),
   });
 
-  expectTypeOf<UnitValue<typeof noParams.start>>().toEqualTypeOf<{
-    id: string;
-    params?: undefined;
-  }>();
+  expectTypeOf<UnitValue<typeof noParams.start>>().toEqualTypeOf<
+    | {
+        id: string;
+        params?: undefined;
+      }
+    | readonly {
+        id: string;
+        params?: undefined;
+      }[]
+  >();
 
   const plain = task(Notes, {
     effect: createEffect<number, string>(() => 'x'),
   });
 
-  expectTypeOf<UnitValue<typeof plain.start>>().toEqualTypeOf<{
-    id: string;
-    params: number;
-  }>();
+  expectTypeOf<UnitValue<typeof plain.start>>().toEqualTypeOf<
+    | {
+        id: string;
+        params: number;
+      }
+    | readonly {
+        id: string;
+        params: number;
+      }[]
+  >();
 });

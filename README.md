@@ -184,6 +184,7 @@ documentation.
 | [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself     |
 | [`notes`](./apps/notes)         | optimistic creation: `rename`, aliases, facts           |
 | [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors     |
+| [`downloads`](./apps/downloads) | `task`: runs per instance, abort by `signal`            |
 
 ```bash
 pnpm install

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.17
+
+### Added
+
+- `start` of a `task` takes a list and starts a run for every instance in
+  it — "download all" without a loop:
+
+  ```ts
+  sample({
+    clock: allStarted,
+    source: Files.$ids,
+    fn: ids => ids.map(id => ({ id })),
+    target: download.start,
+  });
+  ```
+
+  A single `{ id, params }` works as before.
+
 ## 0.2.16
 
 ### Added

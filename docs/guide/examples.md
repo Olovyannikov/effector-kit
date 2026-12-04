@@ -97,6 +97,24 @@ refuse.
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
 
+## Downloads: work that can be cancelled
+
+Files are downloaded independently, each with its progress. Start all of
+them, cancel one, remove another on the way.
+
+- a download is a [task](./keyed-models#tasks) of its file: every file has
+  its own run, and "Download all" starts them with one `start` of a list
+- "Cancel" is `abort`: the `signal` given to the request is aborted, and the
+  request [stops by itself](./keyed-models#task-abort) — the progress freezes
+  where it was
+- removing a file on the way needs no command: deleting an instance stops
+  its run
+- how a download ended — downloaded, cancelled, failed — is written from the
+  facts `done`, `aborted` and `failed`
+- the row of a file is one `useModel` and `useTaskPending`
+
+<Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
+
 ## Run locally
 
 ```bash

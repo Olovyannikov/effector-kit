@@ -427,7 +427,7 @@ const submission = task(Orders, {
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `start` | `EventCallable<{ id, params }>` | starts the work over an instance, by its id or an alias. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
+| `start` | `EventCallable<{ id, params } \| { id, params }[]>` | starts the work over an instance, by its id or an alias; a list starts a run for every instance in it. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
 | `abort` | `EventCallable<string \| string[]>` | stops the runs of the instances |
 | `$pending` | `Store<{ [id]: true }>` | the instances that have a run |
 | `done` | `Event<{ id, params, result }>` | a run finished |
