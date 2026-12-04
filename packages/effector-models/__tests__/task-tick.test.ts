@@ -143,3 +143,77 @@ test('start со списком: запускается каждый экзем�
   ]);
   expect(scope.getState(save.$pending)).toEqual({});
 });
+
+test('update из контекста: запись по ходу работы, после остановки и завершения — ничего', async () => {
+  const Files = model({
+    name: 'task-update',
+    defaults: { loaded: 0, note: '' },
+  });
+  const calls: {
+    progress: (loaded: number) => void;
+    finish: () => void;
+    signal: AbortSignal;
+  }[] = [];
+  const loadFx = createEffect<
+    { progress: (loaded: number) => void; signal: AbortSignal },
+    void
+  >(() => {});
+  const loading = task(Files, {
+    effect: loadFx,
+    map: ({ signal, update }) => ({
+      signal,
+      progress: (loaded: number) => update({ loaded }),
+    }),
+  });
+  const scope = fork({
+    handlers: [
+      [
+        loadFx,
+        ({
+          progress,
+          signal,
+        }: {
+          progress: (loaded: number) => void;
+          signal: AbortSignal;
+        }) =>
+          new Promise<void>((resolve, reject) => {
+            calls.push({ progress, finish: resolve, signal });
+            signal.addEventListener('abort', () => reject(new Error('x')));
+          }),
+      ],
+    ],
+  });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const loaded = (id: string) => scope.getState(Files.$instances)[id]?.loaded;
+
+  await allSettled(Files.create, { scope, params: [{ id: 'a' }, { id: 'b' }] });
+  void allSettled(loading.start, { scope, params: [{ id: 'a' }, { id: 'b' }] });
+  await tick();
+
+  // Вызов из таймера, вне эффектора: запись попадает в scope запуска.
+  calls[0]!.progress(10);
+  calls[1]!.progress(20);
+  await tick();
+  expect([loaded('a'), loaded('b')]).toEqual([10, 20]);
+
+  // Экземпляр переехал — запись идёт за ним.
+  void allSettled(Files.rename, { scope, params: { from: 'a', to: 'a2' } });
+  await tick();
+  calls[0]!.progress(30);
+  await tick();
+  expect(loaded('a2')).toBe(30);
+
+  // Остановленный запуск больше не пишет.
+  void allSettled(loading.abort, { scope, params: 'a2' });
+  await tick();
+  calls[0]!.progress(99);
+  await tick();
+  expect(loaded('a2')).toBe(30);
+
+  // Завершённый — тоже.
+  calls[1]!.finish();
+  await allSettled(scope);
+  calls[1]!.progress(99);
+  await tick();
+  expect(loaded('b')).toBe(20);
+});

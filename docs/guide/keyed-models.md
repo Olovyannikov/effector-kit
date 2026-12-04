@@ -374,6 +374,25 @@ const pinning = task(Notes, {
 The rollback touches only the fields the write changed, and only if nobody
 changed them since: the text typed while the request was on the way stays.
 
+### Writing while the work goes {#task-update}
+
+`map` also gets `update` — a write into the instance of this run. It can be
+called from anywhere: a timer, a callback of the request, a stream reader.
+
+```ts
+const download = task(Files, {
+  effect: downloadFx,
+  map: ({ state, signal, update }) => ({
+    url: state.url,
+    signal,
+    onProgress: (loaded: number) => update({ loaded }),
+  }),
+});
+```
+
+The write follows the instance through `rename` and does nothing once the
+run has ended or was stopped: a late callback cannot spoil the result.
+
 ### Stopping a run {#task-abort}
 
 `abort(id)` stops a run, and so does deleting the instance. The result of a

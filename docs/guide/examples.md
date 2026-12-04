@@ -107,6 +107,9 @@ them, cancel one, remove another on the way.
 - "Cancel" is `abort`: the `signal` given to the request is aborted, and the
   request [stops by itself](./keyed-models#task-abort) — the progress freezes
   where it was
+- the progress is written by `update` from the
+  [context of the task](./keyed-models#task-update): a callback of the
+  request goes straight into its file
 - removing a file on the way needs no command: deleting an instance stops
   its run
 - how a download ended — downloaded, cancelled, failed — is written from the

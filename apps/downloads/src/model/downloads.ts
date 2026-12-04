@@ -1,4 +1,4 @@
-import { createEvent, sample, scopeBind } from 'effector';
+import { createEvent, sample } from 'effector';
 import { model, task } from '@effector-tools/models';
 import { downloadFx } from '../api';
 
@@ -23,22 +23,18 @@ export const removeClicked = createEvent<string>();
 export const allStarted = createEvent();
 export const allCancelled = createEvent();
 
-const progressed = createEvent<{ id: string; loaded: number }>();
-
 // A download is work over one file: every file has its own run, and several
 // of them go at once. Loading can be thrown away at any moment, so a run is
 // simply aborted — the signal stops the request itself.
 export const download = task(Files, {
   effect: downloadFx,
-  map: ({ id, state, signal }) => ({
+  map: ({ state, signal, update }) => ({
     name: state.name,
     size: state.size,
     signal,
-    // The request reports its progress from outside of effector: the callback
-    // is bound to the scope of this run.
-    onProgress: scopeBind((loaded: number) => progressed({ id, loaded }), {
-      safe: true,
-    }),
+    // The progress goes straight into the file. A request that is late — its
+    // download is already cancelled — writes nothing.
+    onProgress: (loaded: number) => update({ loaded }),
   }),
 });
 
@@ -80,12 +76,6 @@ sample({
   clock: started,
   fn: ids => ids.map(id => ({ id })),
   target: download.start,
-});
-
-sample({
-  clock: progressed,
-  fn: ({ id, loaded }) => ({ id, data: { loaded } }),
-  target: Files.update,
 });
 
 sample({ clock: cancelClicked, target: download.abort });

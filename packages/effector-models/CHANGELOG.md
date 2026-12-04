@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.18
+
+### Added
+
+- **`update` in the context of a `task`** — a write into the instance while
+  the work goes: progress, an intermediate result.
+
+  ```ts
+  task(Files, {
+    effect: downloadFx,
+    map: ({ state, signal, update }) => ({
+      url: state.url,
+      signal,
+      onProgress: (loaded: number) => update({ loaded }),
+    }),
+  });
+  ```
+
+  It can be called from outside of effector — a timer, a callback of a
+  request — and stays in the scope of the run. It follows the instance
+  through `rename` and does nothing once the run has ended or was stopped.
+
 ## 0.2.17
 
 ### Added

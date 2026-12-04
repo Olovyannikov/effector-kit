@@ -7,6 +7,7 @@ import {
   type Event,
   type EventCallable,
   merge,
+  scopeBind,
   type Store,
 } from 'effector';
 
@@ -31,6 +32,12 @@ export interface TaskContext<State, Params> {
   params: Params;
   /** Отменяется вместе с задачей: его передают в `fetch` или проверяют сами. */
   signal: AbortSignal;
+  /**
+   * Запись в экземпляр по ходу работы — прогресс, промежуточный результат. Её можно
+   * вызывать откуда угодно, в том числе из таймера или колбэка запроса. Когда запуск
+   * завершён или остановлен, запись ничего не делает.
+   */
+  update: (data: Partial<State> | ((state: State) => State)) => void;
 }
 
 export interface TaskConfig<State, Params, EffectParams, Done, Fail> {
@@ -93,6 +100,8 @@ interface Launch {
   patch: Record<string, { before: unknown; after: unknown }>;
   /** Запуск принят и не отменён. Заявка на занятый экземпляр остаётся `false`. */
   live: boolean;
+  /** Эффект закончил работу. */
+  settled: boolean;
 }
 
 interface Stop {
@@ -182,6 +191,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
             controller: new AbortController(),
             patch: {},
             live: false,
+            settled: false,
           }
         : null;
     },
@@ -224,6 +234,17 @@ export function task<State, Params, EffectParams, Done, Fail>(
       return SKIPPED;
     }
 
+    // Запись по ходу работы вызывают и вне эффектора — она привязана к scope запуска.
+    const write = scopeBind(model.update, { safe: true });
+    const update = (data: UpdateParams<State>['data']): void => {
+      if (launch.live && !launch.settled) {
+        write({ id: launch.id, data });
+      }
+    };
+    const settle = (): void => {
+      launch.settled = true;
+    };
+
     const { optimistic } = config;
     const { id, params, patch } = launch;
 
@@ -247,7 +268,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
       });
     }
 
-    return config.effect(
+    const work = config.effect(
       (config.map === undefined
         ? params
         : config.map(
@@ -256,10 +277,15 @@ export function task<State, Params, EffectParams, Done, Fail>(
               state: launch.state as State,
               params: params as Params,
               signal: launch.controller.signal,
+              update,
             },
             params as Params,
           )) as EffectParams,
     );
+
+    void work.then(settle, settle);
+
+    return work;
   });
 
   pipe(claimed, runFx);

@@ -9,6 +9,8 @@ What it shows:
   several of them go at once
 - `signal` — the request gets an `AbortSignal` and stops when the run is
   aborted: the progress freezes where it was
+- `update` from the context of the task — the progress is written into the
+  file while the work goes
 - `abort` by a button, by "Cancel all" (a list of ids) and by deleting the
   instance
 - `start` with a list — "Download all"
