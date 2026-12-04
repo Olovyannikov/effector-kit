@@ -1,4 +1,4 @@
-import type { ListsShape } from './form';
+import type { ListsShape } from './types';
 import type { FieldsOf, ResetValues } from './group';
 import type { Values } from './validation';
 

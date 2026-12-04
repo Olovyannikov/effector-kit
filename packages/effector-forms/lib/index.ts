@@ -7,12 +7,12 @@ export {
   variants,
   type Variants,
 } from './group';
+export { form } from './form';
 export {
   type AsyncCheck,
   DEFAULT_FORM_ID,
   type FieldsState,
   type Flags,
-  form,
   type Form,
   type FormConfig,
   type FormList,
@@ -24,7 +24,7 @@ export {
   type OutputOf,
   type ValidateOn,
   type ValuesOf,
-} from './form';
+} from './types';
 export {
   type AsyncRules,
   type AsyncValidator,
