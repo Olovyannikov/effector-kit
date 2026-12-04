@@ -1,5 +1,6 @@
 import {
   allSettled,
+  attach,
   combine,
   createEffect,
   createEvent,
@@ -422,4 +423,75 @@ test('keyed: состояние экземпляра остаётся в scope �
 
   expect(scope.getState(Counters.instance('a').count)).toBe(1);
   expect(scope.getState($instances)).toEqual({ a: { count: 1 } });
+});
+
+// Пример из руководства («Модель без состояния»): код тот же, что на странице.
+test('модель без собственного состояния: наружу только операции и факты', async () => {
+  const log: string[] = [];
+  const copyTextFx = createEffect((text: string) => {
+    log.push(`copy:${text}`);
+  });
+  const openPrintFx = createEffect((id: string) => {
+    log.push(`print:${id}`);
+  });
+  const trackFx = createEffect((action: string) => {
+    log.push(`track:${action}`);
+  });
+
+  const Sharing = model(({ key }) => {
+    const linkCopied = createEvent();
+    const printed = createEvent();
+
+    // How an operation is carried out is known only here.
+    const copyFx = attach({
+      effect: copyTextFx,
+      mapParams: () => `https://example.com/notes/${key}`,
+    });
+    const printFx = attach({ effect: openPrintFx, mapParams: () => key ?? '' });
+
+    sample({ clock: linkCopied, target: copyFx });
+    sample({ clock: printed, target: printFx });
+    sample({ clock: copyFx.done, fn: () => 'copy', target: trackFx });
+    sample({ clock: printFx.done, fn: () => 'print', target: trackFx });
+
+    return { linkCopied, printed, shared: copyFx.done };
+  });
+
+  // Как единственный экземпляр.
+  const sharing = Sharing.single('stateless-single');
+  const scope = fork();
+
+  expect(Object.keys(sharing)).toEqual(['linkCopied', 'printed', 'shared']);
+  await allSettled(sharing.linkCopied, { scope });
+  expect(log).toEqual(['copy:https://example.com/notes/null', 'track:copy']);
+  // Состояния нет — сериализовать нечего.
+  expect(serialize(scope)).toEqual({});
+
+  // Как коллекция: операции адресуются по ключу, факты приходят с ключом.
+  const Sharings = Sharing.keyed('stateless-keyed');
+  const seen: string[] = [];
+
+  createWatch({
+    unit: Sharings.any.shared,
+    scope,
+    fn: ({ key }) => seen.push(key),
+  });
+
+  log.length = 0;
+  await allSettled(Sharings.add, { scope, params: ['a', 'b'] });
+  await allSettled(Sharings.api.linkCopied, { scope, params: { key: 'b' } });
+  await allSettled(Sharings.api.printed, { scope, params: { key: 'a' } });
+
+  expect(log).toEqual([
+    'copy:https://example.com/notes/b',
+    'track:copy',
+    'print:a',
+    'track:print',
+  ]);
+  expect(seen).toEqual(['b']);
+  // У экземпляров нет состояния: в своде только ключи.
+  expect(scope.getState(Sharings.$instances)).toEqual({ a: {}, b: {} });
+  expect(serialize(scope)).toEqual({
+    'effector-models:stateless-keyed:keys': ['a', 'b'],
+  });
 });

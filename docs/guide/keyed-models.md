@@ -204,6 +204,49 @@ cannot be called, pass `useUnit` the stores and the callable events only.
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
 
+### A model without state {#setup-stateless}
+
+A model does not have to keep anything. Its interface may consist of
+operations alone: the outside calls an event and does not know which
+effects stand behind it, in which order they run and what is sent where.
+
+```ts
+const Sharing = model(({ key }) => {
+  const linkCopied = createEvent();
+  const printed = createEvent();
+
+  // How an operation is carried out is known only here.
+  const copyFx = attach({
+    effect: copyTextFx,
+    mapParams: () => `https://example.com/notes/${key}`,
+  });
+  const printFx = attach({ effect: openPrintFx, mapParams: () => key ?? '' });
+
+  sample({ clock: linkCopied, target: copyFx });
+  sample({ clock: printed, target: printFx });
+  sample({ clock: copyFx.done, fn: () => 'copy', target: trackFx });
+  sample({ clock: printFx.done, fn: () => 'print', target: trackFx });
+
+  return { linkCopied, printed, shared: copyFx.done };
+});
+```
+
+The interface has two commands and one fact, and not a single store:
+
+```ts
+// One instance.
+const sharing = Sharing.single('sharing');
+sharing.linkCopied();
+
+// A collection: an operation is addressed by key, a fact comes with the key.
+const Sharings = Sharing.keyed('sharings');
+Sharings.api.linkCopied({ key: 'note-1' });
+Sharings.any.shared; // Event<{ key, payload }>
+```
+
+Such a model has nothing to serialize, and in `$instances` its instances
+are empty objects: the collection knows only their keys.
+
 ### Nesting {#setup-nesting}
 
 A description may run other descriptions inside — one instance with

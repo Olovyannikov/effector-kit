@@ -207,6 +207,49 @@ const Timer = model(({ key, removed }) => {
 Каждый экземпляр работает сам по себе: два экземпляра могут одновременно
 ждать свои эффекты, у каждого свой `$pending`.
 
+### Модель без состояния {#setup-stateless}
+
+Модель не обязана что-то хранить. Её интерфейс может состоять из одних
+операций: снаружи вызывают событие и не знают, какие эффекты за ним стоят, в
+каком порядке выполняются и что куда отправляется.
+
+```ts
+const Sharing = model(({ key }) => {
+  const linkCopied = createEvent();
+  const printed = createEvent();
+
+  // Как выполняется операция, известно только здесь.
+  const copyFx = attach({
+    effect: copyTextFx,
+    mapParams: () => `https://example.com/notes/${key}`,
+  });
+  const printFx = attach({ effect: openPrintFx, mapParams: () => key ?? '' });
+
+  sample({ clock: linkCopied, target: copyFx });
+  sample({ clock: printed, target: printFx });
+  sample({ clock: copyFx.done, fn: () => 'copy', target: trackFx });
+  sample({ clock: printFx.done, fn: () => 'print', target: trackFx });
+
+  return { linkCopied, printed, shared: copyFx.done };
+});
+```
+
+В интерфейсе две команды и один факт — и ни одного стора:
+
+```ts
+// Один экземпляр.
+const sharing = Sharing.single('sharing');
+sharing.linkCopied();
+
+// Коллекция: операция адресуется по ключу, факт приходит с ключом.
+const Sharings = Sharing.keyed('sharings');
+Sharings.api.linkCopied({ key: 'note-1' });
+Sharings.any.shared; // Event<{ key, payload }>
+```
+
+У такой модели нечего сериализовать, а в `$instances` её экземпляры — пустые
+объекты: коллекция знает только их ключи.
+
 ### Вложенность {#setup-nesting}
 
 Описание может запускать внутри другие описания — один экземпляр через

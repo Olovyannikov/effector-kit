@@ -14,6 +14,11 @@
 
   Nesting is described in the guide, with an example.
 
+### Documentation
+
+- An example of a model without its own state: an interface of operations
+  and facts only.
+
 ## 0.4.0
 
 ### Removed
