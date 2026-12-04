@@ -122,6 +122,11 @@ import * as react from '@effector-tools/models/react';
 import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
 import * as formsReact from '@effector-tools/forms/react';
+import * as formsSolid from '@effector-tools/forms/solid';
+
+if (typeof formsSolid.useField !== 'function') {
+  throw new Error('forms solid entry is broken');
+}
 
 if (typeof formsReact.useField !== 'function') {
   throw new Error('forms react entry is broken');
@@ -147,6 +152,10 @@ const { child, model } = require('@effector-tools/models');
 const react = require('@effector-tools/models/react');
 const { form, required } = require('@effector-tools/forms');
 const formsReact = require('@effector-tools/forms/react');
+
+if (typeof require('@effector-tools/forms/solid').useForm !== 'function') {
+  throw new Error('forms solid entry is broken');
+}
 
 if (typeof formsReact.useForm !== 'function') {
   throw new Error('forms react entry is broken');
@@ -225,6 +234,16 @@ export function useChecks() {
   return { age, total, passport };
 }
 import { useModel as useSolidModel } from '@effector-tools/models/solid';
+import { useField as useSolidField } from '@effector-tools/forms/solid';
+
+export function solidFormChecks() {
+  const urgent: boolean = useSolidField(order, 'urgent', () => 'one').value;
+
+  // @ts-expect-error there is no such field
+  useSolidField(order, 'missing');
+
+  return urgent;
+}
 
 export function solidChecks() {
   const kid = useSolidModel(Kids, () => 'k1');

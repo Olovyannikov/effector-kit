@@ -13,6 +13,8 @@ Documentation: <https://olovyannikov.github.io/effector-kit/guide/forms>
 pnpm add @effector-tools/forms @effector-tools/models effector
 # React bindings
 pnpm add effector-react react
+# Solid bindings
+pnpm add effector-solid solid-js
 ```
 
 Up to 0.3.0 the package was published as `@olovyannikov/effector-forms`.
@@ -97,7 +99,8 @@ function OrderForm() {
 - **Lists** of rows with their own fields and rules
 - **Several instances** of one form, addressed by `id`
 - **React**: `useForm`, `useField`, `useList`, `useListField`,
-  `useFormValues`
+  `useListRow`, `useFormValues`
+- **Solid**: the same hooks from `@effector-tools/forms/solid`
 - **Scope support**: the state is serialized and hydrated like any store
 
 Asynchronous rules go into `validateAsync`: a rule returns a promise with an

@@ -17,6 +17,8 @@
 pnpm add @effector-tools/forms @effector-tools/models effector
 # биндинги для React
 pnpm add effector-react react
+# биндинги для Solid
+pnpm add effector-solid solid-js
 ```
 
 До версии 0.3.0 включительно пакет публиковался как `@olovyannikov/effector-forms`.
@@ -269,6 +271,57 @@ function OrderForm() {
 | `useFormValues(form)` | все значения | меняется любое значение |
 
 Ввод в одно поле перерисовывает только это поле: ни форму, ни остальные поля.
+
+## Solid
+
+Те же хуки для Solid — из `@effector-tools/forms/solid`, поверх
+`effector-solid` (Solid 1.x).
+
+```tsx
+import { useField, useForm } from '@effector-tools/forms/solid';
+
+function EmailField() {
+  const email = useField(order, 'email');
+
+  return (
+    <label>
+      Email
+      <input
+        value={email.value}
+        onInput={event => email.change(event.currentTarget.value)}
+        onBlur={email.blur}
+      />
+      <Show when={email.error}>
+        <span role="alert">{email.error}</span>
+      </Show>
+    </label>
+  );
+}
+
+function OrderForm() {
+  const view = useForm(order);
+
+  return (
+    <form noValidate onSubmit={view.onSubmit}>
+      <EmailField />
+      <button type="button" disabled={!view.isDirty} onClick={() => view.reset()}>
+        Reset
+      </button>
+      <button type="submit">Place order</button>
+    </form>
+  );
+}
+```
+
+Имена, аргументы и поля результатов те же, что в React. Отличия следуют из
+устройства Solid — компонент выполняется один раз:
+
+- Результаты читаются как `props`: `email.value`, `view.isDirty`. Каждое
+  свойство отслеживается при чтении; деструктуризация эту связь разрывает.
+- `useFormValues` возвращает функцию чтения: `useFormValues(order)()`.
+- Id формы и id строки можно передать функциями:
+  `useListField(order, 'items', () => props.row, 'title')`. Действия читают
+  их в момент вызова.
 
 ## Списки
 
