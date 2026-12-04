@@ -1,53 +1,45 @@
-import { createEffect, createEvent, createStore, sample } from 'effector';
-import { orderOpened, Orders } from './order';
+import { combine, createEvent, sample } from 'effector';
+import { $draftAdditives, $missingAdditives, DraftAdditives } from './dish';
+import { DishOrders, Orders } from './orders';
+import { dishId } from './restaurants';
+import { $dishName, $restaurantName, menuOpened } from './route';
 
-export type Route =
-  | { name: 'restaurants' }
-  | { name: 'menu'; restaurant: string }
-  | { name: 'done'; restaurant: string };
+export const dishAddedToOrder = createEvent();
 
-export const restaurantOpened = createEvent<string>();
-export const restaurantsOpened = createEvent();
-export const orderSubmitted = createEvent<string>();
+export const $isInOrder = combine(
+  DishOrders.$instances,
+  $restaurantName,
+  $dishName,
+  (orders, restaurant, dish) => Object.hasOwn(orders, dishId(restaurant, dish)),
+);
 
-export const submitOrderFx = createEffect(async (restaurant: string) => {
-  // A stand-in for a real request.
-  await new Promise(resolve => setTimeout(resolve, 600));
-
-  return restaurant;
-});
-
-export const $route = createStore<Route>({ name: 'restaurants' });
-export const $submitting = submitOrderFx.pending;
-
-sample({ clock: restaurantOpened, target: orderOpened });
-
-sample({
-  clock: restaurantOpened,
-  fn: (restaurant): Route => ({ name: 'menu', restaurant }),
-  target: $route,
+// A dish goes into the order only with every required additive chosen.
+const dishOrdered = sample({
+  clock: dishAddedToOrder,
+  source: {
+    restaurant: $restaurantName,
+    dish: $dishName,
+    additives: $draftAdditives,
+    missing: $missingAdditives,
+  },
+  filter: ({ missing }) => missing.length === 0,
 });
 
 sample({
-  clock: restaurantsOpened,
-  fn: (): Route => ({ name: 'restaurants' }),
-  target: $route,
+  clock: dishOrdered,
+  fn: ({ restaurant }) => ({ id: restaurant, data: { restaurant } }),
+  target: Orders.upsert,
 });
 
+// `create` replaces a dish that is already in the order: adding it again
+// updates the order instead of making a second line.
 sample({
-  clock: orderSubmitted,
-  source: $submitting,
-  filter: submitting => !submitting,
-  fn: (_, restaurant) => restaurant,
-  target: submitOrderFx,
+  clock: dishOrdered,
+  fn: ({ restaurant, dish, additives }) => ({
+    id: dishId(restaurant, dish),
+    data: { restaurant, dish, additives },
+  }),
+  target: DishOrders.create,
 });
 
-// The order lives while the user browses other restaurants and is deleted,
-// together with its lines, only when it is placed.
-sample({ clock: submitOrderFx.doneData, target: Orders.delete });
-
-sample({
-  clock: submitOrderFx.doneData,
-  fn: (restaurant): Route => ({ name: 'done', restaurant }),
-  target: $route,
-});
+sample({ clock: dishOrdered, target: [menuOpened, DraftAdditives.clear] });

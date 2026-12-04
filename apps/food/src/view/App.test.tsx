@@ -1,20 +1,27 @@
 import { StrictMode } from 'react';
-import { fork } from 'effector';
+import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { submitOrderFx } from '../model';
+import { restaurants } from '../api/mocks';
+import { appStarted, loadRestaurantsFx, submitOrderFx } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
 
-const click = (name: string) =>
+const click = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole('button', { name }));
-const total = () => screen.getByTestId('total').textContent;
+const open = (text: string) => fireEvent.click(screen.getByText(text));
 
-test('keeps an order per restaurant and places it', async () => {
-  const scope = fork({ handlers: [[submitOrderFx, (id: string) => id]] });
+async function setup() {
+  const scope = fork({
+    handlers: [
+      [loadRestaurantsFx, () => restaurants],
+      [submitOrderFx, (restaurant: string) => restaurant],
+    ],
+  });
 
+  await allSettled(appStarted, { scope });
   render(
     <StrictMode>
       <Provider value={scope}>
@@ -22,35 +29,65 @@ test('keeps an order per restaurant and places it', async () => {
       </Provider>
     </StrictMode>,
   );
+}
 
-  click('Open Napoli');
-  click('Add Margherita');
-  click('Add Diavola');
-  await screen.findByText('Total: $21');
+test('фильтр по кухне оставляет подходящие рестораны', async () => {
+  await setup();
 
-  click('More Margherita');
-  await screen.findByText('Total: $30');
-  expect(screen.getByTestId('amount-margherita').textContent).toBe('2');
+  click('italian');
+  expect(screen.getByText('La Bella Vita')).toBeTruthy();
+  expect(screen.queryByText('Кафе у дома')).toBeNull();
 
-  click('Remove Diavola');
-  await screen.findByText('Total: $18');
+  click('Все');
+  expect(screen.getByText('Кафе у дома')).toBeTruthy();
+});
 
-  // The order of another restaurant is independent…
-  click('← Restaurants');
-  await screen.findByText('1 in the order');
-  click('Open Umami');
-  expect(screen.queryByTestId('total')).toBeNull();
-  click('Add Gyoza');
-  await screen.findByText('Total: $7');
+test('блюдо с добавками попадает в заказ, заказ оформляется', async () => {
+  await setup();
 
-  // …and the first one is still there after coming back.
-  click('← Restaurants');
-  click('Open Napoli');
-  expect(total()).toBe('Total: $18');
+  open('Кафе у дома');
+  // Пока заказ пуст, перейти к нему нельзя.
+  expect(
+    screen.getByRole('button', {
+      name: 'Добавьте блюдо для оформления заказа',
+    }),
+  ).toHaveProperty('disabled', true);
 
-  click('Place order');
-  await screen.findByText('Your order from Napoli is on its way.');
+  open('Латте');
+  // Обязательная группа не выбрана: кнопка говорит, чего не хватает.
+  expect(
+    screen.getByRole('button', { name: 'Выберите: Зёрна' }),
+  ).toHaveProperty('disabled', true);
 
-  click('Back to restaurants');
-  expect(screen.getAllByText('1 in the order')).toHaveLength(1);
+  click('Добавить Сахар');
+  click('Добавить Сахар');
+  expect(screen.getByTestId('amount-Сахар').textContent).toBe('2');
+  click('Убрать Сахар');
+  expect(screen.getByTestId('amount-Сахар').textContent).toBe('1');
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Кенийский кофе' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Индонезийский кофе' }));
+  expect(screen.getByRole('radio', { name: 'Кенийский кофе' })).toHaveProperty(
+    'checked',
+    false,
+  );
+
+  click('Добавить в заказ за 1100₸');
+  click('Перейти к заказу (1100₸)');
+
+  expect(screen.getByText('Сахар x 1')).toBeTruthy();
+  expect(screen.getByText('Индонезийский кофе')).toBeTruthy();
+  expect(screen.getByTestId('total').textContent).toBe('1100₸');
+
+  // Назад в меню: блюдо открывается с выбранными добавками.
+  click('←');
+  open('Латте');
+  expect(screen.getByTestId('amount-Сахар').textContent).toBe('1');
+  click('Обновить заказ (1100₸)');
+
+  click('Перейти к заказу (1100₸)');
+  click('Оформить заказ');
+
+  await screen.findByText('Выберите ресторан');
+  expect(screen.queryByText(/В заказе/)).toBeNull();
 });

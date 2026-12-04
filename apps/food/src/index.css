@@ -1,0 +1,20 @@
+@import 'tailwindcss';
+
+body {
+  background-color: var(--color-gray-100);
+  padding: calc(var(--spacing) * 4);
+}
+
+#root {
+  display: contents;
+}
+
+.categories:not(:last-child):after {
+  content: ', ';
+}
+
+/* Tailwind 4 leaves the default cursor on buttons. */
+button:not(:disabled),
+[role='button'] {
+  cursor: pointer;
+}

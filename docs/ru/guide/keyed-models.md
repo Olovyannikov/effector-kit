@@ -438,7 +438,7 @@ serialize(scope);
 UI-тестом:
 
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
-- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — `upsert`, каскадное удаление, `useChildIds`
+- [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — вложенные данные с бэкенда, `set`, линза с источником, `autoCreate`
 - [`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets) — `union`, `ref`, `useModel` с объединением
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — дерево: модель как `child` самой себя
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — оптимистичное создание: `rename`, алиасы, `renamed` и `deleted`

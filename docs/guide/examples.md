@@ -24,17 +24,22 @@ A todo list with subtasks.
 
 ## Food order
 
-Pick a restaurant, collect an order, place it.
+Pick a restaurant, choose a dish with its additives, collect an order, place
+it. The interface repeats the
+[food-order](https://github.com/effector/model/tree/main/apps/food-order)
+reference application.
 
-- one order per restaurant: `upsert` keeps an existing order, so it survives
-  navigation
-- order lines are a `child` relation and are deleted together with the
-  placed order
-- the total is an aggregate over the children: it rerenders only when the
-  number changes
-- a regular effect places the order
+- the menu comes from the backend as one nested document and is put into two
+  models with `set`: restaurants and their dishes, a `child` relation
+- the filter by cuisine is a [lens with a source](./lenses#a-predicate-with-a-source)
+- the additives being chosen are a model with `autoCreate`: an instance
+  appears with the first choice and is deleted when nothing is left
+- one order per restaurant; a placed order is deleted together with its
+  dishes
+- the rows of an order are a join of the order and the menu, computed in one
+  `combine`
 
-<Demo app="food" title="Food order · @effector-tools/models" :height="620" />
+<Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
 ## Tickets order
 
