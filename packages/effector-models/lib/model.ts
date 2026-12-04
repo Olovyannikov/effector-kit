@@ -213,7 +213,7 @@ interface FactPayload {
 /** Что сделать с моделью по событию; `undefined` из функции — ничего не делать. */
 export type ModelLink<State, Payload> =
   | {
-      to: 'create' | 'upsert';
+      to: 'create' | 'upsert' | 'set';
       fn: (payload: Payload) => CreateParams<State>[] | undefined;
     }
   | { to: 'delete'; fn: (payload: Payload) => Ids | undefined }
@@ -734,7 +734,10 @@ export function model<
   on(upsert, reduceUpsert);
 
   const set = createEvent<CreateParams<State>[]>({ name: `${name}/set` });
-  on(set, (state, items) => {
+  const reduceSet = (
+    state: ModelState<State>,
+    items: CreateParams<State>[],
+  ) => {
     const instances: Instances<State> = {};
     const ids: string[] = [];
     let changed = false;
@@ -789,7 +792,8 @@ export function model<
       },
       facts,
     );
-  });
+  };
+  on(set, reduceSet);
 
   const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
   on(update, (state, { id, data }) =>
@@ -948,7 +952,8 @@ export function model<
   ): ModelState<State> => {
     switch (target.to) {
       case 'create':
-      case 'upsert': {
+      case 'upsert':
+      case 'set': {
         const params = target.fn(payload);
 
         if (params === undefined) {
@@ -957,7 +962,9 @@ export function model<
 
         return target.to === 'create'
           ? reduceCreate(state, params)
-          : reduceUpsert(state, params);
+          : target.to === 'upsert'
+            ? reduceUpsert(state, params)
+            : reduceSet(state, params);
       }
 
       case 'delete': {

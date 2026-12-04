@@ -33,6 +33,14 @@ export {
   type UpdateParams,
 } from './model';
 export {
+  type NestedContext,
+  type NestedSpec,
+  normalize,
+  type NormalizeContext,
+  type Normalizer,
+  type NormalizeSpec,
+} from './normalize';
+export {
   child,
   type Child,
   type ChildConfig,

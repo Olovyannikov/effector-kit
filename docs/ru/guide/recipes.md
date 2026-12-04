@@ -104,6 +104,34 @@ invalidate({ on: addTodo, refetch: todosQuery });
 После `addTodo.mutate('Buy milk')` модель получает один факт `created` с
 новым id; задачи, которые уже были, сохраняют ссылки.
 
+### Вложенный ответ
+
+Бэкенд часто возвращает детей внутри родителей: рестораны с меню, задачи с
+подзадачами. `normalize` один раз описывает, как такой документ
+раскладывается по моделям, и даёт `set` и `upsert` на весь документ:
+
+```ts
+import { child, normalize } from '@effector-tools/models';
+
+const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+
+const menu = normalize(Restaurants, {
+  id: (restaurant: RestaurantDto) => restaurant.name,
+  nested: {
+    dishes: {
+      relation: dishes,
+      id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+    },
+  },
+});
+
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+```
+
+Поле связи заполняется само, а обе модели записываются одним событием. Для
+дерева уровень детей описывается как `recursive: true`. Подробнее — в
+[справочнике по API](./api#normalize).
+
 ## Отреагировать на новые экземпляры
 
 `created` — факт: он срабатывает на `create`, `upsert`, `set` и первую

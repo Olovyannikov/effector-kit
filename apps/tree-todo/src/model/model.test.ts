@@ -9,7 +9,8 @@ import {
   completedRemoved,
   draftEdited,
   filterModeChanged,
-  seedValues,
+  initialTodos,
+  outline,
   subtaskAdded,
   todoAdded,
   Todos,
@@ -17,14 +18,20 @@ import {
   todos,
 } from './index';
 
-// todo-1  🖱 Double-click to edit
-// todo-2  Effector models
-// todo-3  Example task
-//   todo-4  subtask #1
-//     todo-5  Foo
-//     todo-6  Bar
-//   todo-7  subtask #2
-const seeded = () => fork({ values: seedValues });
+// seed-1  🖱 Double-click to edit
+// seed-2  Effector models
+// seed-3  Example task
+//   seed-3.1  subtask #1
+//     seed-3.1.1  Foo
+//     seed-3.1.2  Bar
+//   seed-3.2  subtask #2
+const seeded = async () => {
+  const scope = fork();
+
+  await allSettled(outline.set, { scope, params: initialTodos });
+
+  return scope;
+};
 
 const titles = (scope: Scope) =>
   scope
@@ -41,31 +48,31 @@ const add = async (scope: Scope, title: string, parentId?: string) => {
 };
 
 describe('дерево', () => {
-  test('начальное дерево: корни, ветки и общее число задач', () => {
-    const scope = seeded();
+  test('начальное дерево: корни, ветки и общее число задач', async () => {
+    const scope = await seeded();
 
-    expect(scope.getState($rootIds)).toEqual(['todo-1', 'todo-2', 'todo-3']);
+    expect(scope.getState($rootIds)).toEqual(['seed-1', 'seed-2', 'seed-3']);
     expect(scope.getState(todos.$idsByParent)).toEqual({
-      'todo-3': ['todo-4', 'todo-7'],
-      'todo-4': ['todo-5', 'todo-6'],
+      'seed-3': ['seed-3.1', 'seed-3.2'],
+      'seed-3.1': ['seed-3.1.1', 'seed-3.1.2'],
     });
     expect(scope.getState($totalSize)).toBe(7);
   });
 
   test('задача и подзадача добавляются из черновика; пустой черновик ничего не добавляет', async () => {
-    const scope = seeded();
+    const scope = await seeded();
 
     await add(scope, '  Root  ');
-    await add(scope, 'Leaf', 'todo-5');
+    await add(scope, 'Leaf', 'seed-3.1.1');
     await add(scope, '   ');
 
     const instances = scope.getState(Todos.$instances);
-    expect(instances['todo-8']).toMatchObject({
+    expect(instances['todo-1']).toMatchObject({
       parentId: null,
       title: 'Root',
     });
-    expect(instances['todo-9']).toMatchObject({
-      parentId: 'todo-5',
+    expect(instances['todo-2']).toMatchObject({
+      parentId: 'seed-3.1.1',
       title: 'Leaf',
     });
     expect(scope.getState($totalSize)).toBe(9);
@@ -73,22 +80,22 @@ describe('дерево', () => {
   });
 
   test('удаление задачи удаляет всю её ветку', async () => {
-    const scope = seeded();
+    const scope = await seeded();
 
-    await allSettled(Todos.delete, { scope, params: 'todo-4' });
+    await allSettled(Todos.delete, { scope, params: 'seed-3.1' });
 
     expect(scope.getState(Todos.$ids)).toEqual([
-      'todo-1',
-      'todo-2',
-      'todo-3',
-      'todo-7',
+      'seed-1',
+      'seed-2',
+      'seed-3',
+      'seed-3.2',
     ]);
   });
 
   test('«Clear completed» убирает выполненные вместе с ветками, на любой глубине', async () => {
-    const scope = seeded();
-    await toggle(scope, 'todo-4');
-    await toggle(scope, 'todo-2');
+    const scope = await seeded();
+    await toggle(scope, 'seed-3.1');
+    await toggle(scope, 'seed-2');
 
     await allSettled(completedRemoved, { scope });
 
@@ -100,19 +107,20 @@ describe('дерево', () => {
   });
 
   test('id не используются повторно', async () => {
-    const scope = seeded();
-    await allSettled(Todos.delete, { scope, params: 'todo-7' });
+    const scope = await seeded();
+    await add(scope, 'First');
+    await allSettled(Todos.delete, { scope, params: 'todo-1' });
 
-    await add(scope, 'New');
+    await add(scope, 'Second');
 
-    expect(scope.getState(Todos.$ids).at(-1)).toBe('todo-8');
+    expect(scope.getState(Todos.$ids).at(-1)).toBe('todo-2');
   });
 });
 
 describe('отметить все', () => {
   test('выполняет все задачи, а когда выполнены все — возвращает в работу', async () => {
-    const scope = seeded();
-    await toggle(scope, 'todo-5');
+    const scope = await seeded();
+    await toggle(scope, 'seed-3.1.1');
 
     await allSettled(allToggled, { scope });
     expect(scope.getState($allCompleted)).toBe(true);
@@ -130,16 +138,16 @@ describe('редактирование', () => {
   const edit = (scope: Scope, payload: string) =>
     allSettled(Todos.events.draftChanged, {
       scope,
-      params: { id: 'todo-2', payload },
+      params: { id: 'seed-2', payload },
     });
   const event = (
     scope: Scope,
     name: 'editStarted' | 'editCancelled' | 'draftSaved',
-  ) => allSettled(Todos.events[name], { scope, params: { id: 'todo-2' } });
-  const todo = (scope: Scope) => scope.getState(Todos.$instances)['todo-2']!;
+  ) => allSettled(Todos.events[name], { scope, params: { id: 'seed-2' } });
+  const todo = (scope: Scope) => scope.getState(Todos.$instances)['seed-2']!;
 
   test('черновик начинается с заголовка и сохраняется без пробелов по краям', async () => {
-    const scope = seeded();
+    const scope = await seeded();
 
     await event(scope, 'editStarted');
     expect(todo(scope)).toMatchObject({
@@ -154,7 +162,7 @@ describe('редактирование', () => {
   });
 
   test('отмена возвращает прежний заголовок', async () => {
-    const scope = seeded();
+    const scope = await seeded();
     await event(scope, 'editStarted');
     await edit(scope, 'Other');
 
@@ -168,7 +176,7 @@ describe('редактирование', () => {
   });
 
   test('пустой заголовок не сохраняется', async () => {
-    const scope = seeded();
+    const scope = await seeded();
     await event(scope, 'editStarted');
     await edit(scope, '   ');
 
@@ -178,7 +186,7 @@ describe('редактирование', () => {
   });
 
   test('сохранение вне редактирования ничего не меняет', async () => {
-    const scope = seeded();
+    const scope = await seeded();
     const before = todo(scope);
 
     await event(scope, 'draftSaved');
@@ -188,40 +196,40 @@ describe('редактирование', () => {
 });
 
 describe('фильтр и счётчики подзадач', () => {
-  test('без фильтра показаны все подзадачи любой глубины', () => {
-    const scope = seeded();
+  test('без фильтра показаны все подзадачи любой глубины', async () => {
+    const scope = await seeded();
 
-    expect(scope.getState(todoStats.$instances)['todo-3']).toEqual({
+    expect(scope.getState(todoStats.$instances)['seed-3']).toEqual({
       visible: true,
       subtasksTotal: 4,
       subtasksVisible: 4,
     });
-    expect(scope.getState(todoStats.$instances)['todo-4']).toMatchObject({
+    expect(scope.getState(todoStats.$instances)['seed-3.1']).toMatchObject({
       subtasksTotal: 2,
       subtasksVisible: 2,
     });
   });
 
   test('скрытая задача скрывает свою ветку', async () => {
-    const scope = seeded();
-    await toggle(scope, 'todo-4');
+    const scope = await seeded();
+    await toggle(scope, 'seed-3.1');
 
     await allSettled(filterModeChanged, { scope, params: 'active' });
 
     const stats = scope.getState(todoStats.$instances);
     // subtask #1 выполнена и скрыта вместе с Foo и Bar: видна только subtask #2.
-    expect(stats['todo-4']).toEqual({
+    expect(stats['seed-3.1']).toEqual({
       visible: false,
       subtasksTotal: 2,
       subtasksVisible: 0,
     });
-    expect(stats['todo-3']).toEqual({
+    expect(stats['seed-3']).toEqual({
       visible: true,
       subtasksTotal: 4,
       subtasksVisible: 1,
     });
 
     await allSettled(filterModeChanged, { scope, params: 'completed' });
-    expect(scope.getState(todoStats.$instances)['todo-3']?.visible).toBe(false);
+    expect(scope.getState(todoStats.$instances)['seed-3']?.visible).toBe(false);
   });
 });

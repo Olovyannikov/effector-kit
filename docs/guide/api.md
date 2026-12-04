@@ -6,7 +6,7 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (deprecated) |
+| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`aliases`](#aliases) (deprecated) |
 | `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useInstanceEvents`](#useinstanceevents), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
@@ -170,6 +170,7 @@ Declares that the instances of `model` belong to the instances of `parent`.
 | Result | Type | Description |
 | --- | --- | --- |
 | `model` | `ModelLike<State>` | the model of the children |
+| `key` | `string` | the field of a child with the id of its parent |
 | `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in the order of the model of the children |
 | `parent.$aliases` | `Store<Record<string, string>>` | the aliases of the parent; the hooks use them |
 
@@ -180,6 +181,59 @@ Behaviour:
 - `parent.rename` rewrites the key of the children
 - a child written after the parent was deleted in the same tick is kept: it
   belongs to the new parent with that id
+
+## normalize {#normalize}
+
+```ts
+function normalize(model, spec): { set; upsert };
+```
+
+Puts a nested document — an answer of a backend where children lie inside
+their parents — into models with one event.
+
+```ts
+const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+
+const menu = normalize(Restaurants, {
+  id: (restaurant: RestaurantDto) => restaurant.name,
+  nested: {
+    dishes: {
+      relation: dishes,
+      // a dish name is unique only inside its restaurant
+      id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+    },
+  },
+});
+
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+```
+
+| Option | Description |
+| --- | --- |
+| `id` | `(item, { parentId, index }) => string`: the id of the instance. `parentId` is `null` at the top level |
+| `data` | optional `(item, context) => Partial<State>`: the data of the instance. By default — the item without its nested lists |
+| `nested` | optional: a key of the item with a list → where the list goes |
+
+A nested list is described by a [`child`](#child) relation and the same
+options:
+
+| Option | Description |
+| --- | --- |
+| `relation` | the relation: the instances go to its model, and its key — the field with the id of the parent — is filled by itself |
+| `id`, `data`, `nested` | as above; `parentId` is always a string here |
+| `recursive` | `true` instead of `id`, `data` and `nested`: the children are arranged like this level. This is a tree of any depth |
+
+| Result | Type | Description |
+| --- | --- | --- |
+| `set` | `EventCallable<Input[]>` | replaces the content of every model the document touches, as `model.set`: what is gone is deleted, what is new is created, what did not change keeps its reference |
+| `upsert` | `EventCallable<Input \| Input[]>` | merges the document into the models, as `model.upsert`; deletes nothing |
+
+- Instances appear in the order the document is walked: a parent, then its
+  children.
+- Every model gets its own write from the same event. A tree is one model
+  on every level: its instances are gathered into one list.
+- The type of an item is taken from the annotation of the first argument of
+  `id`; the items of nested lists are inferred from it.
 
 ## ref {#ref}
 
@@ -511,6 +565,7 @@ The real id for an id that may be an alias. Accepts anything with
 | `Applied<State>` | `{ action: string; changes: { id: string; prev: State; next: State }[] }` |
 | `Missed` | `{ action: string; ids: string[] }` |
 | `Child<State>`, `ChildConfig<Parent, State>` | the result and the argument of `child` |
+| `Normalizer<Input>`, `NormalizeSpec`, `NestedSpec`, `NormalizeContext`, `NestedContext` | the result of `normalize`, its description of a level and of a nested list, and the second argument of `id` and `data` |
 | `Ref<Target>`, `RefConfig<State, Target>` | the result and the argument of `ref` |
 | `Referrers` | `Record<string, string[]>`: referring ids by the id of the target |
 | `StateOf<M>` | the type of an instance of a model: `StateOf<typeof Todos>` |

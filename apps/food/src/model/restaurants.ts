@@ -1,7 +1,13 @@
-import { child, lens, model, type StateOf } from '@effector-tools/models';
+import {
+  child,
+  lens,
+  model,
+  normalize,
+  type StateOf,
+} from '@effector-tools/models';
 import { createEvent, createStore, sample } from 'effector';
 import { loadRestaurantsFx } from '../api';
-import type { Additive } from '../types';
+import type { Additive, Restaurant } from '../types';
 
 // The backend returns restaurants with their menus nested inside. In the
 // application they are two models: a restaurant and a dish that belongs to it.
@@ -41,29 +47,21 @@ export const $category = createStore<string | null>(null);
 
 sample({ clock: appStarted, target: loadRestaurantsFx });
 
-// `set` turns a fresh answer into the minimal change: a repeated load keeps
-// the instances that did not change and deletes only what is really gone.
-sample({
-  clock: loadRestaurantsFx.doneData,
-  fn: list =>
-    list.map(({ name, description, category }) => ({
-      id: name,
-      data: { name, description, category },
-    })),
-  target: Restaurants.set,
+// The answer is one nested document. `normalize` describes how it maps to
+// the models and puts both of them in with one event; the field of the
+// relation (`restaurant`) is filled by itself. A repeated load keeps what
+// did not change and deletes only what is really gone.
+const menu = normalize(Restaurants, {
+  id: (restaurant: Restaurant) => restaurant.name,
+  nested: {
+    dishes: {
+      relation: dishes,
+      id: (dish, { parentId }) => dishId(parentId, dish.name),
+    },
+  },
 });
 
-sample({
-  clock: loadRestaurantsFx.doneData,
-  fn: list =>
-    list.flatMap(({ name: restaurant, dishes: menu }) =>
-      menu.map(dish => ({
-        id: dishId(restaurant, dish.name),
-        data: { restaurant, ...dish },
-      })),
-    ),
-  target: Dishes.set,
-});
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
 
 sample({ clock: categorySelected, target: $category });
 

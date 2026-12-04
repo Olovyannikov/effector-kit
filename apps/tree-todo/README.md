@@ -11,7 +11,7 @@ What it shows:
 - lenses for "clear completed" and "toggle all"
 - instance events for editing over a draft
 - `computed` with `get` — numbers that depend on a whole branch
-- `fork({ values })` with `modelState` for the initial tree
+- `normalize` with `recursive` — the initial tree from a nested document
 - a recursive component: every todo subscribes to its own instance and to
   the ids of its subtasks
 

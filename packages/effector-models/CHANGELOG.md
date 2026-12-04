@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.10
+
+### Added
+
+- **`normalize(model, spec)`** puts a nested document — an answer of a
+  backend where children lie inside their parents — into models with one
+  event.
+
+  ```ts
+  const menu = normalize(Restaurants, {
+    id: (restaurant: RestaurantDto) => restaurant.name,
+    nested: {
+      dishes: {
+        relation: dishes,
+        id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+      },
+    },
+  });
+
+  sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+  ```
+
+  - `set` replaces the content of every model the document touches, as
+    `model.set`; `upsert` merges and deletes nothing.
+  - The field of the relation with the id of the parent is filled by itself.
+  - `recursive: true` describes a level of children arranged like its
+    parent — a tree of any depth.
+
+- `child(...)` returns `key`, the name of the field with the id of the
+  parent.
+
 ## 0.2.9
 
 ### Added

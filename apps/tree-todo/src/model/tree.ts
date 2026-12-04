@@ -56,7 +56,7 @@ export const allToggled = createEvent();
 export const $filterMode = createStore<FilterMode>('all');
 export const $todoDraft = createStore('');
 // Ids are never reused: the counter only grows.
-export const $lastId = createStore(0);
+const $lastId = createStore(0);
 
 sample({ clock: filterModeChanged, target: $filterMode });
 sample({ clock: draftEdited, target: $todoDraft });
