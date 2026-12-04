@@ -8,7 +8,7 @@ import {
   type FormState,
   type FormValues,
   type ListsShape,
-} from './form';
+} from './types';
 import type { FieldsOf } from './group';
 import type { Values } from './validation';
 import {
