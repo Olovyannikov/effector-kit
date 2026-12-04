@@ -1,4 +1,3 @@
-import { useModel } from '@effector-tools/models/react';
 import {
   Card,
   Checkbox,
@@ -11,24 +10,33 @@ import {
   TextInput,
 } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
-import { documents, emptyErrors, passengerErrors, Passengers } from '../model';
-import type { Passenger } from '../types';
+import { useUnit } from 'effector-react';
+import {
+  birthdayChanged,
+  documents,
+  middlenameToggled,
+  passengerRemoved,
+  type Passenger,
+} from '../model';
 import { DocumentBlock } from './DocumentBlock';
+import { usePassenger } from './usePassenger';
 
 interface Props {
-  id: string;
-  /** The position in the list: ids are stable, the numbers are not. */
+  row: string;
+  /** The position in the list: row ids are stable, the numbers are not. */
   number: number;
 }
 
-export const PassengerCard = ({ id, number }: Props) => {
-  // One hook for one passenger: state, events, writes and its errors. Typing in this card
-  // rerenders this card only.
-  const passenger = useModel(Passengers, id, { errors: passengerErrors });
-  const errors = passenger.errors ?? emptyErrors;
-  const { state, events, update } = passenger;
+export const PassengerCard = ({ row, number }: Props) => {
+  const passenger = usePassenger(row);
+  const { onRemove, onMiddlenameToggle, onBirthdayChange } = useUnit({
+    onRemove: passengerRemoved,
+    onMiddlenameToggle: middlenameToggled,
+    onBirthdayChange: birthdayChanged,
+  });
+  const { values, errors, change } = passenger;
 
-  if (!state) {
+  if (!passenger.exists) {
     return null;
   }
 
@@ -36,42 +44,43 @@ export const PassengerCard = ({ id, number }: Props) => {
     <Card shadow="sm" padding="md" radius="md" withBorder>
       <Group justify="space-between">
         <Text fw={500}>
-          {number}. {state.isChild ? 'Ребёнок' : 'Взрослый'}
+          {number}. {values.isChild ? 'Ребёнок' : 'Взрослый'}
         </Text>
 
         <CloseButton
           aria-label={`Удалить пассажира ${number}`}
-          onClick={() => passenger.remove()}
+          onClick={() => onRemove(row)}
         />
       </Group>
 
       <Flex direction="row" gap="xs" mt="md">
         <TextInput
           error={errors.firstname}
-          value={state.firstname}
-          onChange={event => update({ firstname: event.currentTarget.value })}
+          value={values.firstname}
+          onChange={event => change('firstname', event.currentTarget.value)}
           placeholder="Имя"
         />
         <TextInput
           error={errors.lastname}
-          value={state.lastname}
-          onChange={event => update({ lastname: event.currentTarget.value })}
+          value={values.lastname}
+          onChange={event => change('lastname', event.currentTarget.value)}
           placeholder="Фамилия"
         />
         <Flex direction="column" gap="xs">
           <TextInput
             error={errors.middlename}
-            value={state.middlename ?? ''}
-            onChange={event =>
-              update({ middlename: event.currentTarget.value })
-            }
-            disabled={!state.hasMiddlename}
+            value={values.middlename ?? ''}
+            onChange={event => change('middlename', event.currentTarget.value)}
+            disabled={!values.hasMiddlename}
             placeholder="Отчество"
           />
           <Checkbox
-            checked={!state.hasMiddlename}
+            checked={!values.hasMiddlename}
             onChange={event =>
-              events.middlenameToggled(!event.currentTarget.checked)
+              onMiddlenameToggle({
+                row,
+                hasMiddlename: !event.currentTarget.checked,
+              })
             }
             label="Нет отчества"
           />
@@ -86,8 +95,8 @@ export const PassengerCard = ({ id, number }: Props) => {
 
           <SegmentedControl
             aria-label="Пол"
-            value={state.gender ?? ''}
-            onChange={gender => update({ gender: gender as 'm' | 'f' })}
+            value={values.gender ?? ''}
+            onChange={gender => change('gender', gender as 'm' | 'f')}
             withItemsBorders={false}
             radius="md"
             data={[
@@ -99,9 +108,9 @@ export const PassengerCard = ({ id, number }: Props) => {
 
         <DateInput
           error={errors.birthday}
-          value={state.birthday}
+          value={values.birthday}
           onChange={birthday =>
-            events.birthdayChanged({ birthday, now: new Date() })
+            onBirthdayChange({ row, birthday, now: new Date() })
           }
           placeholder="Дата рождения"
           maxDate={new Date()}
@@ -111,9 +120,10 @@ export const PassengerCard = ({ id, number }: Props) => {
 
       <Flex direction="column" gap="xs" mt="md">
         <Select
-          value={state.document.type}
+          value={values['document.type']}
           onChange={value =>
-            events.documentTypeChanged(
+            change(
+              'document.type',
               (value as Passenger['document']['type'] | null) ?? 'national-id',
             )
           }
@@ -124,7 +134,7 @@ export const PassengerCard = ({ id, number }: Props) => {
         />
 
         <Flex gap="xs" direction="row">
-          <DocumentBlock id={id} errors={errors.document} />
+          <DocumentBlock row={row} passenger={passenger} />
         </Flex>
       </Flex>
     </Card>

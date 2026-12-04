@@ -1,45 +1,152 @@
-import { lens, model } from '@effector-tools/models';
+import {
+  DEFAULT_FORM_ID,
+  form,
+  required,
+  type ValuesOf,
+  variants,
+} from '@effector-tools/forms';
 import { createEvent, sample } from 'effector';
-import type {
-  ForeignId,
-  MilitaryTicket,
-  Passenger,
-  PassengerDocument,
-} from '../types';
+import type { ForeignId, MilitaryTicket, PersonError } from '../types';
 
-type DocumentType = PassengerDocument['type'];
+const need = (field: string) => required(`${field} is a required field`);
 
-export function getDefaultDocument(type: DocumentType): PassengerDocument {
-  switch (type) {
-    case 'foreign-id':
-      return { type, documentNumber: '', citizenship: null };
-    case 'military-ticket':
-    case 'serviceman-ticket':
-      return {
-        type,
-        documentNumber: '',
-        notServed: false,
-        startDate: null,
-        category: null,
-      };
-    default:
-      return { type, documentNumber: '' };
-  }
-}
+const military = {
+  documentNumber: '',
+  category: null as MilitaryTicket['category'],
+  startDate: null as Date | null,
+  notServed: false,
+};
 
-export function createPassenger(): Passenger {
-  return {
-    firstname: '',
-    lastname: '',
-    middlename: null,
-    hasMiddlename: true,
-    gender: null,
-    birthday: null,
-    isChild: false,
-    seat: 50,
-    document: getDefaultDocument('national-id'),
-  };
-}
+// The passengers of an order are rows of a form. A document is a group whose
+// fields depend on its type: `variants` keeps only the fields of the current
+// type, and switching the type starts the document over.
+export const order = form({
+  name: 'tickets',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: {
+        firstname: '',
+        lastname: '',
+        middlename: null as string | null,
+        hasMiddlename: true,
+        gender: null as 'm' | 'f' | null,
+        birthday: null as Date | null,
+        isChild: false,
+        seat: 50,
+        document: variants('type', {
+          'national-id': { documentNumber: '' },
+          'birth-id': { documentNumber: '' },
+          'foreign-id': {
+            documentNumber: '',
+            citizenship: null as ForeignId['citizenship'],
+          },
+          'international-id': { documentNumber: '' },
+          'military-ticket': military,
+          'seaman-id': { documentNumber: '' },
+          'serviceman-ticket': military,
+        }),
+      },
+      validate: {
+        firstname: need('firstname'),
+        lastname: need('lastname'),
+        middlename: (value, passenger) =>
+          passenger.hasMiddlename && !value
+            ? 'middlename is a required field'
+            : null,
+        gender: need('gender'),
+        birthday: need('birthday'),
+        'document.documentNumber': need('documentNumber'),
+        // The rules below run only for the types of documents that have the
+        // field: for the others the field does not exist.
+        'document.citizenship': need('citizenship'),
+        'document.category': need('category'),
+        'document.startDate': (value, { document }) =>
+          'notServed' in document && !document.notServed && value === null
+            ? 'startDate is a required field'
+            : null,
+      },
+    },
+  },
+  // Errors follow every change; `validate` after adding passengers shows
+  // them for the new cards at once, as the reference application does.
+  validateOn: 'change',
+});
+
+export type Passenger = ValuesOf<typeof order>['passengers'][number];
+
+const passengers = order.lists.passengers;
+
+export const passengersAmountSet = createEvent<number>();
+export const passengerRemoved = passengers.remove.prepend((row: string) => ({
+  row,
+}));
+export const middlenameToggled = createEvent<{
+  row: string;
+  hasMiddlename: boolean;
+}>();
+/** The date comes together with "today", so the model stays pure. */
+export const birthdayChanged = createEvent<{
+  row: string;
+  birthday: Date | null;
+  now: Date;
+}>();
+export const notServedChanged = createEvent<{
+  row: string;
+  notServed: boolean;
+}>();
+
+const $form = order.model.$instances.map(
+  instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
+);
+
+export const $rowIds = $form.map(state => state.lists.passengers.ids);
+export const $passengersCount = $rowIds.map(ids => ids.length);
+/** Passengers in the order of the cards — what would be sent. */
+export const $passengers = $form.map(
+  state => order.getValues(state).passengers,
+);
+
+const amountOf = (amount: number): number =>
+  Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)) : 0;
+
+// More passengers: new rows at the end, checked at once.
+sample({
+  clock: passengersAmountSet,
+  source: $rowIds,
+  filter: (ids, amount) => amountOf(amount) > ids.length,
+  fn: (ids, amount) => amountOf(amount) - ids.length,
+  target: [
+    passengers.append.prepend((count: number) => ({ count })),
+    order.validate.prepend(() => {}),
+  ],
+});
+
+// Fewer passengers: the rows from the end go away.
+sample({
+  clock: passengersAmountSet,
+  source: $rowIds,
+  filter: (ids, amount) => amountOf(amount) < ids.length,
+  fn: (ids, amount) => ({ row: ids.slice(amountOf(amount)) }),
+  target: passengers.remove,
+});
+
+// A passenger without a middle name has no middle name to keep.
+sample({
+  clock: middlenameToggled,
+  fn: ({ row, hasMiddlename }) => ({
+    row,
+    field: 'hasMiddlename' as const,
+    value: hasMiddlename,
+  }),
+  target: passengers.change,
+});
+sample({
+  clock: middlenameToggled,
+  filter: ({ hasMiddlename }) => !hasMiddlename,
+  fn: ({ row }) => ({ row, field: 'middlename' as const, value: null }),
+  target: passengers.change,
+});
 
 const CHILD_AGE = 14;
 
@@ -57,105 +164,71 @@ function isChildAt(birthday: Date | null, now: Date): boolean {
   return (hadBirthday ? age : age - 1) < CHILD_AGE;
 }
 
-/**
- * An edit of the document that makes sense only for some of its types. For
- * another type the passenger is returned as is — nothing changes.
- */
-function editDocument<Type extends DocumentType, Value>(
-  types: readonly Type[],
-  fn: (
-    value: Value,
-    document: Extract<PassengerDocument, { type: Type }>,
-  ) => Partial<Extract<PassengerDocument, { type: Type }>>,
-) {
-  return (passenger: Passenger, value: Value): Passenger => {
-    const { document } = passenger;
+sample({
+  clock: birthdayChanged,
+  fn: ({ row, birthday }) => ({
+    row,
+    field: 'birthday' as const,
+    value: birthday,
+  }),
+  target: passengers.change,
+});
+sample({
+  clock: birthdayChanged,
+  fn: ({ row, birthday, now }) => ({
+    row,
+    field: 'isChild' as const,
+    value: isChildAt(birthday, now),
+  }),
+  target: passengers.change,
+});
 
-    if (!(types as readonly DocumentType[]).includes(document.type)) {
-      return passenger;
-    }
+// Without a mark about the service there is no date of its start.
+sample({
+  clock: notServedChanged,
+  fn: ({ row, notServed }) => ({
+    row,
+    field: 'document.notServed' as const,
+    value: notServed,
+  }),
+  target: passengers.change,
+});
+sample({
+  clock: notServedChanged,
+  filter: ({ notServed }) => notServed,
+  fn: ({ row }) => ({
+    row,
+    field: 'document.startDate' as const,
+    value: null,
+  }),
+  target: passengers.change,
+});
 
-    const matched = document as Extract<PassengerDocument, { type: Type }>;
+type RowErrors = Partial<Record<string, string>>;
 
-    return { ...passenger, document: { ...matched, ...fn(value, matched) } };
+/** Errors of a row in the shape the preview shows: every field, `null` when fine. */
+export function toPersonError(errors: RowErrors): PersonError {
+  const at = (field: string): string | null => errors[field] ?? null;
+
+  return {
+    firstname: at('firstname'),
+    lastname: at('lastname'),
+    middlename: at('middlename'),
+    birthday: at('birthday'),
+    gender: at('gender'),
+    document: {
+      documentNumber: at('document.documentNumber'),
+      citizenship: at('document.citizenship'),
+      category: at('document.category'),
+      startDate: at('document.startDate'),
+    },
   };
 }
 
-const MILITARY = ['military-ticket', 'serviceman-ticket'] as const;
-
-export const Passengers = model({
-  name: 'passengers',
-  defaults: createPassenger(),
-  // Ids are never reused: a passenger added after a deletion is a new one.
-  createId: index => `p${index}`,
-  events: {
-    // A passenger without a middle name has no middle name to keep.
-    middlenameToggled: (passenger, hasMiddlename: boolean) => ({
-      ...passenger,
-      hasMiddlename,
-      middlename: hasMiddlename ? passenger.middlename : null,
-    }),
-    // The date is given together with "today", so the reducer stays pure.
-    birthdayChanged: (
-      passenger,
-      { birthday, now }: { birthday: Date | null; now: Date },
-    ) => ({ ...passenger, birthday, isChild: isChildAt(birthday, now) }),
-
-    // Another type of document is another set of fields: it starts empty.
-    documentTypeChanged: (passenger, type: DocumentType) =>
-      passenger.document.type === type
-        ? passenger
-        : { ...passenger, document: getDefaultDocument(type) },
-    documentNumberChanged: (passenger, documentNumber: string) => ({
-      ...passenger,
-      document: { ...passenger.document, documentNumber },
-    }),
-    citizenshipEdited: editDocument(
-      ['foreign-id'],
-      (citizenship: ForeignId['citizenship']) => ({ citizenship }),
-    ),
-    categoryEdited: editDocument(
-      MILITARY,
-      (category: MilitaryTicket['category']) => ({ category }),
-    ),
-    startDateEdited: editDocument(MILITARY, (startDate: Date | null) => ({
-      startDate,
-    })),
-    // Without a mark about the service there is no date of its start.
-    notServedEdited: editDocument(
-      MILITARY,
-      (notServed: boolean, { startDate }) => ({
-        notServed,
-        startDate: notServed ? null : startDate,
-      }),
-    ),
-  },
-});
-
-export const passengersAmountSet = createEvent<number>();
-
-export const $passengersCount = lens(Passengers).$count;
-/** Passengers in the order of the list — what is sent and what is validated. */
-export const $passengers = lens(Passengers).$items;
-
-const amountOf = (amount: number): number =>
-  Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)) : 0;
-
-// More passengers: the model gives the new ones their ids itself.
-sample({
-  clock: passengersAmountSet,
-  source: Passengers.$ids,
-  filter: (ids, amount) => amountOf(amount) > ids.length,
-  fn: (ids, amount) =>
-    Array.from({ length: amountOf(amount) - ids.length }, () => ({})),
-  target: Passengers.add,
-});
-
-// Fewer passengers: the ones from the end of the list go away.
-sample({
-  clock: passengersAmountSet,
-  source: Passengers.$ids,
-  filter: (ids, amount) => amountOf(amount) < ids.length,
-  fn: (ids, amount) => ids.slice(amountOf(amount)),
-  target: Passengers.delete,
-});
+/** Errors in the order of the cards — for the preview next to the form. */
+export const $errorsList = $form.map(state =>
+  state.lists.passengers.ids.map((id, index) => ({
+    index,
+    errors: toPersonError(state.lists.passengers.rows[id]!.errors),
+  })),
+);

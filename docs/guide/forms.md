@@ -265,6 +265,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | the set or the order of rows changes |
 | `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
+| `useListRow(form, list, row)` | `values`, `errors`, `touched` by the paths of the fields, `change`, `blur` | this row changes |
 | `useFormValues(form)` | all the values | any value changes |
 
 Typing in one field rerenders that field only: neither the form nor the
@@ -517,3 +518,7 @@ test('an invalid form is not sent', async () => {
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — the order form from the top of this page: rules, rows, an error from the
 server, tests. It runs on the [examples page](./forms-examples).
+
+[`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+— passengers of an order: rows as cards with `useListRow`, a document as a
+group with `variants`.

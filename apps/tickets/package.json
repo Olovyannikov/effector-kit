@@ -2,7 +2,7 @@
   "name": "@examples/tickets",
   "version": "0.0.0",
   "private": true,
-  "description": "Passengers of a tickets order built on @effector-tools/models",
+  "description": "Passengers of a tickets order built on @effector-tools/forms",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@effector-tools/forms": "workspace:*",
     "@effector-tools/models": "workspace:*",
     "@mantine/code-highlight": "^7.17.8",
     "@mantine/core": "^7.17.8",
@@ -22,8 +23,7 @@
     "effector-react": "^23.3.0",
     "highlight.js": "^11.12.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "yup": "^1.7.1"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

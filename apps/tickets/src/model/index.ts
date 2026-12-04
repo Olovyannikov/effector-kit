@@ -1,15 +1,15 @@
 export { categories, citizenships, documents } from './data';
 export {
   $errorsList,
-  emptyErrors,
-  passengerErrors,
-  validatePassenger,
-} from './errors';
-export {
   $passengers,
   $passengersCount,
-  createPassenger,
-  getDefaultDocument,
-  Passengers,
+  $rowIds,
+  birthdayChanged,
+  middlenameToggled,
+  notServedChanged,
+  order,
+  passengerRemoved,
   passengersAmountSet,
+  toPersonError,
+  type Passenger,
 } from './passengers';

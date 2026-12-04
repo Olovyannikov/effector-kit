@@ -15,6 +15,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
+      "@effector-tools/forms": ["../../packages/effector-forms/lib/index.ts"],
+      "@effector-tools/forms/react": [
+        "../../packages/effector-forms/lib/react.ts"
+      ],
       "@effector-tools/models": ["../../packages/effector-models/lib/index.ts"],
       "@effector-tools/models/react": [
         "../../packages/effector-models/lib/react.ts"

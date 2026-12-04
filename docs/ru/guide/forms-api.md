@@ -7,7 +7,7 @@
 | Точка входа | Экспорты |
 | --- | --- |
 | `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`variants`](#variants), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
-| `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useFormValues`](#useformvalues) |
+| `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useListRow`](#uselistrow), [`useFormValues`](#useformvalues) |
 
 ## form {#form}
 
@@ -78,8 +78,8 @@ const order = form({
 
 | Юнит | Payload | Поведение |
 | --- | --- | --- |
-| `append` | `{ values?, id? }` или ничего | добавляет строку в конец; `values` дополняют `initial` списка |
-| `remove` | `{ row, id? }` | удаляет строку |
+| `append` | `{ values?, count?, id? }` или ничего | добавляет строку в конец; `values` дополняют `initial` списка. `count` добавляет несколько одинаковых строк сразу |
+| `remove` | `{ row, id? }` | удаляет строку; `row` может быть массивом строк |
 | `move` | `{ row, to, id? }` | переставляет строку на позицию `to` |
 | `change` | `{ row, field, value, id? }` | записывает значение поля строки |
 | `blur` | `{ row, field, id? }` | отмечает поле строки как тронутое |
@@ -273,6 +273,8 @@ document: variants('type', {
 - Поля, которого нет в текущем варианте, нет и в состоянии: его правила —
   обычные и асинхронные — не запускаются, `change` и `setErrors` для него
   ничего не делают, а `useField` читает `undefined`.
+- Если группа уже проверялась, поля нового варианта проверяются сразу:
+  смена типа не прячет ошибки до следующей правки.
 - В значениях лежит только текущий вариант; их тип — объединение вариантов,
   у каждого своё значение переключателя.
 - `reset` и `append` принимают любой вариант и дополняют непереданное его
@@ -360,6 +362,24 @@ function useListField(form, list, row, field, id?): FieldView<Value>;
 Одно поле одной строки. Возвращает то же, что [`useField`](#usefield), и
 перерисовывает, только когда меняется это поле этой строки.
 
+### useListRow {#uselistrow}
+
+```ts
+function useListRow(form, list, row, id?): RowView<Row>;
+```
+
+Вся строка одним хуком — для карточки, которая показывает все поля строки.
+Перерисовывает, когда меняется эта строка; остальные строки её не трогают.
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `exists` | `boolean` | строка существует; после удаления хук читает пустую строку |
+| `values` | `FieldsOf<Row>` | значения по путям полей: `values['document.type']` |
+| `errors` | `{ [поле]?: string }` | ошибки по путям полей |
+| `touched` | `{ [поле]?: true }` | поля, которых коснулся пользователь |
+| `change` | `(field, value) => void` | записывает значение поля; поле и тип значения проверяются |
+| `blur` | `(field) => void` | отмечает поле как тронутое |
+
 ### useFormValues {#useformvalues}
 
 ```ts
@@ -400,7 +420,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `FieldsOf<V>` | поля формы по путям: `{ customer: string; 'address.city': string }`. Без групп — сам `V` |
 | `ValuesIn<V>` | значения полей, вложенные: `V` без пометок групп |
 | `ResetValues<V>` | то, что `reset` принимает как `values`: любая часть значений, группы — тоже частично |
-| `FormView`, `FieldView`, `ListView` | результаты хуков; экспортируются из `/react` |
+| `FormView`, `FieldView`, `ListView`, `RowView` | результаты хуков; экспортируются из `/react` |
 
 `ValuesOf` даёт тип, который эффект получает из `submitted`:
 

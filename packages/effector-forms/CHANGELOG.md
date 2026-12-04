@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.6
+
+### Added
+
+- **`useListRow(form, list, row)`** — a whole row in one hook: `values`,
+  `errors` and `touched` by the paths of the fields, `change` and `blur`.
+  For a card that shows every field of a row.
+- `append` of a list takes `count` — several equal rows at once; `remove`
+  takes an array of rows.
+
+### Changed
+
+- After the switch of a `variants` group changes, the fields of the new
+  variant are checked at once if the group was already checked: switching
+  no longer hides errors until the next edit.
+
 ## 0.3.5
 
 ### Added

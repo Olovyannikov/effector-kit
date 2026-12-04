@@ -142,7 +142,7 @@ describe('варианты группы', () => {
     expect(row().errors).toEqual({});
   });
 
-  test('смена варианта убирает ошибки, отметки и ручные ошибки прежних полей', async () => {
+  test('смена варианта убирает отметки и ручные ошибки прежних полей; новые поля проверяются, если группа уже проверялась', async () => {
     const { order, scope, append, change, row } = setup('change');
     await append();
     await change({ row: 'r1', field: 'document.type', value: 'foreign' });
@@ -163,7 +163,9 @@ describe('варианты группы', () => {
 
     await change({ row: 'r1', field: 'document.type', value: 'passport' });
 
-    expect(row().errors).toEqual({});
+    // Группа уже проверялась, поэтому поля нового варианта проверяются сразу:
+    // номер снова пуст — и это видно, а не спрятано до следующей правки.
+    expect(row().errors).toEqual({ 'document.number': 'Enter the number' });
     expect(row().touched).toEqual({});
     expect(row().manual).toEqual({});
   });

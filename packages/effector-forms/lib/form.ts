@@ -186,10 +186,15 @@ type ListsValues<L extends ListsShape<L>> = {
 
 export interface FormList<Row extends Values> {
   /** Добавляет строку в конец; значения дополняют `initial` списка. */
+  /**
+   * Добавляет строку в конец; значения дополняют `initial` списка.
+   * `count` — сколько одинаковых строк добавить, по умолчанию одну.
+   */
   readonly append: EventCallable<
-    (Target & { values?: ResetValues<Row> }) | void
+    (Target & { values?: ResetValues<Row>; count?: number }) | void
   >;
-  readonly remove: EventCallable<Target & { row: string }>;
+  /** Удаляет строку или несколько строк. */
+  readonly remove: EventCallable<Target & { row: string | readonly string[] }>;
   /** Переставляет строку на позицию `to`. */
   readonly move: EventCallable<Target & { row: string; to: number }>;
   readonly change: EventCallable<
@@ -901,7 +906,20 @@ export function form<
         errors: without(fields.errors),
         manual: without(fields.manual),
         touched: without(fields.touched),
-        checked: without(fields.checked),
+        // Группа уже проверялась — значит, проверяются и поля нового варианта:
+        // иначе смена типа спрятала бы ошибки до следующей правки.
+        checked: names.some(name => fields.checked[name] === true)
+          ? {
+              ...without(fields.checked),
+              [field]: true as const,
+              ...Object.fromEntries(
+                Object.keys(switched.cases[value]!).map(name => [
+                  name,
+                  true as const,
+                ]),
+              ),
+            }
+          : without(fields.checked),
         async: without(fields.async),
       };
     }
@@ -1239,40 +1257,66 @@ export function form<
 
       rowAppended: (
         state,
-        { list, values }: { list: string; values?: Partial<Dict> },
+        {
+          list,
+          values,
+          count = 1,
+        }: { list: string; values?: Partial<Dict>; count?: number },
       ) =>
         then(
           state,
           withList(state, list, current => {
-            const id = `r${current.nextId}`;
+            const amount = Number.isFinite(count)
+              ? Math.max(0, Math.trunc(count))
+              : 0;
+
+            if (amount === 0) {
+              return current;
+            }
+
+            const ids = Array.from(
+              { length: amount },
+              (_, index) => `r${current.nextId + index}`,
+            );
+            const rows = { ...current.rows };
+
+            for (const id of ids) {
+              rows[id] = emptyFields(flatRow(list, values));
+            }
 
             return {
               ...current,
-              ids: [...current.ids, id],
-              rows: {
-                ...current.rows,
-                [id]: emptyFields(flatRow(list, values)),
-              },
-              nextId: current.nextId + 1,
+              ids: [...current.ids, ...ids],
+              rows,
+              nextId: current.nextId + amount,
             };
           }),
         ),
 
-      rowRemoved: (state, { list, row }: { list: string; row: string }) =>
+      rowRemoved: (
+        state,
+        { list, row }: { list: string; row: string | readonly string[] },
+      ) =>
         then(
           state,
           withList(state, list, current => {
-            if (!Object.hasOwn(current.rows, row)) {
+            const gone = (typeof row === 'string' ? [row] : row).filter(id =>
+              Object.hasOwn(current.rows, id),
+            );
+
+            if (gone.length === 0) {
               return current;
             }
 
             const rows = { ...current.rows };
 
-            delete rows[row];
+            for (const id of gone) {
+              delete rows[id];
+            }
 
             return {
               ...current,
-              ids: current.ids.filter(id => id !== row),
+              ids: current.ids.filter(id => !gone.includes(id)),
               rows,
             };
           }),
@@ -1516,16 +1560,19 @@ export function form<
     lists[list] = {
       initial: rowInitial[list]!,
       append: events.rowAppended.prepend(
-        (params: (Target & { values?: Partial<Dict> }) | void) => ({
+        (
+          params: (Target & { values?: Partial<Dict>; count?: number }) | void,
+        ) => ({
           id: idOf(params),
-          payload:
-            params?.values === undefined
-              ? { list }
-              : { list, values: params.values },
+          payload: {
+            list,
+            ...(params?.values === undefined ? {} : { values: params.values }),
+            ...(params?.count === undefined ? {} : { count: params.count }),
+          },
         }),
       ),
       remove: events.rowRemoved.prepend(
-        ({ id, row }: Target & { row: string }) => ({
+        ({ id, row }: Target & { row: string | readonly string[] }) => ({
           id: id ?? DEFAULT_FORM_ID,
           payload: { list, row },
         }),

@@ -1,53 +1,41 @@
-import { useInstance, useInstanceEvents } from '@effector-tools/models/react';
 import { Checkbox, Flex, Select, TextInput } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
-import { categories, citizenships, Passengers } from '../model';
-import type {
-  ForeignId,
-  MilitaryTicket,
-  Passenger,
-  PassengerDocument,
-  PersonError,
-} from '../types';
-
-const documentOf = (
-  passenger: Passenger | undefined,
-): PassengerDocument | undefined => passenger?.document;
+import { useUnit } from 'effector-react';
+import { categories, citizenships, notServedChanged } from '../model';
+import type { ForeignId, MilitaryTicket } from '../types';
+import type { PassengerView } from './usePassenger';
 
 interface Props {
-  id: string;
-  errors: PersonError['document'];
+  row: string;
+  passenger: PassengerView;
 }
 
-export const DocumentBlock = ({ id, errors }: Props) => {
-  // Subscribes to the document only: typing a name does not rerender it.
-  const document = useInstance(Passengers, id, documentOf);
-  const events = useInstanceEvents(Passengers, id);
-
-  if (!document) {
-    return null;
-  }
+// The fields of a document depend on its type. The form keeps only the
+// fields of the current type, so the block just shows what the type has.
+export const DocumentBlock = ({ row, passenger }: Props) => {
+  const { values, errors, change } = passenger;
+  const onNotServedChange = useUnit(notServedChanged);
 
   const documentNumber = (
     <TextInput
-      error={errors.documentNumber}
-      value={document.documentNumber}
+      error={errors['document.documentNumber']}
+      value={values['document.documentNumber']}
       onChange={event =>
-        events.documentNumberChanged(event.currentTarget.value)
+        change('document.documentNumber', event.currentTarget.value)
       }
       placeholder="Номер документа"
     />
   );
 
-  switch (document.type) {
+  switch (values['document.type']) {
     case 'foreign-id':
       return (
         <>
           <Select
-            error={errors.citizenship}
-            value={document.citizenship}
+            error={errors['document.citizenship']}
+            value={values['document.citizenship']}
             onChange={value =>
-              events.citizenshipEdited(value as ForeignId['citizenship'])
+              change('document.citizenship', value as ForeignId['citizenship'])
             }
             placeholder="Гражданство"
             data={citizenships}
@@ -65,10 +53,10 @@ export const DocumentBlock = ({ id, errors }: Props) => {
             {documentNumber}
 
             <Select
-              error={errors.category}
-              value={document.category}
+              error={errors['document.category']}
+              value={values['document.category']}
               onChange={value =>
-                events.categoryEdited(value as MilitaryTicket['category'])
+                change('document.category', value as MilitaryTicket['category'])
               }
               placeholder="Категория военнослужащего"
               data={categories}
@@ -77,18 +65,21 @@ export const DocumentBlock = ({ id, errors }: Props) => {
 
           <Flex direction="column" gap="xs">
             <DateInput
-              error={errors.startDate}
-              value={document.startDate}
+              error={errors['document.startDate']}
+              value={values['document.startDate']}
               clearable
-              onChange={value => events.startDateEdited(value)}
-              disabled={document.notServed}
+              onChange={value => change('document.startDate', value)}
+              disabled={values['document.notServed']}
               placeholder="Дата начала военной службы"
             />
 
             <Checkbox
-              checked={document.notServed}
+              checked={values['document.notServed'] ?? false}
               onChange={event =>
-                events.notServedEdited(event.currentTarget.checked)
+                onNotServedChange({
+                  row,
+                  notServed: event.currentTarget.checked,
+                })
               }
               label="Нет отметки о прохождении службы"
             />

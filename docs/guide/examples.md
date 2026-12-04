@@ -42,25 +42,6 @@ reference application.
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
-## Tickets order
-
-A list of passengers of an order: every passenger is a small form with a
-document, and the fields of the document depend on its type. The interface
-repeats the
-[tickets-order](https://github.com/effector/model/tree/main/apps/tickets-order)
-reference application.
-
-- a passenger is a model instance; the amount of passengers is `set`: it
-  keeps those who stay and adds or drops the rest
-- an edit of a document that fits only some of its types is an instance
-  event — a reducer that returns the passenger as is for another type
-- errors are a [computed value](./keyed-models#computed-values) of every
-  passenger: a yup schema checked synchronously, only for the passenger that
-  changed
-- a card is one `useModel` and rerenders alone
-
-<Demo app="tickets" title="Tickets order · @effector-tools/models" :height="900" />
-
 ## Booking
 
 A booking with adults and children that have different documents.

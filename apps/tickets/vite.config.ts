@@ -7,8 +7,16 @@ const fromRoot = (path: string) =>
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    // Resolve the package from sources: no build is needed to run the app.
+    // Resolve the packages from sources: no build is needed to run the app.
     alias: [
+      {
+        find: '@effector-tools/forms/react',
+        replacement: fromRoot('packages/effector-forms/lib/react.ts'),
+      },
+      {
+        find: '@effector-tools/forms',
+        replacement: fromRoot('packages/effector-forms/lib/index.ts'),
+      },
       {
         find: '@effector-tools/models/react',
         replacement: fromRoot('packages/effector-models/lib/react.ts'),
