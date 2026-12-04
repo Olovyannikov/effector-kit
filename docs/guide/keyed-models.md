@@ -167,7 +167,7 @@ Submissions.any.submit; // Event<{ key, payload }> from every instance
 | Property of a collection | Type | Behaviour |
 | --- | --- | --- |
 | `$keys` | `Store<string[]>` | the keys, in the order they were added |
-| `$instances` | `Store<Record<key, state>>` | the states of all the instances by key, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. Created on first access: declare it at module level |
+| `$instances` | `Store<Record<key, state>>` | the states of all the instances by key, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. |
 | `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
 | `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description |
 | `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
@@ -210,8 +210,7 @@ Every instance gets its own units — this is the "units per instance"
 approach from [How it works](./design), with its price.
 
 - **Memory grows with the data.** A store with an event takes about 12 KB,
-  an effect about 50 KB; the model above is about 130 KB per instance, and
-  `$instances`, once it is used, adds about 17 KB more. This fits tens and
+  an effect about 50 KB; the model above is about 150 KB per instance. This fits tens and
   hundreds of instances, not thousands — for those keep the data in a
   [collection of data](#model) and the effects in [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
@@ -555,8 +554,6 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 
 - an instance has at most one run: a repeated `start` while it is on the way
   does nothing, and other instances run independently
-- `start` also takes a list — `start([{ id: 'a' }, { id: 'b' }])` — and
-  starts a run for every instance in it
 - `useTaskPending(submission, id)` tells a component whether its instance is
   busy
 
@@ -572,25 +569,6 @@ const pinning = task(Notes, {
 
 The rollback touches only the fields the write changed, and only if nobody
 changed them since: the text typed while the request was on the way stays.
-
-### Writing while the work goes {#task-update}
-
-`map` also gets `update` — a write into the instance of this run. It can be
-called from anywhere: a timer, a callback of the request, a stream reader.
-
-```ts
-const download = task(Files, {
-  effect: downloadFx,
-  map: ({ state, signal, update }) => ({
-    url: state.url,
-    signal,
-    onProgress: (loaded: number) => update({ loaded }),
-  }),
-});
-```
-
-The write follows the instance through `rename` and does nothing once the
-run has ended or was stopped: a late callback cannot spoil the result.
 
 ### Stopping a run {#task-abort}
 
@@ -926,4 +904,4 @@ model tests and a UI test:
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — nested data from a backend, `set`, a lens with a source, `autoCreate`
 - [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` with a union
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — a tree: a model as a `child` of itself
-- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — optimistic creation: `rename`, aliases, `renamed` and `deleted`
+- [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — a [model with an interface](#setup): a note that saves and pins itself

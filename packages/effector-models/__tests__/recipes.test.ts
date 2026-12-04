@@ -230,3 +230,94 @@ describe('сохранение между сессиями', () => {
     expect(second.getState(Todos.$instances).a?.completed).toBe(true);
   });
 });
+
+// Рецепт «Создать до ответа сервера» (docs/guide/recipes.md): код тот же, что на странице.
+describe('создание до ответа сервера', () => {
+  const setup = (name: string) => {
+    const Notes = model({
+      name,
+      defaults: { title: '', text: '' },
+    });
+    const draftRequested = createEvent<string>();
+    const saveNoteFx = createEffect<
+      { draftId: string },
+      { draftId: string; id: string }
+    >();
+
+    // The note appears at once, under a temporary id.
+    sample({
+      clock: draftRequested,
+      fn: id => ({ id, data: { title: 'New note' } }),
+      target: Notes.create,
+    });
+    sample({
+      clock: draftRequested,
+      fn: draftId => ({ draftId }),
+      target: saveNoteFx,
+    });
+
+    // The server answered: the instance moves to its id in one step, with
+    // everything typed meanwhile.
+    sample({
+      clock: saveNoteFx.doneData,
+      fn: ({ draftId, id }) => ({ from: draftId, to: id }),
+      target: Notes.rename,
+    });
+
+    // The old id keeps working: whatever still holds it reads the same note.
+    sample({
+      clock: Notes.renamed,
+      fn: ({ from, to }) => ({ alias: from, id: to }),
+      target: Notes.alias,
+    });
+
+    let answer!: (result: { draftId: string; id: string }) => void;
+    const scope = fork({
+      handlers: [
+        [
+          saveNoteFx,
+          () =>
+            new Promise<{ draftId: string; id: string }>(resolve => {
+              answer = resolve;
+            }),
+        ],
+      ],
+    });
+
+    return { Notes, draftRequested, scope, answer: () => answer };
+  };
+
+  test('экземпляр переезжает на id с сервера, временный id остаётся алиасом', async () => {
+    const { Notes, draftRequested, scope, answer } = setup('recipe-draft');
+    const settled = allSettled(draftRequested, { scope, params: 'draft-1' });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // `allSettled` дождался бы и запроса, который ещё идёт.
+    void allSettled(Notes.update, {
+      scope,
+      params: { id: 'draft-1', data: { text: 'Typed while saving' } },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    answer()({ draftId: 'draft-1', id: 'note-a' });
+    await settled;
+
+    expect(scope.getState(Notes.$instances)).toEqual({
+      'note-a': { title: 'New note', text: 'Typed while saving' },
+    });
+    expect(scope.getState(Notes.$aliases)).toEqual({ 'draft-1': 'note-a' });
+  });
+
+  test('черновик, удалённый до ответа, не возвращается', async () => {
+    const { Notes, draftRequested, scope, answer } = setup('recipe-draft-gone');
+    const settled = allSettled(draftRequested, { scope, params: 'draft-1' });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+    void allSettled(Notes.delete, { scope, params: 'draft-1' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    answer()({ draftId: 'draft-1', id: 'note-a' });
+    await settled;
+
+    expect(scope.getState(Notes.$instances)).toEqual({});
+    expect(scope.getState(Notes.$aliases)).toEqual({});
+  });
+});

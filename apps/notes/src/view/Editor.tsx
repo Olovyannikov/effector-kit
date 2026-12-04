@@ -1,45 +1,27 @@
 import { useUnit } from 'effector-react';
-import { useModel, useTaskPending } from '@effector-tools/models/react';
-import {
-  $pinFailedId,
-  Notes,
-  pinning,
-  pinToggled,
-  selectedDeleted,
-} from '../model';
+import { Notes, selectedDeleted } from '../model';
 
 interface Props {
-  /** The id the note was opened with: a real id or a draft id that became an alias. */
+  /** The id the note was created with: it does not change after saving. */
   id: string;
 }
 
 export function Editor({ id }: Props) {
-  const { onDelete, onPinToggle, pinFailedId } = useUnit({
-    onDelete: selectedDeleted,
-    onPinToggle: pinToggled,
-    pinFailedId: $pinFailedId,
-  });
-  const pinPending = useTaskPending(pinning, id);
-  // The hook takes the id as it is: an alias reads and writes the same note.
-  // `realId` is the id the note is stored under.
-  const { state: note, events, id: realId } = useModel(Notes, id);
-
-  if (!note) {
-    return <p className="empty">This note no longer exists.</p>;
-  }
+  const onDelete = useUnit(selectedDeleted);
+  const note = useUnit(Notes.instance(id));
 
   return (
     <section className="editor" aria-label="Editor">
       <input
         aria-label="Title"
         value={note.title}
-        onChange={event => events.titleChanged(event.target.value)}
+        onChange={event => note.titleChanged(event.target.value)}
       />
       <textarea
         aria-label="Text"
         placeholder="Type while the note is being saved…"
         value={note.text}
-        onChange={event => events.textChanged(event.target.value)}
+        onChange={event => note.textChanged(event.target.value)}
       />
 
       <dl className="ids">
@@ -52,16 +34,16 @@ export function Editor({ id }: Props) {
         <div>
           <dt>Stored as</dt>
           <dd>
-            <code data-testid="real-id">{realId}</code>
+            <code data-testid="real-id">{note.serverId ?? id}</code>
           </dd>
         </div>
       </dl>
 
       <div className="editor-footer">
         <span data-testid="status">
-          {pinFailedId === realId
+          {note.pinRefused
             ? 'The server refused: the pin went back'
-            : pinPending
+            : note.pinning
               ? 'Pinning…'
               : note.saved
                 ? 'Saved'
@@ -71,7 +53,7 @@ export function Editor({ id }: Props) {
           <button
             type="button"
             aria-pressed={note.pinned}
-            onClick={() => onPinToggle(id)}
+            onClick={() => note.pinToggled()}
           >
             {note.pinned ? 'Unpin' : 'Pin'}
           </button>

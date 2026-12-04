@@ -1,16 +1,10 @@
-export { Notes, type Note } from './notes';
-export {
-  $pinFailedId,
-  $serverFails,
-  pinning,
-  pinToggled,
-  requestPinFx,
-  serverFailsToggled,
-} from './pin';
+export { requestPinFx, saveNoteFx } from './api';
+export { $serverFails, Note, serverFailsToggled } from './note';
 export {
   $selectedId,
   noteAdded,
+  Notes,
   noteSelected,
-  saveNoteFx,
+  notesLoaded,
   selectedDeleted,
-} from './sync';
+} from './notes';

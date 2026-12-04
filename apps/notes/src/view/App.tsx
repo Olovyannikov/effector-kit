@@ -1,5 +1,4 @@
 import { useUnit } from 'effector-react';
-import { useInstanceIds, useResolvedId } from '@effector-tools/models/react';
 import {
   $selectedId,
   $serverFails,
@@ -11,15 +10,14 @@ import { Editor } from './Editor';
 import { NoteRow } from './NoteRow';
 
 export function App() {
-  const { selectedId, serverFails, onNoteAdd, onServerFailsToggle } = useUnit({
-    selectedId: $selectedId,
-    serverFails: $serverFails,
-    onNoteAdd: noteAdded,
-    onServerFailsToggle: serverFailsToggled,
-  });
-  const ids = useInstanceIds(Notes);
-  // The selection may hold a draft id; the list is keyed by real ids.
-  const selectedRealId = useResolvedId(Notes, selectedId);
+  const { ids, selectedId, serverFails, onNoteAdd, onServerFailsToggle } =
+    useUnit({
+      ids: Notes.$keys,
+      selectedId: $selectedId,
+      serverFails: $serverFails,
+      onNoteAdd: noteAdded,
+      onServerFailsToggle: serverFailsToggled,
+    });
 
   return (
     <main className="app">
@@ -30,8 +28,8 @@ export function App() {
         </button>
       </div>
       <p className="hint">
-        A new note is saved in the background. Start typing right away: the
-        server id replaces the draft id, and nothing is lost.
+        A new note is saved in the background. Start typing right away: the note
+        gets its server id when it comes, and nothing is lost.
       </p>
       <label className="switch">
         <input
@@ -45,7 +43,7 @@ export function App() {
       <div className="layout">
         <ul className="notes" aria-label="Notes">
           {ids.map(id => (
-            <NoteRow key={id} id={id} selected={id === selectedRealId} />
+            <NoteRow key={id} id={id} selected={id === selectedId} />
           ))}
         </ul>
 

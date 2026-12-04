@@ -2,25 +2,22 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
-import { Notes, noteSelected } from './model';
+import { noteSelected, notesLoaded } from './model';
 import { App } from './view/App';
 import './view/styles.css';
 
 const scope = fork();
 
 // A couple of saved notes to start with, so the page is not empty.
-await allSettled(Notes.create, {
+await allSettled(notesLoaded, {
   scope,
   params: [
     {
       id: 'note-1',
-      data: {
-        title: 'Read me first',
-        text: 'Press “New note” and start typing before it is saved.',
-        saved: true,
-      },
+      title: 'Read me first',
+      text: 'Press “New note” and start typing before it is saved.',
     },
-    { id: 'note-2', data: { title: 'Groceries', text: 'Milk', saved: true } },
+    { id: 'note-2', title: 'Groceries', text: 'Milk' },
   ],
 });
 await allSettled(noteSelected, { scope, params: 'note-1' });

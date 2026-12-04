@@ -1,16 +1,20 @@
-import { allSettled, fork, scopeBind } from 'effector';
+import { allSettled, fork, type Scope, scopeBind } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
-  $pinFailedId,
   $selectedId,
+  $serverFails,
   noteAdded,
   Notes,
-  pinning,
-  pinToggled,
+  notesLoaded,
   requestPinFx,
   saveNoteFx,
   selectedDeleted,
 } from './index';
+
+interface SaveResult {
+  draftId: string;
+  id: string;
+}
 
 const savedAs = (id: string) =>
   fork({
@@ -19,37 +23,43 @@ const savedAs = (id: string) =>
     ],
   });
 
+// What the screen reads: the state of one note.
+const noteOf = (scope: Scope, key: string) =>
+  scope.getState(Notes.$instances)[key];
+
 describe('notes model', () => {
-  test('a saved note moves to the server id, the draft id stays as an alias', async () => {
+  test('a saved note keeps its key and gets the server id', async () => {
     const scope = savedAs('note-a');
 
     await allSettled(noteAdded, { scope });
 
-    expect(scope.getState(Notes.$instances)).toEqual({
-      'note-a': { title: 'New note', text: '', saved: true, pinned: false },
+    expect(scope.getState(Notes.$keys)).toEqual(['draft-1']);
+    expect(noteOf(scope, 'draft-1')).toMatchObject({
+      title: 'New note',
+      text: '',
+      saved: true,
+      serverId: 'note-a',
+      pinned: false,
     });
-    expect(scope.getState(Notes.$aliases)).toEqual({ 'draft-1': 'note-a' });
     // the selection is not rewritten
     expect(scope.getState($selectedId)).toBe('draft-1');
 
-    await allSettled(Notes.events.textChanged, {
+    await allSettled(Notes.api.textChanged, {
       scope,
-      params: { id: 'draft-1', payload: 'By the draft id' },
+      params: { key: 'draft-1', params: 'After saving' },
     });
 
-    expect(scope.getState(Notes.$instances)['note-a']?.text).toBe(
-      'By the draft id',
-    );
+    expect(noteOf(scope, 'draft-1')?.text).toBe('After saving');
   });
 
   test('text typed while saving is kept', async () => {
-    let answer!: (result: { draftId: string; id: string }) => void;
+    let answer!: (result: SaveResult) => void;
     const scope = fork({
       handlers: [
         [
           saveNoteFx,
           () =>
-            new Promise<{ draftId: string; id: string }>(resolve => {
+            new Promise<SaveResult>(resolve => {
               answer = resolve;
             }),
         ],
@@ -57,44 +67,58 @@ describe('notes model', () => {
     });
     const settled = allSettled(noteAdded, { scope });
 
-    expect(scope.getState(Notes.$instances)['draft-1']?.saved).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(noteOf(scope, 'draft-1')?.saved).toBe(false);
 
-    scopeBind(Notes.events.textChanged, { scope })({
-      id: 'draft-1',
-      payload: 'Typed before the answer',
-    });
+    scopeBind(Notes.instance('draft-1').textChanged, { scope })(
+      'Typed before the answer',
+    );
     answer({ draftId: 'draft-1', id: 'note-a' });
     await settled;
 
-    expect(scope.getState(Notes.$instances)).toEqual({
-      'note-a': {
-        title: 'New note',
-        text: 'Typed before the answer',
-        saved: true,
-        pinned: false,
-      },
+    expect(noteOf(scope, 'draft-1')).toMatchObject({
+      title: 'New note',
+      text: 'Typed before the answer',
+      saved: true,
+      serverId: 'note-a',
     });
   });
 
-  test('a note is deleted by its draft id, and the selection is dropped', async () => {
+  test('notes that came from the server are saved already', async () => {
+    const scope = fork();
+
+    await allSettled(notesLoaded, {
+      scope,
+      params: [{ id: 'note-1', title: 'Groceries', text: 'Milk' }],
+    });
+
+    expect(noteOf(scope, 'note-1')).toMatchObject({
+      title: 'Groceries',
+      text: 'Milk',
+      saved: true,
+      serverId: 'note-1',
+    });
+  });
+
+  test('the selected note is deleted, and the selection is dropped', async () => {
     const scope = savedAs('note-a');
 
     await allSettled(noteAdded, { scope });
     await allSettled(selectedDeleted, { scope });
 
+    expect(scope.getState(Notes.$keys)).toEqual([]);
     expect(scope.getState(Notes.$instances)).toEqual({});
-    expect(scope.getState(Notes.$aliases)).toEqual({});
     expect(scope.getState($selectedId)).toBeNull();
   });
 
   test('a draft deleted before the answer is not brought back', async () => {
-    let answer!: (result: { draftId: string; id: string }) => void;
+    let answer!: (result: SaveResult) => void;
     const scope = fork({
       handlers: [
         [
           saveNoteFx,
           () =>
-            new Promise<{ draftId: string; id: string }>(resolve => {
+            new Promise<SaveResult>(resolve => {
               answer = resolve;
             }),
         ],
@@ -102,19 +126,24 @@ describe('notes model', () => {
     });
     const settled = allSettled(noteAdded, { scope });
 
+    await new Promise(resolve => setTimeout(resolve, 0));
     scopeBind(selectedDeleted, { scope })();
     answer({ draftId: 'draft-1', id: 'note-a' });
     await settled;
 
+    expect(scope.getState(Notes.$keys)).toEqual([]);
     expect(scope.getState(Notes.$instances)).toEqual({});
-    expect(scope.getState(Notes.$aliases)).toEqual({});
   });
 });
 
 describe('pinning', () => {
   function setup() {
-    const answers: { resolve: () => void; reject: (error: Error) => void }[] =
-      [];
+    const answers: {
+      resolve: () => void;
+      reject: (error: Error) => void;
+      signal: AbortSignal;
+      fail: boolean;
+    }[] = [];
     const scope = fork({
       handlers: [
         [
@@ -123,9 +152,9 @@ describe('pinning', () => {
         ],
         [
           requestPinFx,
-          ({ signal }: { signal: AbortSignal }) =>
+          ({ signal, fail }: { signal: AbortSignal; fail: boolean }) =>
             new Promise<void>((resolve, reject) => {
-              answers.push({ resolve, reject });
+              answers.push({ resolve, reject, signal, fail });
               signal.addEventListener('abort', () =>
                 reject(new Error('aborted')),
               );
@@ -134,37 +163,47 @@ describe('pinning', () => {
       ],
     });
     const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-    const note = () => scope.getState(Notes.$instances)['note-a'];
+    const note = () => noteOf(scope, 'draft-1');
+    const toggle = async () => {
+      void allSettled(Notes.api.pinToggled, {
+        scope,
+        params: { key: 'draft-1' },
+      });
+      await tick();
+    };
 
-    return { scope, answers, tick, note };
+    return { scope, answers, tick, note, toggle };
   }
 
   test('the pin shows at once and stays when the server agrees', async () => {
-    const { scope, answers, tick, note } = setup();
+    const { scope, answers, note, toggle } = setup();
 
     await allSettled(noteAdded, { scope });
-    void allSettled(pinToggled, { scope, params: 'draft-1' });
-    await tick();
+    await toggle();
 
-    expect(note()?.pinned).toBe(true);
-    expect(scope.getState(pinning.$pending)).toEqual({ 'note-a': true });
+    expect(note()).toMatchObject({ pinned: true, pinning: true });
+    // A second press while the request is on the way does nothing.
+    await toggle();
+    expect(answers).toHaveLength(1);
 
     answers[0]!.resolve();
     await allSettled(scope);
 
-    expect(note()?.pinned).toBe(true);
-    expect(scope.getState($pinFailedId)).toBeNull();
+    expect(note()).toMatchObject({
+      pinned: true,
+      pinning: false,
+      pinRefused: false,
+    });
   });
 
   test('a refused pin goes back, the text typed meanwhile stays', async () => {
-    const { scope, answers, tick, note } = setup();
+    const { scope, answers, tick, note, toggle } = setup();
 
     await allSettled(noteAdded, { scope });
-    void allSettled(pinToggled, { scope, params: 'note-a' });
-    await tick();
-    void allSettled(Notes.events.textChanged, {
+    await toggle();
+    void allSettled(Notes.api.textChanged, {
       scope,
-      params: { id: 'note-a', payload: 'Typed while pinning' },
+      params: { key: 'draft-1', params: 'Typed while pinning' },
     });
     await tick();
 
@@ -174,21 +213,32 @@ describe('pinning', () => {
     expect(note()).toMatchObject({
       pinned: false,
       text: 'Typed while pinning',
+      pinRefused: true,
     });
-    expect(scope.getState($pinFailedId)).toBe('note-a');
+
+    // The next attempt clears the message.
+    await toggle();
+    expect(note()).toMatchObject({ pinned: true, pinRefused: false });
+  });
+
+  test('the request reads the switch of the server from outside the note', async () => {
+    const { scope, answers, toggle } = setup();
+
+    await allSettled(noteAdded, { scope });
+    await allSettled($serverFails, { scope, params: true });
+    await toggle();
+
+    expect(answers[0]!.fail).toBe(true);
   });
 
   test('a note deleted while pinning stops the request', async () => {
-    const { scope, tick } = setup();
+    const { scope, answers, toggle } = setup();
 
     await allSettled(noteAdded, { scope });
-    void allSettled(pinToggled, { scope, params: 'note-a' });
-    await tick();
+    await toggle();
     await allSettled(selectedDeleted, { scope });
 
-    const aborted = Object.keys(scope.getState(pinning.$pending)).length === 0;
-
-    expect(aborted).toBe(true);
+    expect(answers[0]!.signal.aborted).toBe(true);
     expect(scope.getState(Notes.$instances)).toEqual({});
   });
 });

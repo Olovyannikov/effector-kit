@@ -1,20 +1,23 @@
 # Notes on `@effector-tools/models`
 
-Optimistic creation: a note appears at once under a draft id and is saved in
-the background. When the server answers with its own id, the instance moves
-to it, and the draft id stays as an alias.
+Optimistic creation: a note appears at once and is saved in the background.
+A pin shows at once too and goes back if the server refuses.
 
 What it shows:
 
-- `rename` — the instance moves to the server id in one step, together with
-  everything typed while saving
-- `alias` — the draft id keeps working: the selection is never rewritten
-- `useModel` — reads and writes by the id as it is, real or alias, and
-  returns the real one
-- `useResolvedId` — the real id behind the selection, to highlight the row
-- `renamed` and `deleted` — facts to react to instead of commands
-- `task` with `optimistic` — pinning: the pin shows at once and goes back if
-  the server refuses, while the text typed meanwhile stays
+- `model(() => { ... })` — a note is a model with an interface
+  (`src/model/note.ts`): typing, saving and pinning are inside one function
+- a stable key — the note keeps the id it was created with; the id given by
+  the server is a field, so the selection is never rewritten
+- separate stores — a refused pin goes back, and the text typed meanwhile is
+  not touched
+- `removed` from the context — a note deleted while its request is on the
+  way aborts it by itself
+- reading a store from outside the model — the switch "the server refuses"
+- `$instances` in tests — the state of a note as the screen sees it
+
+The same scenario on a collection of data, with `rename` and an alias, is a
+recipe in the documentation.
 
 ```bash
 pnpm --filter @examples/notes dev
