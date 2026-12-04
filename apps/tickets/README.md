@@ -1,4 +1,4 @@
-# Tickets order on `@effector-tools/models`
+# Tickets order on `@effector-tools/forms`
 
 Passengers of an order. Every passenger is a small form with a document, and
 the fields of the document depend on its type. The interface and the data
@@ -8,10 +8,11 @@ reference application.
 
 What it shows:
 
-- `set` for "the amount of passengers": those who stay are kept as they are
-- instance events as edits that fit only some types of a document
-- `computed` — the errors of every passenger from a yup schema
-- `useModel` — a card rerenders alone
+- rows of a form as cards: `useListRow` — a card rerenders alone
+- `variants` — a document whose fields depend on its type
+- rules that read the row: a middle name is required unless there is none
+- `append` with `count` and `remove` of several rows for "the amount of
+  passengers"
 
 ```bash
 pnpm --filter @examples/tickets dev

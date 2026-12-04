@@ -4,11 +4,15 @@ import { createEffect, type Event, type EventCallable, sample } from 'effector';
 import {
   type FieldsOf,
   flatten,
+  isAbsent,
   nest,
   pathsOf,
   type ResetValues,
+  settleVariants,
   type Shape,
   shapeOf,
+  type VariantGroup,
+  variantGroups,
   type ValuesIn,
 } from './group';
 import {
@@ -182,10 +186,15 @@ type ListsValues<L extends ListsShape<L>> = {
 
 export interface FormList<Row extends Values> {
   /** Добавляет строку в конец; значения дополняют `initial` списка. */
+  /**
+   * Добавляет строку в конец; значения дополняют `initial` списка.
+   * `count` — сколько одинаковых строк добавить, по умолчанию одну.
+   */
   readonly append: EventCallable<
-    (Target & { values?: ResetValues<Row> }) | void
+    (Target & { values?: ResetValues<Row>; count?: number }) | void
   >;
-  readonly remove: EventCallable<Target & { row: string }>;
+  /** Удаляет строку или несколько строк. */
+  readonly remove: EventCallable<Target & { row: string | readonly string[] }>;
   /** Переставляет строку на позицию `to`. */
   readonly move: EventCallable<Target & { row: string; to: number }>;
   readonly change: EventCallable<
@@ -413,6 +422,8 @@ export function form<
   const shape = shapeOf(config.initial as Dict);
   const paths = pathsOf(shape);
   const flatInitial = flatten(config.initial as Dict, shape);
+  // Группы с вариантами: какие поля есть сейчас, решает значение переключателя.
+  const formVariants = variantGroups(config.initial as Dict);
   const fieldNames = namesOf(flatInitial, {
     ...rules,
     ...asyncRules,
@@ -433,8 +444,12 @@ export function form<
   // Значения строки для правил и для выдачи наружу — вложенные.
   const nestRow = (list: string, values: Dict): Dict =>
     nest(values, rowShape[list]!, rowPaths[list]!);
+  const rowVariants: Record<string, VariantGroup[]> = {};
   const flatRow = (list: string, values: Partial<Dict> | undefined): Dict =>
-    mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!));
+    settleVariants(
+      mergeDefined(rowInitial[list]!, flatten(values, rowShape[list]!)),
+      rowVariants[list]!,
+    );
 
   for (const list of listNames) {
     // Значения формы — один объект: список и поле с одним именем затёрли бы друг друга.
@@ -448,6 +463,7 @@ export function form<
     rowShape[list] = shapeOf(listConfigs[list]!.initial);
     rowPaths[list] = pathsOf(rowShape[list]);
     rowInitial[list] = flatten(listConfigs[list]!.initial, rowShape[list]);
+    rowVariants[list] = variantGroups(listConfigs[list]!.initial);
     rowNames[list] = namesOf(rowInitial[list], {
       ...listConfigs[list]!.validate,
       ...listConfigs[list]!.validateAsync,
@@ -486,7 +502,12 @@ export function form<
     lists: Record<string, RowsInput> = {},
     prev?: AnyForm,
   ): AnyForm => ({
-    ...emptyFields(mergeDefined(flatInitial, flatten(values, shape))),
+    ...emptyFields(
+      settleVariants(
+        mergeDefined(flatInitial, flatten(values, shape)),
+        formVariants,
+      ),
+    ),
     lists: Object.fromEntries(
       listNames.map(list => [
         list,
@@ -539,13 +560,10 @@ export function form<
     };
 
     for (const field of fieldNames) {
-      report.fields[field] = fieldError(
-        rules,
-        field,
-        own(state.values, field),
-        all,
-        all,
-      );
+      // Поля, которого нет в текущем варианте группы, для правил не существует.
+      report.fields[field] = isAbsent(state.values, field, formVariants)
+        ? undefined
+        : fieldError(rules, field, own(state.values, field), all, all);
     }
 
     for (const list of listNames) {
@@ -560,13 +578,15 @@ export function form<
         const nested = nestRow(list, row.values);
 
         for (const field of rowNames[list]!) {
-          found[field] = fieldError(
-            listConfigs[list]!.validate,
-            field,
-            own(row.values, field),
-            nested,
-            all,
-          );
+          found[field] = isAbsent(row.values, field, rowVariants[list]!)
+            ? undefined
+            : fieldError(
+                listConfigs[list]!.validate,
+                field,
+                own(row.values, field),
+                nested,
+                all,
+              );
         }
 
         report.rows[list]![id] = found;
@@ -850,12 +870,58 @@ export function form<
     fields: AnyFields,
     field: string,
     value: unknown,
+    variantList: VariantGroup[],
   ): AnyFields => {
     if (
-      Object.hasOwn(fields.values, field) &&
-      Object.is(fields.values[field], value)
+      (Object.hasOwn(fields.values, field) &&
+        Object.is(fields.values[field], value)) ||
+      // Поля нет в текущем варианте группы: писать некуда.
+      isAbsent(fields.values, field, variantList)
     ) {
       return fields;
+    }
+
+    const switched = variantList.find(item => item.discriminator === field);
+
+    // Смена переключателя начинает группу заново: поля прежнего варианта уходят
+    // вместе с ошибками и отметками, поля нового получают начальные значения.
+    if (switched !== undefined) {
+      if (typeof value !== 'string' || !Object.hasOwn(switched.cases, value)) {
+        return fields;
+      }
+
+      const names = [field, ...switched.fields];
+      const without = <Value>(record: Record<string, Value>) =>
+        Object.fromEntries(
+          Object.entries(record).filter(([name]) => !names.includes(name)),
+        );
+
+      return {
+        ...fields,
+        values: {
+          ...without(fields.values),
+          [field]: value,
+          ...switched.cases[value],
+        },
+        errors: without(fields.errors),
+        manual: without(fields.manual),
+        touched: without(fields.touched),
+        // Группа уже проверялась — значит, проверяются и поля нового варианта:
+        // иначе смена типа спрятала бы ошибки до следующей правки.
+        checked: names.some(name => fields.checked[name] === true)
+          ? {
+              ...without(fields.checked),
+              [field]: true as const,
+              ...Object.fromEntries(
+                Object.keys(switched.cases[value]!).map(name => [
+                  name,
+                  true as const,
+                ]),
+              ),
+            }
+          : without(fields.checked),
+        async: without(fields.async),
+      };
     }
 
     const wasManual = fields.manual[field] === true;
@@ -881,12 +947,16 @@ export function form<
     fields: AnyFields,
     names: string[],
     patch: ErrorPatch,
+    variantList: VariantGroup[],
   ): AnyFields => {
     let { errors, manual } = fields;
 
     for (const [field, error] of Object.entries(patch)) {
       // Ошибку неизвестного поля ничто не снимет — форма осталась бы невалидной навсегда.
-      if (!names.includes(field)) {
+      if (
+        !names.includes(field) ||
+        isAbsent(fields.values, field, variantList)
+      ) {
         continue;
       }
 
@@ -965,6 +1035,7 @@ export function form<
     names: string[],
     asyncOf: AnyAsyncRules | undefined,
     place: { list?: string; row?: string },
+    variantList: VariantGroup[],
   ): Check[] =>
     names
       .filter(
@@ -973,12 +1044,13 @@ export function form<
           Object.hasOwn(asyncOf, field) &&
           !Object.hasOwn(fields.async, field) &&
           !Object.hasOwn(fields.errors, field) &&
+          !isAbsent(fields.values, field, variantList) &&
           isActiveField(state, fields, field),
       )
       .map(field => ({ ...place, field, value: own(fields.values, field) }));
 
   const missingChecks = (state: AnyForm): Check[] => [
-    ...missingIn(state, state, fieldNames, asyncRules, {}),
+    ...missingIn(state, state, fieldNames, asyncRules, {}, formVariants),
     ...listNames.flatMap(list =>
       state.lists[list]!.ids.flatMap(row =>
         missingIn(
@@ -987,6 +1059,7 @@ export function form<
           rowNames[list]!,
           listConfigs[list]!.validateAsync,
           { list, row },
+          rowVariants[list]!,
         ),
       ),
     ),
@@ -1032,7 +1105,9 @@ export function form<
       changed: (state, { field, value }: { field: string; value: unknown }) =>
         then(
           state,
-          withFields(state, fields => setValue(fields, field, value)),
+          withFields(state, fields =>
+            setValue(fields, field, value, formVariants),
+          ),
           mode === 'change' ? { field } : undefined,
         ),
 
@@ -1043,7 +1118,9 @@ export function form<
         ),
 
       errorsSet: (state, { errors }: { errors: ErrorPatch }) =>
-        withFields(state, fields => patchErrors(fields, fieldNames, errors)),
+        withFields(state, fields =>
+          patchErrors(fields, fieldNames, errors, formVariants),
+        ),
 
       validated: state => validateAll(state),
 
@@ -1180,40 +1257,66 @@ export function form<
 
       rowAppended: (
         state,
-        { list, values }: { list: string; values?: Partial<Dict> },
+        {
+          list,
+          values,
+          count = 1,
+        }: { list: string; values?: Partial<Dict>; count?: number },
       ) =>
         then(
           state,
           withList(state, list, current => {
-            const id = `r${current.nextId}`;
+            const amount = Number.isFinite(count)
+              ? Math.max(0, Math.trunc(count))
+              : 0;
+
+            if (amount === 0) {
+              return current;
+            }
+
+            const ids = Array.from(
+              { length: amount },
+              (_, index) => `r${current.nextId + index}`,
+            );
+            const rows = { ...current.rows };
+
+            for (const id of ids) {
+              rows[id] = emptyFields(flatRow(list, values));
+            }
 
             return {
               ...current,
-              ids: [...current.ids, id],
-              rows: {
-                ...current.rows,
-                [id]: emptyFields(flatRow(list, values)),
-              },
-              nextId: current.nextId + 1,
+              ids: [...current.ids, ...ids],
+              rows,
+              nextId: current.nextId + amount,
             };
           }),
         ),
 
-      rowRemoved: (state, { list, row }: { list: string; row: string }) =>
+      rowRemoved: (
+        state,
+        { list, row }: { list: string; row: string | readonly string[] },
+      ) =>
         then(
           state,
           withList(state, list, current => {
-            if (!Object.hasOwn(current.rows, row)) {
+            const gone = (typeof row === 'string' ? [row] : row).filter(id =>
+              Object.hasOwn(current.rows, id),
+            );
+
+            if (gone.length === 0) {
               return current;
             }
 
             const rows = { ...current.rows };
 
-            delete rows[row];
+            for (const id of gone) {
+              delete rows[id];
+            }
 
             return {
               ...current,
-              ids: current.ids.filter(id => id !== row),
+              ids: current.ids.filter(id => !gone.includes(id)),
               rows,
             };
           }),
@@ -1260,7 +1363,9 @@ export function form<
       ) =>
         then(
           state,
-          withRow(state, list, row, fields => setValue(fields, field, value)),
+          withRow(state, list, row, fields =>
+            setValue(fields, field, value, rowVariants[list] ?? []),
+          ),
           mode === 'change' ? { list, row, field } : undefined,
         ),
 
@@ -1282,7 +1387,12 @@ export function form<
         }: { list: string; row: string; errors: ErrorPatch },
       ) =>
         withRow(state, list, row, fields =>
-          patchErrors(fields, rowNames[list] ?? [], errors),
+          patchErrors(
+            fields,
+            rowNames[list] ?? [],
+            errors,
+            rowVariants[list] ?? [],
+          ),
         ),
     },
   });
@@ -1450,16 +1560,19 @@ export function form<
     lists[list] = {
       initial: rowInitial[list]!,
       append: events.rowAppended.prepend(
-        (params: (Target & { values?: Partial<Dict> }) | void) => ({
+        (
+          params: (Target & { values?: Partial<Dict>; count?: number }) | void,
+        ) => ({
           id: idOf(params),
-          payload:
-            params?.values === undefined
-              ? { list }
-              : { list, values: params.values },
+          payload: {
+            list,
+            ...(params?.values === undefined ? {} : { values: params.values }),
+            ...(params?.count === undefined ? {} : { count: params.count }),
+          },
         }),
       ),
       remove: events.rowRemoved.prepend(
-        ({ id, row }: Target & { row: string }) => ({
+        ({ id, row }: Target & { row: string | readonly string[] }) => ({
           id: id ?? DEFAULT_FORM_ID,
           payload: { list, row },
         }),

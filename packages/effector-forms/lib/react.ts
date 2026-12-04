@@ -301,6 +301,65 @@ const sameValues = (next: object, prev: object): boolean => {
   );
 };
 
+export interface RowView<Row extends Values> {
+  /** Строка существует: после удаления хук дочитывает пустую строку. */
+  readonly exists: boolean;
+  /** Значения полей строки по путям: `values['document.type']`. */
+  readonly values: FieldsOf<Row>;
+  readonly errors: { readonly [Field in keyof FieldsOf<Row>]?: string };
+  readonly touched: { readonly [Field in keyof FieldsOf<Row>]?: true };
+  readonly change: <Field extends keyof FieldsOf<Row> & string>(
+    field: Field,
+    value: FieldsOf<Row>[Field],
+  ) => void;
+  readonly blur: (field: keyof FieldsOf<Row> & string) => void;
+}
+
+/**
+ * Вся строка списка одним хуком — для карточки, которая показывает строку целиком.
+ * Перерисовывает, когда меняется эта строка; остальные строки её не трогают.
+ */
+export function useListRow<
+  V extends Values,
+  L extends ListsShape<L>,
+  K extends keyof L & string,
+>(
+  form: Form<V, L, any>,
+  list: K,
+  row: string,
+  id: string = DEFAULT_FORM_ID,
+): RowView<L[K]> {
+  const select = useCallback(
+    (state: FormState<V, L>) => state.lists[list].rows[row],
+    [list, row],
+  );
+  const fields = useFormState(form, id, select, Object.is);
+  const { change, blur } = form.lists[list];
+  const bound = useUnit({ change, blur }) as unknown as {
+    change: (params: {
+      id: string;
+      row: string;
+      field: string;
+      value: unknown;
+    }) => void;
+    blur: (params: { id: string; row: string; field: string }) => void;
+  };
+
+  return useMemo(
+    () =>
+      ({
+        exists: fields !== undefined,
+        values: fields?.values ?? form.lists[list].initial,
+        errors: fields?.errors ?? {},
+        touched: fields?.touched ?? {},
+        change: (field: string, value: unknown) =>
+          bound.change({ id, row, field, value }),
+        blur: (field: string) => bound.blur({ id, row, field }),
+      }) as RowView<L[K]>,
+    [form, list, id, row, fields, bound],
+  );
+}
+
 /** Значения формы целиком — для превью или отладки. Перерисовывает, только когда меняются значения. */
 export function useFormValues<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L, any>,

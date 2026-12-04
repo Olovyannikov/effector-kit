@@ -265,6 +265,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | the set or the order of rows changes |
 | `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
+| `useListRow(form, list, row)` | `values`, `errors`, `touched` by the paths of the fields, `change`, `blur` | this row changes |
 | `useFormValues(form)` | all the values | any value changes |
 
 Typing in one field rerenders that field only: neither the form nor the
@@ -413,6 +414,53 @@ order.lists.passengers.change({ row, field: 'document.number', value: '42' });
 const number = useListField(order, 'passengers', row, 'document.number');
 ```
 
+### Variants
+
+A group whose set of fields depends on one of them — a document with
+different fields for every type — is declared with `variants`. The first
+argument names the switch, the second lists the fields of every variant:
+
+```ts
+import { form, required, variants } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: {
+        name: '',
+        document: variants('type', {
+          passport: { number: '' },
+          foreign: { number: '', citizenship: null as string | null },
+        }),
+      },
+      validate: {
+        'document.number': required('Enter the number'),
+        // runs only while the document is foreign
+        'document.citizenship': required('Choose a citizenship'),
+      },
+    },
+  },
+});
+
+// another type: the document starts over with the fields of that type
+order.lists.passengers.change({ row, field: 'document.type', value: 'foreign' });
+```
+
+- Changing the switch starts the group over: the fields of the previous
+  variant go away with their errors, the fields of the new one get their
+  initial values.
+- The rules of a field that the current variant does not have are not run,
+  and such a field cannot be written or given an error.
+- The values hold the current variant only, and their type is a union told
+  apart by the switch: `{ type: 'passport'; number } | { type: 'foreign';
+  number; citizenship }`.
+- `reset` and `append` take any variant; the fields that are not given get
+  the initial values of that variant.
+- The initial variant is the first one; the third argument of `variants`
+  names another.
+
 The values are nested on the way out: in `submitted`, `getValues` and
 `useFormValues`. The state of the form keeps fields by path —
 `state.values['address.city']`, `state.errors['address.city']`.
@@ -470,3 +518,7 @@ test('an invalid form is not sent', async () => {
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — the order form from the top of this page: rules, rows, an error from the
 server, tests. It runs on the [examples page](./forms-examples).
+
+[`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+— passengers of an order: rows as cards with `useListRow`, a document as a
+group with `variants`.

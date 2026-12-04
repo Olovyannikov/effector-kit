@@ -264,6 +264,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | меняется набор или порядок строк |
 | `useListField(form, list, row, field)` | то же, что `useField` | меняется это поле этой строки |
+| `useListRow(form, list, row)` | `values`, `errors`, `touched` по путям полей, `change`, `blur` | меняется эта строка |
 | `useFormValues(form)` | все значения | меняется любое значение |
 
 Ввод в одно поле перерисовывает только это поле: ни форму, ни остальные поля.
@@ -410,6 +411,51 @@ order.lists.passengers.change({ row, field: 'document.number', value: '42' });
 const number = useListField(order, 'passengers', row, 'document.number');
 ```
 
+### Варианты
+
+Группа, набор полей которой зависит от одного из них, — документ, у
+которого для каждого типа свои поля, — объявляется через `variants`. Первый
+аргумент называет переключатель, второй перечисляет поля каждого варианта:
+
+```ts
+import { form, required, variants } from '@effector-tools/forms';
+
+const order = form({
+  name: 'order',
+  initial: {},
+  lists: {
+    passengers: {
+      initial: {
+        name: '',
+        document: variants('type', {
+          passport: { number: '' },
+          foreign: { number: '', citizenship: null as string | null },
+        }),
+      },
+      validate: {
+        'document.number': required('Enter the number'),
+        // запускается, только пока документ иностранный
+        'document.citizenship': required('Choose a citizenship'),
+      },
+    },
+  },
+});
+
+// другой тип: документ начинается заново с полями этого типа
+order.lists.passengers.change({ row, field: 'document.type', value: 'foreign' });
+```
+
+- Смена переключателя начинает группу заново: поля прежнего варианта уходят
+  вместе с ошибками, поля нового получают начальные значения.
+- Правила поля, которого нет в текущем варианте, не запускаются; в такое
+  поле нельзя записать значение или поставить ему ошибку.
+- В значениях лежит только текущий вариант, а их тип — объединение,
+  различимое по переключателю: `{ type: 'passport'; number } | { type:
+  'foreign'; number; citizenship }`.
+- `reset` и `append` принимают любой вариант; поля, которые не переданы,
+  получают начальные значения этого варианта.
+- Начальный вариант — первый; третий аргумент `variants` называет другой.
+
 Вложенными значения становятся на выходе: в `submitted`, `getValues` и
 `useFormValues`. Состояние формы хранит поля по путям —
 `state.values['address.city']`, `state.errors['address.city']`.
@@ -468,3 +514,7 @@ test('an invalid form is not sent', async () => {
 [`apps/form`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/form)
 — форма заказа с начала этой страницы: правила, строки, ошибка с сервера,
 тесты. Она работает на [странице примеров](./forms-examples).
+
+[`apps/tickets`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tickets)
+— пассажиры заказа: строки как карточки через `useListRow`, документ —
+группа с `variants`.

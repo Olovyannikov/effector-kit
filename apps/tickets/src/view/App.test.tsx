@@ -10,7 +10,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test } from 'vitest';
-import { Passengers } from '../model';
+import { order } from '../model';
 import { App } from './App';
 
 // jsdom has no layout: Mantine asks for these two.
@@ -110,18 +110,18 @@ test('поля документа зависят от его типа', async ()
   expect(screen.queryByPlaceholderText('Гражданство')).toBeNull();
 
   await act(() =>
-    allSettled(Passengers.events.documentTypeChanged, {
+    allSettled(order.lists.passengers.change, {
       scope,
-      params: { id: 'p1', payload: 'foreign-id' },
+      params: { row: 'r1', field: 'document.type', value: 'foreign-id' },
     }),
   );
   expect(screen.getByPlaceholderText('Гражданство')).toBeTruthy();
   expect(screen.getByText('citizenship is a required field')).toBeTruthy();
 
   await act(() =>
-    allSettled(Passengers.events.documentTypeChanged, {
+    allSettled(order.lists.passengers.change, {
       scope,
-      params: { id: 'p1', payload: 'military-ticket' },
+      params: { row: 'r1', field: 'document.type', value: 'military-ticket' },
     }),
   );
   expect(screen.getByPlaceholderText('Категория военнослужащего')).toBeTruthy();
