@@ -88,7 +88,7 @@ function OrderForm() {
 
 ## What is inside
 
-- **Units**: `change`, `blur`, `setErrors`, `validate`, `reset`, `submit`;
+- **Units**: `change`, `patch`, `blur`, `setErrors`, `validate`, `reset`, `submit`;
   facts `submitted` and `rejected`
 - **Validation**: rule functions, `required`, and any
   [Standard Schema](https://standardschema.dev) (zod 4, valibot, arktype) as a

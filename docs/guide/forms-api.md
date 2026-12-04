@@ -57,6 +57,7 @@ instance appears on the first write and needs no creation.
 | Unit | Payload | Behaviour |
 | --- | --- | --- |
 | `change` | `{ field, value, id? }` | sets the value of a field. A manual error of this field is dropped |
+| `patch` | `{ values, id? }` | sets several fields in one write: `values` is an object by the paths of the fields, `undefined` leaves a field as it is. The rules see all the new values at once; the switch of a [`variants`](#variants) group is written first, so the fields of the new variant can come in the same write |
 | `blur` | `{ field, id? }` | marks the field as touched |
 | `setErrors` | `{ errors, id? }` | sets errors by field; `null` clears one. Such an error stays until the value of the field changes or the whole form is checked |
 | `validate` | `{ id? }` or nothing | checks the whole form; does not change `touched` or `submitCount` |
@@ -82,6 +83,7 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 | `remove` | `{ row, id? }` | removes the row; `row` may be an array of rows |
 | `move` | `{ row, to, id? }` | moves the row to the position `to` |
 | `change` | `{ row, field, value, id? }` | sets the value of a field of the row |
+| `patch` | `{ row, values, id? }` | sets several fields of the row in one write |
 | `blur` | `{ row, field, id? }` | marks the field of the row as touched |
 | `setErrors` | `{ row, errors, id? }` | sets or clears (`null`) errors of the fields of the row |
 | `initial` | — | not a unit: the values of a new row from the config, by the paths of the fields |

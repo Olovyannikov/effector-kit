@@ -131,21 +131,17 @@ sample({
   target: passengers.remove,
 });
 
-// A passenger without a middle name has no middle name to keep.
+// A passenger without a middle name has no middle name to keep. Linked
+// fields are written together: the rules never see one without the other.
 sample({
   clock: middlenameToggled,
   fn: ({ row, hasMiddlename }) => ({
     row,
-    field: 'hasMiddlename' as const,
-    value: hasMiddlename,
+    values: hasMiddlename
+      ? { hasMiddlename }
+      : { hasMiddlename, middlename: null },
   }),
-  target: passengers.change,
-});
-sample({
-  clock: middlenameToggled,
-  filter: ({ hasMiddlename }) => !hasMiddlename,
-  fn: ({ row }) => ({ row, field: 'middlename' as const, value: null }),
-  target: passengers.change,
+  target: passengers.patch,
 });
 
 const CHILD_AGE = 14;
@@ -166,21 +162,11 @@ function isChildAt(birthday: Date | null, now: Date): boolean {
 
 sample({
   clock: birthdayChanged,
-  fn: ({ row, birthday }) => ({
-    row,
-    field: 'birthday' as const,
-    value: birthday,
-  }),
-  target: passengers.change,
-});
-sample({
-  clock: birthdayChanged,
   fn: ({ row, birthday, now }) => ({
     row,
-    field: 'isChild' as const,
-    value: isChildAt(birthday, now),
+    values: { birthday, isChild: isChildAt(birthday, now) },
   }),
-  target: passengers.change,
+  target: passengers.patch,
 });
 
 // Without a mark about the service there is no date of its start.
@@ -188,20 +174,11 @@ sample({
   clock: notServedChanged,
   fn: ({ row, notServed }) => ({
     row,
-    field: 'document.notServed' as const,
-    value: notServed,
+    values: notServed
+      ? { 'document.notServed': notServed, 'document.startDate': null }
+      : { 'document.notServed': notServed },
   }),
-  target: passengers.change,
-});
-sample({
-  clock: notServedChanged,
-  filter: ({ notServed }) => notServed,
-  fn: ({ row }) => ({
-    row,
-    field: 'document.startDate' as const,
-    value: null,
-  }),
-  target: passengers.change,
+  target: passengers.patch,
 });
 
 type RowErrors = Partial<Record<string, string>>;

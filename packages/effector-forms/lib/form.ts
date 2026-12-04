@@ -178,6 +178,8 @@ type FieldChange<V> = {
   [K in keyof V & string]: { field: K; value: V[K] };
 }[keyof V & string];
 
+type ValuesPatch<V> = { [Name in keyof V]?: V[Name] | undefined };
+
 type ErrorsPatch<V> = { [K in keyof V]?: string | null };
 
 type ListsValues<L extends ListsShape<L>> = {
@@ -199,6 +201,13 @@ export interface FormList<Row extends Values> {
   readonly move: EventCallable<Target & { row: string; to: number }>;
   readonly change: EventCallable<
     Target & { row: string } & FieldChange<FieldsOf<Row>>
+  >;
+  /**
+   * Меняет несколько полей строки одной записью: проверка видит их все сразу.
+   * Поля задаются путями, как в `change`; `undefined` поле не трогает.
+   */
+  readonly patch: EventCallable<
+    Target & { row: string; values: ValuesPatch<FieldsOf<Row>> }
   >;
   readonly blur: EventCallable<
     Target & { row: string; field: keyof FieldsOf<Row> & string }
@@ -226,6 +235,11 @@ export interface Form<
   readonly initialState: FormState<V, L>;
 
   readonly change: EventCallable<Target & FieldChange<FieldsOf<V>>>;
+  /**
+   * Меняет несколько полей одной записью: проверка видит их все сразу.
+   * Поля задаются путями, как в `change`; `undefined` поле не трогает.
+   */
+  readonly patch: EventCallable<Target & { values: ValuesPatch<FieldsOf<V>> }>;
   readonly blur: EventCallable<Target & { field: keyof FieldsOf<V> & string }>;
   /**
    * Ставит или снимает (`null`) ошибки — например, пришедшие с сервера. Такая ошибка
@@ -328,11 +342,11 @@ interface Report {
   form: string | undefined;
 }
 
-// Что считать проверенным принудительно: поле, которое меняют в режиме `change`.
+// Что считать проверенным принудительно: поля, которые меняют в режиме `change`.
 interface Forced {
   list?: string;
   row?: string;
-  field: string;
+  fields: readonly string[];
 }
 
 const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
@@ -785,7 +799,7 @@ export function form<
             isActiveField(state, row, field) ||
             (forced?.list === list &&
               forced.row === id &&
-              forced.field === field),
+              forced.fields.includes(field)),
           true,
         );
 
@@ -814,7 +828,7 @@ export function form<
         isActiveField(state, state, field) ||
         (forced !== undefined &&
           forced.list === undefined &&
-          forced.field === field),
+          forced.fields.includes(field)),
       true,
     );
     const formError =
@@ -936,6 +950,33 @@ export function form<
       // Проверка относилась к прежнему значению.
       async: withEntry(fields.async, field, undefined),
     };
+  };
+
+  // Несколько значений одной записью. Переключатели групп пишутся первыми:
+  // так в той же записи можно заполнить поля нового варианта.
+  const setValues = (
+    fields: AnyFields,
+    names: string[],
+    values: Dict,
+    variantList: VariantGroup[],
+  ): AnyFields => {
+    const isSwitch = (field: string) =>
+      variantList.some(item => item.discriminator === field);
+    const entries = Object.entries(values).filter(
+      ([field, value]) =>
+        value !== undefined &&
+        // Поля вариантов группы известны, даже когда выбран другой вариант.
+        (names.includes(field) ||
+          variantList.some(item => item.fields.includes(field))),
+    );
+
+    return [
+      ...entries.filter(([field]) => isSwitch(field)),
+      ...entries.filter(([field]) => !isSwitch(field)),
+    ].reduce(
+      (current, [field, value]) => setValue(current, field, value, variantList),
+      fields,
+    );
   };
 
   const setTouched = (fields: AnyFields, field: string): AnyFields =>
@@ -1108,7 +1149,16 @@ export function form<
           withFields(state, fields =>
             setValue(fields, field, value, formVariants),
           ),
-          mode === 'change' ? { field } : undefined,
+          mode === 'change' ? { fields: [field] } : undefined,
+        ),
+
+      patched: (state, { values }: { values: Dict }) =>
+        then(
+          state,
+          withFields(state, fields =>
+            setValues(fields, fieldNames, values, formVariants),
+          ),
+          mode === 'change' ? { fields: Object.keys(values) } : undefined,
         ),
 
       blurred: (state, { field }: { field: string }) =>
@@ -1169,7 +1219,11 @@ export function form<
           return state;
         }
 
-        const checked = revalidate(next, check);
+        const checked = revalidate(next, {
+          ...(check.list === undefined ? {} : { list: check.list }),
+          ...(check.row === undefined ? {} : { row: check.row }),
+          fields: [check.field],
+        });
 
         return checked.awaiting ? settle(checked) : checked;
       },
@@ -1366,7 +1420,26 @@ export function form<
           withRow(state, list, row, fields =>
             setValue(fields, field, value, rowVariants[list] ?? []),
           ),
-          mode === 'change' ? { list, row, field } : undefined,
+          mode === 'change' ? { list, row, fields: [field] } : undefined,
+        ),
+
+      rowPatched: (
+        state,
+        { list, row, values }: { list: string; row: string; values: Dict },
+      ) =>
+        then(
+          state,
+          withRow(state, list, row, fields =>
+            setValues(
+              fields,
+              rowNames[list] ?? [],
+              values,
+              rowVariants[list] ?? [],
+            ),
+          ),
+          mode === 'change'
+            ? { list, row, fields: Object.keys(values) }
+            : undefined,
         ),
 
       rowBlurred: (
@@ -1406,6 +1479,12 @@ export function form<
     ({ id, ...payload }: Target & { field: string; value: unknown }) => ({
       id: id ?? DEFAULT_FORM_ID,
       payload,
+    }),
+  );
+  const patch = events.patched.prepend(
+    ({ id, values }: Target & { values: Dict }) => ({
+      id: id ?? DEFAULT_FORM_ID,
+      payload: { values },
     }),
   );
   const blur = events.blurred.prepend(
@@ -1594,6 +1673,12 @@ export function form<
           payload: { list, row, field, value },
         }),
       ),
+      patch: events.rowPatched.prepend(
+        ({ id, row, values }: Target & { row: string; values: Dict }) => ({
+          id: id ?? DEFAULT_FORM_ID,
+          payload: { list, row, values },
+        }),
+      ),
       blur: events.rowBlurred.prepend(
         ({ id, row, field }: Target & { row: string; field: string }) => ({
           id: id ?? DEFAULT_FORM_ID,
@@ -1619,6 +1704,7 @@ export function form<
     model: forms,
     initialState,
     change,
+    patch,
     blur,
     setErrors,
     validate,
