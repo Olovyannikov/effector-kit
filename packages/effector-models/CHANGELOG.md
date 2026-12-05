@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0
+
+### Removed
+
+- **`optimistic`, `abort`, `aborted` and `signal` of a `task`.** No example
+  used them any more: a process that is cancelled, reports its progress or
+  writes optimistically and rolls back is written as a model with an
+  interface (`model(() => { ... })`), where an instance has effects of its
+  own.
+
+  A `task` keeps what Effector itself does not give for a collection of
+  data: at most one run per instance, `$pending` by id, `done` and `failed`
+  with the id, and a run taken off when its instance is deleted.
+
+  ```ts
+  // before
+  const pinning = task(Notes, {
+    effect: pinNoteFx,
+    map: ({ id, signal }, pinned: boolean) => ({ id, pinned, signal }),
+    optimistic: (note, pinned) => ({ ...note, pinned }),
+  });
+
+  // after: see `apps/notes/src/model/note.ts` — the pin, its request and its
+  // rollback live inside the description of a note
+  ```
+
 ## 0.4.3
 
 ### Changed

@@ -954,57 +954,20 @@ sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
 - `useTaskPending(submission, id)` tells a component whether its instance is
   busy
 
-With `optimistic` the instance changes at once, and the write is rolled back
-if the effect fails:
+### While a run is on the way {#task-abort}
 
-```ts
-const pinning = task(Notes, {
-  effect: pinNoteFx,
-  optimistic: (note, pinned: boolean) => ({ ...note, pinned }),
-});
-```
+Deleting an instance takes its run off: the result reaches neither `done`
+nor `failed`. The request itself goes on — a task does not cancel it and
+writes nothing into the instance before the answer. A process that has to
+be cancelled, that reports its progress or writes optimistically and rolls
+back is a [model with an interface](#setup): see the
+[downloads](./examples#downloads-work-that-can-be-cancelled) and
+[notes](./examples#notes-optimistic-creation) examples.
 
-The rollback touches only the fields the write changed, and only if nobody
-changed them since: the text typed while the request was on the way stays.
-
-### Stopping a run {#task-abort}
-
-`abort(id)` stops a run, and so does deleting the instance. The result of a
-stopped run reaches neither `done` nor `failed`. `map` gets a `signal`
-that is aborted together with the run — pass it to `fetch`, and the request
-stops too:
-
-```ts
-const loadReviewsFx = createEffect(
-  ({ restaurant, signal }: { restaurant: string; signal: AbortSignal }) =>
-    fetch(`/api/restaurants/${restaurant}/reviews`, { signal }).then(
-      (response): Promise<Review[]> => response.json(),
-    ),
-);
-
-const reviews = task(Restaurants, {
-  effect: loadReviewsFx,
-  map: ({ id, signal }) => ({ restaurant: id, signal }),
-});
-
-sample({ clock: restaurantOpened, fn: id => ({ id }), target: reviews.start });
-// The user left: nobody needs the answer any more.
-sample({ clock: restaurantClosed, target: reviews.abort });
-sample({
-  clock: reviews.done,
-  fn: ({ id, result }) => ({ id, data: { reviews: result } }),
-  target: Restaurants.update,
-});
-```
-
-The same scenario written as a [model with an interface](#setup) is the
-[downloads](./examples#downloads-work-that-can-be-cancelled) example.
-
-Abort what can be thrown away: loading, search, a preview. A request that
-changes something on the server — placing an order, a payment — is a
-different matter. Aborting it on the client does not undo it: the server may
-have accepted the order already, the client will never hear the answer, and
-placing the order again makes a second one. For such work do not abort; close
+A request that changes something on the server — placing an order, a
+payment — is better not cancelled at all. Cancelling it on the client does
+not undo it: the server may have accepted the order already, the client will
+never hear the answer, and placing the order again makes a second one. Close
 the instance for changes while its run is on the way instead:
 
 ```ts

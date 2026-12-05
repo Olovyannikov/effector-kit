@@ -6,21 +6,16 @@ import { model, task } from '../lib';
 test('типы task выводятся: состояние — из модели, параметры — из второго аргумента map', () => {
   const Notes = model({ name: 'task-types', defaults: { title: '', n: 0 } });
   const fx = createEffect<
-    { id: string; title: string; tags: string[]; signal: AbortSignal },
+    { id: string; title: string; tags: string[] },
     number
   >(() => 1);
 
   const withParams = task(Notes, {
     effect: fx,
-    map: ({ id, state, signal }, tags: string[]) => {
+    map: ({ id, state }, tags: string[]) => {
       expectTypeOf(state).toEqualTypeOf<{ title: string; n: number }>();
 
-      return { id, title: state.title, tags, signal };
-    },
-    optimistic: (note, tags) => {
-      expectTypeOf(tags).toEqualTypeOf<string[]>();
-
-      return { ...note, n: tags.length };
+      return { id, title: state.title, tags };
     },
   });
 
@@ -36,12 +31,7 @@ test('типы task выводятся: состояние — из модели
 
   const noParams = task(Notes, {
     effect: fx,
-    map: ({ id, state, signal }) => ({
-      id,
-      title: state.title,
-      tags: [],
-      signal,
-    }),
+    map: ({ id, state }) => ({ id, title: state.title, tags: [] }),
   });
 
   expectTypeOf<UnitValue<typeof noParams.start>>().toEqualTypeOf<{
