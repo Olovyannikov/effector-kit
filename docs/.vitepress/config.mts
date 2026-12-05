@@ -126,6 +126,9 @@ export default defineConfig({
   base: process.env.DOCS_BASE ?? '/effector-kit/',
   cleanUrls: true,
   lastUpdated: true,
+  // Files for agents and decision records live next to the site sources,
+  // but they are not pages of the site.
+  srcExclude: ['agents/**', 'adr/**'],
 
   locales: {
     root: {
