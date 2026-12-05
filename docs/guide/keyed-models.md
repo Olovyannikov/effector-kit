@@ -352,6 +352,9 @@ const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
 - the outer effect stays ordinary: it is mocked in `fork({ handlers })`,
   wrapped in `attach` and used in `sample` as usual
 
+Both forms are shown live by the
+[exports](./examples#exports-a-process-as-a-model) example.
+
 The difference from [`effect`](#setup-effect) is where the process is
 written. With `effect` it is the handler, outside the model, and the model
 only keeps the state. With `spawn` it is an effect of the model itself.
@@ -1160,3 +1163,4 @@ model tests and a UI test:
 - [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` with a union
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — a tree: a model as a `child` of itself
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — a [model with an interface](#setup): a note that saves and pins itself
+- [`apps/exports`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/exports) — a process as a model: an instance that lives while an effect runs (`spawn`, `effect`, `serialize: 'ignore'`)

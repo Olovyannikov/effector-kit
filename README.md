@@ -181,16 +181,17 @@ Runnable applications live in [`apps`](./apps). All of them run on the
 [examples page](https://olovyannikov.github.io/effector-kit/guide/examples) of the
 documentation.
 
-| App                             | Shows                                                   |
-| ------------------------------- | ------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                            |
-| [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate` |
-| [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`      |
-| [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                 |
-| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself     |
-| [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself   |
-| [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors     |
-| [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request    |
+| App                             | Shows                                                          |
+| ------------------------------- | -------------------------------------------------------------- |
+| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                                   |
+| [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate`        |
+| [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`             |
+| [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                        |
+| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself            |
+| [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself          |
+| [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors            |
+| [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request           |
+| [`exports`](./apps/exports)     | a process as a model: `spawn`, `effect`, `serialize: 'ignore'` |
 
 ```bash
 pnpm install

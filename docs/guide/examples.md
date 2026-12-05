@@ -125,6 +125,30 @@ them, cancel one, remove another on the way.
 
 <Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
 
+## Exports: a process as a model
+
+Several exports run side by side, each with its progress, and report when
+they are ready. Start a few, cancel one, dismiss a notification.
+
+- an export is a model whose instance lives exactly as long as an effect
+  runs: `createEffect(format => Exports.spawn.runFx(format))` brings an
+  instance up for [one call](./keyed-models#setup-spawn), and it is gone
+  when the call ends
+- the list "In progress" is `Exports.$instances`: the exports that run now,
+  each with its state — an effect is no longer a black box with `pending`
+- "Cancel" removes the instance, and the instance stops its request by
+  itself; the outer effect fails like any other
+- a notification is an instance too, brought up by an
+  [effect that owns it](./keyed-models#setup-effect): it stays on the screen
+  while the effect waits — for the time to run out or for the button
+- both collections are created with `serialize: 'ignore'`: a process lives
+  only while the application runs, so they need neither a name nor a place
+  in a snapshot
+- the rest of the logic is ordinary Effector: `exportFx.doneData` adds a
+  file to the list and shows a notification
+
+<Demo app="exports" title="Exports · @effector-tools/models" :height="620" />
+
 ## Run locally
 
 ```bash
