@@ -324,6 +324,11 @@ Uploads.api.start({ key: 'a' }); // a target for `sample`
 Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
 ```
 
+A process that needs a state and answers from outside — a confirmation, a
+wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
+call brings up its own instance, `run.api` drives it, `run.once(event)` waits
+for an event of it, and the instance is gone when the effect ends.
+
 Rules of this form:
 
 1. **`Model.single(name)` and `Model.keyed(name)` are called at module

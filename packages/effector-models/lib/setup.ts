@@ -12,6 +12,7 @@ import {
   is,
   type Node,
   sample,
+  scopeBind,
   type Store,
   withRegion,
 } from 'effector';
@@ -83,6 +84,48 @@ export type InstanceState<Api> = {
   ]: Api[K] extends Store<infer Value> ? Value : never;
 };
 
+// Юнит интерфейса как функция, привязанная к scope запуска.
+type BoundUnit<Unit> =
+  Unit extends Effect<infer Params, infer Done, any>
+    ? (params: Params) => Promise<Done>
+    : Unit extends EventCallable<infer Params>
+      ? (params: Params) => void
+      : never;
+
+/** Экземпляр, поднятый на время работы эффекта, — каким его видит обработчик. */
+export interface Run<Api> {
+  /** Ключ экземпляра: уникален для каждого вызова эффекта. */
+  readonly key: string;
+  /**
+   * Вызываемые юниты экземпляра. Привязаны к scope запуска: их можно вызывать
+   * и после `await`, и из колбэков.
+   */
+  readonly api: {
+    readonly [UnitName in keyof KeyedApi<Api>]: BoundUnit<
+      Api[UnitName & keyof Api]
+    >;
+  };
+  /**
+   * Ждёт следующего срабатывания события экземпляра и отдаёт его payload — так
+   * работающий эффект получает ответ снаружи. Если экземпляр убрали из коллекции,
+   * ожидание завершается ошибкой с именем `AbortError`.
+   */
+  readonly once: <EventName extends keyof KeyedEvents<Api>>(
+    event: EventName,
+  ) => Promise<
+    KeyedEvents<Api>[EventName] extends Event<{
+      key: string;
+      payload: infer Payload;
+    }>
+      ? Payload
+      : never
+  >;
+  /** Текущее состояние экземпляра: значения сторов его интерфейса. */
+  readonly state: () => Promise<InstanceState<Api>>;
+  /** Отменяется, когда экземпляр убирают из коллекции раньше, чем эффект завершился. */
+  readonly signal: AbortSignal;
+}
+
 /** Коллекция экземпляров модели по ключу. */
 export interface Keyed<Api> {
   readonly name: string;
@@ -119,6 +162,15 @@ export interface Keyed<Api> {
    * scope: юниты общие для всех scope, поэтому `remove` их не трогает.
    */
   readonly destroy: (key: string) => void;
+  /**
+   * Эффект, который владеет экземпляром: на каждый вызов поднимается свой экземпляр,
+   * обработчик работает с ним, а когда эффект завершается — успехом или ошибкой, —
+   * экземпляр убирается и его юниты уничтожаются. Пока эффект идёт, его экземпляр
+   * виден в `$keys` и `$instances`, а снаружи ему отвечают через `api`.
+   */
+  readonly effect: <Params = void, Done = void>(
+    handler: (run: Run<Api>, params: Params) => Done | Promise<Done>,
+  ) => Effect<Params, Awaited<Done>>;
   readonly '~kind': 'keyed';
 }
 
@@ -400,6 +452,126 @@ export function setup<Api extends ModelApi>(
       }),
     );
 
+    const destroy = (key: string): void => {
+      const known = cache.get(key);
+
+      if (known !== undefined) {
+        clearNode(known.region, { deep: true });
+        cache.delete(key);
+      }
+    };
+
+    // Запуски эффектов, владеющих экземплярами. Ключ запуска уникален для вызова,
+    // поэтому сведения о нём можно держать вне scope: чужой scope его не увидит.
+    interface Live {
+      controller: AbortController;
+      waiters: Map<
+        string,
+        {
+          resolve: (payload: unknown) => void;
+          reject: (error: Error) => void;
+        }[]
+      >;
+    }
+    const live = new Map<string, Live>();
+    let runs = 0;
+    const gone = (): Error => {
+      const error = new Error('The instance was removed');
+
+      error.name = 'AbortError';
+
+      return error;
+    };
+    const stop = (key: string): void => {
+      const run = live.get(key);
+
+      if (run === undefined) {
+        return;
+      }
+
+      live.delete(key);
+      run.controller.abort();
+
+      for (const list of run.waiters.values()) {
+        for (const { reject } of list) {
+          reject(gone());
+        }
+      }
+    };
+
+    for (const field of emitting) {
+      anyEvents[field]!.watch(({ key, payload }) => {
+        const list = live.get(key)?.waiters.get(field);
+
+        if (list !== undefined) {
+          live.get(key)!.waiters.delete(field);
+          list.forEach(({ resolve }) => resolve(payload));
+        }
+      });
+    }
+
+    removed.watch(keys => keys.forEach(stop));
+
+    const readFx = attach({
+      source: $instances,
+      effect: (instances, key: string) => instances[key],
+    });
+
+    const effect = <Params, Done>(
+      handler: (run: Run<Api>, params: Params) => Done | Promise<Done>,
+    ): Effect<Params, Awaited<Done>> =>
+      createEffect(async (params: Params) => {
+        const key = `${name}#${(runs += 1)}`;
+        // Всё, что понадобится после первого `await`, привязывается к scope заранее.
+        const removeBound = scopeBind(remove, { safe: true });
+        const read = scopeBind(readFx, { safe: true });
+        const instance = materialize(key);
+        const controller = new AbortController();
+        const state: Live = { controller, waiters: new Map() };
+
+        live.set(key, state);
+        add(key);
+
+        const run: Run<Api> = {
+          key,
+          api: Object.fromEntries(
+            callable.map(field => [
+              field,
+              scopeBind(instance.api[field] as EventCallable<unknown>, {
+                safe: true,
+              }),
+            ]),
+          ) as Run<Api>['api'],
+          once: event =>
+            new Promise((resolve, reject) => {
+              if (!live.has(key)) {
+                reject(gone());
+
+                return;
+              }
+
+              const field = event as string;
+              const list = state.waiters.get(field) ?? [];
+
+              list.push({
+                resolve: resolve as (payload: unknown) => void,
+                reject,
+              });
+              state.waiters.set(field, list);
+            }),
+          state: () => read(key) as Promise<InstanceState<Api>>,
+          signal: controller.signal,
+        };
+
+        try {
+          return await handler(run, params);
+        } finally {
+          live.delete(key);
+          removeBound(key);
+          destroy(key);
+        }
+      }) as unknown as Effect<Params, Awaited<Done>>;
+
     return {
       name,
       $keys,
@@ -410,14 +582,8 @@ export function setup<Api extends ModelApi>(
       instance: key => materialize(key).api,
       api: api as KeyedApi<Api>,
       any: anyEvents as unknown as KeyedEvents<Api>,
-      destroy: key => {
-        const known = cache.get(key);
-
-        if (known !== undefined) {
-          clearNode(known.region, { deep: true });
-          cache.delete(key);
-        }
-      },
+      destroy,
+      effect,
       '~kind': 'keyed',
     };
   };

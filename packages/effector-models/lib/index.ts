@@ -38,6 +38,7 @@ export {
   type KeyedEvents,
   type ModelApi,
   type ModelSetup,
+  type Run,
   type SetupContext,
 } from './setup';
 export {

@@ -220,3 +220,19 @@ code {
   display: flex;
   gap: 8px;
 }
+
+.dialog {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.dialog p {
+  margin: 0;
+}

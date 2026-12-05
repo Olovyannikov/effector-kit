@@ -154,6 +154,7 @@ A collection, `Keyed<Api>`:
 | `api.<name>` | `EventCallable<{ key, params } \| { key, params }[]>` | a callable event or an effect of the interface, addressed by key; a key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
 | `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal }` |
 
 - The sid of the keys is `effector-models:<name>:keys`, of the states —
   `effector-models:<name>:instances`. A store of an instance is serialized
@@ -695,6 +696,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Model<State, Payloads>` | the result of `model` |
 | `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [model: a function](#model-setup) |
 | `SetupContext` | what the function of a description gets: `{ key, removed, $active }` |
+| `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
 | `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | the types of `api` and `any` of a collection |
 | `ModelApi` | the constraint on an interface: an object of any units |

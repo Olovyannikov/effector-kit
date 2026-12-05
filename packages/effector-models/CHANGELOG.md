@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.2
+
+### Added
+
+- **An effect that owns an instance** (experimental) — `effect` of a
+  collection of models with an interface. Every call brings up its own
+  instance, the handler works with it, and when the effect ends the instance
+  is removed and its units are destroyed.
+
+  ```ts
+  const confirmFx = Confirmations.effect(async (run, question: string) => {
+    run.api.asked(question);
+
+    return run.once('answered'); // waits for an answer from outside
+  });
+  ```
+
+  While the effect runs, its instance is in `$keys` and `$instances`: the
+  effect has a state that can be shown and events it can be answered with.
+  The handler gets `run` — `{ key, api, once, state, signal }`; the units in
+  `api` are bound to the scope of the call and work after `await`.
+
 ## 0.4.1
 
 ### Fixed

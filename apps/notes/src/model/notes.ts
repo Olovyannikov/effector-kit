@@ -1,4 +1,5 @@
-import { createEvent, createStore, sample } from 'effector';
+import { attach, createEvent, createStore, sample } from 'effector';
+import { confirmFx } from './confirm';
 import { Note } from './note';
 
 export const Notes = Note.keyed('notes');
@@ -49,10 +50,30 @@ sample({
   target: Notes.api.created,
 });
 
+// Deleting asks first. The effect lives as long as the question is open; the
+// note is removed only when the answer is "yes".
+const deletionConfirmFx = attach({
+  effect: confirmFx,
+  mapParams: ({ title }: { key: string; title: string }) =>
+    `Delete “${title || 'Untitled'}”?`,
+});
+
 sample({
   clock: selectedDeleted,
-  source: $selectedId,
-  filter: (id): id is string => id !== null,
+  source: { selectedId: $selectedId, notes: Notes.$instances },
+  filter: ({ selectedId, notes }) =>
+    selectedId !== null && Object.hasOwn(notes, selectedId),
+  fn: ({ selectedId, notes }) => ({
+    key: selectedId!,
+    title: notes[selectedId!]!.title,
+  }),
+  target: deletionConfirmFx,
+});
+
+sample({
+  clock: deletionConfirmFx.done,
+  filter: ({ result }) => result,
+  fn: ({ params }) => params.key,
   target: Notes.remove,
 });
 
