@@ -469,8 +469,7 @@ const stats = computed(
 ## task {#task}
 
 ```ts
-function task(model, { effect }): Task<Params, Done, Fail>;
-function task(model, { effect, map?, optimistic? }): Task<Params, Done, Fail>;
+function task(model, { effect, map? }): Task<Params, Done, Fail>;
 ```
 
 Work over an instance of a model: an effect that runs for one instance, with
@@ -487,25 +486,22 @@ const submission = task(Orders, {
 | --- | --- |
 | `model` | the model whose instances the work belongs to |
 | `effect` | the effect that does the work. In tests it is replaced as usual, with `fork({ handlers })` |
-| `map` | optional: `({ id, state, params, signal }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start, `signal` is an `AbortSignal` aborted together with the run. Without `map` the effect gets `params` as they are. The parameters of the start also come as the second argument, so their type is written once: `({ id, signal }, params: Draft) => …`. |
-| `optimistic` | optional: `(state, params) => state` — an optimistic write. The instance changes at the start, without waiting for the effect. If the effect fails or the run is aborted, the write is rolled back field by field: only the fields it changed go back, and only those that still hold the value it wrote |
+| `map` | optional: `({ id, state, params }) => effectParams`. `id` is the real id, `state` is the instance at the moment of the start. Without `map` the effect gets `params` as they are. The parameters of the start also come as the second argument, so their type is given once: `({ id }, params: Draft) => …` |
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `start` | `EventCallable<{ id, params } \| { id, params }[]>` | starts the work over an instance, by its id or an alias; a list starts a run for every instance in it. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
-| `abort` | `EventCallable<string \| string[]>` | stops the runs of the instances |
+| `start` | `EventCallable<{ id, params }>` | starts the work over an instance, by its id or an alias. Does nothing while the instance has a run or when there is no such instance. `params` is omitted when the task has none |
 | `$pending` | `Store<{ [id]: true }>` | the instances that have a run |
 | `done` | `Event<{ id, params, result }>` | a run finished |
 | `failed` | `Event<{ id, params, error }>` | a run failed |
-| `aborted` | `Event<string[]>` | the ids of the instances whose runs were stopped |
 
-- Deleting an instance stops its run; `rename` moves the run to the new id.
-- The result of a stopped run is dropped: neither `done` nor `failed` fires.
-  An effect that ignores `signal` keeps working, but nobody hears its answer.
-- Several `start` and `abort` calls in one tick are all handled; only a
-  repeated `start` of a busy instance is ignored.
-- Abort reads; a request that changes something on the server is better
-  not aborted — see [Stopping a run](./keyed-models#task-abort).
+- Deleting an instance takes its run off, and the result is dropped: neither
+  `done` nor `failed` fires. The effect itself keeps working.
+- `rename` moves the run to the new id.
+- Several `start` calls in one tick are all handled; only a repeated `start`
+  of a busy instance is ignored.
+- A task does not cancel a request and does not write optimistically: that
+  is a [model with an interface](./keyed-models#setup).
 - In React use [`useTaskPending`](#usetaskpending).
 
 ## React
