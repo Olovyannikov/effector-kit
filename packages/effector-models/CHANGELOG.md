@@ -32,6 +32,10 @@
 
 ### Documentation
 
+- **How `effect` works** — what happens around the handler on every call,
+  and one process written in three ways: by hand, with `effect`, and
+  without an instance. Plus the effect as a side effect of Farfetched and
+  effector-refetch.
 - **A long transaction** — a page section with a tested example: several
   steps with an undo and a nested transaction on `createAsyncAction` from
   `effector-action`, and the same with an instance when the progress of

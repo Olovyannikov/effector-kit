@@ -168,7 +168,7 @@ A collection, `Keyed<Api>`:
 | `api.<name>` | `EventCallable<{ key, params } \| { key, params }[]>` | a callable event or an effect of the interface, addressed by key; a key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
 | `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal, call }` |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal, call }`. What happens on every call is described in [How `effect` works](./keyed-models#setup-effect-how) |
 | `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./keyed-models#setup-spawn); call it inside the handler of an effect |
 
 - The sid of the keys is `effector-models:<name>:keys`, of the states —

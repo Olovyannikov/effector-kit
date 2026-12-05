@@ -313,6 +313,140 @@ The handler gets `run`:
   with the number of calls; bringing an instance up still takes time and
   memory, so this is for processes, not for a request called in a loop
 
+#### How `effect` works {#setup-effect-how}
+
+`effect` returns an ordinary Effector effect — with `done`, `fail` and
+`pending`, usable in `sample`, replaceable in `fork({ handlers })`. The
+difference is what happens around the handler on every call:
+
+1. **Before the handler.** The collection makes a key that is unique for the
+   call, adds an instance with it and binds its units to the scope of the
+   call. From this moment the instance is in `$keys` and `$instances`.
+2. **The handler runs** and gets the instance as `run`. `run.api` writes into
+   it without a key, `run.once` waits for an event of it, `run.call` calls
+   anything else. All of them work after `await`.
+3. **After the handler** — whether it returned or threw — the instance is
+   removed, and its units are destroyed. The result or the error goes on as
+   the `done` or the `fail` of the effect.
+
+So an instance exists exactly from the start of a call to its end, and two
+calls at once are two instances.
+
+The same process written in three ways shows what `effect` takes upon
+itself. A model says what is seen of the process:
+
+```ts
+// What is seen of a running process from outside.
+const Checkouts = model(
+  () => {
+    const stepChanged = createEvent<Step>();
+    const $step = createStore<Step>('reserving').on(
+      stepChanged,
+      (_, step) => step,
+    );
+
+    return { step: $step, stepChanged };
+  },
+  { serialize: 'ignore' },
+);
+```
+
+By hand it is an effect that does all three steps itself:
+
+```ts
+// 1. By hand: an ordinary effect that brings an instance up and removes it.
+let runs = 0;
+
+const byHandFx = createEffect(async (cart: Cart) => {
+  const key = `checkout-${(runs += 1)}`;
+  // After the first `await` a handler loses its scope, so everything needed
+  // later is bound to it in advance.
+  const remove = scopeBind(Checkouts.remove, { safe: true });
+  const stepChanged = scopeBind(Checkouts.api.stepChanged, { safe: true });
+  const pay = scopeBind(payFx, { safe: true });
+
+  Checkouts.add(key);
+
+  try {
+    await reserveFx(cart.item);
+    stepChanged({ key, params: 'paying' });
+
+    return await pay(cart.total);
+  } finally {
+    remove(key);
+  }
+});
+```
+
+With `effect` only the process is left:
+
+```ts
+// 2. `effect`: the same, but the key, the instance and the scope are the
+// business of the collection.
+const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
+  await run.call(() => reserveFx(cart.item));
+  run.api.stepChanged('paying');
+
+  return run.call(() => payFx(cart.total));
+});
+```
+
+And when nothing of the process has to be shown or answered, no instance is
+needed at all —
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+from `effector-action` or an ordinary effect is enough:
+
+```ts
+// 3. Without an instance: when the progress does not have to be shown.
+const plainFx = createAsyncAction({
+  target: { reserveFx, payFx },
+  fn: async (target, cart: Cart) => {
+    await target.reserveFx(cart.item);
+
+    return target.payFx(cart.total);
+  },
+});
+```
+
+| | By hand | `effect` | Without an instance |
+| --- | --- | --- | --- |
+| A key, `add` and `remove` | written by hand | done by the collection | not needed |
+| Calls after `await` | `scopeBind` for every unit, in advance | `run.api`, `run.call` | `target` |
+| The state of a running call | in `$instances` | in `$instances` | only `pending` |
+| An answer from outside | by hand | `run.once` | no |
+
+The first two behave the same — a test in the repository runs both through
+one scenario.
+
+#### With Farfetched and effector-refetch {#setup-effect-queries}
+
+The effect made by `effect` — and an effect that calls `spawn` — is an
+ordinary effect, so the libraries for remote operations take it as their
+side effect. [Farfetched](https://ff.effector.dev) and
+[effector-refetch](https://olovyannikov.github.io/effector-refetch/) both
+accept an `effect`:
+
+```ts
+import { createMutation as createFarfetchedMutation } from '@farfetched/core';
+import { createMutation, createQuery, invalidate } from 'effector-refetch';
+
+// Farfetched: a mutation with a status, retries and everything else it can do.
+const checkoutMutation = createFarfetchedMutation({ effect: checkoutFx });
+
+// effector-refetch: after the checkout the list of orders is loaded again.
+const fetchOrdersFx = createEffect<void, string[]>();
+const ordersQuery = createQuery({ effect: fetchOrdersFx });
+const checkout = createMutation({ effect: checkoutFx });
+
+invalidate({ on: checkout, refetch: ordersQuery });
+```
+
+The two do not compete. The library of queries gives the status, the
+retries, the cache and the invalidation of the operation; the instance gives
+the state of every run that is on the way and the events to answer it with.
+While `checkoutMutation.$pending` is `true`, `Checkouts.$instances` shows at
+which step the checkout is.
+
 ### An instance for one call {#setup-spawn}
 
 The process may also be described inside the model, and only its lifetime

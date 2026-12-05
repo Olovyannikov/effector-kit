@@ -315,6 +315,138 @@ sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
   вызовов; но поднять экземпляр стоит времени и памяти, так что это для
   процессов, а не для запроса, который вызывают в цикле
 
+#### Как работает `effect` {#setup-effect-how}
+
+`effect` возвращает обычный эффект Effector — с `done`, `fail` и `pending`,
+пригодный для `sample`, подменяемый в `fork({ handlers })`. Отличие в том,
+что происходит вокруг обработчика при каждом вызове:
+
+1. **До обработчика.** Коллекция создаёт ключ, уникальный для вызова,
+   добавляет с ним экземпляр и привязывает его юниты к scope вызова. С этого
+   момента экземпляр есть в `$keys` и `$instances`.
+2. **Обработчик работает** и получает экземпляр как `run`. `run.api` пишет в
+   него без ключа, `run.once` ждёт его события, `run.call` вызывает всё
+   остальное. Всё это работает и после `await`.
+3. **После обработчика** — вернул он значение или бросил ошибку — экземпляр
+   убирается, и его юниты уничтожаются. Результат или ошибка идут дальше как
+   `done` или `fail` эффекта.
+
+Поэтому экземпляр существует ровно от начала вызова до его конца, а два
+вызова одновременно — это два экземпляра.
+
+Один и тот же процесс, записанный тремя способами, показывает, что `effect`
+берёт на себя. Модель говорит, что у процесса видно снаружи:
+
+```ts
+// Что у идущего процесса видно снаружи.
+const Checkouts = model(
+  () => {
+    const stepChanged = createEvent<Step>();
+    const $step = createStore<Step>('reserving').on(
+      stepChanged,
+      (_, step) => step,
+    );
+
+    return { step: $step, stepChanged };
+  },
+  { serialize: 'ignore' },
+);
+```
+
+Руками это эффект, который сам делает все три шага:
+
+```ts
+// 1. Руками: обычный эффект, который сам заводит и убирает экземпляр.
+let runs = 0;
+
+const byHandFx = createEffect(async (cart: Cart) => {
+  const key = `checkout-${(runs += 1)}`;
+  // После первого `await` обработчик теряет scope, поэтому всё, что понадобится
+  // позже, привязывается к нему заранее.
+  const remove = scopeBind(Checkouts.remove, { safe: true });
+  const stepChanged = scopeBind(Checkouts.api.stepChanged, { safe: true });
+  const pay = scopeBind(payFx, { safe: true });
+
+  Checkouts.add(key);
+
+  try {
+    await reserveFx(cart.item);
+    stepChanged({ key, params: 'paying' });
+
+    return await pay(cart.total);
+  } finally {
+    remove(key);
+  }
+});
+```
+
+С `effect` остаётся только сам процесс:
+
+```ts
+// 2. `effect`: то же самое, но ключ, экземпляр и scope — забота коллекции.
+const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
+  await run.call(() => reserveFx(cart.item));
+  run.api.stepChanged('paying');
+
+  return run.call(() => payFx(cart.total));
+});
+```
+
+А когда от процесса ничего не нужно показывать и отвечать ему не нужно,
+экземпляр не нужен вовсе — хватит
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+из `effector-action` или обычного эффекта:
+
+```ts
+// 3. Без экземпляра: когда ход процесса показывать не нужно.
+const plainFx = createAsyncAction({
+  target: { reserveFx, payFx },
+  fn: async (target, cart: Cart) => {
+    await target.reserveFx(cart.item);
+
+    return target.payFx(cart.total);
+  },
+});
+```
+
+| | Руками | `effect` | Без экземпляра |
+| --- | --- | --- | --- |
+| Ключ, `add` и `remove` | пишутся руками | делает коллекция | не нужны |
+| Вызовы после `await` | `scopeBind` на каждый юнит, заранее | `run.api`, `run.call` | `target` |
+| Состояние идущего вызова | в `$instances` | в `$instances` | только `pending` |
+| Ответ снаружи | руками | `run.once` | нет |
+
+Первые два ведут себя одинаково — тест в репозитории прогоняет оба через
+один сценарий.
+
+#### С Farfetched и effector-refetch {#setup-effect-queries}
+
+Эффект, созданный через `effect`, — как и эффект, вызывающий `spawn`, —
+обычный эффект, поэтому библиотеки удалённых операций принимают его как свой
+сайд-эффект. И [Farfetched](https://ff.effector.dev), и
+[effector-refetch](https://olovyannikov.github.io/effector-refetch/)
+принимают `effect`:
+
+```ts
+import { createMutation as createFarfetchedMutation } from '@farfetched/core';
+import { createMutation, createQuery, invalidate } from 'effector-refetch';
+
+// Farfetched: мутация со статусом, повторами и всем остальным, что он умеет.
+const checkoutMutation = createFarfetchedMutation({ effect: checkoutFx });
+
+// effector-refetch: после оформления список заказов загружается заново.
+const fetchOrdersFx = createEffect<void, string[]>();
+const ordersQuery = createQuery({ effect: fetchOrdersFx });
+const checkout = createMutation({ effect: checkoutFx });
+
+invalidate({ on: checkout, refetch: ordersQuery });
+```
+
+Одно другому не мешает. Библиотека запросов даёт статус, повторы, кэш и
+инвалидацию операции; экземпляр даёт состояние каждого идущего запуска и
+события, которыми ему отвечают. Пока `checkoutMutation.$pending` равен
+`true`, `Checkouts.$instances` показывает, на каком шаге оформление.
+
 ### Экземпляр на один вызов {#setup-spawn}
 
 Процесс можно описать и внутри модели, а к вызову привязать только время его
