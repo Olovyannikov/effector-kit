@@ -200,6 +200,11 @@ export function setup<Api extends ModelApi>(
       name: `${name}/add`,
     });
     const cache = new Map<string, Instance<Api>>();
+    // Коллекцию могут создать внутри другого описания. Её экземпляры появляются позже,
+    // уже вне того вызова, поэтому путь sid и регион родителя запоминаются здесь:
+    // иначе sid экземпляров у разных родителей совпали бы, а юниты пережили бы родителя.
+    const sidBase = $keys.sid!.slice(0, -':keys'.length);
+    const home = createNode({ regional: true });
 
     // Интерфейс известен до первого экземпляра: пробный запуск описания, юниты
     // которого сразу уничтожаются.
@@ -239,9 +244,9 @@ export function setup<Api extends ModelApi>(
         return known;
       }
 
-      const region = createNode({ regional: true });
+      const region = withRegion(home, () => createNode({ regional: true }));
       const made = withRegion(region, () => {
-        const units = run(`effector-models:${name}:${key}`, key, $keys);
+        const units = run(`${sidBase}:${key}`, key, $keys);
 
         // Каждое срабатывание события экземпляра уходит в общее событие с ключом.
         // Узел, а не `sample`: `sample` за такт помнит только последний вызов.

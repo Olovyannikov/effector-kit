@@ -207,6 +207,105 @@ const Timer = model(({ key, removed }) => {
 Каждый экземпляр работает сам по себе: два экземпляра могут одновременно
 ждать свои эффекты, у каждого свой `$pending`.
 
+### Модель без состояния {#setup-stateless}
+
+Модель не обязана что-то хранить. Её интерфейс может состоять из одних
+операций: снаружи вызывают событие и не знают, какие эффекты за ним стоят, в
+каком порядке выполняются и что куда отправляется.
+
+```ts
+const Sharing = model(({ key }) => {
+  const linkCopied = createEvent();
+  const printed = createEvent();
+
+  // Как выполняется операция, известно только здесь.
+  const copyFx = attach({
+    effect: copyTextFx,
+    mapParams: () => `https://example.com/notes/${key}`,
+  });
+  const printFx = attach({ effect: openPrintFx, mapParams: () => key ?? '' });
+
+  sample({ clock: linkCopied, target: copyFx });
+  sample({ clock: printed, target: printFx });
+  sample({ clock: copyFx.done, fn: () => 'copy', target: trackFx });
+  sample({ clock: printFx.done, fn: () => 'print', target: trackFx });
+
+  return { linkCopied, printed, shared: copyFx.done };
+});
+```
+
+В интерфейсе две команды и один факт — и ни одного стора:
+
+```ts
+// Один экземпляр.
+const sharing = Sharing.single('sharing');
+sharing.linkCopied();
+
+// Коллекция: операция адресуется по ключу, факт приходит с ключом.
+const Sharings = Sharing.keyed('sharings');
+Sharings.api.linkCopied({ key: 'note-1' });
+Sharings.any.shared; // Event<{ key, payload }>
+```
+
+У такой модели нечего сериализовать, а в `$instances` её экземпляры — пустые
+объекты: коллекция знает только их ключи.
+
+### Вложенность {#setup-nesting}
+
+Описание может запускать внутри другие описания — один экземпляр через
+`single` или коллекцию через `keyed`. Логика каждого уровня остаётся на своём
+уровне:
+
+```ts
+const Subtask = model(() => {
+  const toggle = createEvent();
+  const $done = createStore(false).on(toggle, done => !done);
+
+  return { done: $done, toggle };
+});
+
+const Todo = model(({ removed }) => {
+  const subtaskAdded = createEvent<string>();
+  const subtaskToggled = createEvent<string>();
+
+  // У каждой задачи своя коллекция подзадач.
+  const subtasks = Subtask.keyed('subtasks');
+
+  sample({ clock: subtaskAdded, target: subtasks.add });
+  sample({
+    clock: subtaskToggled,
+    fn: key => ({ key }),
+    target: subtasks.api.toggle,
+  });
+  // Задачу убирают — её подзадачи уходят вместе с ней.
+  sample({ clock: removed, source: subtasks.$keys, target: subtasks.remove });
+
+  // Значение над вложенной коллекцией — логика уровня задачи.
+  const $progress = subtasks.$instances.map(items => {
+    const all = Object.values(items);
+
+    return { done: all.filter(item => item.done).length, total: all.length };
+  });
+
+  return { progress: $progress, subtaskAdded, subtaskToggled, subtasks };
+});
+
+const Todos = Todo.keyed('todos');
+```
+
+- у каждого родителя своя вложенная коллекция: подзадачи разных задач с
+  одинаковым ключом — разные экземпляры, в том числе после сериализации
+- компонент добирается до вложенного экземпляра через родителя —
+  `Todos.instance(id).subtasks.instance(key)` — и вызывает его юниты напрямую
+- из статического графа вложенный экземпляр адресуют через событие родителя,
+  как `subtaskToggled` выше: `api` вложенной коллекции принадлежит одному
+  родителю
+- удаление родителя само вложенные экземпляры не убирает: передайте его
+  дальше по `removed`, как выше. `destroy` родителя уничтожает и юниты
+  вложенных экземпляров
+- вложенная коллекция — ещё один набор юнитов на каждого родителя:
+  учитывайте его в памяти
+
 ### Ограничения
 
 У каждого экземпляра свои юниты — это подход «юниты на экземпляр» из раздела
