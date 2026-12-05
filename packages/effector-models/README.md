@@ -16,7 +16,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
 | React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
-`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are built into the model: see [aliases](#aliases--one-instance-several-ids). Not carried over: `fn` with arbitrary graphs inside an instance — side effects stay outside, as usual in Effector.
+`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are built into the model: see [aliases](#aliases--one-instance-several-ids). `fn` with a graph inside an instance has a counterpart too, experimental: [a model with an interface](#a-model-with-an-interface). In a collection of data side effects stay outside, as usual in Effector.
 
 Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/keyed-models> (also in Russian).
 
@@ -108,6 +108,43 @@ sample({
 ```
 
 Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, modelState({ a: { ... } })]] })`.
+
+## A model with an interface
+
+> **Experimental.** The API may change in a minor version.
+
+A model is not only state. Given a function, `model` describes a unit with an
+interface: any units and logic inside, and outside only what the function
+returns.
+
+```ts
+import { model } from '@effector-tools/models';
+
+const Submission = model(({ removed }) => {
+  const submit = createEvent<string>();
+  const $submitted = createStore(false);
+  const submitFx = createEffect((by: string) => {});
+
+  sample({ clock: submit, target: submitFx });
+  $submitted.on(submitFx.done, () => true).reset(removed);
+
+  return { $submitted, $pending: submitFx.pending, submit };
+});
+
+const submission = Submission.single('submission'); // one instance
+const Submissions = Submission.keyed('submissions'); // a collection by key
+
+Submissions.add(['a', 'b']);
+Submissions.api.submit({ key: 'a', params: 'me' }); // from the static graph
+Submissions.instance('a').$pending; // the units of one instance
+Submissions.$instances; // the states of all the instances by key
+```
+
+Every instance gets its own units, so this form fits tens and hundreds of
+instances, not thousands: for large lists keep the data in a collection, as
+above. Nesting, a model without state, the context (`key`, `removed`,
+`$active`) and the limits are described in the
+[guide](https://olovyannikov.github.io/effector-kit/guide/keyed-models#setup).
 
 ## Relations
 

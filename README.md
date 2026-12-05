@@ -6,8 +6,9 @@ at runtime.
 
 Effector units are static: they are created once at module level. Lists of
 cards, tabs, chats or form rows need the same logic many times, with a
-lifetime that follows data. This repository gives that logic a home without
-creating units on the fly.
+lifetime that follows data. This repository gives that logic a home: as
+plain data in one store, without creating units on the fly, or — for a model
+with effects and a graph of its own — as a unit with an interface.
 
 Documentation (English and Russian):
 <https://olovyannikov.github.io/effector-kit/>
@@ -19,8 +20,8 @@ Two packages are developed and published from this repository:
 | [`@effector-tools/models`](./packages/effector-models) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks |
 | [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks  |
 
-Instances are plain immutable data, instance events are pure reducers, and
-only the public Effector API is used.
+In a collection of data instances are plain immutable data, instance events
+are pure reducers, and only the public Effector API is used.
 
 The project started as a fork of
 [movpushmov/effector-kit](https://github.com/movpushmov/effector-kit) and grew into a
@@ -118,6 +119,11 @@ function TodoList() {
 
 - **`model`** — instances as immutable data, events as pure reducers,
   `create` / `upsert` / `update` / `delete` / `rename`
+- **`model(() => { ... })`** (experimental) — a model as a unit with an
+  interface: stores, effects and `sample` inside one function, outside only
+  what it returns; runs as one instance or as a collection by key
+- **`task`** — an effect per instance: at most one run, `pending` by id, an
+  optimistic write with a rollback
 - **`child`** — owned collections and trees, deleted together with the parent
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed

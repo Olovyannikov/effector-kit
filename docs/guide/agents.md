@@ -51,6 +51,8 @@ https://olovyannikov.github.io/effector-kit/llms-full.txt
 - instance events are pure reducers; side effects are effects plus `sample`
 - one instance in React is `useModel(model, id)`; lists render ids
 - react to `model.deleted` / `model.renamed`, not to the commands
+- a model with its own graph and effects is `model(() => { ... })`: for tens
+  and hundreds of instances, not for large lists
 ```
 
 ## What to check after an agent
