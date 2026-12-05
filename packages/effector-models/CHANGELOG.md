@@ -17,6 +17,26 @@
   While the call is on the way, the instance is in `$keys` and `$instances`:
   the requests that run now are a list with a state of each.
 
+- **`model` with an interface returns a collection.** One call instead of
+  `model(create)` followed by `keyed(name)`; `single` and `keyed` stay on
+  the result. The sids of the collection come from a name or from the
+  Effector plugin:
+
+  ```ts
+  const Queries = model('queries', () => {
+    // ...
+  });
+
+  // with '@effector-tools/models' in `factories` of the Effector plugin
+  const Queries = model(() => {
+    // ...
+  });
+  ```
+
+  Without a name and without the plugin there is no collection: its members
+  throw an error that explains what to do, and `single(name)` and
+  `keyed(name)` work as before.
+
 ## 0.4.2
 
 ### Added

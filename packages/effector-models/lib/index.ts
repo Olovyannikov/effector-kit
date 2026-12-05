@@ -38,6 +38,7 @@ export {
   type KeyedEvents,
   type ModelApi,
   type ModelSetup,
+  type NamedModel,
   type Run,
   type SetupContext,
   type SpawnApi,

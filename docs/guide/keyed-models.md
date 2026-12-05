@@ -152,8 +152,9 @@ const Submission = model(() => {
 });
 ```
 
-The description creates nothing by itself. It is run as one instance or as
-a collection, and the logic is the same in both:
+The function is a description: it runs when an instance appears. One
+description works as one instance or as a collection, and the logic is the
+same in both:
 
 ```ts
 // One instance: plain units, created here.
@@ -168,6 +169,33 @@ Submissions.api.submit({ key: 'a', params: 'me' }); // from the static graph
 Submissions.instance('a').$pending; // the units of one instance
 Submissions.any.submit; // Event<{ key, payload }> from every instance
 ```
+
+`model` returns the collection itself — `single` and `keyed` are there to
+run the same description once more, for example inside another one. A
+collection needs sids, and they come from one of two places:
+
+```ts
+// 1. From a name, as in any model.
+const Submissions = model('submissions', () => {
+  // ...
+});
+
+// 2. From the Effector plugin, when the package is listed in its `factories`.
+const Submissions = model(() => {
+  // ...
+});
+```
+
+```json
+{ "plugins": [["effector/babel-plugin", { "factories": ["@effector-tools/models"] }]] }
+```
+
+The plugin (Babel or SWC) wraps every call of `model` and gives it a sid of
+its own, as it does for any factory; the stores created inside the function
+get sids too, so the state of the instances is serialized without writing
+`sid` by hand. Without a name and without the plugin there is no collection:
+reading `add`, `$instances` and the rest throws an error that says so, and
+`single(name)` and `keyed(name)` still work.
 
 | Property of a collection | Type | Behaviour |
 | --- | --- | --- |
@@ -275,7 +303,7 @@ removes the instance and destroys its units.
 
 ```ts
 // A request as a model: what it does and what is seen of it is in one place.
-const Query = model(() => {
+const Queries = model('queries', () => {
   const $id = createStore<string | null>(null);
   const $attempt = createStore(0);
 
@@ -292,8 +320,6 @@ const Query = model(() => {
 
   return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
 });
-
-const Queries = Query.keyed('queries');
 
 // An ordinary effect: the instance is brought up for the time of the call.
 const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));

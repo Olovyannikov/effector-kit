@@ -121,12 +121,20 @@ inside the same model is a single `deleted`.
 ## model: a function {#model-setup}
 
 ```ts
-function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
+function model<Api>(create: (context: SetupContext) => Api): NamedModel<Api>;
+function model<Api>(
+  name: string,
+  create: (context: SetupContext) => Api,
+): NamedModel<Api>;
 ```
 
 Experimental. Describes a [model with an interface](./keyed-models#setup):
 `create` makes any units and returns the interface. Nothing is created until
-the description is run.
+the description is run. The result is a collection — `Keyed<Api>` — with
+`single` and `keyed` of the description next to it. The sids of the
+collection come from `name` or, without it, from the Effector plugin with
+`@effector-tools/models` in its `factories`; without both the members of the
+collection throw, and only `single` and `keyed` work.
 
 | Member of `ModelSetup` | Type | Behaviour |
 | --- | --- | --- |
@@ -698,6 +706,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [model: a function](#model-setup) |
 | `SetupContext` | what the function of a description gets: `{ key, removed, $active }` |
 | `SpawnApi<Api>` | the type of `spawn` of a collection |
+| `NamedModel<Api>` | the result of `model(create)` and `model(name, create)`: `Keyed<Api>` with `single` and `keyed` |
 | `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
 | `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | the types of `api` and `any` of a collection |

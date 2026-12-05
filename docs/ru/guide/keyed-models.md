@@ -153,8 +153,9 @@ const Submission = model(() => {
 });
 ```
 
-Само описание ничего не создаёт. Его запускают в одном экземпляре или в
-коллекции, и логика в обоих случаях одна:
+Функция — это описание: она выполняется, когда появляется экземпляр. Одно
+описание работает и в одном экземпляре, и в коллекции, и логика в обоих
+случаях одна:
 
 ```ts
 // Один экземпляр: обычные юниты, созданные здесь.
@@ -169,6 +170,33 @@ Submissions.api.submit({ key: 'a', params: 'me' }); // из статическо
 Submissions.instance('a').$pending; // юниты одного экземпляра
 Submissions.any.submit; // Event<{ key, payload }> со всех экземпляров
 ```
+
+`model` возвращает саму коллекцию — `single` и `keyed` нужны, чтобы запустить
+то же описание ещё раз, например внутри другого. Коллекции нужны sid, и
+берутся они из одного из двух мест:
+
+```ts
+// 1. Из имени, как у любой модели.
+const Submissions = model('submissions', () => {
+  // ...
+});
+
+// 2. От плагина Effector, когда пакет указан в его `factories`.
+const Submissions = model(() => {
+  // ...
+});
+```
+
+```json
+{ "plugins": [["effector/babel-plugin", { "factories": ["@effector-tools/models"] }]] }
+```
+
+Плагин (Babel или SWC) оборачивает каждый вызов `model` и даёт ему
+собственный sid, как любой фабрике; сторы, созданные внутри функции, тоже
+получают sid, поэтому состояние экземпляров сериализуется без `sid`,
+написанного руками. Без имени и без плагина коллекции нет: чтение `add`,
+`$instances` и остального бросает ошибку, которая это объясняет, а
+`single(name)` и `keyed(name)` работают по-прежнему.
 
 | Свойство коллекции | Тип | Поведение |
 | --- | --- | --- |
@@ -277,7 +305,7 @@ sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
 
 ```ts
 // Запрос как модель: что он делает и что о нём видно, описано в одном месте.
-const Query = model(() => {
+const Queries = model('queries', () => {
   const $id = createStore<string | null>(null);
   const $attempt = createStore(0);
 
@@ -294,8 +322,6 @@ const Query = model(() => {
 
   return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
 });
-
-const Queries = Query.keyed('queries');
 
 // Обычный эффект: экземпляр поднимается на время вызова.
 const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));

@@ -24,6 +24,21 @@ const { withFactory } = effector as unknown as {
   withFactory: <Result>(config: { sid: string; fn: () => Result }) => Result;
 };
 
+/**
+ * Sid, который плагин Effector дал вызову фабрики, или `null`, если плагина нет.
+ * Плагин оборачивает вызовы функций из пакетов, перечисленных в его опции `factories`,
+ * в `withFactory({ sid, fn })`; внутри такого вызова sid юнитов получают этот префикс.
+ */
+export function factorySid(): string | null {
+  const mark = '~';
+  const probe = createStore(null, { sid: mark, serialize: 'ignore' });
+  const sid = probe.sid ?? mark;
+
+  clearNode(probe);
+
+  return sid === mark ? null : sid.slice(0, -(mark.length + 1));
+}
+
 /** Интерфейс модели: то, что вернула функция описания, — любые юниты. */
 export type ModelApi = Record<string, unknown>;
 
@@ -207,6 +222,10 @@ export interface ModelSetup<Api> {
   readonly keyed: (name: string) => Keyed<Api>;
   readonly '~kind': 'setup';
 }
+
+/** Модель, описанная функцией и сразу запущенная как коллекция с данным именем. */
+export type NamedModel<Api> = Keyed<Api> &
+  Pick<ModelSetup<Api>, 'single' | 'keyed'>;
 
 interface Instance<Api> {
   region: Node;

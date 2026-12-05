@@ -13,6 +13,7 @@ import {
   serialize,
   type Store,
 } from 'effector';
+import * as effector from 'effector';
 import { expect, expectTypeOf, test } from 'vitest';
 
 import { model } from '../lib';
@@ -494,4 +495,97 @@ test('модель без собственного состояния: нару�
   expect(serialize(scope)).toEqual({
     'effector-models:stateless-keyed:keys': ['a', 'b'],
   });
+});
+
+test('model(name, fn): сразу коллекция, описание остаётся доступным', async () => {
+  const Counters = model('setup-named', () => {
+    const inc = createEvent();
+    const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  });
+  const scope = fork();
+
+  await allSettled(Counters.add, { scope, params: 'a' });
+  await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
+
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
+  expect(Object.keys(serialize(scope)).sort()).toEqual([
+    'effector-models:setup-named:a|count',
+    'effector-models:setup-named:instances',
+    'effector-models:setup-named:keys',
+  ]);
+
+  // То же описание — ещё раз, отдельной коллекцией и единственным экземпляром.
+  const Others = Counters.keyed('setup-named-others');
+  const one = Counters.single('setup-named-one');
+
+  await allSettled(Others.add, { scope, params: 'a' });
+  await allSettled(one.inc, { scope });
+
+  expect(scope.getState(Others.$instances)).toEqual({ a: { count: 0 } });
+  expect(scope.getState(one.count)).toBe(1);
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
+});
+
+// Плагин Effector оборачивает вызов фабрики в `withFactory({ sid, fn })` — тест делает то же.
+const withFactory = (
+  effector as unknown as {
+    withFactory: <Result>(config: { sid: string; fn: () => Result }) => Result;
+  }
+).withFactory;
+
+test('model(fn) под плагином Effector: коллекция без имени, sid от плагина', async () => {
+  const describe = () =>
+    model(() => {
+      const inc = createEvent();
+      const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+
+      return { count: $count, inc };
+    });
+  // Два вызова в разных местах кода — два разных sid от плагина.
+  const First = withFactory({ sid: 'aaa', fn: describe });
+  const Second = withFactory({ sid: 'bbb', fn: describe });
+  const scope = fork();
+
+  await allSettled(First.add, { scope, params: 'x' });
+  await allSettled(Second.add, { scope, params: 'x' });
+  await allSettled(First.api.inc, { scope, params: { key: 'x' } });
+
+  expect(scope.getState(First.$instances)).toEqual({ x: { count: 1 } });
+  expect(scope.getState(Second.$instances)).toEqual({ x: { count: 0 } });
+
+  const data = serialize(scope);
+
+  expect(Object.keys(data).sort()).toEqual([
+    'aaa|effector-models:model:instances',
+    'aaa|effector-models:model:keys',
+    'aaa|effector-models:model:x|count',
+    'bbb|effector-models:model:instances',
+    'bbb|effector-models:model:keys',
+  ]);
+
+  const hydrated = fork({ values: data });
+
+  expect(hydrated.getState(First.instance('x').count)).toBe(1);
+  expect(hydrated.getState(Second.instance('x').count)).toBe(0);
+});
+
+test('model(fn) без имени и без плагина: описание работает, коллекции нет', async () => {
+  const Counter = model(() => {
+    const inc = createEvent();
+    const $count = createStore(0).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  });
+
+  expect(() => Counter.add).toThrowError(/needs a name/);
+  expect(() => Counter.$instances).toThrowError(/factories/);
+
+  // `single` и `keyed` с именем работают как раньше.
+  const Counters = Counter.keyed('setup-unnamed');
+  const scope = fork();
+
+  await allSettled(Counters.add, { scope, params: 'a' });
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 0 } });
 });
