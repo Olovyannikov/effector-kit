@@ -39,6 +39,26 @@ export function factorySid(): string | null {
   return sid === mark ? null : sid.slice(0, -(mark.length + 1));
 }
 
+/** Параметры коллекции экземпляров. */
+export interface KeyedOptions {
+  /**
+   * `'ignore'` — коллекцию не сериализовать: её ключи и свод состояний не попадают
+   * в `serialize` и не приходят из `fork({ values })`. Так поступают с тем, что живёт
+   * только во время работы, — например, с запусками эффектов. Сторы самих экземпляров
+   * это не затрагивает: у стора с sid сериализация задаётся там, где он создан.
+   */
+  serialize?: 'ignore';
+}
+
+/** Параметры модели с интерфейсом. */
+export interface SetupOptions extends KeyedOptions {
+  /**
+   * Уникальное имя: из него строятся sid коллекции. Необязательно, если sid даёт
+   * плагин Effector или если коллекцию не нужно сериализовать.
+   */
+  name?: string;
+}
+
 /** Интерфейс модели: то, что вернула функция описания, — любые юниты. */
 export type ModelApi = Record<string, unknown>;
 
@@ -219,7 +239,7 @@ export interface ModelSetup<Api> {
   /** Один экземпляр: юниты создаются на месте вызова, на уровне модуля. */
   readonly single: (name: string) => Api;
   /** Коллекция экземпляров по ключу. */
-  readonly keyed: (name: string) => Keyed<Api>;
+  readonly keyed: (name: string, options?: KeyedOptions) => Keyed<Api>;
   readonly '~kind': 'setup';
 }
 
@@ -284,10 +304,14 @@ export function setup<Api extends ModelApi>(
   const single = (name: string): Api =>
     run(`effector-models:${name}`, null).api;
 
-  const keyed = (name: string): Keyed<Api> => {
+  const keyed = (name: string, options: KeyedOptions = {}): Keyed<Api> => {
+    // Sid остаётся и у несериализуемой коллекции: из него строятся sid экземпляров.
+    const serialize =
+      options.serialize === 'ignore' ? { serialize: 'ignore' as const } : {};
     const $keys = createStore<string[]>([], {
       sid: `effector-models:${name}:keys`,
       name: `${name}/$keys`,
+      ...serialize,
     });
     const add = createEvent<string | readonly string[]>({
       name: `${name}/add`,
@@ -425,6 +449,7 @@ export function setup<Api extends ModelApi>(
       {
         sid: `effector-models:${name}:instances`,
         name: `${name}/$reported`,
+        ...serialize,
       },
     )
       .on(stateSet, (states, { key, state }) => ({ ...states, [key]: state }))

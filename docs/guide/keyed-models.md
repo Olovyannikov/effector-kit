@@ -171,14 +171,24 @@ Submissions.any.submit; // Event<{ key, payload }> from every instance
 ```
 
 `model` returns the collection itself — `single` and `keyed` are there to
-run the same description once more, for example inside another one. A
-collection needs sids, and they come from one of two places:
+run the same description once more, for example inside another one. The
+second argument holds the options:
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | a unique name: the sids of the collection are built from it |
+| `serialize` | `'ignore'` | do not serialize the collection: its keys and the states of its instances. For what lives only while the application runs — the runs of an effect, open dialogs |
+
+A collection needs sids, and they come from one of two places:
 
 ```ts
 // 1. From a name, as in any model.
-const Submissions = model('submissions', () => {
-  // ...
-});
+const Submissions = model(
+  () => {
+    // ...
+  },
+  { name: 'submissions' },
+);
 
 // 2. From the Effector plugin, when the package is listed in its `factories`.
 const Submissions = model(() => {
@@ -193,9 +203,12 @@ const Submissions = model(() => {
 The plugin (Babel or SWC) wraps every call of `model` and gives it a sid of
 its own, as it does for any factory; the stores created inside the function
 get sids too, so the state of the instances is serialized without writing
-`sid` by hand. Without a name and without the plugin there is no collection:
-reading `add`, `$instances` and the rest throws an error that says so, and
-`single(name)` and `keyed(name)` still work.
+`sid` by hand.
+
+A collection with `serialize: 'ignore'` needs neither. Otherwise, without a
+name and without the plugin, there is no collection: reading `add`,
+`$instances` and the rest throws an error that says so, and `single(name)`
+and `keyed(name)` still work.
 
 | Property of a collection | Type | Behaviour |
 | --- | --- | --- |
@@ -303,23 +316,26 @@ removes the instance and destroys its units.
 
 ```ts
 // A request as a model: what it does and what is seen of it is in one place.
-const Queries = model('queries', () => {
-  const $id = createStore<string | null>(null);
-  const $attempt = createStore(0);
-
-  const loadFx = attach({
-    source: $attempt,
-    effect: async (attempt, id: string) => ({
-      title: await fetchTodoFx(id),
-      attempt,
-    }),
-  });
-
-  $id.on(loadFx, (_, id) => id);
-  $attempt.on(loadFx, attempt => attempt + 1);
-
-  return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
-});
+const Queries = model(
+  () => {
+    const $id = createStore<string | null>(null);
+    const $attempt = createStore(0);
+  
+    const loadFx = attach({
+      source: $attempt,
+      effect: async (attempt, id: string) => ({
+        title: await fetchTodoFx(id),
+        attempt,
+      }),
+    });
+  
+    $id.on(loadFx, (_, id) => id);
+    $attempt.on(loadFx, attempt => attempt + 1);
+  
+    return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+  },
+  { name: 'queries' },
+);
 
 // An ordinary effect: the instance is brought up for the time of the call.
 const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));

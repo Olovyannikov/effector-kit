@@ -497,13 +497,16 @@ test('модель без собственного состояния: нару�
   });
 });
 
-test('model(name, fn): сразу коллекция, описание остаётся доступным', async () => {
-  const Counters = model('setup-named', () => {
-    const inc = createEvent();
-    const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+test('model(fn, { name }): сразу коллекция, описание остаётся доступным', async () => {
+  const Counters = model(
+    () => {
+      const inc = createEvent();
+      const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
 
-    return { count: $count, inc };
-  });
+      return { count: $count, inc };
+    },
+    { name: 'setup-named' },
+  );
   const scope = fork();
 
   await allSettled(Counters.add, { scope, params: 'a' });
@@ -580,6 +583,7 @@ test('model(fn) без имени и без плагина: описание р�
   });
 
   expect(() => Counter.add).toThrowError(/needs a name/);
+  expect(() => Counter.add).toThrowError(/serialize: 'ignore'/);
   expect(() => Counter.$instances).toThrowError(/factories/);
 
   // `single` и `keyed` с именем работают как раньше.
@@ -588,4 +592,41 @@ test('model(fn) без имени и без плагина: описание р�
 
   await allSettled(Counters.add, { scope, params: 'a' });
   expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 0 } });
+});
+
+test("serialize: 'ignore' — коллекция не сериализуется, имя не нужно", async () => {
+  // Запуски эффектов живут только во время работы: гидрировать их незачем.
+  const Jobs = model(
+    () => {
+      const progressed = createEvent<number>();
+      const $done = createStore(0).on(progressed, (_, done) => done);
+      const $label = createStore('', { sid: 'label' });
+
+      return { done: $done, label: $label, progressed };
+    },
+    { serialize: 'ignore' },
+  );
+  const scope = fork();
+
+  await allSettled(Jobs.add, { scope, params: 'a' });
+  await allSettled(Jobs.api.progressed, {
+    scope,
+    params: { key: 'a', params: 40 },
+  });
+
+  expect(scope.getState(Jobs.$instances)).toEqual({
+    a: { done: 40, label: '' },
+  });
+  // Ни ключей, ни свода состояний: в снимке нет ничего от коллекции.
+  expect(serialize(scope)).toEqual({});
+
+  // С именем — то же: имя даёт sid, но коллекция в снимок не попадает.
+  const Named = model(() => ({ ping: createEvent() }), {
+    name: 'setup-ignored',
+    serialize: 'ignore',
+  });
+
+  await allSettled(Named.add, { scope, params: 'x' });
+  expect(serialize(scope)).toEqual({});
+  expect(scope.getState(Named.$keys)).toEqual(['x']);
 });

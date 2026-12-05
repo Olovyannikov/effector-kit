@@ -34,6 +34,7 @@ export {
 export {
   type InstanceState,
   type Keyed,
+  type KeyedOptions,
   type KeyedApi,
   type KeyedEvents,
   type ModelApi,
@@ -41,6 +42,7 @@ export {
   type NamedModel,
   type Run,
   type SetupContext,
+  type SetupOptions,
   type SpawnApi,
 } from './setup';
 export {

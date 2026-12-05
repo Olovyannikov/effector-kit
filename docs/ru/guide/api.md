@@ -120,19 +120,25 @@ const Todos = model({
 ## model: функция {#model-setup}
 
 ```ts
-function model<Api>(create: (context: SetupContext) => Api): NamedModel<Api>;
 function model<Api>(
-  name: string,
   create: (context: SetupContext) => Api,
+  options?: { name?: string; serialize?: 'ignore' },
 ): NamedModel<Api>;
 ```
 
 Экспериментально. Описывает [модель с интерфейсом](./keyed-models#setup):
 `create` создаёт любые юниты и возвращает интерфейс. Пока описание не
 запустили, ничего не создаётся. Результат — коллекция, `Keyed<Api>`, а рядом
-`single` и `keyed` описания. Sid коллекции берутся из `name`, а без него — от
-плагина Effector с `@effector-tools/models` в `factories`; без того и другого
-члены коллекции бросают ошибку, работают только `single` и `keyed`.
+`single` и `keyed` описания. 
+
+| Параметр | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | уникальное имя: из него строятся sid коллекции. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
+| `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров коллекции |
+
+Без имени, без плагина и с сериализуемой коллекцией члены коллекции бросают
+ошибку, работают только `single` и `keyed`. `keyed(name, { serialize })`
+принимает тот же параметр.
 
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |
@@ -703,7 +709,8 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
 | `SetupContext` | что получает функция описания: `{ key, removed, $active }` |
 | `SpawnApi<Api>` | тип `spawn` коллекции |
-| `NamedModel<Api>` | результат `model(create)` и `model(name, create)`: `Keyed<Api>` с `single` и `keyed` |
+| `NamedModel<Api>` | результат `model(create, options?)`: `Keyed<Api>` с `single` и `keyed` |
+| `SetupOptions`, `KeyedOptions` | параметры `model(create, options)` и `keyed(name, options)` |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | типы `api` и `any` коллекции |

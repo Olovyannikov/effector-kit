@@ -17,25 +17,29 @@
   While the call is on the way, the instance is in `$keys` and `$instances`:
   the requests that run now are a list with a state of each.
 
-- **`model` with an interface returns a collection.** One call instead of
-  `model(create)` followed by `keyed(name)`; `single` and `keyed` stay on
-  the result. The sids of the collection come from a name or from the
-  Effector plugin:
+- **`model` with an interface returns a collection and takes options.** One
+  call instead of `model(create)` followed by `keyed(name)`; `single` and
+  `keyed` stay on the result.
 
   ```ts
-  const Queries = model('queries', () => {
-    // ...
-  });
-
-  // with '@effector-tools/models' in `factories` of the Effector plugin
-  const Queries = model(() => {
-    // ...
-  });
+  const Queries = model(
+    () => {
+      // ...
+    },
+    { name: 'queries' },
+  );
   ```
 
-  Without a name and without the plugin there is no collection: its members
-  throw an error that explains what to do, and `single(name)` and
-  `keyed(name)` work as before.
+  - `name` — the sids of the collection are built from it. It is optional
+    when the Effector plugin has `@effector-tools/models` in its
+    `factories`: the plugin gives the call a sid of its own.
+  - `serialize: 'ignore'` — the keys and the states of the instances are not
+    serialized. For what lives only while the application runs: the runs of
+    an effect, open dialogs. Such a collection needs no name.
+
+  Without a name, without the plugin and with a serialized collection there
+  is no collection: its members throw an error that explains what to do,
+  and `single(name)` and `keyed(name)` work as before.
 
 ## 0.4.2
 

@@ -318,7 +318,7 @@ const Upload = model(({ key, removed, $active }) => {
 
 const upload = Upload.single('upload'); // one instance, plain units
 const Uploads = Upload.keyed('uploads'); // a collection by key
-// or at once: const Uploads = model('uploads', ({ key }) => { ... })
+// or at once: const Uploads = model(({ key }) => { ... }, { name: 'uploads' })
 
 Uploads.add('a');
 Uploads.api.start({ key: 'a' }); // a target for `sample`

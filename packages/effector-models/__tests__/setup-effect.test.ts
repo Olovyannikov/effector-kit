@@ -214,23 +214,26 @@ test('spawn: экземпляр создаётся внутри обычного
   );
 
   // Запрос как модель: что он делает и что о нём видно, описано в одном месте.
-  const Queries = model('spawn-queries', () => {
-    const $id = createStore<string | null>(null);
-    const $attempt = createStore(0);
+  const Queries = model(
+    () => {
+      const $id = createStore<string | null>(null);
+      const $attempt = createStore(0);
 
-    const loadFx = attach({
-      source: $attempt,
-      effect: async (attempt, id: string) => ({
-        title: await fetchTodoFx(id),
-        attempt,
-      }),
-    });
+      const loadFx = attach({
+        source: $attempt,
+        effect: async (attempt, id: string) => ({
+          title: await fetchTodoFx(id),
+          attempt,
+        }),
+      });
 
-    $id.on(loadFx, (_, id) => id);
-    $attempt.on(loadFx, attempt => attempt + 1);
+      $id.on(loadFx, (_, id) => id);
+      $attempt.on(loadFx, attempt => attempt + 1);
 
-    return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
-  });
+      return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+    },
+    { name: 'spawn-queries' },
+  );
 
   // Обычный эффект effector: экземпляр поднимается на время вызова.
   const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));

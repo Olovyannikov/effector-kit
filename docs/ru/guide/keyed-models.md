@@ -172,14 +172,24 @@ Submissions.any.submit; // Event<{ key, payload }> со всех экземпл�
 ```
 
 `model` возвращает саму коллекцию — `single` и `keyed` нужны, чтобы запустить
-то же описание ещё раз, например внутри другого. Коллекции нужны sid, и
-берутся они из одного из двух мест:
+то же описание ещё раз, например внутри другого. Вторым аргументом идут
+параметры:
+
+| Параметр | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | уникальное имя: из него строятся sid коллекции |
+| `serialize` | `'ignore'` | не сериализовать коллекцию: её ключи и состояния её экземпляров. Для того, что живёт только пока работает приложение, — запусков эффекта, открытых диалогов |
+
+Коллекции нужны sid, и берутся они из одного из двух мест:
 
 ```ts
 // 1. Из имени, как у любой модели.
-const Submissions = model('submissions', () => {
-  // ...
-});
+const Submissions = model(
+  () => {
+    // ...
+  },
+  { name: 'submissions' },
+);
 
 // 2. От плагина Effector, когда пакет указан в его `factories`.
 const Submissions = model(() => {
@@ -194,9 +204,12 @@ const Submissions = model(() => {
 Плагин (Babel или SWC) оборачивает каждый вызов `model` и даёт ему
 собственный sid, как любой фабрике; сторы, созданные внутри функции, тоже
 получают sid, поэтому состояние экземпляров сериализуется без `sid`,
-написанного руками. Без имени и без плагина коллекции нет: чтение `add`,
-`$instances` и остального бросает ошибку, которая это объясняет, а
-`single(name)` и `keyed(name)` работают по-прежнему.
+написанного руками.
+
+Коллекции с `serialize: 'ignore'` не нужно ни то, ни другое. Иначе, без имени
+и без плагина, коллекции нет: чтение `add`, `$instances` и остального бросает
+ошибку, которая это объясняет, а `single(name)` и `keyed(name)` работают
+по-прежнему.
 
 | Свойство коллекции | Тип | Поведение |
 | --- | --- | --- |
@@ -305,23 +318,26 @@ sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
 
 ```ts
 // Запрос как модель: что он делает и что о нём видно, описано в одном месте.
-const Queries = model('queries', () => {
-  const $id = createStore<string | null>(null);
-  const $attempt = createStore(0);
-
-  const loadFx = attach({
-    source: $attempt,
-    effect: async (attempt, id: string) => ({
-      title: await fetchTodoFx(id),
-      attempt,
-    }),
-  });
-
-  $id.on(loadFx, (_, id) => id);
-  $attempt.on(loadFx, attempt => attempt + 1);
-
-  return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
-});
+const Queries = model(
+  () => {
+    const $id = createStore<string | null>(null);
+    const $attempt = createStore(0);
+  
+    const loadFx = attach({
+      source: $attempt,
+      effect: async (attempt, id: string) => ({
+        title: await fetchTodoFx(id),
+        attempt,
+      }),
+    });
+  
+    $id.on(loadFx, (_, id) => id);
+    $attempt.on(loadFx, attempt => attempt + 1);
+  
+    return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+  },
+  { name: 'queries' },
+);
 
 // Обычный эффект: экземпляр поднимается на время вызова.
 const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
