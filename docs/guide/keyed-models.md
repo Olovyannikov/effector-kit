@@ -298,8 +298,12 @@ The handler gets `run`:
 | `once(name)` | `Promise<payload>` | the next firing of an event of the instance |
 | `state()` | `Promise<state>` | the current state of the instance |
 | `signal` | `AbortSignal` | aborted when the instance is removed before the effect ends |
+| `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await`: units of other models, nested `effect` and `spawn` |
+| `read(store)` | `Promise<value>` | the current value of any store |
 
 - several calls run at once, each with its own instance
+- a process of several steps with an undo — a transaction — is shown in
+  [Several models in one action](./transactions#long-transaction)
 - if the instance is removed from outside — `Confirmations.remove(key)` — a
   pending `once` rejects with an error named `AbortError`, and the effect
   fails unless the handler catches it

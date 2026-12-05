@@ -26,6 +26,13 @@
   While the call is on the way, the instance is in `$keys` and `$instances`:
   the requests that run now are a list with a state of each.
 
+- **`run.call` and `run.read`** for an effect that owns an instance.
+  `call(fn)` runs a function in the scope of the call at any moment, also
+  after `await` — units of other models, nested `effect` and `spawn`;
+  `read(store)` gives the current value of any store. With them a process of
+  several steps with an undo — a long transaction, also a nested one — is
+  written in one handler; an example is in the guide.
+
 - **`model` with an interface returns a collection and takes options.** One
   call instead of `model(create)` followed by `keyed(name)`; `single` and
   `keyed` stay on the result.
