@@ -1,5 +1,7 @@
 import {
   allSettled,
+  attach,
+  createEffect,
   createEvent,
   createStore,
   createWatch,
@@ -199,4 +201,78 @@ test('effect: ошибка обработчика тоже убирает экз
 
   scopeBind(Uploads.remove, { scope: second })(inSecond);
   await allSettled(second);
+});
+
+// Пример из руководства («Экземпляр на один вызов»): код тот же, что на странице.
+test('spawn: экземпляр создаётся внутри обычного эффекта и убирается сам', async () => {
+  const answers: Record<string, (title: string) => void> = {};
+  const fetchTodoFx = createEffect(
+    (id: string) =>
+      new Promise<string>(resolve => {
+        answers[id] = resolve;
+      }),
+  );
+
+  // Запрос как модель: что он делает и что о нём видно, описано в одном месте.
+  const Queries = model(
+    () => {
+      const $id = createStore<string | null>(null);
+      const $attempt = createStore(0);
+
+      const loadFx = attach({
+        source: $attempt,
+        effect: async (attempt, id: string) => ({
+          title: await fetchTodoFx(id),
+          attempt,
+        }),
+      });
+
+      $id.on(loadFx, (_, id) => id);
+      $attempt.on(loadFx, attempt => attempt + 1);
+
+      return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+    },
+    { name: 'spawn-queries' },
+  );
+
+  // Обычный эффект effector: экземпляр поднимается на время вызова.
+  const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
+
+  const scope = fork();
+  const other = fork();
+  const results: { title: string; attempt: number }[] = [];
+
+  expectTypeOf(Queries.spawn.loadFx).toEqualTypeOf<
+    (params: string) => Promise<{ title: string; attempt: number }>
+  >();
+  createWatch({
+    unit: loadTodoFx.doneData,
+    scope,
+    fn: result => results.push(result),
+  });
+
+  void allSettled(loadTodoFx, { scope, params: 'a' });
+  void allSettled(loadTodoFx, { scope, params: 'b' });
+  await tick();
+
+  // Пока запросы идут, их видно как экземпляры — со своим состоянием.
+  expect(Object.values(scope.getState(Queries.$instances))).toEqual([
+    { id: 'a', attempt: 1, loading: true },
+    { id: 'b', attempt: 1, loading: true },
+  ]);
+  expect(other.getState(Queries.$keys)).toEqual([]);
+
+  answers['b']!('Buy milk');
+  await tick();
+
+  expect(results).toEqual([{ title: 'Buy milk', attempt: 1 }]);
+  expect(Object.values(scope.getState(Queries.$instances))).toEqual([
+    { id: 'a', attempt: 1, loading: true },
+  ]);
+
+  answers['a']!('Write docs');
+  await allSettled(scope);
+
+  expect(results).toHaveLength(2);
+  expect(scope.getState(Queries.$keys)).toEqual([]);
 });

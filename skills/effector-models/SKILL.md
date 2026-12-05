@@ -318,6 +318,7 @@ const Upload = model(({ key, removed, $active }) => {
 
 const upload = Upload.single('upload'); // one instance, plain units
 const Uploads = Upload.keyed('uploads'); // a collection by key
+// or at once: const Uploads = model(({ key }) => { ... }, { name: 'uploads' })
 
 Uploads.add('a');
 Uploads.api.start({ key: 'a' }); // a target for `sample`
@@ -327,7 +328,15 @@ Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
 A process that needs a state and answers from outside — a confirmation, a
 wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
 call brings up its own instance, `run.api` drives it, `run.once(event)` waits
-for an event of it, and the instance is gone when the effect ends.
+for an event of it, and the instance is gone when the effect ends. After an
+`await` call other units through `run.call(() => unit(params))`: a plain call
+there has lost the scope. A transaction that shows no state needs no model:
+write it with `createAsyncAction` from `effector-action`. The effect returned by
+`effect` is an ordinary effect: pass it to `createMutation({ effect })` of
+Farfetched or effector-refetch when the operation needs a status, retries or
+invalidation. When the
+process is an effect of the model itself, call it on an instance that lives
+for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
 
 Rules of this form:
 
@@ -341,8 +350,9 @@ Rules of this form:
    static graph; in a component use `useUnit(Model.instance(id))`.
 4. **A subscription to an event from outside needs `filter: $active`**:
    the units of an instance are shared between scopes and survive `remove`.
-5. **Stop processes and reset state on `removed`**: abort requests, and
-   `.reset(removed)` what must not survive a removal.
+5. **Stop processes on `removed`**: abort requests, clear timers. The units
+   of a removed instance are destroyed afterwards, unless another scope has
+   added the same key — then `.reset(removed)` what must not survive.
 6. **Read the request before clearing its store.** `$request.reset(removed)`
    next to a `sample` on `removed` with `source: $request` leaves nothing to
    abort: derive an event with `sample` first and reset on that event.

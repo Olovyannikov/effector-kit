@@ -120,12 +120,25 @@ const Todos = model({
 ## model: функция {#model-setup}
 
 ```ts
-function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
+function model<Api>(
+  create: (context: SetupContext) => Api,
+  options?: { name?: string; serialize?: 'ignore' },
+): NamedModel<Api>;
 ```
 
 Экспериментально. Описывает [модель с интерфейсом](./keyed-models#setup):
 `create` создаёт любые юниты и возвращает интерфейс. Пока описание не
-запустили, ничего не создаётся.
+запустили, ничего не создаётся. Результат — коллекция, `Keyed<Api>`, а рядом
+`single` и `keyed` описания. 
+
+| Параметр | Тип | Описание |
+| --- | --- | --- |
+| `name` | `string` | уникальное имя: из него строятся sid коллекции. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
+| `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров коллекции |
+| `destroyOnRemove` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
+
+Без имени, без плагина и с сериализуемой коллекцией члены коллекции бросают
+ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnRemove })` принимает те же параметры.
 
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |
@@ -153,7 +166,8 @@ function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
 | `api.<имя>` | `EventCallable<{ key, params } \| { key, params }[]>` | вызываемое событие или эффект интерфейса, адресованные по ключу; ключ, которого нет в коллекции, игнорируется |
 | `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
 | `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal }` |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./keyed-models#setup-effect-how) |
+| `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
 
 - Sid ключей — `effector-models:<name>:keys`, состояний —
   `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у
@@ -694,6 +708,9 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | `Model<State, Payloads>` | результат `model` |
 | `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
 | `SetupContext` | что получает функция описания: `{ key, removed, $active }` |
+| `SpawnApi<Api>` | тип `spawn` коллекции |
+| `NamedModel<Api>` | результат `model(create, options?)`: `Keyed<Api>` с `single` и `keyed` |
+| `SetupOptions`, `KeyedOptions` | параметры `model(create, options)` и `keyed(name, options)` |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | типы `api` и `any` коллекции |

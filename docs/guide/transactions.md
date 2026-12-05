@@ -3,8 +3,10 @@
 ::: tip In short
 There is no `transaction` in `@effector-tools/models`, and none is planned:
 [`perform`](https://effector.dev/en/api/effector/perform/) from the
-Effector core already gives what it would give. This page shows the problem,
-the solution, and why a separate primitive was considered and dropped.
+Effector core already gives what it would give for one synchronous action,
+and a transaction that takes time is written with
+[`createAsyncAction`](#long-transaction). This page shows the problem, both solutions,
+and why a separate primitive was considered and dropped.
 :::
 
 ## The problem
@@ -166,6 +168,187 @@ When a scenario is a chain of several requests with a decision after each,
 from `effector-action` lets it be written as one `async` function with
 `try`/`catch`. It is a separate package, and its targets also accept one
 call per tick.
+
+## A long transaction {#long-transaction}
+
+`perform` covers one synchronous action. A transaction that takes time —
+several requests, a decision after each step, a transaction inside a
+transaction — is written with
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+from `effector-action`. Like `perform`, it declares what it reads and what it
+calls, and the calls work after `await`.
+
+Placing an order: check the stock, reserve every item, pay, and write the
+order. If any step fails, everything done before it is undone in the reverse
+order. The payment is a transaction of its own, with two requests and its
+own undo; the checkout calls it as one of its targets.
+
+```ts
+const reserved =
+  (by: number) => (state: { left: number; reserved: number }) => ({
+    ...state,
+    reserved: state.reserved + by,
+  });
+
+// A nested transaction: two requests and its own undo. The type is given by
+// hand: the effect of an action has `unknown` as its error, and without it a
+// target loses the type of the result.
+const payFx = createAsyncAction({
+  target: { authorizeFx, captureFx, voidFx },
+  fn: async (target, amount: number) => {
+    const authorization = await target.authorizeFx(amount);
+
+    try {
+      await target.captureFx(authorization);
+
+      return authorization;
+    } catch (error) {
+      // The payment undoes its own step and reports the failure upwards.
+      await target.voidFx(authorization);
+
+      throw error;
+    }
+  },
+}) as Effect<number, string>;
+
+const checkoutFx = createAsyncAction({
+  source: { stock: Stock.$instances },
+  target: {
+    reserveFx,
+    releaseFx,
+    payFx,
+    stockUpdated: Stock.update,
+    orderCreated: Orders.create,
+  },
+  fn: async (target, getSource, cart: Cart) => {
+    // What to undo if a later step fails.
+    const undo: (() => Promise<void>)[] = [];
+
+    try {
+      // A check before the first change.
+      const { stock } = await getSource();
+
+      if (cart.items.some(item => (stock[item]?.left ?? 0) < 1)) {
+        throw new Error('Out of stock');
+      }
+
+      for (const item of cart.items) {
+        await target.reserveFx(item);
+        // A change in a model of data is a step of the transaction too, with its undo.
+        target.stockUpdated({ id: item, data: reserved(+1) });
+        undo.push(async () => {
+          await target.releaseFx(item);
+          target.stockUpdated({ id: item, data: reserved(-1) });
+        });
+      }
+
+      // The nested transaction is an ordinary effect among the targets.
+      const payment = await target.payFx(cart.total);
+
+      target.orderCreated({
+        id: payment,
+        data: { items: cart.items, payment },
+      });
+
+      return payment;
+    } catch (error) {
+      for (const step of undo.reverse()) {
+        await step();
+      }
+
+      throw error;
+    }
+  },
+});
+```
+
+No model is needed for the transaction itself: what has to be undone is a
+plain variable of the handler, and the rest of the application sees one
+effect — `checkoutFx.done`, `checkoutFx.fail`, `checkoutFx.pending`.
+
+A target is called once per tick, so the items are reserved one after
+another; several requests at once are one effect that takes a list.
+
+### Showing the progress
+
+When there is one transaction at a time, its step is an ordinary store among
+the targets:
+
+```ts
+target: { $step, reserveFx, payFx },
+// ...
+target.$step('paying');
+```
+
+When several transactions run at once and each has a state to show, the
+state belongs to an instance. An
+[effect that owns an instance](./keyed-models#setup-effect) brings it up for
+the time of the transaction and removes it at the end
+([how it works](./keyed-models#setup-effect-how)):
+
+```ts
+type Step = 'reserving' | 'paying' | 'rolling back';
+
+const Checkouts = model(
+  () => {
+    const stepChanged = createEvent<Step>();
+    // Temporary state: it exists only while the transaction runs.
+    const $step = createStore<Step>('reserving').on(
+      stepChanged,
+      (_, step) => step,
+    );
+
+    return { step: $step, stepChanged };
+  },
+  { serialize: 'ignore' },
+);
+
+// The effect owns the instance: it brings it up for the time of the
+// transaction and removes it at the end.
+const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
+  const undo: (() => Promise<unknown>)[] = [];
+
+  try {
+    // Here the items may be reserved in parallel.
+    const reservations = await Promise.allSettled(
+      cart.items.map(async item => {
+        await run.call(() => reserveFx(item));
+        undo.push(() => run.call(() => releaseFx(item)));
+      }),
+    );
+
+    if (reservations.some(result => result.status === 'rejected')) {
+      throw new Error('Reservation failed');
+    }
+
+    run.api.stepChanged('paying');
+
+    return await run.call(() => payFx(cart.total));
+  } catch (error) {
+    run.api.stepChanged('rolling back');
+
+    for (const step of undo.reverse()) {
+      await step();
+    }
+
+    throw error;
+  }
+});
+```
+
+- `Checkouts.$instances` is the list of the transactions that run now, each
+  with its step; when a transaction ends, its instance and its units are
+  gone, and with `serialize: 'ignore'` nothing of it gets into a snapshot
+- `run.api` is the units of the instance; everything else is called through
+  `run.call`, which keeps the scope after `await`
+- the nested `payFx` is the same effect as above: the two ways combine
+- there is no limit of one call per tick here, so the items are reserved in
+  parallel
+
+Both ways are the saga pattern, not isolation. Other code may change the
+same models while the transaction is on the way, and an undo that fails
+leaves the state half rolled back — handle it in the handler as the task
+requires.
 
 ## Why not a `transaction` primitive
 

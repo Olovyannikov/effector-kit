@@ -151,8 +151,8 @@ test('вложенная коллекция: удаление родителя �
   stopped.length = 0;
   await allSettled(Todos.remove, { scope, params: 'a' });
 
+  // Подзадача узнала об удалении до того, как юниты родителя были уничтожены.
   expect(stopped).toEqual(['subtask:s1']);
-  expect(scope.getState(a.subtasks.$keys)).toEqual([]);
   expect(scope.getState(Todos.$instances)).toEqual({});
 });
 

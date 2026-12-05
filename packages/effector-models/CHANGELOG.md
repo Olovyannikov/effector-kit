@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.4.3
+
+### Changed
+
+- **`remove` destroys the units of an instance.** A removed instance stops
+  reacting to anything, and one added again with the same key starts from
+  the defaults; before, its units and its state stayed until `destroy(key)`.
+  The units are shared between scopes, so they are destroyed only when no
+  other scope has added the same key. `destroyOnRemove: false` returns the
+  previous behaviour.
+
+### Added
+
+- **`spawn` of a collection of models with an interface** (experimental) — an
+  effect of the interface called on an instance that lives for one call. It
+  is used inside the handler of an ordinary effect; the instance is brought
+  up, its effect runs, and then the instance is removed and its units are
+  destroyed.
+
+  ```ts
+  const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
+  ```
+
+  While the call is on the way, the instance is in `$keys` and `$instances`:
+  the requests that run now are a list with a state of each.
+
+- **`run.call`** for an effect that owns an instance: it runs a function in
+  the scope of the call at any moment, also after `await` — units of other
+  models, nested `effect` and `spawn`.
+
+### Documentation
+
+- **How `effect` works** — what happens around the handler on every call,
+  and one process written in three ways: by hand, with `effect`, and
+  without an instance. Plus the effect as a side effect of Farfetched and
+  effector-refetch.
+- **A long transaction** — a page section with a tested example: several
+  steps with an undo and a nested transaction on `createAsyncAction` from
+  `effector-action`, and the same with an instance when the progress of
+  several transactions has to be shown.
+
+### Added
+
+- **`model` with an interface returns a collection and takes options.** One
+  call instead of `model(create)` followed by `keyed(name)`; `single` and
+  `keyed` stay on the result.
+
+  ```ts
+  const Queries = model(
+    () => {
+      // ...
+    },
+    { name: 'queries' },
+  );
+  ```
+
+  - `name` — the sids of the collection are built from it. It is optional
+    when the Effector plugin has `@effector-tools/models` in its
+    `factories`: the plugin gives the call a sid of its own.
+  - `serialize: 'ignore'` — the keys and the states of the instances are not
+    serialized. For what lives only while the application runs: the runs of
+    an effect, open dialogs. Such a collection needs no name.
+
+  - `destroyOnRemove` — destroy the units of an instance when it is removed.
+    `true` by default.
+
+  Without a name, without the plugin and with a serialized collection there
+  is no collection: its members throw an error that explains what to do,
+  and `single(name)` and `keyed(name)` work as before.
+
 ## 0.4.2
 
 ### Added

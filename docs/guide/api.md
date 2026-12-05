@@ -121,12 +121,26 @@ inside the same model is a single `deleted`.
 ## model: a function {#model-setup}
 
 ```ts
-function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
+function model<Api>(
+  create: (context: SetupContext) => Api,
+  options?: { name?: string; serialize?: 'ignore' },
+): NamedModel<Api>;
 ```
 
 Experimental. Describes a [model with an interface](./keyed-models#setup):
 `create` makes any units and returns the interface. Nothing is created until
-the description is run.
+the description is run. The result is a collection — `Keyed<Api>` — with
+`single` and `keyed` of the description next to it. 
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | a unique name: the sids of the collection are built from it. Optional when the Effector plugin has `@effector-tools/models` in its `factories`, or with `serialize: 'ignore'` |
+| `serialize` | `'ignore'` | do not serialize the keys and the states of the instances of the collection |
+| `destroyOnRemove` | `boolean` | destroy the units of an instance on `remove`, once no other scope has added the same key. Default: `true`. With `false` the units stay until `destroy(key)` |
+
+Without a name, without the plugin and with a serialized collection, the
+members of the collection throw, and only `single` and `keyed` work.
+`keyed(name, { serialize, destroyOnRemove })` takes the same options.
 
 | Member of `ModelSetup` | Type | Behaviour |
 | --- | --- | --- |
@@ -154,7 +168,8 @@ A collection, `Keyed<Api>`:
 | `api.<name>` | `EventCallable<{ key, params } \| { key, params }[]>` | a callable event or an effect of the interface, addressed by key; a key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
 | `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal }` |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal, call }`. What happens on every call is described in [How `effect` works](./keyed-models#setup-effect-how) |
+| `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./keyed-models#setup-spawn); call it inside the handler of an effect |
 
 - The sid of the keys is `effector-models:<name>:keys`, of the states —
   `effector-models:<name>:instances`. A store of an instance is serialized
@@ -696,6 +711,9 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Model<State, Payloads>` | the result of `model` |
 | `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [model: a function](#model-setup) |
 | `SetupContext` | what the function of a description gets: `{ key, removed, $active }` |
+| `SpawnApi<Api>` | the type of `spawn` of a collection |
+| `NamedModel<Api>` | the result of `model(create, options?)`: `Keyed<Api>` with `single` and `keyed` |
+| `SetupOptions`, `KeyedOptions` | the options of `model(create, options)` and of `keyed(name, options)` |
 | `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
 | `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | the types of `api` and `any` of a collection |

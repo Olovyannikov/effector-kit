@@ -13,6 +13,7 @@ import {
   serialize,
   type Store,
 } from 'effector';
+import * as effector from 'effector';
 import { expect, expectTypeOf, test } from 'vitest';
 
 import { model } from '../lib';
@@ -191,7 +192,7 @@ test('keyed: состояние экземпляров в scope — изоляц
   expect(hydrated.getState(Submissions.instance('z').$submitted)).toBe(true);
 });
 
-test('keyed: remove убирает ключ, destroy уничтожает юниты', async () => {
+test('keyed: remove убирает ключ и уничтожает юниты экземпляра', async () => {
   const calls: string[] = [];
   const finish: (() => void)[] = [];
   const Submissions = describeSubmission(calls, finish).keyed('setup-destroy');
@@ -202,13 +203,32 @@ test('keyed: remove убирает ключ, destroy уничтожает юни
   const before = Submissions.instance('a');
 
   await allSettled(Submissions.remove, { scope, params: 'a' });
+  await tick();
   expect(scope.getState(Submissions.$keys)).toEqual([]);
-  // Ключа нет — вызов по ключу ничего не делает, юниты те же.
+  // Ключа нет — вызов по ключу ничего не делает.
   await allSettled(Submissions.api.submit, {
     scope,
     params: { key: 'a', params: 'x' },
   });
   expect(calls).toEqual([]);
+
+  // Добавленный снова — новый экземпляр с новыми юнитами.
+  await allSettled(Submissions.add, { scope, params: 'a' });
+  expect(Submissions.instance('a')).not.toBe(before);
+});
+
+test('keyed: destroyOnRemove: false оставляет юниты до destroy', async () => {
+  const Submissions = describeSubmission([], []).keyed('setup-keep-units', {
+    destroyOnRemove: false,
+  });
+  const scope = fork();
+
+  await allSettled(Submissions.add, { scope, params: 'a' });
+
+  const before = Submissions.instance('a');
+
+  await allSettled(Submissions.remove, { scope, params: 'a' });
+  await tick();
   expect(Submissions.instance('a')).toBe(before);
 
   Submissions.destroy('a');
@@ -252,11 +272,21 @@ test('событие снаружи: без $active доходит до юнит
   await allSettled(pingAll, { scope: second });
   expect(pinged.sort()).toEqual(['loose:a', 'loose:b']);
 
-  // То же после удаления: юниты живы, экземпляра в коллекции нет.
-  pinged.length = 0;
+  // Ключ есть и в другом scope: удаление в первом юниты не уничтожает, и до них
+  // по-прежнему доходит событие снаружи — а подписка с `$active` молчит.
+  await allSettled(Rows.add, { scope: second, params: 'a' });
   await allSettled(Rows.remove, { scope: first, params: 'a' });
+  await tick();
+  pinged.length = 0;
   await allSettled(pingAll, { scope: first });
   expect(pinged.sort()).toEqual(['guarded:b', 'loose:a', 'loose:b']);
+
+  // Ключ больше никому не нужен — юниты уничтожены, реагировать некому.
+  await allSettled(Rows.remove, { scope: second, params: 'a' });
+  await tick();
+  pinged.length = 0;
+  await allSettled(pingAll, { scope: first });
+  expect(pinged.sort()).toEqual(['guarded:b', 'loose:b']);
 });
 
 test('single: $active всегда true', async () => {
@@ -404,25 +434,50 @@ test('keyed: $instances — состояния экземпляров по кл�
   expect(fork().getState(Counters.$instances)).toEqual({});
 });
 
-test('keyed: состояние экземпляра остаётся в scope после remove, если его не сбросить', async () => {
+test('keyed: экземпляр, добавленный снова, начинает с начала', async () => {
   const Counters = model(() => {
     const inc = createEvent();
     const $count = createStore(0).on(inc, n => n + 1);
 
     return { count: $count, inc };
-  }).keyed('setup-survives');
+  }).keyed('setup-fresh');
   const scope = fork();
 
   await allSettled(Counters.add, { scope, params: 'a' });
   await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
-
-  const { $instances } = Counters;
-
   await allSettled(Counters.remove, { scope, params: 'a' });
+  await tick();
   await allSettled(Counters.add, { scope, params: 'a' });
 
-  expect(scope.getState(Counters.instance('a').count)).toBe(1);
-  expect(scope.getState($instances)).toEqual({ a: { count: 1 } });
+  expect(scope.getState(Counters.instance('a').count)).toBe(0);
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 0 } });
+});
+
+test('keyed: пока ключ есть в другом scope, юниты живы и состояние остаётся', async () => {
+  const Counters = model(() => {
+    const inc = createEvent();
+    const $count = createStore(0).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  }).keyed('setup-shared');
+  const first = fork();
+  const second = fork();
+
+  await allSettled(Counters.add, { scope: first, params: 'a' });
+  await allSettled(Counters.add, { scope: second, params: 'a' });
+  await allSettled(Counters.api.inc, { scope: first, params: { key: 'a' } });
+  await allSettled(Counters.api.inc, { scope: second, params: { key: 'a' } });
+  await allSettled(Counters.api.inc, { scope: second, params: { key: 'a' } });
+
+  await allSettled(Counters.remove, { scope: first, params: 'a' });
+  await tick();
+
+  // Второй scope не пострадал.
+  expect(second.getState(Counters.$instances)).toEqual({ a: { count: 2 } });
+
+  // В первом состояние осталось: что не должно пережить удаление, сбрасывают по `removed`.
+  await allSettled(Counters.add, { scope: first, params: 'a' });
+  expect(first.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
 });
 
 // Пример из руководства («Модель без состояния»): код тот же, что на странице.
@@ -494,4 +549,138 @@ test('модель без собственного состояния: нару�
   expect(serialize(scope)).toEqual({
     'effector-models:stateless-keyed:keys': ['a', 'b'],
   });
+});
+
+test('model(fn, { name }): сразу коллекция, описание остаётся доступным', async () => {
+  const Counters = model(
+    () => {
+      const inc = createEvent();
+      const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+
+      return { count: $count, inc };
+    },
+    { name: 'setup-named' },
+  );
+  const scope = fork();
+
+  await allSettled(Counters.add, { scope, params: 'a' });
+  await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
+
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
+  expect(Object.keys(serialize(scope)).sort()).toEqual([
+    'effector-models:setup-named:a|count',
+    'effector-models:setup-named:instances',
+    'effector-models:setup-named:keys',
+  ]);
+
+  // То же описание — ещё раз, отдельной коллекцией и единственным экземпляром.
+  const Others = Counters.keyed('setup-named-others');
+  const one = Counters.single('setup-named-one');
+
+  await allSettled(Others.add, { scope, params: 'a' });
+  await allSettled(one.inc, { scope });
+
+  expect(scope.getState(Others.$instances)).toEqual({ a: { count: 0 } });
+  expect(scope.getState(one.count)).toBe(1);
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
+});
+
+// Плагин Effector оборачивает вызов фабрики в `withFactory({ sid, fn })` — тест делает то же.
+const withFactory = (
+  effector as unknown as {
+    withFactory: <Result>(config: { sid: string; fn: () => Result }) => Result;
+  }
+).withFactory;
+
+test('model(fn) под плагином Effector: коллекция без имени, sid от плагина', async () => {
+  const describe = () =>
+    model(() => {
+      const inc = createEvent();
+      const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
+
+      return { count: $count, inc };
+    });
+  // Два вызова в разных местах кода — два разных sid от плагина.
+  const First = withFactory({ sid: 'aaa', fn: describe });
+  const Second = withFactory({ sid: 'bbb', fn: describe });
+  const scope = fork();
+
+  await allSettled(First.add, { scope, params: 'x' });
+  await allSettled(Second.add, { scope, params: 'x' });
+  await allSettled(First.api.inc, { scope, params: { key: 'x' } });
+
+  expect(scope.getState(First.$instances)).toEqual({ x: { count: 1 } });
+  expect(scope.getState(Second.$instances)).toEqual({ x: { count: 0 } });
+
+  const data = serialize(scope);
+
+  expect(Object.keys(data).sort()).toEqual([
+    'aaa|effector-models:model:instances',
+    'aaa|effector-models:model:keys',
+    'aaa|effector-models:model:x|count',
+    'bbb|effector-models:model:instances',
+    'bbb|effector-models:model:keys',
+  ]);
+
+  const hydrated = fork({ values: data });
+
+  expect(hydrated.getState(First.instance('x').count)).toBe(1);
+  expect(hydrated.getState(Second.instance('x').count)).toBe(0);
+});
+
+test('model(fn) без имени и без плагина: описание работает, коллекции нет', async () => {
+  const Counter = model(() => {
+    const inc = createEvent();
+    const $count = createStore(0).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  });
+
+  expect(() => Counter.add).toThrowError(/needs a name/);
+  expect(() => Counter.add).toThrowError(/serialize: 'ignore'/);
+  expect(() => Counter.$instances).toThrowError(/factories/);
+
+  // `single` и `keyed` с именем работают как раньше.
+  const Counters = Counter.keyed('setup-unnamed');
+  const scope = fork();
+
+  await allSettled(Counters.add, { scope, params: 'a' });
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 0 } });
+});
+
+test("serialize: 'ignore' — коллекция не сериализуется, имя не нужно", async () => {
+  // Запуски эффектов живут только во время работы: гидрировать их незачем.
+  const Jobs = model(
+    () => {
+      const progressed = createEvent<number>();
+      const $done = createStore(0).on(progressed, (_, done) => done);
+      const $label = createStore('', { sid: 'label' });
+
+      return { done: $done, label: $label, progressed };
+    },
+    { serialize: 'ignore' },
+  );
+  const scope = fork();
+
+  await allSettled(Jobs.add, { scope, params: 'a' });
+  await allSettled(Jobs.api.progressed, {
+    scope,
+    params: { key: 'a', params: 40 },
+  });
+
+  expect(scope.getState(Jobs.$instances)).toEqual({
+    a: { done: 40, label: '' },
+  });
+  // Ни ключей, ни свода состояний: в снимке нет ничего от коллекции.
+  expect(serialize(scope)).toEqual({});
+
+  // С именем — то же: имя даёт sid, но коллекция в снимок не попадает.
+  const Named = model(() => ({ ping: createEvent() }), {
+    name: 'setup-ignored',
+    serialize: 'ignore',
+  });
+
+  await allSettled(Named.add, { scope, params: 'x' });
+  expect(serialize(scope)).toEqual({});
+  expect(scope.getState(Named.$keys)).toEqual(['x']);
 });

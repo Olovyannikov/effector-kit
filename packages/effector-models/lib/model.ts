@@ -8,10 +8,13 @@ import {
 } from 'effector';
 
 import {
+  factorySid,
   type ModelApi,
   type ModelSetup,
+  type NamedModel,
   setup,
   type SetupContext,
+  type SetupOptions,
 } from './setup';
 
 export type Instances<State> = Record<string, State>;
@@ -572,9 +575,19 @@ function removeFrom<State>(
  * Модель как единица с интерфейсом: внутри функции — любые юниты и логика, наружу —
  * то, что она вернула. Запускается в одном экземпляре или в коллекции по ключу.
  */
+/**
+ * Результат — сразу коллекция экземпляров по ключу; `single` и `keyed` запускают
+ * описание ещё раз, например внутри другого описания.
+ *
+ * Коллекции нужны sid. Они строятся из `name`; без имени их даёт плагин Effector
+ * (Babel или SWC), если пакет `@effector-tools/models` указан в его опции `factories`.
+ * Коллекции с `serialize: 'ignore'` не нужно ни то, ни другое. Иначе коллекции нет —
+ * остаются только `single` и `keyed`.
+ */
 export function model<Api extends ModelApi>(
   create: (context: SetupContext) => Api,
-): ModelSetup<Api>;
+  options?: SetupOptions,
+): NamedModel<Api>;
 /** Коллекция данных по ключу: экземпляр — значение, события — чистые редьюсеры. */
 export function model<
   State extends object,
@@ -582,8 +595,77 @@ export function model<
 >(config: ModelConfig<State, Payloads>): Model<State, Payloads>;
 export function model(
   config: ModelConfig<any, any> | ((context: SetupContext) => ModelApi),
-): Model<any, any> | ModelSetup<ModelApi> {
-  return typeof config === 'function' ? setup(config) : collection(config);
+  options: SetupOptions = {},
+): Model<any, any> | NamedModel<ModelApi> {
+  if (typeof config !== 'function') {
+    return collection(config);
+  }
+
+  const description = setup(config);
+  const again = { single: description.single, keyed: description.keyed };
+  const { name, ...keyedOptions } = options;
+
+  if (name !== undefined) {
+    return { ...description.keyed(name, keyedOptions), ...again };
+  }
+
+  // Имени нет. Если вызов обёрнут плагином Effector, sid коллекции получают его
+  // префикс сами — достаточно создать её здесь же, внутри вызова.
+  if (factorySid() !== null) {
+    return { ...description.keyed('model', keyedOptions), ...again };
+  }
+
+  // Несериализуемой коллекции стабильные sid не нужны — хватит уникальных.
+  if (keyedOptions.serialize === 'ignore') {
+    anonymous += 1;
+
+    return {
+      ...description.keyed(`anonymous#${anonymous}`, keyedOptions),
+      ...again,
+    };
+  }
+
+  return withoutCollection(again);
+}
+
+let anonymous = 0;
+
+const collectionMembers = [
+  'name',
+  '$keys',
+  '$instances',
+  'add',
+  'remove',
+  'removed',
+  'instance',
+  'api',
+  'any',
+  'destroy',
+  'effect',
+  'spawn',
+] as const;
+
+// Без имени и без плагина у коллекции не было бы sid. Обращение к ней — ошибка
+// с объяснением, а не коллекция, состояние которой молча не сериализуется.
+function withoutCollection(
+  again: Pick<ModelSetup<ModelApi>, 'single' | 'keyed'>,
+): NamedModel<ModelApi> {
+  const result = { ...again, '~kind': 'setup' };
+
+  for (const member of collectionMembers) {
+    Object.defineProperty(result, member, {
+      get() {
+        throw new Error(
+          `model(): "${member}" belongs to a collection, and a collection needs a name. ` +
+            `Pass it — model(() => ..., { name }) — or add '@effector-tools/models' ` +
+            `to "factories" of the Effector Babel/SWC plugin, ` +
+            `or pass { serialize: 'ignore' } if the collection is not serialized.`,
+        );
+      },
+    });
+  }
+
+  return result as unknown as NamedModel<ModelApi>;
 }
 
 function collection<
