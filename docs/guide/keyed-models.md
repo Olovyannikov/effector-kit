@@ -447,6 +447,64 @@ the state of every run that is on the way and the events to answer it with.
 While `checkoutMutation.$pending` is `true`, `Checkouts.$instances` shows at
 which step the checkout is.
 
+#### A query inside a model {#setup-queries-inside}
+
+The other way round works too: a query may be created inside a description,
+and then every instance has a query of its own.
+
+```ts
+// Farfetched: every instance has its own query — its data, status and error.
+const Products = model(
+  ({ key }) => {
+    const detailsQuery = createFarfetchedQuery({
+      // The name gives the stores of the query their sids; the collection adds
+      // the key of the instance to them.
+      name: 'details',
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+    });
+
+    return {
+      details: detailsQuery.$data,
+      loading: detailsQuery.$pending,
+      failed: detailsQuery.$failed,
+      load: detailsQuery.start,
+    };
+  },
+  { name: 'queries-products' },
+);
+
+// effector-refetch: the same with its query.
+const Articles = model(
+  ({ key }) => {
+    const detailsQuery = createQuery({
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+    });
+
+    return {
+      details: detailsQuery.$data,
+      loading: detailsQuery.$pending,
+      load: detailsQuery.start,
+    };
+  },
+  { name: 'queries-articles' },
+);
+```
+
+- `Products.api.load({ key })` starts the query of one instance;
+  `Products.$instances` holds the data, the status and the error of each
+- the answers come independently, and a removed instance takes its query
+  with it
+- the stores of a Farfetched query have sids, and the collection adds the key
+  of the instance to them: the data of every instance is serialized and
+  comes back from `fork({ values })` without a request
+
+The price is the memory. A query is many units: an instance with a
+Farfetched query takes about 0.8 MB, with a query of effector-refetch about
+1.6 MB — against about 70 KB for an instance with one plain effect. A query
+per instance fits a handful of instances: open tabs, panels, a wizard. For a
+list keep one query for the whole list and put its result into a
+[collection of data](./recipes#load-a-list-from-a-server).
+
 ### An instance for one call {#setup-spawn}
 
 The process may also be described inside the model, and only its lifetime
