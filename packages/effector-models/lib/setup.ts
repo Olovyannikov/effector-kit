@@ -175,8 +175,6 @@ export interface Run<Api> {
   readonly call: <Result>(
     fn: () => Result | Promise<Result>,
   ) => Promise<Result>;
-  /** Текущее значение любого стора в scope запуска. */
-  readonly read: <Value>(store: Store<Value>) => Promise<Value>;
 }
 
 /** Эффекты интерфейса как операции над экземпляром, который живёт один вызов. */
@@ -667,9 +665,6 @@ export function setup<Api extends ModelApi>(
       const removeBound = scopeBind(remove, { safe: true });
       const read = scopeBind(readFx, { safe: true });
       const call = scopeBind(callFx, { safe: true });
-      // Чтение чужого стора — временный юнит: он живёт в регионе запуска
-      // и уничтожается вместе с ним.
-      const readers = new Map<Store<unknown>, Effect<void, unknown>>();
       const instance = materialize(key);
       const controller = new AbortController();
       const state: Live = { controller, waiters: new Map() };
@@ -707,20 +702,6 @@ export function setup<Api extends ModelApi>(
         state: () => read(key) as Promise<InstanceState<Api>>,
         signal: controller.signal,
         call: fn => call(fn) as Promise<never>,
-        read: store => {
-          let reader = readers.get(store);
-
-          if (reader === undefined) {
-            reader = withRegion(instance.region, () =>
-              attach({ source: store, effect: (value: unknown) => value }),
-            );
-            readers.set(store, reader);
-          }
-
-          const readerFx = reader;
-
-          return call(() => readerFx()) as Promise<never>;
-        },
       };
 
       try {

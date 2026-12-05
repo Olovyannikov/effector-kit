@@ -4,8 +4,8 @@
 There is no `transaction` in `@effector-tools/models`, and none is planned:
 [`perform`](https://effector.dev/en/api/effector/perform/) from the
 Effector core already gives what it would give for one synchronous action,
-and a transaction that takes time is written as a
-[process](#long-transaction). This page shows the problem, both solutions,
+and a transaction that takes time is written with
+[`createAsyncAction`](#long-transaction). This page shows the problem, both solutions,
 and why a separate primitive was considered and dropped.
 :::
 
@@ -172,51 +172,121 @@ call per tick.
 ## A long transaction {#long-transaction}
 
 `perform` covers one synchronous action. A transaction that takes time —
-several requests, a branch, a decision after each step, a transaction inside
-a transaction — is a process, and a process is written as an
-[effect that owns an instance](./keyed-models#setup-effect).
+several requests, a decision after each step, a transaction inside a
+transaction — is written with
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+from `effector-action`. Like `perform`, it declares what it reads and what it
+calls, and the calls work after `await`.
 
-Placing an order: check the stock, reserve every item in parallel, pay, and
-write the order. If any step fails, everything done before it is undone in
-the reverse order.
-
-The payment is a transaction of its own, with two requests and its own undo:
+Placing an order: check the stock, reserve every item, pay, and write the
+order. If any step fails, everything done before it is undone in the reverse
+order. The payment is a transaction of its own, with two requests and its
+own undo; the checkout calls it as one of its targets.
 
 ```ts
-const Payments = model(
-  () => {
-    const stepChanged = createEvent<'authorizing' | 'capturing'>();
-    const $step = createStore<'authorizing' | 'capturing'>('authorizing').on(
-      stepChanged,
-      (_, step) => step,
-    );
+const reserved =
+  (by: number) => (state: { left: number; reserved: number }) => ({
+    ...state,
+    reserved: state.reserved + by,
+  });
 
-    return { step: $step, stepChanged };
+// A nested transaction: two requests and its own undo. The type is given by
+// hand: the effect of an action has `unknown` as its error, and without it a
+// target loses the type of the result.
+const payFx = createAsyncAction({
+  target: { authorizeFx, captureFx, voidFx },
+  fn: async (target, amount: number) => {
+    const authorization = await target.authorizeFx(amount);
+
+    try {
+      await target.captureFx(authorization);
+
+      return authorization;
+    } catch (error) {
+      // The payment undoes its own step and reports the failure upwards.
+      await target.voidFx(authorization);
+
+      throw error;
+    }
   },
-  { serialize: 'ignore' },
-);
+}) as Effect<number, string>;
 
-const payFx = Payments.effect(async (run, amount: number) => {
-  const authorization = await run.call(() => authorizeFx(amount));
+const checkoutFx = createAsyncAction({
+  source: { stock: Stock.$instances },
+  target: {
+    reserveFx,
+    releaseFx,
+    payFx,
+    stockUpdated: Stock.update,
+    orderCreated: Orders.create,
+  },
+  fn: async (target, getSource, cart: Cart) => {
+    // What to undo if a later step fails.
+    const undo: (() => Promise<void>)[] = [];
 
-  try {
-    run.api.stepChanged('capturing');
-    await run.call(() => captureFx(authorization));
+    try {
+      // A check before the first change.
+      const { stock } = await getSource();
 
-    return authorization;
-  } catch (error) {
-    // The payment undoes its own step and reports the failure upwards.
-    await run.call(() => voidFx(authorization));
+      if (cart.items.some(item => (stock[item]?.left ?? 0) < 1)) {
+        throw new Error('Out of stock');
+      }
 
-    throw error;
-  }
+      for (const item of cart.items) {
+        await target.reserveFx(item);
+        // A change in a model of data is a step of the transaction too, with its undo.
+        target.stockUpdated({ id: item, data: reserved(+1) });
+        undo.push(async () => {
+          await target.releaseFx(item);
+          target.stockUpdated({ id: item, data: reserved(-1) });
+        });
+      }
+
+      // The nested transaction is an ordinary effect among the targets.
+      const payment = await target.payFx(cart.total);
+
+      target.orderCreated({
+        id: payment,
+        data: { items: cart.items, payment },
+      });
+
+      return payment;
+    } catch (error) {
+      for (const step of undo.reverse()) {
+        await step();
+      }
+
+      throw error;
+    }
+  },
 });
 ```
 
-The checkout calls it as one of its steps:
+No model is needed for the transaction itself: what has to be undone is a
+plain variable of the handler, and the rest of the application sees one
+effect — `checkoutFx.done`, `checkoutFx.fail`, `checkoutFx.pending`.
+
+A target is called once per tick, so the items are reserved one after
+another; several requests at once are one effect that takes a list.
+
+### Showing the progress
+
+When there is one transaction at a time, its step is an ordinary store among
+the targets:
 
 ```ts
-type Step = 'reserving' | 'paying' | 'placing' | 'rolling back';
+target: { $step, reserveFx, payFx },
+// ...
+target.$step('paying');
+```
+
+When several transactions run at once and each has a state to show, the
+state belongs to an instance. An
+[effect that owns an instance](./keyed-models#setup-effect) brings it up for
+the time of the transaction and removes it at the end:
+
+```ts
+type Step = 'reserving' | 'paying' | 'rolling back';
 
 const Checkouts = model(
   () => {
@@ -232,44 +302,17 @@ const Checkouts = model(
   { serialize: 'ignore' },
 );
 
-interface Cart {
-  items: string[];
-  total: number;
-}
-
-const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
-  // What to undo if a later step fails.
+// The effect owns the instance: it brings it up for the time of the
+// transaction and removes it at the end.
+const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
   const undo: (() => Promise<unknown>)[] = [];
 
   try {
-    // A check before the first change: the state of another model is read.
-    const stock = await run.read(Stock.$instances);
-
-    if (cart.items.some(item => (stock[item]?.left ?? 0) < 1)) {
-      throw new Error('Out of stock');
-    }
-
-    // A branched step: the items are reserved in parallel.
+    // Here the items may be reserved in parallel.
     const reservations = await Promise.allSettled(
       cart.items.map(async item => {
         await run.call(() => reserveFx(item));
         undo.push(() => run.call(() => releaseFx(item)));
-
-        // A change in a model of data is a step of the transaction too, with its undo.
-        await run.call(() =>
-          Stock.update({
-            id: item,
-            data: state => ({ ...state, reserved: state.reserved + 1 }),
-          }),
-        );
-        undo.push(() =>
-          run.call(() =>
-            Stock.update({
-              id: item,
-              data: state => ({ ...state, reserved: state.reserved - 1 }),
-            }),
-          ),
-        );
       }),
     );
 
@@ -277,17 +320,9 @@ const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
       throw new Error('Reservation failed');
     }
 
-    // A nested transaction: it has its own instance and its own undo.
     run.api.stepChanged('paying');
 
-    const payment = await run.call(() => payFx(cart.total));
-
-    run.api.stepChanged('placing');
-    await run.call(() =>
-      Orders.create({ id: payment, data: { items: cart.items, payment } }),
-    );
-
-    return payment;
+    return await run.call(() => payFx(cart.total));
   } catch (error) {
     run.api.stepChanged('rolling back');
 
@@ -300,27 +335,19 @@ const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
 });
 ```
 
-What the instance gives here:
+- `Checkouts.$instances` is the list of the transactions that run now, each
+  with its step; when a transaction ends, its instance and its units are
+  gone, and with `serialize: 'ignore'` nothing of it gets into a snapshot
+- `run.api` is the units of the instance; everything else is called through
+  `run.call`, which keeps the scope after `await`
+- the nested `payFx` is the same effect as above: the two ways combine
+- there is no limit of one call per tick here, so the items are reserved in
+  parallel
 
-- **Temporary state.** `$step` exists only while the transaction runs, and
-  the screen shows it from `Checkouts.$instances`. What nobody has to see is
-  a plain variable of the handler, like `undo`. When the effect ends, the
-  instance and its units are gone; with `serialize: 'ignore'` nothing of it
-  gets into a snapshot.
-- **Calls in the scope of the run.** `run.call` runs a function in the scope
-  of the effect at any moment, also after `await`: requests, events of
-  other models, a nested transaction. `run.read` reads any store.
-- **Nesting.** `payFx` is an ordinary effect with an instance of its own.
-  While it runs, both transactions are seen — each in its collection, each
-  with its state. A failure of the nested one comes to the outer one as an
-  exception after the nested one has undone its own steps.
-- **The rest of the application sees one effect.** `checkoutFx.done` and
-  `checkoutFx.fail` are used in `sample` as usual.
-
-What it does not give: this is the saga pattern, not isolation. Other code
-may change the same models while the transaction is on the way, and an undo
-that fails leaves the state half rolled back — handle it in the handler as
-the task requires.
+Both ways are the saga pattern, not isolation. Other code may change the
+same models while the transaction is on the way, and an undo that fails
+leaves the state half rolled back — handle it in the handler as the task
+requires.
 
 ## Why not a `transaction` primitive
 

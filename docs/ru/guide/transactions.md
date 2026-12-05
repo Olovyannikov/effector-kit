@@ -4,7 +4,8 @@
 В `@effector-tools/models` нет `transaction`, и она не планируется:
 [`perform`](https://effector.dev/ru/api/effector/perform/) из ядра Effector
 уже даёт то, что дала бы она для одного синхронного действия, а транзакция,
-которая идёт во времени, записывается как [процесс](#long-transaction). На
+которая идёт во времени, пишется на
+[`createAsyncAction`](#long-transaction). На
 странице — задача, оба решения и почему отдельный примитив рассмотрели и
 отбросили.
 :::
@@ -170,52 +171,120 @@ perform({
 
 ## Долгая транзакция {#long-transaction}
 
-`perform` покрывает одно синхронное действие. Транзакция, которая идёт во
-времени — несколько запросов, ветвление, решение после каждого шага,
-транзакция внутри транзакции, — это процесс, а процесс записывают как
-[эффект, который владеет экземпляром](./keyed-models#setup-effect).
+`perform` покрывает одно синхронное действие. Транзакцию, которая идёт во
+времени — несколько запросов, решение после каждого шага, транзакция внутри
+транзакции, — пишут на
+[`createAsyncAction`](https://github.com/AlexeyDuybo/effector-action#createasyncaction)
+из `effector-action`. Как и `perform`, он объявляет, что читает и что
+вызывает, а вызовы работают и после `await`.
 
-Оформление заказа: проверить остатки, параллельно зарезервировать каждый
-товар, оплатить и записать заказ. Если любой шаг не удался, всё сделанное до
-него отменяется в обратном порядке.
-
-Оплата — самостоятельная транзакция, с двумя запросами и своей отменой:
+Оформление заказа: проверить остатки, зарезервировать каждый товар, оплатить
+и записать заказ. Если любой шаг не удался, всё сделанное до него отменяется
+в обратном порядке. Оплата — самостоятельная транзакция, с двумя запросами и
+своей отменой; оформление вызывает её как одну из своих целей.
 
 ```ts
-const Payments = model(
-  () => {
-    const stepChanged = createEvent<'authorizing' | 'capturing'>();
-    const $step = createStore<'authorizing' | 'capturing'>('authorizing').on(
-      stepChanged,
-      (_, step) => step,
-    );
+const reserved =
+  (by: number) => (state: { left: number; reserved: number }) => ({
+    ...state,
+    reserved: state.reserved + by,
+  });
 
-    return { step: $step, stepChanged };
+// Вложенная транзакция: два запроса и своя отмена. Тип указан вручную: у эффекта
+// действия ошибка имеет тип `unknown`, и без этого цель теряет тип результата.
+const payFx = createAsyncAction({
+  target: { authorizeFx, captureFx, voidFx },
+  fn: async (target, amount: number) => {
+    const authorization = await target.authorizeFx(amount);
+
+    try {
+      await target.captureFx(authorization);
+
+      return authorization;
+    } catch (error) {
+      // Оплата отменяет собственный шаг и сообщает о неудаче наверх.
+      await target.voidFx(authorization);
+
+      throw error;
+    }
   },
-  { serialize: 'ignore' },
-);
+}) as Effect<number, string>;
 
-const payFx = Payments.effect(async (run, amount: number) => {
-  const authorization = await run.call(() => authorizeFx(amount));
+const checkoutFx = createAsyncAction({
+  source: { stock: Stock.$instances },
+  target: {
+    reserveFx,
+    releaseFx,
+    payFx,
+    stockUpdated: Stock.update,
+    orderCreated: Orders.create,
+  },
+  fn: async (target, getSource, cart: Cart) => {
+    // Что отменить, если следующий шаг не удастся.
+    const undo: (() => Promise<void>)[] = [];
 
-  try {
-    run.api.stepChanged('capturing');
-    await run.call(() => captureFx(authorization));
+    try {
+      // Проверка до первых изменений.
+      const { stock } = await getSource();
 
-    return authorization;
-  } catch (error) {
-    // Оплата отменяет собственный шаг и сообщает о неудаче наверх.
-    await run.call(() => voidFx(authorization));
+      if (cart.items.some(item => (stock[item]?.left ?? 0) < 1)) {
+        throw new Error('Out of stock');
+      }
 
-    throw error;
-  }
+      for (const item of cart.items) {
+        await target.reserveFx(item);
+        // Изменение в модели данных — тоже шаг транзакции со своей отменой.
+        target.stockUpdated({ id: item, data: reserved(+1) });
+        undo.push(async () => {
+          await target.releaseFx(item);
+          target.stockUpdated({ id: item, data: reserved(-1) });
+        });
+      }
+
+      // Вложенная транзакция — обычный эффект среди целей.
+      const payment = await target.payFx(cart.total);
+
+      target.orderCreated({
+        id: payment,
+        data: { items: cart.items, payment },
+      });
+
+      return payment;
+    } catch (error) {
+      for (const step of undo.reverse()) {
+        await step();
+      }
+
+      throw error;
+    }
+  },
 });
 ```
 
-Оформление вызывает её как один из своих шагов:
+Самой транзакции модель не нужна: то, что нужно отменить, — обычная
+переменная обработчика, а остальное приложение видит один эффект —
+`checkoutFx.done`, `checkoutFx.fail`, `checkoutFx.pending`.
+
+Цель вызывается один раз за такт, поэтому товары резервируются по очереди;
+несколько запросов сразу — это один эффект, принимающий список.
+
+### Показать ход транзакции
+
+Когда транзакция всегда одна, её шаг — обычный стор среди целей:
 
 ```ts
-type Step = 'reserving' | 'paying' | 'placing' | 'rolling back';
+target: { $step, reserveFx, payFx },
+// ...
+target.$step('paying');
+```
+
+Когда транзакций несколько одновременно и у каждой есть состояние, которое
+нужно показать, состояние принадлежит экземпляру.
+[Эффект, который владеет экземпляром](./keyed-models#setup-effect), поднимает
+его на время транзакции и убирает в конце:
+
+```ts
+type Step = 'reserving' | 'paying' | 'rolling back';
 
 const Checkouts = model(
   () => {
@@ -231,44 +300,16 @@ const Checkouts = model(
   { serialize: 'ignore' },
 );
 
-interface Cart {
-  items: string[];
-  total: number;
-}
-
-const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
-  // Что отменить, если следующий шаг не удастся.
+// Эффект владеет экземпляром: поднимает его на время транзакции и убирает в конце.
+const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
   const undo: (() => Promise<unknown>)[] = [];
 
   try {
-    // Проверка до первых изменений: читается состояние другой модели.
-    const stock = await run.read(Stock.$instances);
-
-    if (cart.items.some(item => (stock[item]?.left ?? 0) < 1)) {
-      throw new Error('Out of stock');
-    }
-
-    // Разветвлённый шаг: товары резервируются параллельно.
+    // Здесь товары можно резервировать параллельно.
     const reservations = await Promise.allSettled(
       cart.items.map(async item => {
         await run.call(() => reserveFx(item));
         undo.push(() => run.call(() => releaseFx(item)));
-
-        // Изменение в модели данных — тоже шаг транзакции со своей отменой.
-        await run.call(() =>
-          Stock.update({
-            id: item,
-            data: state => ({ ...state, reserved: state.reserved + 1 }),
-          }),
-        );
-        undo.push(() =>
-          run.call(() =>
-            Stock.update({
-              id: item,
-              data: state => ({ ...state, reserved: state.reserved - 1 }),
-            }),
-          ),
-        );
       }),
     );
 
@@ -276,17 +317,9 @@ const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
       throw new Error('Reservation failed');
     }
 
-    // Вложенная транзакция: у неё свой экземпляр и своя отмена.
     run.api.stepChanged('paying');
 
-    const payment = await run.call(() => payFx(cart.total));
-
-    run.api.stepChanged('placing');
-    await run.call(() =>
-      Orders.create({ id: payment, data: { items: cart.items, payment } }),
-    );
-
-    return payment;
+    return await run.call(() => payFx(cart.total));
   } catch (error) {
     run.api.stepChanged('rolling back');
 
@@ -299,27 +332,19 @@ const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
 });
 ```
 
-Что здесь даёт экземпляр:
+- `Checkouts.$instances` — список транзакций, которые идут сейчас, каждая со
+  своим шагом; когда транзакция закончилась, её экземпляра и юнитов нет, а с
+  `serialize: 'ignore'` в снимок от неё ничего не попадает
+- `run.api` — юниты экземпляра; всё остальное вызывают через `run.call`,
+  который сохраняет scope после `await`
+- вложенный `payFx` — тот же эффект, что выше: два способа сочетаются
+- ограничения «один вызов за такт» здесь нет, поэтому товары резервируются
+  параллельно
 
-- **Временное состояние.** `$step` существует, только пока транзакция идёт,
-  и экран показывает его из `Checkouts.$instances`. То, что никому не нужно
-  видеть, — обычная переменная обработчика, как `undo`. Когда эффект
-  завершился, экземпляра и его юнитов нет; с `serialize: 'ignore'` в снимок от
-  него ничего не попадает.
-- **Вызовы в scope запуска.** `run.call` выполняет функцию в scope эффекта в
-  любой момент, в том числе после `await`: запросы, события других моделей,
-  вложенная транзакция. `run.read` читает любой стор.
-- **Вложенность.** `payFx` — обычный эффект со своим экземпляром. Пока он
-  идёт, видны обе транзакции — каждая в своей коллекции, каждая со своим
-  состоянием. Сбой вложенной приходит во внешнюю исключением уже после того,
-  как вложенная отменила собственные шаги.
-- **Остальное приложение видит один эффект.** `checkoutFx.done` и
-  `checkoutFx.fail` используются в `sample` как обычно.
-
-Чего это не даёт: это паттерн «сага», а не изоляция. Другой код может менять
-те же модели, пока транзакция идёт, а отмена, которая сама не удалась,
-оставит состояние откатанным наполовину — обрабатывайте это в обработчике
-так, как требует задача.
+Оба способа — паттерн «сага», а не изоляция. Другой код может менять те же
+модели, пока транзакция идёт, а отмена, которая сама не удалась, оставит
+состояние откатанным наполовину — обрабатывайте это в обработчике так, как
+требует задача.
 
 ## Почему не примитив `transaction`
 

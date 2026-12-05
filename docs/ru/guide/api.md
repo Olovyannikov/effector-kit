@@ -166,7 +166,7 @@ function model<Api>(
 | `api.<имя>` | `EventCallable<{ key, params } \| { key, params }[]>` | вызываемое событие или эффект интерфейса, адресованные по ключу; ключ, которого нет в коллекции, игнорируется |
 | `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
 | `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal, call, read }` |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal, call }` |
 | `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
 
 - Sid ключей — `effector-models:<name>:keys`, состояний —

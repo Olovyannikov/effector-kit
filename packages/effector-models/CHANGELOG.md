@@ -26,12 +26,18 @@
   While the call is on the way, the instance is in `$keys` and `$instances`:
   the requests that run now are a list with a state of each.
 
-- **`run.call` and `run.read`** for an effect that owns an instance.
-  `call(fn)` runs a function in the scope of the call at any moment, also
-  after `await` — units of other models, nested `effect` and `spawn`;
-  `read(store)` gives the current value of any store. With them a process of
-  several steps with an undo — a long transaction, also a nested one — is
-  written in one handler; an example is in the guide.
+- **`run.call`** for an effect that owns an instance: it runs a function in
+  the scope of the call at any moment, also after `await` — units of other
+  models, nested `effect` and `spawn`.
+
+### Documentation
+
+- **A long transaction** — a page section with a tested example: several
+  steps with an undo and a nested transaction on `createAsyncAction` from
+  `effector-action`, and the same with an instance when the progress of
+  several transactions has to be shown.
+
+### Added
 
 - **`model` with an interface returns a collection and takes options.** One
   call instead of `model(create)` followed by `keyed(name)`; `single` and

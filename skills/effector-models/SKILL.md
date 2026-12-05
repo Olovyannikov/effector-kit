@@ -329,8 +329,9 @@ A process that needs a state and answers from outside — a confirmation, a
 wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
 call brings up its own instance, `run.api` drives it, `run.once(event)` waits
 for an event of it, and the instance is gone when the effect ends. After an
-`await` call other units through `run.call(() => unit(params))` and read stores
-with `run.read($store)`: a plain call there has lost the scope. When the
+`await` call other units through `run.call(() => unit(params))`: a plain call
+there has lost the scope. A transaction that shows no state needs no model:
+write it with `createAsyncAction` from `effector-action`. When the
 process is an effect of the model itself, call it on an instance that lives
 for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
 
