@@ -268,6 +268,53 @@ sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
   вызовов; но поднять экземпляр стоит времени и памяти, так что это для
   процессов, а не для запроса, который вызывают в цикле
 
+### Экземпляр на один вызов {#setup-spawn}
+
+Процесс можно описать и внутри модели, а к вызову привязать только время его
+жизни. `spawn.<имя>` вызывает эффект интерфейса на свежем экземпляре:
+поднимает экземпляр, запускает эффект и, когда тот завершился, убирает
+экземпляр и уничтожает его юниты.
+
+```ts
+// Запрос как модель: что он делает и что о нём видно, описано в одном месте.
+const Query = model(() => {
+  const $id = createStore<string | null>(null);
+  const $attempt = createStore(0);
+
+  const loadFx = attach({
+    source: $attempt,
+    effect: async (attempt, id: string) => ({
+      title: await fetchTodoFx(id),
+      attempt,
+    }),
+  });
+
+  $id.on(loadFx, (_, id) => id);
+  $attempt.on(loadFx, attempt => attempt + 1);
+
+  return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+});
+
+const Queries = Query.keyed('queries');
+
+// Обычный эффект: экземпляр поднимается на время вызова.
+const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
+```
+
+- в `spawn` есть каждый эффект интерфейса; он принимает параметры эффекта и
+  возвращает его промис
+- вызывайте его внутри обработчика эффекта, до первого `await`: так
+  экземпляр попадает в scope этого эффекта
+- пока вызов идёт, экземпляр есть в `$keys` и `$instances`:
+  `Queries.$instances` — список запросов, которые идут сейчас, каждый со
+  своим состоянием
+- внешний эффект остаётся обычным: его подменяют в `fork({ handlers })`,
+  оборачивают в `attach` и используют в `sample` как всегда
+
+Отличие от [`effect`](#setup-effect) — в том, где записан процесс. С `effect`
+это обработчик, вне модели, а модель только хранит состояние. Со `spawn` это
+эффект самой модели.
+
 ### Модель без состояния {#setup-stateless}
 
 Модель не обязана что-то хранить. Её интерфейс может состоять из одних

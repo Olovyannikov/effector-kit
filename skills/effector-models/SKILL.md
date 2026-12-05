@@ -327,7 +327,9 @@ Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
 A process that needs a state and answers from outside — a confirmation, a
 wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
 call brings up its own instance, `run.api` drives it, `run.once(event)` waits
-for an event of it, and the instance is gone when the effect ends.
+for an event of it, and the instance is gone when the effect ends. When the
+process is an effect of the model itself, call it on an instance that lives
+for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
 
 Rules of this form:
 

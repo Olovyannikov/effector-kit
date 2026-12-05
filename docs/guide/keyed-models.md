@@ -266,6 +266,53 @@ The handler gets `run`:
   with the number of calls; bringing an instance up still takes time and
   memory, so this is for processes, not for a request called in a loop
 
+### An instance for one call {#setup-spawn}
+
+The process may also be described inside the model, and only its lifetime
+tied to a call. `spawn.<name>` calls an effect of the interface on a fresh
+instance: it brings the instance up, runs the effect and, when it ends,
+removes the instance and destroys its units.
+
+```ts
+// A request as a model: what it does and what is seen of it is in one place.
+const Query = model(() => {
+  const $id = createStore<string | null>(null);
+  const $attempt = createStore(0);
+
+  const loadFx = attach({
+    source: $attempt,
+    effect: async (attempt, id: string) => ({
+      title: await fetchTodoFx(id),
+      attempt,
+    }),
+  });
+
+  $id.on(loadFx, (_, id) => id);
+  $attempt.on(loadFx, attempt => attempt + 1);
+
+  return { id: $id, attempt: $attempt, loading: loadFx.pending, loadFx };
+});
+
+const Queries = Query.keyed('queries');
+
+// An ordinary effect: the instance is brought up for the time of the call.
+const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
+```
+
+- `spawn` has every effect of the interface; it takes the params of the
+  effect and returns its promise
+- call it inside the handler of an effect, before the first `await`: this
+  is how the instance gets into the scope of that effect
+- while the call is on the way, the instance is in `$keys` and `$instances`:
+  `Queries.$instances` is the list of the requests that run now, each with
+  its state
+- the outer effect stays ordinary: it is mocked in `fork({ handlers })`,
+  wrapped in `attach` and used in `sample` as usual
+
+The difference from [`effect`](#setup-effect) is where the process is
+written. With `effect` it is the handler, outside the model, and the model
+only keeps the state. With `spawn` it is an effect of the model itself.
+
 ### A model without state {#setup-stateless}
 
 A model does not have to keep anything. Its interface may consist of

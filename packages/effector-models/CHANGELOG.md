@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.3
+
+### Added
+
+- **`spawn` of a collection of models with an interface** (experimental) — an
+  effect of the interface called on an instance that lives for one call. It
+  is used inside the handler of an ordinary effect; the instance is brought
+  up, its effect runs, and then the instance is removed and its units are
+  destroyed.
+
+  ```ts
+  const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
+  ```
+
+  While the call is on the way, the instance is in `$keys` and `$instances`:
+  the requests that run now are a list with a state of each.
+
 ## 0.4.2
 
 ### Added

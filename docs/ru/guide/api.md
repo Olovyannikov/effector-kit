@@ -154,6 +154,7 @@ function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
 | `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
 | `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров |
 | `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal }` |
+| `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
 
 - Sid ключей — `effector-models:<name>:keys`, состояний —
   `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у
@@ -694,6 +695,7 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | `Model<State, Payloads>` | результат `model` |
 | `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
 | `SetupContext` | что получает функция описания: `{ key, removed, $active }` |
+| `SpawnApi<Api>` | тип `spawn` коллекции |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
 | `KeyedApi<Api>`, `KeyedEvents<Api>` | типы `api` и `any` коллекции |

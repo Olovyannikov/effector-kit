@@ -40,6 +40,7 @@ export {
   type ModelSetup,
   type Run,
   type SetupContext,
+  type SpawnApi,
 } from './setup';
 export {
   type NestedContext,
