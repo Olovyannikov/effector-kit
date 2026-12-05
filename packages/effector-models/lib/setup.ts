@@ -48,6 +48,14 @@ export interface KeyedOptions {
    * это не затрагивает: у стора с sid сериализация задаётся там, где он создан.
    */
   serialize?: 'ignore';
+  /**
+   * Уничтожать юниты экземпляра, когда его убирают из коллекции. По умолчанию `true`:
+   * убранный экземпляр перестаёт реагировать на что-либо, а добавленный снова начинает
+   * с начального состояния. Юниты общие для всех scope, поэтому уничтожаются они,
+   * только когда ключ не добавлен больше ни в одном scope. `false` оставляет юниты
+   * до явного `destroy(key)`.
+   */
+  destroyOnRemove?: boolean;
 }
 
 /** Параметры модели с интерфейсом. */
@@ -426,15 +434,45 @@ export function setup<Api extends ModelApi>(
 
     // Экземпляр узнаёт об удалении, пока его ключ ещё в коллекции: так он успевает
     // остановить свои процессы через собственные юниты.
+    const destroyOnRemove = options.destroyOnRemove ?? true;
+    // В скольких scope ключ добавлен. Юниты общие, поэтому уничтожать их можно,
+    // только когда ключ не нужен больше нигде.
+    const owners = new Map<string, number>();
+    // Какие ключи этот scope уже посчитал.
+    const $counted = createStore<string[]>([], {
+      name: `${name}/$counted`,
+      serialize: 'ignore',
+    });
+
     const removeFx = attach({
-      source: $keys,
-      effect: (keys, removed: string | readonly string[]): string[] => {
+      source: { keys: $keys, counted: $counted },
+      effect: (
+        { keys, counted },
+        removed: string | readonly string[],
+      ): string[] => {
         const gone = [...new Set(toList(removed))].filter(key =>
           keys.includes(key),
         );
 
         for (const key of gone) {
           cache.get(key)?.removed();
+
+          if (counted.includes(key)) {
+            owners.set(key, (owners.get(key) ?? 1) - 1);
+          }
+        }
+
+        if (destroyOnRemove) {
+          // После того как экземпляр обработал `removed`: его описание успевает
+          // остановить свои процессы. Ключ, добавленный за это время снова, остаётся.
+          queueMicrotask(() => {
+            for (const key of gone) {
+              if ((owners.get(key) ?? 0) <= 0) {
+                owners.delete(key);
+                destroy(key);
+              }
+            }
+          });
         }
 
         return gone;
@@ -483,14 +521,34 @@ export function setup<Api extends ModelApi>(
 
     // Юниты добавленных экземпляров создаются сразу: так до них доходят и события,
     // на которые описание подписалось снаружи.
-    const materializeFx = createEffect((keys: string | readonly string[]) => {
-      for (const key of toList(keys)) {
-        // Состояние экземпляра могло остаться в scope с прошлого раза.
-        materialize(key).sync?.();
-      }
+    const materializeFx = attach({
+      source: $counted,
+      effect: (counted, keys: string | readonly string[]): string[] => {
+        const fresh = [...new Set(toList(keys))].filter(
+          key => !counted.includes(key),
+        );
+
+        for (const key of fresh) {
+          owners.set(key, (owners.get(key) ?? 0) + 1);
+        }
+
+        for (const key of toList(keys)) {
+          // Состояние экземпляра могло остаться в scope с прошлого раза.
+          materialize(key).sync?.();
+        }
+
+        return fresh;
+      },
     });
 
     createNode({ parent: [add], child: [materializeFx] });
+    $counted
+      .on(materializeFx.doneData, (counted, fresh) =>
+        fresh.length === 0 ? counted : [...counted, ...fresh],
+      )
+      .on(removed, (counted, gone) =>
+        counted.filter(key => !gone.includes(key)),
+      );
 
     const api = Object.fromEntries(
       callable.map(field => {

@@ -178,6 +178,7 @@ second argument holds the options:
 | --- | --- | --- |
 | `name` | `string` | a unique name: the sids of the collection are built from it |
 | `serialize` | `'ignore'` | do not serialize the collection: its keys and the states of its instances. For what lives only while the application runs — the runs of an effect, open dialogs |
+| `destroyOnRemove` | `boolean` | destroy the units of an instance when it is removed. Default: `true` |
 
 A collection needs sids, and they come from one of two places:
 
@@ -215,12 +216,12 @@ and `keyed(name)` still work.
 | `$keys` | `Store<string[]>` | the keys, in the order they were added |
 | `$instances` | `Store<Record<key, state>>` | the states of all the instances by key, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. |
 | `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
-| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description |
+| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description, and then its units are destroyed |
 | `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
 | `instance(key)` | the interface | the units of one instance, created on first access and cached |
 | `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key; a list of such calls is accepted too. A key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
-| `destroy(key)` | `(key) => void` | destroys the units of an instance |
+| `destroy(key)` | `(key) => void` | destroys the units of an instance by hand: with `destroyOnRemove: false` |
 
 The function gets what it knows about its instance:
 
@@ -449,8 +450,8 @@ const Todos = Todo.keyed('todos');
   the parent, like `subtaskToggled` above: `api` of a nested collection
   belongs to one parent
 - removing the parent does not remove the nested instances by itself: pass
-  it on with `removed`, as above. `destroy` of the parent destroys the units
-  of the nested instances too
+  it on with `removed`, as above. When the units of the parent are destroyed, the
+  units of the nested instances go with them
 - a nested collection is one more set of units per parent: count it in the
   memory
 
@@ -464,27 +465,31 @@ approach from [How it works](./design), with its price.
   hundreds of instances, not thousands — for those keep the data in a
   [collection of data](#model) and the effects in [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
-  an instance and the list of keys live in a scope, as usual. But an event
-  from outside that the description subscribed to reaches the units of
-  every created instance: in a scope where the key is absent, and after the
-  instance was removed. Limit such a subscription with `$active`:
+  an instance and the list of keys live in a scope, as usual. So the units
+  of an instance are destroyed on `remove` only when no other scope has
+  added the same key. While another scope holds it:
+  - an event from outside that the description subscribed to still reaches
+    the units, also in the scope where the instance was removed. Limit such
+    a subscription with `$active`:
 
-  ```ts
-  model(({ $active }) => {
-    sample({ clock: appFocused, filter: $active, target: refreshFx });
-    // ...
-  });
-  ```
+    ```ts
+    model(({ $active }) => {
+      sample({ clock: appFocused, filter: $active, target: refreshFx });
+      // ...
+    });
+    ```
 
+  - the state of the removed instance stays in its scope, and adding the
+    same key again continues from it. Reset on `removed` what must never
+    survive: `$count.reset(removed)`.
+
+  With one scope — an ordinary application in a browser — neither happens:
+  a removed instance is gone, and one added again starts from the defaults.
   Calls through `api` check the key by themselves.
-- **The units are never freed automatically.** With server rendering every
-  request adds the units of its keys to one process, and they stay there.
-  Use this form on a server only when the set of keys is limited.
-- **`remove` does not destroy units.** Another scope may still use them.
-  Call `destroy(key)` when the key is not needed anywhere.
-- **The state of an instance stays in a scope after `remove`.** Adding the
-  same key again continues from it. Reset on `removed` what must not
-  survive: `$count.reset(removed)`.
+- **A scope that ends without removing its instances frees nothing.** With
+  server rendering every request adds the units of its keys to one process,
+  and they stay there. Use this form on a server only when the set of keys
+  is limited.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
   the collection and the key are added to them.

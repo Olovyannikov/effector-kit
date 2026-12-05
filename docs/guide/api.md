@@ -136,10 +136,11 @@ the description is run. The result is a collection — `Keyed<Api>` — with
 | --- | --- | --- |
 | `name` | `string` | a unique name: the sids of the collection are built from it. Optional when the Effector plugin has `@effector-tools/models` in its `factories`, or with `serialize: 'ignore'` |
 | `serialize` | `'ignore'` | do not serialize the keys and the states of the instances of the collection |
+| `destroyOnRemove` | `boolean` | destroy the units of an instance on `remove`, once no other scope has added the same key. Default: `true`. With `false` the units stay until `destroy(key)` |
 
 Without a name, without the plugin and with a serialized collection, the
 members of the collection throw, and only `single` and `keyed` work.
-`keyed(name, { serialize })` takes the same option.
+`keyed(name, { serialize, destroyOnRemove })` takes the same options.
 
 | Member of `ModelSetup` | Type | Behaviour |
 | --- | --- | --- |

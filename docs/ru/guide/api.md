@@ -135,10 +135,10 @@ function model<Api>(
 | --- | --- | --- |
 | `name` | `string` | уникальное имя: из него строятся sid коллекции. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
 | `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров коллекции |
+| `destroyOnRemove` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
 
 Без имени, без плагина и с сериализуемой коллекцией члены коллекции бросают
-ошибку, работают только `single` и `keyed`. `keyed(name, { serialize })`
-принимает тот же параметр.
+ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnRemove })` принимает те же параметры.
 
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |

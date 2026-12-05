@@ -192,7 +192,7 @@ test('keyed: состояние экземпляров в scope — изоляц
   expect(hydrated.getState(Submissions.instance('z').$submitted)).toBe(true);
 });
 
-test('keyed: remove убирает ключ, destroy уничтожает юниты', async () => {
+test('keyed: remove убирает ключ и уничтожает юниты экземпляра', async () => {
   const calls: string[] = [];
   const finish: (() => void)[] = [];
   const Submissions = describeSubmission(calls, finish).keyed('setup-destroy');
@@ -203,13 +203,32 @@ test('keyed: remove убирает ключ, destroy уничтожает юни
   const before = Submissions.instance('a');
 
   await allSettled(Submissions.remove, { scope, params: 'a' });
+  await tick();
   expect(scope.getState(Submissions.$keys)).toEqual([]);
-  // Ключа нет — вызов по ключу ничего не делает, юниты те же.
+  // Ключа нет — вызов по ключу ничего не делает.
   await allSettled(Submissions.api.submit, {
     scope,
     params: { key: 'a', params: 'x' },
   });
   expect(calls).toEqual([]);
+
+  // Добавленный снова — новый экземпляр с новыми юнитами.
+  await allSettled(Submissions.add, { scope, params: 'a' });
+  expect(Submissions.instance('a')).not.toBe(before);
+});
+
+test('keyed: destroyOnRemove: false оставляет юниты до destroy', async () => {
+  const Submissions = describeSubmission([], []).keyed('setup-keep-units', {
+    destroyOnRemove: false,
+  });
+  const scope = fork();
+
+  await allSettled(Submissions.add, { scope, params: 'a' });
+
+  const before = Submissions.instance('a');
+
+  await allSettled(Submissions.remove, { scope, params: 'a' });
+  await tick();
   expect(Submissions.instance('a')).toBe(before);
 
   Submissions.destroy('a');
@@ -253,11 +272,21 @@ test('событие снаружи: без $active доходит до юнит
   await allSettled(pingAll, { scope: second });
   expect(pinged.sort()).toEqual(['loose:a', 'loose:b']);
 
-  // То же после удаления: юниты живы, экземпляра в коллекции нет.
-  pinged.length = 0;
+  // Ключ есть и в другом scope: удаление в первом юниты не уничтожает, и до них
+  // по-прежнему доходит событие снаружи — а подписка с `$active` молчит.
+  await allSettled(Rows.add, { scope: second, params: 'a' });
   await allSettled(Rows.remove, { scope: first, params: 'a' });
+  await tick();
+  pinged.length = 0;
   await allSettled(pingAll, { scope: first });
   expect(pinged.sort()).toEqual(['guarded:b', 'loose:a', 'loose:b']);
+
+  // Ключ больше никому не нужен — юниты уничтожены, реагировать некому.
+  await allSettled(Rows.remove, { scope: second, params: 'a' });
+  await tick();
+  pinged.length = 0;
+  await allSettled(pingAll, { scope: first });
+  expect(pinged.sort()).toEqual(['guarded:b', 'loose:b']);
 });
 
 test('single: $active всегда true', async () => {
@@ -405,25 +434,50 @@ test('keyed: $instances — состояния экземпляров по кл�
   expect(fork().getState(Counters.$instances)).toEqual({});
 });
 
-test('keyed: состояние экземпляра остаётся в scope после remove, если его не сбросить', async () => {
+test('keyed: экземпляр, добавленный снова, начинает с начала', async () => {
   const Counters = model(() => {
     const inc = createEvent();
     const $count = createStore(0).on(inc, n => n + 1);
 
     return { count: $count, inc };
-  }).keyed('setup-survives');
+  }).keyed('setup-fresh');
   const scope = fork();
 
   await allSettled(Counters.add, { scope, params: 'a' });
   await allSettled(Counters.api.inc, { scope, params: { key: 'a' } });
-
-  const { $instances } = Counters;
-
   await allSettled(Counters.remove, { scope, params: 'a' });
+  await tick();
   await allSettled(Counters.add, { scope, params: 'a' });
 
-  expect(scope.getState(Counters.instance('a').count)).toBe(1);
-  expect(scope.getState($instances)).toEqual({ a: { count: 1 } });
+  expect(scope.getState(Counters.instance('a').count)).toBe(0);
+  expect(scope.getState(Counters.$instances)).toEqual({ a: { count: 0 } });
+});
+
+test('keyed: пока ключ есть в другом scope, юниты живы и состояние остаётся', async () => {
+  const Counters = model(() => {
+    const inc = createEvent();
+    const $count = createStore(0).on(inc, n => n + 1);
+
+    return { count: $count, inc };
+  }).keyed('setup-shared');
+  const first = fork();
+  const second = fork();
+
+  await allSettled(Counters.add, { scope: first, params: 'a' });
+  await allSettled(Counters.add, { scope: second, params: 'a' });
+  await allSettled(Counters.api.inc, { scope: first, params: { key: 'a' } });
+  await allSettled(Counters.api.inc, { scope: second, params: { key: 'a' } });
+  await allSettled(Counters.api.inc, { scope: second, params: { key: 'a' } });
+
+  await allSettled(Counters.remove, { scope: first, params: 'a' });
+  await tick();
+
+  // Второй scope не пострадал.
+  expect(second.getState(Counters.$instances)).toEqual({ a: { count: 2 } });
+
+  // В первом состояние осталось: что не должно пережить удаление, сбрасывают по `removed`.
+  await allSettled(Counters.add, { scope: first, params: 'a' });
+  expect(first.getState(Counters.$instances)).toEqual({ a: { count: 1 } });
 });
 
 // Пример из руководства («Модель без состояния»): код тот же, что на странице.

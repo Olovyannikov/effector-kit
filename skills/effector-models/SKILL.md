@@ -344,8 +344,9 @@ Rules of this form:
    static graph; in a component use `useUnit(Model.instance(id))`.
 4. **A subscription to an event from outside needs `filter: $active`**:
    the units of an instance are shared between scopes and survive `remove`.
-5. **Stop processes and reset state on `removed`**: abort requests, and
-   `.reset(removed)` what must not survive a removal.
+5. **Stop processes on `removed`**: abort requests, clear timers. The units
+   of a removed instance are destroyed afterwards, unless another scope has
+   added the same key — then `.reset(removed)` what must not survive.
 6. **Read the request before clearing its store.** `$request.reset(removed)`
    next to a `sample` on `removed` with `source: $request` leaves nothing to
    abort: derive an event with `sample` first and reset on that event.

@@ -2,6 +2,15 @@
 
 ## 0.4.3
 
+### Changed
+
+- **`remove` destroys the units of an instance.** A removed instance stops
+  reacting to anything, and one added again with the same key starts from
+  the defaults; before, its units and its state stayed until `destroy(key)`.
+  The units are shared between scopes, so they are destroyed only when no
+  other scope has added the same key. `destroyOnRemove: false` returns the
+  previous behaviour.
+
 ### Added
 
 - **`spawn` of a collection of models with an interface** (experimental) — an
@@ -36,6 +45,9 @@
   - `serialize: 'ignore'` — the keys and the states of the instances are not
     serialized. For what lives only while the application runs: the runs of
     an effect, open dialogs. Such a collection needs no name.
+
+  - `destroyOnRemove` — destroy the units of an instance when it is removed.
+    `true` by default.
 
   Without a name, without the plugin and with a serialized collection there
   is no collection: its members throw an error that explains what to do,
