@@ -23,6 +23,11 @@ context and no patching of Effector internals — only stores, events and
 [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) is the library this package grew out of.
 Coming from it, see the [migration guide](./keyed-migration).
 
+A model may also be described by a function — as a unit with an interface
+and a graph of its own, with effects inside: see
+[A model with an interface](#setup). That form is experimental and gives
+every instance its own units.
+
 Why it is built this way — the ideas behind the design and the trade-offs —
 is explained in [How it works](./design). Every export with its signature
 and edge cases is listed in the [API reference](./api); typical tasks are
@@ -203,6 +208,63 @@ cannot be called, pass `useUnit` the stores and the callable events only.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
+
+### An effect that owns an instance {#setup-effect}
+
+An instance can live exactly as long as an effect runs. `effect` of a
+collection makes such an effect: every call brings up its own instance, the
+handler works with it, and when the effect ends — with a result or with an
+error — the instance is removed and its units are destroyed.
+
+```ts
+const Confirmation = model(() => {
+  const asked = createEvent<string>();
+  const answered = createEvent<boolean>();
+  const $question = createStore('').on(asked, (_, question) => question);
+
+  return { question: $question, asked, answered };
+});
+
+const Confirmations = Confirmation.keyed('confirmations');
+
+const confirmFx = Confirmations.effect(async (run, question: string) => {
+  run.api.asked(question);
+
+  return run.once('answered'); // waits for an answer from outside
+});
+```
+
+While the effect runs, its instance is in `$keys` and `$instances` like any
+other, so an effect stops being a black box with `pending`: it has a state
+that can be shown and events it can be answered with.
+
+```ts
+// The screen shows the open questions and answers through the collection.
+Confirmations.$instances; // { 'confirmations#1': { question: 'Delete “Groceries”?' } }
+Confirmations.api.answered({ key, params: true });
+
+// The rest of the logic sees an ordinary effect.
+sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
+```
+
+The handler gets `run`:
+
+| Field | Type | Behaviour |
+| --- | --- | --- |
+| `key` | `string` | the key of the instance, unique for every call |
+| `api.<name>` | a function | a callable unit of the instance, bound to the scope of the call: it works after `await` and in callbacks |
+| `once(name)` | `Promise<payload>` | the next firing of an event of the instance |
+| `state()` | `Promise<state>` | the current state of the instance |
+| `signal` | `AbortSignal` | aborted when the instance is removed before the effect ends |
+
+- several calls run at once, each with its own instance
+- if the instance is removed from outside — `Confirmations.remove(key)` — a
+  pending `once` rejects with an error named `AbortError`, and the effect
+  fails unless the handler catches it
+- `once` hears only what fires after it was called
+- the units of a run are destroyed at the end, so the memory does not grow
+  with the number of calls; bringing an instance up still takes time and
+  memory, so this is for processes, not for a request called in a loop
 
 ### A model without state {#setup-stateless}
 

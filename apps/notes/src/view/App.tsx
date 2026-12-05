@@ -6,6 +6,7 @@ import {
   Notes,
   serverFailsToggled,
 } from '../model';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Editor } from './Editor';
 import { NoteRow } from './NoteRow';
 
@@ -53,6 +54,8 @@ export function App() {
           <Editor id={selectedId} />
         )}
       </div>
+
+      <ConfirmDialog />
     </main>
   );
 }

@@ -1,0 +1,202 @@
+import {
+  allSettled,
+  createEvent,
+  createStore,
+  createWatch,
+  type Effect,
+  fork,
+  scopeBind,
+} from 'effector';
+import { expect, expectTypeOf, test } from 'vitest';
+
+import { model } from '../lib';
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Загрузка: пока она идёт, у неё есть состояние и ей можно ответить.
+const Upload = model(() => {
+  const progressed = createEvent<number>();
+  const phaseChanged = createEvent<'uploading' | 'confirming'>();
+  const confirmed = createEvent<boolean>();
+  const $loaded = createStore(0).on(progressed, (_, loaded) => loaded);
+  const $phase = createStore<'uploading' | 'confirming'>('uploading').on(
+    phaseChanged,
+    (_, phase) => phase,
+  );
+
+  return {
+    loaded: $loaded,
+    phase: $phase,
+    progressed,
+    phaseChanged,
+    confirmed,
+  };
+});
+
+const setup = (name: string) => {
+  const Uploads = Upload.keyed(name);
+  const steps: Record<string, (loaded: number) => void> = {};
+  const log: string[] = [];
+
+  // Эффект владеет экземпляром: поднимает его на время работы и убирает в конце.
+  const uploadFx = Uploads.effect(async (run, file: string) => {
+    await new Promise<void>(resolve => {
+      steps[file] = loaded => {
+        run.api.progressed(loaded);
+
+        if (loaded >= 100) resolve();
+      };
+    });
+
+    run.api.phaseChanged('confirming');
+    log.push(`${file}:${JSON.stringify(await run.state())}`);
+
+    // Эффект ждёт ответа снаружи — события своего экземпляра.
+    const publish = await run.once('confirmed');
+
+    return publish ? `${file}:published` : `${file}:discarded`;
+  });
+
+  return { Uploads, uploadFx, steps, log };
+};
+
+test('effect: экземпляр живёт, пока идёт эффект, и получает ответы снаружи', async () => {
+  const { Uploads, uploadFx, steps, log } = setup('fx-uploads');
+  const scope = fork();
+  const results: string[] = [];
+
+  expectTypeOf(uploadFx).toEqualTypeOf<Effect<string, string>>();
+
+  createWatch({
+    unit: uploadFx.doneData,
+    scope,
+    fn: result => results.push(result),
+  });
+
+  void allSettled(uploadFx, { scope, params: 'a.png' });
+  void allSettled(uploadFx, { scope, params: 'b.png' });
+  await tick();
+
+  // Два вызова — два независимых экземпляра.
+  const [first, second] = scope.getState(Uploads.$keys) as [string, string];
+
+  expect(scope.getState(Uploads.$keys)).toHaveLength(2);
+
+  steps['a.png']!(40);
+  steps['b.png']!(100);
+  await tick();
+
+  expect(scope.getState(Uploads.$instances)).toEqual({
+    [first]: { loaded: 40, phase: 'uploading' },
+    [second]: { loaded: 100, phase: 'confirming' },
+  });
+  // Обработчик прочитал состояние своего экземпляра после `await`.
+  expect(log).toEqual(['b.png:{"loaded":100,"phase":"confirming"}']);
+
+  // Ответ работающему эффекту — событие его экземпляра.
+  scopeBind(Uploads.api.confirmed, { scope })({ key: second, params: true });
+  await tick();
+
+  expect(results).toEqual(['b.png:published']);
+  expect(scope.getState(Uploads.$keys)).toEqual([first]);
+
+  steps['a.png']!(100);
+  await tick();
+  scopeBind(Uploads.api.confirmed, { scope })({ key: first, params: false });
+  await allSettled(scope);
+
+  expect(results).toEqual(['b.png:published', 'a.png:discarded']);
+  expect(scope.getState(Uploads.$keys)).toEqual([]);
+  expect(scope.getState(Uploads.$instances)).toEqual({});
+});
+
+test('effect: экземпляр убрали снаружи — ожидание прерывается, signal отменён', async () => {
+  const Uploads = Upload.keyed('fx-uploads-removed');
+  const seen: { aborted: boolean; error: string }[] = [];
+  const uploadFx = Uploads.effect(async run => {
+    try {
+      await run.once('confirmed');
+    } catch (error) {
+      seen.push({
+        aborted: run.signal.aborted,
+        error: (error as Error).name,
+      });
+
+      throw error;
+    }
+  });
+  const scope = fork();
+  const failed: string[] = [];
+
+  createWatch({
+    unit: uploadFx.failData,
+    scope,
+    fn: error => failed.push(error.name),
+  });
+
+  void allSettled(uploadFx, { scope });
+  await tick();
+
+  const [key] = scope.getState(Uploads.$keys) as [string];
+
+  scopeBind(Uploads.remove, { scope })(key);
+  await allSettled(scope);
+
+  expect(seen).toEqual([{ aborted: true, error: 'AbortError' }]);
+  expect(failed).toEqual(['AbortError']);
+  expect(scope.getState(Uploads.$keys)).toEqual([]);
+});
+
+test('effect: ошибка обработчика тоже убирает экземпляр; запуски в разных scope не пересекаются', async () => {
+  const Uploads = Upload.keyed('fx-uploads-scopes');
+  let fail = (): void => {};
+  const failingFx = Uploads.effect(async (run, loaded: number) => {
+    // Юнит вызван сразу, до первого `await`.
+    run.api.progressed(loaded);
+    await new Promise<void>((_, reject) => {
+      fail = () => reject(new Error('network'));
+    });
+  });
+  const waitingFx = Uploads.effect(async run => run.once('confirmed'));
+  const first = fork();
+  const second = fork();
+  const errors: string[] = [];
+
+  createWatch({
+    unit: failingFx.failData,
+    scope: first,
+    fn: error => errors.push(error.message),
+  });
+
+  void allSettled(failingFx, { scope: first, params: 10 });
+  await tick();
+  expect(Object.values(first.getState(Uploads.$instances))).toEqual([
+    { loaded: 10, phase: 'uploading' },
+  ]);
+
+  fail();
+  await allSettled(first);
+  expect(errors).toEqual(['network']);
+  expect(first.getState(Uploads.$keys)).toEqual([]);
+
+  void allSettled(waitingFx, { scope: first });
+  void allSettled(waitingFx, { scope: second });
+  await tick();
+
+  const [inFirst] = first.getState(Uploads.$keys) as [string];
+  const [inSecond] = second.getState(Uploads.$keys) as [string];
+
+  // У каждого вызова свой ключ: ответ в одном scope не трогает другой.
+  expect(inFirst).not.toBe(inSecond);
+  scopeBind(Uploads.api.confirmed, { scope: first })({
+    key: inFirst,
+    params: true,
+  });
+  await allSettled(first);
+
+  expect(first.getState(Uploads.$keys)).toEqual([]);
+  expect(second.getState(Uploads.$keys)).toEqual([inSecond]);
+
+  scopeBind(Uploads.remove, { scope: second })(inSecond);
+  await allSettled(second);
+});

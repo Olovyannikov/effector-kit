@@ -32,6 +32,11 @@ a graph of instances live with scopes the runtime replaced Effector
 internals. `@effector-tools/models` takes the third path. The rest of
 the page is why, and what follows from it.
 
+The first path came back later as a second, experimental form —
+[`model(() => { ... })`](./keyed-models#setup): units per instance, built
+without replacing internals. The price from the table applies to it in
+full, and its [limits](./keyed-models#limits) are listed in the guide.
+
 ## Normalized state
 
 The idea comes from relational databases: every entity is stored once and
@@ -342,7 +347,9 @@ new.
 Its own contribution is in how they are combined with Effector: everything is
 expressed with the public API (stores, events, reducers), the state of every
 model is one store with a sid, and the library needs neither a plugin nor
-access to internals.
+access to internals. The form with units per instance has one exception:
+it calls `withFactory`, the function the Effector plugin itself inserts for
+factories and that is absent from the types.
 
 ## Where it does not fit
 
@@ -352,7 +359,8 @@ The chosen approach is not universal.
   state machine with asynchronous transitions per instance are described
   outside: the state of the process is in the instance, the process itself is
   in an effect that knows the id. If the logic of an instance is by nature a
-  graph with effects, "units per instance" expresses it more naturally.
+  graph with effects, "units per instance" expresses it more naturally:
+  this is the [model with an interface](./keyed-models#setup).
 - **Every write goes through the one store of a model.** For thousands of
   instances this is unnoticeable; for hundreds of writes per second into a
   very large collection it is worth measuring.

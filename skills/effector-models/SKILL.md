@@ -1,6 +1,6 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases, model(() => ...) with an interface) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
 ---
 
 # @effector-tools/models
@@ -8,7 +8,9 @@ description: Use when writing, reviewing or refactoring code that uses @effector
 Keyed models for [Effector](https://effector.dev). A model is a collection of
 instances addressed by id. An instance is plain immutable data; an instance
 event is a pure reducer. Only the public Effector API is used: stores, events,
-`sample`.
+`sample`. A second, experimental form — `model(() => { ... })` — describes a
+model as a unit with an interface and its own units per instance: see
+[A model with an interface](#a-model-with-an-interface-experimental).
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
@@ -27,7 +29,14 @@ Use a model when the same logic is needed many times and the instances appear
 and disappear with data: list items, form rows, tabs, chats, tree nodes.
 A single screen-level piece of state is an ordinary store, not a model.
 
+Choose the form by what an instance is. Data with synchronous rules, and
+lists that may grow large — a collection of data (`model({ name, defaults })`).
+A process with effects of its own, in tens or hundreds of instances —
+a model with an interface (`model(() => { ... })`).
+
 ## Rules
+
+The rules below are for a collection of data.
 
 1. **Create models, relations and every Effector unit at module level.** Never
    inside a component, a hook, an effect handler or a reducer.
@@ -289,6 +298,61 @@ Lower-level hooks, for a component that needs one thing only:
 Model-level commands that are not tied to one instance (`Todos.create`, your
 own events) are bound with `useUnit` as usual.
 
+## A model with an interface (experimental)
+
+`model` also takes a function. It describes a unit with an interface: any
+units and logic inside — stores, effects, `sample` — and outside only what
+the function returns. Use it when an instance owns a process: a request, a
+timer, an optimistic write with a rollback.
+
+```ts
+const Upload = model(({ key, removed, $active }) => {
+  const start = createEvent();
+  const $loaded = createStore(0).reset(removed);
+  const uploadFx = createEffect(() => {});
+
+  sample({ clock: start, target: uploadFx });
+
+  return { loaded: $loaded, uploading: uploadFx.pending, start };
+});
+
+const upload = Upload.single('upload'); // one instance, plain units
+const Uploads = Upload.keyed('uploads'); // a collection by key
+
+Uploads.add('a');
+Uploads.api.start({ key: 'a' }); // a target for `sample`
+Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
+```
+
+A process that needs a state and answers from outside — a confirmation, a
+wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
+call brings up its own instance, `run.api` drives it, `run.once(event)` waits
+for an event of it, and the instance is gone when the effect ends.
+
+Rules of this form:
+
+1. **`Model.single(name)` and `Model.keyed(name)` are called at module
+   level** or inside another description. The units of an instance are
+   created by the library; never call `instance(key)` for a key that is not
+   in the collection.
+2. **The function is pure**: it only creates units. It is called once per
+   instance and once more to learn the interface.
+3. **Address instances through `api`** (`{ key, params }` or a list) from the
+   static graph; in a component use `useUnit(Model.instance(id))`.
+4. **A subscription to an event from outside needs `filter: $active`**:
+   the units of an instance are shared between scopes and survive `remove`.
+5. **Stop processes and reset state on `removed`**: abort requests, and
+   `.reset(removed)` what must not survive a removal.
+6. **Read the request before clearing its store.** `$request.reset(removed)`
+   next to a `sample` on `removed` with `source: $request` leaves nothing to
+   abort: derive an event with `sample` first and reset on that event.
+7. **Give stores a `sid`** (or use the Effector plugin) when their state has
+   to be serialized.
+8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
+   instance. For large lists use a collection of data with `task`. Do not
+   use this form on a server for an unlimited set of keys: units are never
+   freed automatically.
+
 ## Tests and SSR
 
 ```ts
@@ -342,3 +406,6 @@ tests wrap the tree in `<Provider value={scope}>`.
 | `create` to patch an existing instance                                                                              | `update` or `upsert`; `create` replaces it with defaults                           |
 | deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                       |
 | two models with the same `name`                                                                                     | unique names: the sid is built from the name                                       |
+| a collection of data plus a pile of `sample` and effects for a process of one instance                              | `model(() => { ... })`: the process lives inside the description                   |
+| `model(() => { ... })` for a list of thousands of rows                                                              | a collection of data: units per instance cost 50–150 KB each                       |
+| `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                             |

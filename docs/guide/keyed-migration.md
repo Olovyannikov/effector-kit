@@ -30,6 +30,12 @@ Effector.
 | `useModel(model, { id, retain })`      | `upsert` on an application event + `useInstance`     |
 | effects and side logic inside `fn`     | outside the model                                    |
 
+The closest to `fn` is the experimental
+[model with an interface](./keyed-models#setup) — `model(() => { ... })`:
+stores, events, effects and `sample` inside one function, and its own units
+for every instance. It fits tens and hundreds of instances; for larger
+collections use the table above.
+
 ## A model
 
 ::: code-group
@@ -305,7 +311,8 @@ function TodoItem({ id }: { id: string }) {
 
 ## What has no direct counterpart
 
-- **Effects and reactions inside an instance.** A `sample` inside `fn` that
+- **Effects and reactions inside an instance** — in a collection of data.
+  In a [model with an interface](./keyed-models#setup) they stay inside. A `sample` inside `fn` that
   reacts to an external unit, or an effect whose result lands in the
   instance, moves outside: call the effect with the id in its params and
   write the result with an instance event.

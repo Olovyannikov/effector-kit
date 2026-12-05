@@ -90,7 +90,18 @@ test('deletes the note opened by its draft id', async () => {
   });
   await screen.findByText('Saved');
 
+  // Deleting asks first; "Keep" closes the question and changes nothing.
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep' }));
+  await act(async () => {});
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByLabelText('Notes').children).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(
+    (await screen.findByRole('alertdialog')).getAttribute('aria-label'),
+  ).toBe('Delete “New note”?');
+  fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
 
   await screen.findByText('Select a note or create a new one.');
   expect(screen.queryByRole('button', { name: 'New note' })).toBeTruthy();

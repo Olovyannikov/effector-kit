@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   $selectedId,
   $serverFails,
+  Confirmations,
   noteAdded,
   Notes,
   notesLoaded,
@@ -22,6 +23,26 @@ const savedAs = (id: string) =>
       [saveNoteFx, ({ draftId }: { draftId: string }) => ({ draftId, id })],
     ],
   });
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Deleting asks first: the question is an instance that lives while the
+// effect waits for the answer.
+const deleteSelected = async (scope: Scope, answer: boolean) => {
+  void allSettled(selectedDeleted, { scope });
+  await tick();
+
+  const [key] = scope.getState(Confirmations.$keys) as [string];
+  const question = scope.getState(Confirmations.$instances)[key]!.question;
+
+  void allSettled(Confirmations.api.answered, {
+    scope,
+    params: { key, params: answer },
+  });
+  await tick();
+
+  return question;
+};
 
 // What the screen reads: the state of one note.
 const noteOf = (scope: Scope, key: string) =>
@@ -100,15 +121,22 @@ describe('notes model', () => {
     });
   });
 
-  test('the selected note is deleted, and the selection is dropped', async () => {
+  test('the selected note is deleted after a confirmation, and the selection is dropped', async () => {
     const scope = savedAs('note-a');
 
     await allSettled(noteAdded, { scope });
-    await allSettled(selectedDeleted, { scope });
+
+    // "Keep" leaves everything as it was, and the question is gone.
+    expect(await deleteSelected(scope, false)).toBe('Delete “New note”?');
+    expect(scope.getState(Notes.$keys)).toEqual(['draft-1']);
+    expect(scope.getState(Confirmations.$keys)).toEqual([]);
+
+    await deleteSelected(scope, true);
 
     expect(scope.getState(Notes.$keys)).toEqual([]);
     expect(scope.getState(Notes.$instances)).toEqual({});
     expect(scope.getState($selectedId)).toBeNull();
+    expect(scope.getState(Confirmations.$keys)).toEqual([]);
   });
 
   test('a draft deleted before the answer is not brought back', async () => {
@@ -126,8 +154,8 @@ describe('notes model', () => {
     });
     const settled = allSettled(noteAdded, { scope });
 
-    await new Promise(resolve => setTimeout(resolve, 0));
-    scopeBind(selectedDeleted, { scope })();
+    await tick();
+    await deleteSelected(scope, true);
     answer({ draftId: 'draft-1', id: 'note-a' });
     await settled;
 
@@ -236,7 +264,7 @@ describe('pinning', () => {
 
     await allSettled(noteAdded, { scope });
     await toggle();
-    await allSettled(selectedDeleted, { scope });
+    await deleteSelected(scope, true);
 
     expect(answers[0]!.signal.aborted).toBe(true);
     expect(scope.getState(Notes.$instances)).toEqual({});

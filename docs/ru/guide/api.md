@@ -18,13 +18,10 @@
 function model<State extends object, Payloads = {}>(
   config: ModelConfig<State, Payloads>,
 ): Model<State, Payloads>;
-function model<Api>(create: () => Api): ModelSetup<Api>; // экспериментально
 ```
 
-Получив функцию, `model` описывает
-[модель с интерфейсом](./keyed-models#setup): `single(name)` запускает её в
-одном экземпляре, `keyed(name)` — в коллекции по ключу. Дальше в разделе —
-о первой форме, коллекции данных.
+Получив функцию, `model` описывает модель с интерфейсом: см.
+[model: функция](#model-setup). Этот раздел — о коллекции данных.
 
 Создаёт коллекцию экземпляров, адресуемых по id.
 
@@ -119,6 +116,52 @@ const Todos = model({
 | --- | --- | --- |
 | `name` | `string` | имя из конфигурации |
 | `defaults` | `State` | значения по умолчанию из конфигурации |
+
+## model: функция {#model-setup}
+
+```ts
+function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
+```
+
+Экспериментально. Описывает [модель с интерфейсом](./keyed-models#setup):
+`create` создаёт любые юниты и возвращает интерфейс. Пока описание не
+запустили, ничего не создаётся.
+
+| Член `ModelSetup` | Тип | Поведение |
+| --- | --- | --- |
+| `single(name)` | `(name: string) => Api` | один экземпляр: юниты создаются на месте вызова |
+| `keyed(name)` | `(name: string) => Keyed<Api>` | коллекция экземпляров по ключу |
+
+`create` получает контекст:
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| `key` | `string \| null` | ключ экземпляра; у единственного экземпляра `null` |
+| `removed` | `Event<void>` | экземпляр убирают из коллекции; у единственного экземпляра не срабатывает |
+| `$active` | `Store<boolean>` | экземпляр есть в коллекции текущего scope; у единственного экземпляра всегда `true` |
+
+Коллекция, `Keyed<Api>`:
+
+| Свойство | Тип | Поведение |
+| --- | --- | --- |
+| `$keys` | `Store<string[]>` | ключи в порядке добавления |
+| `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по ключу; состояние — значения сторов интерфейса |
+| `add` | `EventCallable<string \| readonly string[]>` | добавляет экземпляры; существующий ключ пропускается |
+| `remove` | `EventCallable<string \| readonly string[]>` | убирает экземпляры; каждый узнаёт об этом по `removed` из своего контекста |
+| `removed` | `Event<string[]>` | факт: ключи, которые были в коллекции и убраны |
+| `instance(key)` | `(key: string) => Api` | юниты одного экземпляра; создаются при первом обращении и кэшируются |
+| `api.<имя>` | `EventCallable<{ key, params } \| { key, params }[]>` | вызываемое событие или эффект интерфейса, адресованные по ключу; ключ, которого нет в коллекции, игнорируется |
+| `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
+| `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal }` |
+
+- Sid ключей — `effector-models:<name>:keys`, состояний —
+  `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у
+  него есть sid; перед ним добавляется `effector-models:<name>:<key>|`.
+- `create` должна быть чистой: она вызывается по разу на экземпляр и ещё раз,
+  чтобы узнать форму интерфейса.
+- Юниты экземпляра общие для всех scope, состояние — нет.
+  [Ограничения](./keyed-models#ограничения) перечислены в руководстве.
 
 ## modelState {#modelstate}
 
@@ -649,7 +692,12 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | Тип | Описание |
 | --- | --- |
 | `Model<State, Payloads>` | результат `model` |
-| `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [Модель с интерфейсом](./keyed-models#setup) |
+| `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
+| `SetupContext` | что получает функция описания: `{ key, removed, $active }` |
+| `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
+| `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
+| `KeyedApi<Api>`, `KeyedEvents<Api>` | типы `api` и `any` коллекции |
+| `ModelApi` | ограничение на интерфейс: объект любых юнитов |
 | `ModelConfig<State, Payloads>` | аргумент `model` |
 | `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |

@@ -18,13 +18,11 @@ whose name starts with `~` are internal and are not part of the public API.
 function model<State extends object, Payloads = {}>(
   config: ModelConfig<State, Payloads>,
 ): Model<State, Payloads>;
-function model<Api>(create: () => Api): ModelSetup<Api>; // experimental
 ```
 
-Given a function, `model` describes a
-[model with an interface](./keyed-models#setup): `single(name)` runs it as
-one instance, `keyed(name)` as a collection by key. The rest of this section
-is about the first form — a collection of data.
+Given a function, `model` describes a model with an interface: see
+[model: a function](#model-setup). This section is about a collection of
+data.
 
 Creates a collection of instances addressed by id.
 
@@ -119,6 +117,52 @@ inside the same model is a single `deleted`.
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
 | `defaults` | `State` | the defaults from the config |
+
+## model: a function {#model-setup}
+
+```ts
+function model<Api>(create: (context: SetupContext) => Api): ModelSetup<Api>;
+```
+
+Experimental. Describes a [model with an interface](./keyed-models#setup):
+`create` makes any units and returns the interface. Nothing is created until
+the description is run.
+
+| Member of `ModelSetup` | Type | Behaviour |
+| --- | --- | --- |
+| `single(name)` | `(name: string) => Api` | one instance: the units are created at the place of the call |
+| `keyed(name)` | `(name: string) => Keyed<Api>` | a collection of instances by key |
+
+`create` gets a context:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | `string \| null` | the key of the instance; `null` for a single one |
+| `removed` | `Event<void>` | the instance is being removed from the collection; never fires for a single one |
+| `$active` | `Store<boolean>` | the instance is in the collection of the current scope; always `true` for a single one |
+
+A collection, `Keyed<Api>`:
+
+| Property | Type | Behaviour |
+| --- | --- | --- |
+| `$keys` | `Store<string[]>` | the keys, in the order they were added |
+| `$instances` | `Store<Record<string, InstanceState<Api>>>` | the states of the instances by key; a state is the values of the stores of the interface |
+| `add` | `EventCallable<string \| readonly string[]>` | adds instances; a key that exists is skipped |
+| `remove` | `EventCallable<string \| readonly string[]>` | removes instances; each learns about it from `removed` of its context |
+| `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
+| `instance(key)` | `(key: string) => Api` | the units of one instance, created on first access and cached |
+| `api.<name>` | `EventCallable<{ key, params } \| { key, params }[]>` | a callable event or an effect of the interface, addressed by key; a key that is not in the collection is ignored |
+| `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
+| `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal }` |
+
+- The sid of the keys is `effector-models:<name>:keys`, of the states —
+  `effector-models:<name>:instances`. A store of an instance is serialized
+  when it has a sid; `effector-models:<name>:<key>|` is added in front of it.
+- `create` must be pure: it is called once per instance and once more to
+  learn the shape of the interface.
+- The units of an instance are shared between scopes, and the state is not.
+  The [limits](./keyed-models#limits) are listed in the guide.
 
 ## modelState {#modelstate}
 
@@ -650,7 +694,12 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | Type | Description |
 | --- | --- |
 | `Model<State, Payloads>` | the result of `model` |
-| `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [A model with an interface](./keyed-models#setup) |
+| `ModelSetup<Api>`, `Keyed<Api>` | a model described by a function and its collection by key: see [model: a function](#model-setup) |
+| `SetupContext` | what the function of a description gets: `{ key, removed, $active }` |
+| `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
+| `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
+| `KeyedApi<Api>`, `KeyedEvents<Api>` | the types of `api` and `any` of a collection |
+| `ModelApi` | the constraint on an interface: an object of any units |
 | `ModelConfig<State, Payloads>` | the argument of `model` |
 | `ModelLike<State>` | the part of a model the relations need: a model with any instance events fits |
 | `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — the number of the last id given by `add` — appears with the first `add` |
