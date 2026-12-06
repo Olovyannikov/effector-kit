@@ -1,4 +1,10 @@
-import { allSettled, fork, type Scope } from 'effector';
+import {
+  allSettled,
+  createEvent,
+  createStore,
+  fork,
+  type Scope,
+} from 'effector';
 import { Provider } from 'effector-solid';
 import {
   type Accessor,
@@ -14,6 +20,7 @@ import {
   collection,
   collectionState,
   computed,
+  model,
   ref,
   union,
 } from '../lib';
@@ -25,6 +32,7 @@ import {
   useInstance,
   useInstanceIds,
   useCollection,
+  useModel,
   useReferrerIds,
   useResolvedId,
   useUnionInstance,
@@ -64,6 +72,16 @@ const Kids = collection({
   events: { grown: (kid, years: number) => ({ ...kid, age: kid.age + years }) },
 });
 const passengers = union({ adult: Adults, kid: Kids });
+
+const Notes = model(
+  () => {
+    const renamed = createEvent<string>();
+    const $title = createStore('').on(renamed, (_, title) => title);
+
+    return { title: $title, renamed };
+  },
+  { name: 'solid-use-model' },
+);
 
 const countDone = (items: Subtask[]) => items.filter(item => item.done).length;
 
@@ -445,5 +463,38 @@ describe('привязки к Solid', () => {
     await allSettled(scope);
     expect(adult()).toBeUndefined();
     expect(kid()?.state.name).toBe('Kat');
+  });
+});
+
+describe('useModel в Solid', () => {
+  test('состояние и события экземпляра; null для id не из модели; реактивный id', async () => {
+    const scope = fork();
+
+    await allSettled(Notes.create, { scope, params: ['a', 'b'] });
+
+    const [id, setId] = createSignal<string | null>('a');
+    const view = mount(scope, () => useModel(Notes, id));
+
+    expect(view()).toMatchObject({ title: '' });
+
+    view()!.renamed('Groceries');
+    expect(view()?.title).toBe('Groceries');
+    expect(scope.getState(Notes.$instances).b?.title).toBe('');
+
+    setId('b');
+    expect(view()?.title).toBe('');
+    setId('missing');
+    expect(view()).toBeNull();
+    setId(null);
+    expect(view()).toBeNull();
+
+    await allSettled(Notes.delete, { scope, params: 'a' });
+    setId('a');
+    expect(view()).toBeNull();
+
+    type View = NonNullable<ReturnType<typeof view>>;
+
+    expectTypeOf<View['title']>().toEqualTypeOf<string>();
+    expectTypeOf<View['renamed']>().toEqualTypeOf<(payload: string) => void>();
   });
 });

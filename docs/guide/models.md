@@ -155,26 +155,49 @@ const Timer = model(({ id, deleted }) => {
 - `$active` — the instance is in the model in the current scope; it
   limits a subscription to an event from outside, see [Limits](#limits)
 
-In a component read the units of an instance with one `useUnit` and give
-the events `on*` names:
+### In a component {#setup-component}
+
+`useModel` gives one instance: the values of the stores of its interface and
+its events and effects under the same names. For an id that is not in the
+model it returns `null`:
 
 ```tsx
+import { useModel } from '@effector-tools/models/react';
+
 function FileRow({ id }: { id: string }) {
-  const file = Files.instance(id);
-  const { name, loading, onStart, onCancel } = useUnit({
-    name: file.name,
-    loading: file.loading,
-    onStart: file.start,
-    onCancel: file.cancel,
-  });
-  // ...
+  const file = useModel(Files, id);
+
+  if (!file) return null;
+
+  return (
+    <li>
+      {file.name}
+      <button disabled={file.loading} onClick={() => file.start()}>
+        Download
+      </button>
+    </li>
+  );
 }
 ```
 
-`instance(id)` here only reads the units `create` made for the id, so render
-creates nothing. The units of an id that came from `fork({ values })` are
-created on its first read — once per process, then cached. For an id whose
-units were destroyed `instance` throws: create the instance again first.
+- the component subscribes to its own instance: a write to another one does
+  not rerender it
+- an event is called with its payload and goes to this instance; a call of
+  an effect returns nothing
+- `null` covers the moment when the id is still in the props but the
+  instance is already deleted: render neither reads nor creates units for it
+- `effector-solid` and `effector-vue` have the same hook in
+  `@effector-tools/models/solid` and `/vue`: it returns an accessor or a
+  `computed`, and the id may be reactive
+
+The hook reads `$instances`, so only the stores and the callable units of the
+interface are there. For anything else — a derived event, a nested model —
+read `Files.instance(id)`, and bind its units with `useUnit` when a component
+needs a narrower subscription. `instance(id)` only reads the units `create`
+made for the id, so render creates nothing. The units of an id that came
+from `fork({ values })` are created on its first read — once per process,
+then cached. For an id whose units were destroyed `instance` throws: create
+the instance again first.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.

@@ -1,3 +1,4 @@
+import { useModel } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { Notes, noteSelected } from '../model';
 
@@ -8,13 +9,12 @@ interface Props {
 
 export function NoteRow({ id, selected }: Props) {
   // The row reads the units of its own note only.
-  const note = Notes.instance(id);
-  const { title, pinned, saved, onSelect } = useUnit({
-    title: note.title,
-    pinned: note.pinned,
-    saved: note.saved,
-    onSelect: noteSelected,
-  });
+  const note = useModel(Notes, id);
+  const onSelect = useUnit(noteSelected);
+
+  if (!note) return null;
+
+  const { title, pinned, saved } = note;
 
   return (
     <li>

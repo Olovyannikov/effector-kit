@@ -270,6 +270,12 @@ function Menu({ restaurant }: { restaurant: Restaurant }) {
 object. A collection has separate hooks, and a component subscribes to
 exactly what it reads.
 
+The name stays for a [model](./models#setup-component): `useModel(Model, id)`
+gives one instance — the values of its stores and its events under their
+own names, without the `on` prefix. It takes an id only: no lens, no
+`retain`, and it never creates an instance — for an id that is not in the
+model it is `null`.
+
 ::: code-group
 
 ```tsx [@effector-kit/models]

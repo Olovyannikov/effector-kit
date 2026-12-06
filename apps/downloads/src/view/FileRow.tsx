@@ -1,3 +1,4 @@
+import { useModel } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { Files, type FileStatus, removeClicked } from '../model';
 
@@ -20,18 +21,14 @@ const again: Record<FileStatus, string> = {
 export function FileRow({ id }: { id: string }) {
   // The units of this file only: another file on the way does not make this
   // row busy.
-  const file = Files.instance(id);
-  const { name, size, loaded, status, loading, onStart, onCancel, onRemove } =
-    useUnit({
-      name: file.name,
-      size: file.size,
-      loaded: file.loaded,
-      status: file.status,
-      loading: file.loading,
-      onStart: file.start,
-      onCancel: file.cancel,
-      onRemove: removeClicked,
-    });
+  const file = useModel(Files, id);
+  const onRemove = useUnit(removeClicked);
+
+  if (!file) return null;
+
+  const { name, size, loaded, status, loading } = file;
+  const onStart = () => file.start();
+  const onCancel = () => file.cancel();
 
   return (
     <li className="file">

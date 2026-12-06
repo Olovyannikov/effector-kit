@@ -478,6 +478,26 @@ Import from `@effector-tools/models/react`. The hooks work with the scope
 from `Provider` of `effector-react`. Everywhere an id is accepted, an alias
 works too; `null` and `undefined` mean "no instance".
 
+### useModel {#usemodel}
+
+```ts
+function useModel(model, id): ModelView<Api> | null;
+```
+
+One instance of a [model](#model): the values of the stores of its interface
+and its events and effects under the same names. `null` when the id is
+`null`, `undefined` or not in the model — render then neither reads nor
+creates the units of the instance. A model has no aliases.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| a store of the interface | its value | from `$instances` of the model |
+| an event or an effect of the interface | `(payload) => void` | goes to this instance through `events` of the model; a call of an effect returns nothing |
+
+The component is subscribed to its own instance only. Derived events and
+other values of the interface are not there: read them from
+`model.instance(id)`. See [In a component](./models#setup-component).
+
 ### useCollection {#usecollection}
 
 ```ts
@@ -618,6 +638,7 @@ type MaybeAccessor<T> = T | (() => T);
 function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
 function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+function useModel(model, id: MaybeAccessor<Id>): () => ModelView<Api> | null;
 ```
 
 | | React | Solid |
@@ -647,6 +668,7 @@ later). The set of hooks and their arguments are the same as
 function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
 function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> | null>;
 ```
 
 | | React | Vue |
@@ -668,6 +690,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `SetupContext` | what the function of a description gets: `{ id, deleted, $active }` |
 | `SpawnApi<Api>` | the type of `spawn` of a model |
 | `NamedModel<Api>` | the result of `model(create, options?)`: `Model<Api>` with `single` and `keyed` |
+| `ModelView<Api>` | the result of [`useModel`](#usemodel), from `@effector-tools/models/react`, `/solid` and `/vue` |
 | `SetupOptions`, `ModelOptions` | the options of `model(create, options)` and of `keyed(name, options)` |
 | `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
 | `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
