@@ -699,13 +699,16 @@ approach from [How it works](./design), with its price.
   With one scope — an ordinary application in a browser — neither happens:
   a deleted instance is gone, and one created again starts from the defaults.
   Calls through `events` check the id by themselves.
-- **A scope that ends without deleting its instances frees nothing.** With
-  server rendering every request adds the units of its instances to one process,
-  and they stay there. Use this form on a server only when the set of ids
-  is limited.
+- **A scope that is gone frees its instances.** A server does not delete the
+  instances of a request: its scope just becomes garbage. When the garbage
+  collector takes the scope, its instances count as deleted, and the units no
+  other scope needs are destroyed. This happens when the collector runs, not at
+  once, so memory follows the requests in flight, not all the requests served.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
-  the collection and the id are added to them. The
+  the collection and the id are added to them. Without sids the state of the
+  instances stays on the server, and hydration renders them from their
+  defaults. It is the rule for any store of Effector; the
   [downloads](./examples#downloads-work-that-can-be-cancelled) example has
   the plugin on.
 - **An id that came from `fork({ values })` is not counted** as created in that

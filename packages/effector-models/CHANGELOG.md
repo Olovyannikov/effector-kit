@@ -34,6 +34,20 @@ Files.delete('a');
 The sid of the list of ids changed: a snapshot saved by an earlier version
 does not bring the list back.
 
+### Fixed
+
+- **The units of a model with an interface no longer pile up on a server.**
+  A request scope is never deleted, it becomes garbage; the instances it
+  created stayed in the process for good. Now, when the garbage collector
+  takes a scope, its instances count as deleted and their units are
+  destroyed unless another scope needs them.
+
+### Tests
+
+- Server rendering of both forms: a scope per request, `renderToString`,
+  `serialize`, hydration with `hydrateRoot` and work after it; parallel
+  requests do not see each other's instances.
+
 ### Removed
 
 - **`any`** — the events of the interface from every instance. Values over

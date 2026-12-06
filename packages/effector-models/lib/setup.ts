@@ -443,11 +443,39 @@ export function setup<Api extends ModelApi>(
       name: `${name}/$counted`,
       serialize: 'ignore',
     });
+    // Метка scope: живёт в его состоянии и уходит вместе с ним. Scope запроса на
+    // сервере никто не удаляет — он просто становится мусором. Когда сборщик мусора
+    // забирает метку, экземпляры этого scope больше никому не нужны: счётчики
+    // уменьшаются, как при `delete`, и юниты, не нужные другим scope, уничтожаются.
+    interface Holder {
+      keys: Set<string>;
+    }
+    const $holder = createStore<Holder | null>(null, {
+      name: `${name}/$holder`,
+      serialize: 'ignore',
+    });
+    const released = new FinalizationRegistry<Set<string>>(keys => {
+      for (const key of keys) {
+        const left = (owners.get(key) ?? 1) - 1;
+
+        if (left > 0) {
+          owners.set(key, left);
+        } else {
+          owners.delete(key);
+
+          if (destroyOnDelete) {
+            // Scope ушёл, а не удалил экземпляр: id можно прочитать снова,
+            // например в scope, пришедшем из `fork({ values })`.
+            destroyUnits(key, false);
+          }
+        }
+      }
+    });
 
     const removeFx = attach({
-      source: { keys: $keys, counted: $counted },
+      source: { keys: $keys, counted: $counted, holder: $holder },
       effect: (
-        { keys, counted },
+        { keys, counted, holder },
         removed: string | readonly string[],
       ): string[] => {
         const gone = [...new Set(toList(removed))].filter(key =>
@@ -461,6 +489,7 @@ export function setup<Api extends ModelApi>(
 
           if (counted.includes(key)) {
             owners.set(key, (owners.get(key) ?? 1) - 1);
+            holder?.keys.delete(key);
           }
         }
 
@@ -524,14 +553,23 @@ export function setup<Api extends ModelApi>(
     // Юниты добавленных экземпляров создаются сразу: так до них доходят и события,
     // на которые описание подписалось снаружи.
     const materializeFx = attach({
-      source: $counted,
-      effect: (counted, keys: string | readonly string[]): string[] => {
+      source: { counted: $counted, holder: $holder },
+      effect: (
+        { counted, holder: known },
+        keys: string | readonly string[],
+      ): { fresh: string[]; holder: Holder } => {
         const fresh = [...new Set(toList(keys))].filter(
           key => !counted.includes(key),
         );
+        const holder = known ?? { keys: new Set<string>() };
+
+        if (known === null) {
+          released.register(holder, holder.keys);
+        }
 
         for (const key of fresh) {
           owners.set(key, (owners.get(key) ?? 0) + 1);
+          holder.keys.add(key);
         }
 
         for (const key of toList(keys)) {
@@ -540,13 +578,14 @@ export function setup<Api extends ModelApi>(
           materialize(key).sync?.();
         }
 
-        return fresh;
+        return { fresh, holder };
       },
     });
 
     createNode({ parent: [add], child: [materializeFx] });
+    $holder.on(materializeFx.doneData, (_, { holder }) => holder);
     $counted
-      .on(materializeFx.doneData, (counted, fresh) =>
+      .on(materializeFx.doneData, (counted, { fresh }) =>
         fresh.length === 0 ? counted : [...counted, ...fresh],
       )
       .on(removed, (counted, gone) =>
@@ -581,18 +620,22 @@ export function setup<Api extends ModelApi>(
       }),
     );
 
-    const destroy = (key: string): void => {
+    // `remember` — id удалили: `instance(id)` для него бросает ошибку, пока экземпляр
+    // не создадут снова.
+    function destroyUnits(key: string, remember: boolean): void {
       const known = cache.get(key);
 
       if (known !== undefined) {
         clearNode(known.region, { deep: true });
         cache.delete(key);
 
-        if ((owners.get(key) ?? 0) <= 0) {
+        if (remember && (owners.get(key) ?? 0) <= 0) {
           destroyed.add(key);
         }
       }
-    };
+    }
+
+    const destroy = (key: string): void => destroyUnits(key, true);
 
     // Запуски эффектов, владеющих экземплярами. Ключ запуска уникален для вызова,
     // поэтому сведения о нём можно держать вне scope: чужой scope его не увидит.
