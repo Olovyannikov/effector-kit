@@ -688,9 +688,13 @@ approach from [How it works](./design), with its price.
   Effector; the
   [downloads](./examples#downloads-work-that-can-be-cancelled) example has
   the plugin on.
-- **An id that came from `fork({ values })` is not counted** as created in that
-  scope: if another scope creates and deletes the same instance, its units are
-  destroyed for both.
+- **An id that came from `fork({ values })` becomes the scope's own at its
+  first touch** — a call through `events` or a change of the instance. Until
+  then, if another scope in the same process creates and deletes the same id,
+  its units are destroyed, and `instance(id)` throws in the hydrated scope
+  too. With one scope — a browser — this never happens. With several (tests,
+  Storybook, micro-frontends) and only reads, call `create` with the ids
+  after `fork`: an existing id keeps its state, and the scope holds it.
 - **The function must be pure.** It is called once per instance and once
   more to learn the shape of the interface.
 
