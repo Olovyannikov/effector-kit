@@ -47,12 +47,15 @@ Lists of instances are built on `@effector-tools/models`.
 Before writing or changing such code, read
 https://olovyannikov.github.io/effector-kit/llms-full.txt
 
-- models, relations and units are created at module level
-- instance events are pure reducers; side effects are effects plus `sample`
-- one instance in React is `useCollection(model, id)`; lists render ids
-- react to `model.deleted` / `model.renamed`, not to the commands
-- a model with its own graph and effects is `model(() => { ... })`: for tens
-  and hundreds of instances, not for large lists
+- models, collections, relations and units are created at module level
+- a model is `model(() => { ... })`: units inside, the interface outside; for
+  tens and hundreds of instances. In React bind `Model.instance(id)` with
+  one `useUnit`
+- plain data and large lists are a `collection`: instance events are pure
+  reducers, side effects are effects plus `sample`
+- one instance of a collection in React is `useCollection(collection, id)`;
+  lists render ids
+- react to `deleted` / `renamed`, not to the commands
 ```
 
 ## What to check after an agent
@@ -68,7 +71,7 @@ in a review:
   the parent's delete, or removes an id from a list in another model. That is
   what `child` and `ref` are for.
 - **A list item reads the whole `$instances`** with `useUnit` — every write
-  rerenders every item. One instance is `useCollection(model, id)`.
+  rerenders every item. One instance is `useCollection(collection, id)`.
 - **A selector is an inline arrow**: `useInstance`, `useChildren` and
   `childrenOf` re-subscribe when the function changes.
 - **`create` is used to patch**: it replaces the instance with defaults. A

@@ -6,22 +6,23 @@ at runtime.
 
 Effector units are static: they are created once at module level. Lists of
 cards, tabs, chats or form rows need the same logic many times, with a
-lifetime that follows data. This repository gives that logic a home: as
-plain data in one store, without creating units on the fly, or — for a model
-with effects and a graph of its own — as a unit with an interface.
+lifetime that follows data. This repository gives that logic a home: a
+**model** is Effector units that belong together by meaning, described once by
+a function and created at run time — every instance gets its own units and
+lives under an id. For plain data there is an add-on, a **collection**: values
+without units per instance, with relations and lenses over them.
 
 Documentation (English and Russian):
 <https://olovyannikov.github.io/effector-kit/>
 
 Two packages are developed and published from this repository:
 
-| Package                                                | Description                                                             |
-| ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [`@effector-tools/models`](./packages/effector-models) | Keyed models: `model`, `child`, `ref`, `union`, aliases and React hooks |
-| [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks  |
+| Package                                                | Description                                                                              |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| [`@effector-tools/models`](./packages/effector-models) | Models: `model`, and `collection` with `child`, `ref`, `union` and lenses for plain data |
+| [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks                   |
 
-In a collection of data instances are plain immutable data, instance events
-are pure reducers, and only the public Effector API is used.
+Only the public Effector API is used.
 
 The project started as a fork of
 [movpushmov/effector-kit](https://github.com/movpushmov/effector-kit) and grew into a
@@ -41,11 +42,70 @@ Requires `effector` 23.4.4 or newer (23.x) and React 18 or newer.
 
 ## Quick look
 
-A model is a collection of instances addressed by id. Describe the shape of
-one instance and its events as reducers:
+A model is described by a function: ordinary units inside, the interface
+outside.
 
 ```ts
-import { child, collection, model } from '@effector-tools/models';
+import { model } from '@effector-tools/models';
+import { attach, createEvent, createStore, sample } from 'effector';
+
+import { fetchNoteFx } from './api';
+
+// A note that loads itself: its state, its request and its rules in one place.
+export const Notes = model(
+  ({ id }) => {
+    const opened = createEvent();
+    const loadFx = attach({ effect: fetchNoteFx, mapParams: () => id ?? '' });
+    const $text = createStore('').on(loadFx.doneData, (_, note) => note.text);
+
+    sample({ clock: opened, target: loadFx });
+
+    return { text: $text, loading: loadFx.pending, opened };
+  },
+  { name: 'notes' },
+);
+```
+
+Instances are created and addressed by id; `$instances` is an ordinary store
+with the state of every instance:
+
+```ts
+Notes.create(['a', 'b']);
+Notes.events.opened({ id: 'a' });
+
+Notes.$instances; // { a: { text: '…', loading: true }, b: { text: '', loading: false } }
+```
+
+In React an instance is ordinary units, bound with `useUnit`:
+
+```tsx
+import { useUnit } from 'effector-react';
+
+function NoteView({ id }: { id: string }) {
+  const note = Notes.instance(id);
+  const { text, loading, onOpen } = useUnit({
+    text: note.text,
+    loading: note.loading,
+    onOpen: note.opened,
+  });
+
+  return (
+    <article>
+      <button onClick={() => onOpen()} disabled={loading}>
+        Open
+      </button>
+      <p>{text}</p>
+    </article>
+  );
+}
+```
+
+For plain data — thousands of rows, a nested answer of a backend — use a
+collection: values of one shape, events as reducers, relations between
+collections.
+
+```ts
+import { child, collection } from '@effector-tools/models';
 
 export const Todos = collection({
   name: 'todos',
@@ -68,71 +128,26 @@ export const subtasks = child({
 });
 ```
 
-Create and change instances with ordinary events. `$instances` is an ordinary
-store, so everything else is plain Effector:
-
-```ts
-Todos.create({ id: 'a', data: { title: 'Write docs' } });
-Todos.events.toggled({ id: 'a' });
-
-// Delete every completed todo.
-sample({
-  clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos => Object.keys(todos).filter(id => todos[id]!.completed),
-  target: Todos.delete,
-});
-```
-
-Render in React. A list renders ids; every item is one hook and subscribes to
-its own instance:
-
-```tsx
-import { useInstanceIds, useCollection } from '@effector-tools/models/react';
-
-function TodoItem({ id }: { id: string }) {
-  const todo = useCollection(Todos, id, { subtaskIds: subtasks });
-
-  if (!todo.state) return null;
-
-  return (
-    <li>
-      <label>
-        <input
-          type="checkbox"
-          checked={todo.state.completed}
-          onChange={() => todo.events.toggled()}
-        />
-        {todo.state.title} ({todo.subtaskIds.length})
-      </label>
-      <button onClick={() => todo.remove()}>×</button>
-    </li>
-  );
-}
-
-function TodoList() {
-  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
-}
-```
-
 ## What is inside
 
 - **`model(() => { ... })`** — a model: stores, effects and `sample` inside
   one function, outside only what it returns; instances are created by id
-- **`collection`** — records as immutable data, events as pure reducers,
+- **`effect` and `spawn` of a model** — an instance that lives while an effect
+  runs: temporary state, nested transactions, a rollback
+- **`collection`** — plain data, events as pure reducers,
   `create` / `upsert` / `update` / `delete` / `rename`
 - **`child`** — owned collections and trees, deleted together with the parent
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed
-- **`union`** — several models as one collection addressed by `{ kind, id }`
+- **`union`** — several collections as one, addressed by `{ kind, id }`
 - **`lens`** — a named selection of instances ("completed", "the first
   urgent") with its own stores and events
 - **aliases** — one instance reachable by several ids, for example a draft id
   next to the server id
 - **`useCollection`** — the state, the events and what is needed from the children
   in one hook
-- **Scope support** — one store with a sid per model: `fork`, `allSettled`,
-  `serialize` and hydration work as with any other store
+- **Scope support** — `fork`, `allSettled`, `serialize` and hydration work as
+  with any other units
 
 Full API: [`@effector-tools/models`](./packages/effector-models/README.md).
 

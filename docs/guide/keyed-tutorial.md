@@ -1,4 +1,4 @@
-# Tutorial: a todo list on keyed models
+# Tutorial: a todo list on collections
 
 We will build the todo list with subtasks from the
 [examples](./examples): models, a relation, derived data, React. The
@@ -269,7 +269,7 @@ todo: `useInstance(Todos, draftId)` and
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes)
   — this flow as an application: type while the note is being saved
 
-- [Keyed models](./keyed-models) — the full reference: `upsert`, `rename`,
+- [Collections](./collections) — the full reference: `upsert`, `rename`,
   `missed`, `ref` and `union`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   and

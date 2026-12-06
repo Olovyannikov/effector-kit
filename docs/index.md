@@ -8,7 +8,7 @@ hero:
   actions:
     - theme: brand
       text: Get started
-      link: /guide/keyed-models
+      link: /guide/models
     - theme: alt
       text: Tutorial
       link: /guide/keyed-tutorial
@@ -20,19 +20,17 @@ hero:
       link: /guide/examples
 
 features:
-  - title: Plain data, pure reducers
-    details: An instance is an immutable object, an instance event is a reducer. Nothing new to learn for the logic itself.
+  - title: Models
+    details: Stores, events, effects and sample that belong together, described once by a function. Every instance gets its own units and lives under an id.
+    link: /guide/models#setup
+  - title: Processes and transactions
+    details: An effect can own an instance for the time it runs — temporary state, nested transactions, a rollback — and stays an ordinary effect for the rest of the app.
+    link: /guide/models#setup-effect
   - title: Only the public Effector API
-    details: Stores, events and sample. One store with a sid per model, so fork, serialize and hydration work as with any other store.
-  - title: Relations
-    details: child for owned collections and trees, ref for fields with ids, union to treat several models as one. Integrity is kept for you.
-    link: /guide/keyed-models#relations
-  - title: Aliases
-    details: One instance reachable by several ids — a draft id next to the server id. Everything that takes an id takes an alias.
-    link: /guide/keyed-models#aliases
-  - title: One hook in React
-    details: useCollection gives the state, the events and what is needed from the children. Every component subscribes to its own instance.
-    link: /guide/keyed-models#react
+    details: An instance is ordinary units, bound with useUnit, tested with fork and allSettled, serialized with sids.
+  - title: Collections for plain data
+    details: Thousands of rows or a normalized answer of a backend — values without units per instance, with child, ref, union, lenses and aliases.
+    link: /guide/collections
   - title: Scope first
     details: Works with fork, allSettled and Provider, so models are tested without a UI.
   - title: Forms

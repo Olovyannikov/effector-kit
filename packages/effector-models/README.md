@@ -1,6 +1,6 @@
 # @effector-tools/models
 
-Keyed models for [Effector](https://effector.dev): a collection of instances addressed by id, where every instance is plain immutable data and instance events are pure reducers.
+Models for [Effector](https://effector.dev): units that belong together by meaning, described once by a function and created at run time — every instance gets its own units and lives under an id. For plain data there are collections: immutable values by id, instance events as pure reducers, relations and lenses.
 
 Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by movpushmov, redesigned around one goal: **behave like ordinary Effector units**.
 
@@ -14,11 +14,11 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Contract defaults on `create`                       | not applied                                                            | applied                                                    |
 | `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                         |
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
-| React `useCollection(lens)`                         | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
+| React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
-`child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are built into the model: see [aliases](#aliases--one-instance-several-ids). `fn` with a graph inside an instance has a counterpart too, experimental: [a model with an interface](#a-model-with-an-interface). In a collection of data side effects stay outside, as usual in Effector.
+`fn` with a graph inside an instance is a [model](#model). For plain data, `child`, `ref` and `union` are available as [relations](#relations) between collections, and aliases are built into a collection: see [aliases](#aliases--one-instance-several-ids). In a collection side effects stay outside, as usual in Effector.
 
-Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/keyed-models> (also in Russian).
+Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/models> (also in Russian).
 
 ## Install
 
@@ -36,8 +36,49 @@ Up to 0.2.4 the package was published as `@olovyannikov/effector-models`; the AP
 
 ## Model
 
+A model is Effector units that belong together by meaning. `model` takes a
+function that describes one instance: any units and logic inside, and outside
+only what the function returns.
+
 ```ts
-import { collection, model } from '@effector-tools/models';
+import { model } from '@effector-tools/models';
+
+const Submission = model(({ deleted }) => {
+  const submit = createEvent<string>();
+  const $submitted = createStore(false);
+  const submitFx = createEffect((by: string) => {});
+
+  sample({ clock: submit, target: submitFx });
+  $submitted.on(submitFx.done, () => true).reset(deleted);
+
+  return { $submitted, $pending: submitFx.pending, submit };
+});
+
+const submission = Submission.single('submission'); // one instance
+const Submissions = Submission.keyed('submissions'); // instances by id
+
+Submissions.create(['a', 'b']);
+Submissions.events.submit({ id: 'a', payload: 'me' }); // from the static graph
+Submissions.instance('a').$pending; // the units of one instance
+Submissions.$instances; // the states of all the instances by key
+```
+
+`Submissions.effect(handler)` makes an effect that owns an instance while it
+runs, and `spawn` creates one for a single call: temporary state, nested
+transactions, a rollback. Every instance gets its own units, so a model fits
+tens and hundreds of instances, not thousands: for large lists keep the data
+in a [collection](#collection). Effects, nesting, the context (`id`,
+`deleted`, `$active`) and the limits are described in the
+[guide](https://olovyannikov.github.io/effector-kit/guide/models#setup).
+
+## Collection
+
+For plain data — thousands of rows, a normalized answer of a backend — a
+collection keeps values of one shape by id, without units per instance.
+Instance events are pure reducers.
+
+```ts
+import { collection } from '@effector-tools/models';
 
 interface Document {
   documentId: string | null;
@@ -63,7 +104,7 @@ export const DocumentModel = collection({
 
 A reducer returning the same object means "nothing changed": no store update, no re-render.
 
-## API
+### Collection API
 
 | Unit            | Payload                                            | Behaviour                                                                                   |
 | --------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -109,46 +150,9 @@ sample({
 
 Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, collectionState({ a: { ... } })]] })`.
 
-## A model with an interface
-
-> **Experimental.** The API may change in a minor version.
-
-A model is not only state. Given a function, `model` describes a unit with an
-interface: any units and logic inside, and outside only what the function
-returns.
-
-```ts
-import { collection, model } from '@effector-tools/models';
-
-const Submission = model(({ deleted }) => {
-  const submit = createEvent<string>();
-  const $submitted = createStore(false);
-  const submitFx = createEffect((by: string) => {});
-
-  sample({ clock: submit, target: submitFx });
-  $submitted.on(submitFx.done, () => true).reset(deleted);
-
-  return { $submitted, $pending: submitFx.pending, submit };
-});
-
-const submission = Submission.single('submission'); // one instance
-const Submissions = Submission.keyed('submissions'); // a collection by key
-
-Submissions.create(['a', 'b']);
-Submissions.events.submit({ id: 'a', payload: 'me' }); // from the static graph
-Submissions.instance('a').$pending; // the units of one instance
-Submissions.$instances; // the states of all the instances by key
-```
-
-Every instance gets its own units, so this form fits tens and hundreds of
-instances, not thousands: for large lists keep the data in a collection, as
-above. Nesting, a model without state, the context (`id`, `deleted`,
-`$active`) and the limits are described in the
-[guide](https://olovyannikov.github.io/effector-kit/guide/keyed-models#setup).
-
 ## Relations
 
-Relations connect models without changing what an instance is: a reference is an ordinary field with an id, and a relation only keeps those fields consistent.
+Relations connect collections without changing what an instance is: a reference is an ordinary field with an id, and a relation only keeps those fields consistent.
 
 A relation reacts to data as it was at the moment of the fact. If one `sample` deletes a list and creates it again with new cards — reloading data from a server, for example — the cascade removes the old cards and leaves the new ones, although it runs after both commands. The same holds for references: a reference written after its target was deleted points to the new instance with that id and is kept.
 
@@ -211,7 +215,7 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 - a renamed instance is renamed in references
 - instances that did not reference it keep their object reference
 
-### `union` — several models as one collection
+### `union` — several collections as one
 
 An instance is addressed by `{ kind, id }`.
 
@@ -303,6 +307,10 @@ Use `rename` when an instance simply moves to a new id, and aliases when
 both ids must keep working.
 
 ## React
+
+The instance of a model is ordinary units: read them with one `useUnit` from
+`effector-react`, `Notes.instance(id)` gives the units of one id. The hooks
+below are for collections.
 
 `useCollection` gathers everything a component needs about one instance:
 
@@ -449,7 +457,7 @@ from how Solid works — a component runs once:
 
 - An id, a parent id or a reference may be a function: `() => props.id`.
   The result follows it. A plain value is read once.
-- `useCollection(model, id, related?)` returns an object whose properties are
+- `useCollection(collection, id, related?)` returns an object whose properties are
   read like `props`: `todo.state`, `todo.done`. Each one is tracked
   separately; destructuring breaks the tracking.
 - The other hooks — and `useCollection(union, ref)` — return an accessor:
@@ -509,7 +517,7 @@ The names and the arguments are the same as in React. The differences:
 
 - An id, a parent id or a reference may be a ref or a getter:
   `() => props.id`. The result follows it.
-- `useCollection(model, id, related?)` returns a plain object whose properties
+- `useCollection(collection, id, related?)` returns a plain object whose properties
   are read like `props` — in a template and in `computed`: `todo.state`,
   `todo.done`. Each one is tracked separately; destructuring breaks the
   tracking. The object is not a `reactive`: the state stays the object the

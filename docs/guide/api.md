@@ -2,7 +2,7 @@
 
 Every export of `@effector-tools/models`, one by one: the signature, the
 parameters, the result and the edge cases. For an introduction read the
-[overview](./keyed-models) first; this page is for looking things up.
+[overview](./models) first; this page is for looking things up.
 
 | Entry point | Exports |
 | --- | --- |
@@ -124,7 +124,7 @@ function model<Api>(
 ): NamedModel<Api>;
 ```
 
-Experimental. Describes a [model with an interface](./keyed-models#setup):
+Experimental. Describes a [model with an interface](./models#setup):
 `create` makes any units and returns the interface. Nothing is created until
 the description is run. The result is the model — `Model<Api>` — with
 `single` and `keyed` of the description next to it. 
@@ -165,8 +165,8 @@ The model, `Model<Api>`:
 | `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
 | `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
 | `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./keyed-models#setup-effect-how) |
-| `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./keyed-models#setup-spawn); call it inside the handler of an effect |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
+| `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect |
 
 `run`, what the handler of [`effect(handler)`](#model) gets:
 
@@ -183,7 +183,7 @@ The model, `Model<Api>`:
 - `create` must be pure: it is called once per instance and once more to
   learn the shape of the interface.
 - The units of an instance are shared between scopes, and the state is not.
-  The [limits](./keyed-models#limits) are listed in the guide.
+  The [limits](./models#limits) are listed in the guide.
 
 ## collectionState {#collectionstate}
 

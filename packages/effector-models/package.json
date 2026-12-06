@@ -12,7 +12,7 @@
     "solid",
     "vue"
   ],
-  "homepage": "https://olovyannikov.github.io/effector-kit/guide/keyed-models",
+  "homepage": "https://olovyannikov.github.io/effector-kit/guide/models",
   "license": "MIT",
   "author": "Ilya Olovyannikov (fork of movpushmov/effector-kit)",
   "repository": {

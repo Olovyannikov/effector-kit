@@ -6,7 +6,8 @@ interface Labels {
   guide: string;
   examples: string;
   current: string;
-  keyedModels: string;
+  models: string;
+  collections: string;
   keyedTutorial: string;
   keyedMigration: string;
   agents: string;
@@ -26,7 +27,7 @@ function nav(prefix: string, labels: Labels): DefaultTheme.NavItem[] {
   return [
     {
       text: labels.guide,
-      link: `${prefix}/guide/keyed-models`,
+      link: `${prefix}/guide/models`,
       activeMatch: '/guide/(?!forms|examples)',
     },
     {
@@ -52,7 +53,8 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
     {
       text: labels.current,
       items: [
-        page(labels.keyedModels, 'keyed-models'),
+        page(labels.models, 'models'),
+        page(labels.collections, 'collections'),
         page(labels.api, 'api'),
         page(labels.keyedTutorial, 'keyed-tutorial'),
         page(labels.lenses, 'lenses'),
@@ -83,7 +85,8 @@ const en: Labels = {
   guide: 'Guide',
   examples: 'Examples',
   current: '@effector-tools/models',
-  keyedModels: 'Overview',
+  models: 'Models',
+  collections: 'Collections',
   keyedTutorial: 'Tutorial: todo list',
   keyedMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
@@ -103,7 +106,8 @@ const ru: Labels = {
   guide: 'Руководство',
   examples: 'Примеры',
   current: '@effector-tools/models',
-  keyedModels: 'Обзор',
+  models: 'Модели',
+  collections: 'Коллекции',
   keyedTutorial: 'Учебник: список задач',
   keyedMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',

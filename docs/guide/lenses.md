@@ -235,7 +235,7 @@ function Footer() {
 ```
 
 For a list of items render `$ids` and let every item subscribe to its own
-instance with [`useCollection`](./keyed-models#react) — a lens says which items to
+instance with [`useCollection`](./collections#react) — a lens says which items to
 show, not how to render one.
 
 ## Tests
@@ -291,6 +291,6 @@ this library are in [How it works](./design#lenses).
 
 ## What next
 
-- [Keyed models](./keyed-models#lenses) — the reference of `lens`
+- [Collections](./collections#lenses) — the reference of `lens`
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — a todo list where the filters, the counters, "mark
   all" and "clear completed" are lenses

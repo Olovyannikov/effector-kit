@@ -33,9 +33,9 @@ internals. `@effector-tools/models` takes the third path. The rest of
 the page is why, and what follows from it.
 
 The first path came back later as a second, experimental form —
-[`model(() => { ... })`](./keyed-models#setup): units per instance, built
+[`model(() => { ... })`](./models#setup): units per instance, built
 without replacing internals. The price from the table applies to it in
-full, and its [limits](./keyed-models#limits) are listed in the guide.
+full, and its [limits](./models#limits) are listed in the guide.
 
 ## Normalized state
 
@@ -360,14 +360,14 @@ The chosen approach is not universal.
   outside: the state of the process is in the instance, the process itself is
   in an effect that knows the id. If the logic of an instance is by nature a
   graph with effects, "units per instance" expresses it more naturally:
-  this is the [model with an interface](./keyed-models#setup).
+  this is the [model with an interface](./models#setup).
 - **Every write goes through the one store of a model.** For thousands of
   instances this is unnoticeable; for hundreds of writes per second into a
   very large collection it is worth measuring.
 - **Integrity between models is eventual within a tick**, not one
   transaction: the reaction of a relation runs as a separate step. Logical
   clocks cover the known cases except one, described in the
-  [reference](./keyed-models#relations): a list of references rewritten as a
+  [reference](./collections#relations): a list of references rewritten as a
   whole after its target was deleted.
 
 ## Sources

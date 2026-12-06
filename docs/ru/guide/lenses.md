@@ -238,7 +238,7 @@ function Footer() {
 ```
 
 Для списка элементов рендерите `$ids`, а каждый элемент пусть подписывается
-на свой экземпляр через [`useCollection`](./keyed-models#react): линза говорит,
+на свой экземпляр через [`useCollection`](./collections#react): линза говорит,
 какие элементы показывать, а не как рисовать один.
 
 ## Тесты
@@ -294,6 +294,6 @@ test('clears completed todos', async () => {
 
 ## Что дальше
 
-- [Модели с ключами](./keyed-models#линзы) — справочник по `lens`
+- [Коллекции](./collections#линзы) — справочник по `lens`
 - [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — список задач, в котором фильтры, счётчики, «отметить
   все» и «удалить выполненные» сделаны линзами

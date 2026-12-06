@@ -1,7 +1,7 @@
 # Migrating from `@effector-kit/models`
 
 This page maps the concepts of `@effector-kit/models` to
-[keyed models](./keyed-models). Every snippet comes from the
+[models](./models) and [collections](./collections). Every snippet comes from the
 [examples](./examples): each application exists in both versions with the
 same interface and the same UI test.
 
@@ -10,12 +10,17 @@ same interface and the same UI test.
 In `@effector-kit/models` an instance is a small **graph**: `fn` declares
 stores, events and `sample`s, and the runtime runs them for every instance.
 
-In keyed models an instance is **data**, and an instance event is a
+A [model](./models#setup) keeps that shape: `fn` with its stores, events and
+`sample` becomes the function passed to `model`, and every instance gets its
+own units. The rest of this page maps the old API to
+[collections](./collections), where the shape changes the most.
+
+In a collection an instance is **data**, and an instance event is a
 **reducer**. Everything that is not a pure update of one instance — effects,
 reactions to other units, derived data — is written outside, with ordinary
 Effector.
 
-| `@effector-kit/models`                 | Keyed models                                         |
+| `@effector-kit/models`                 | A collection                                         |
 | -------------------------------------- | ---------------------------------------------------- |
 | `contract` + `define.store`            | `defaults`                                           |
 | events and `sample`s inside `fn`       | `events` — reducers                                  |
@@ -31,7 +36,7 @@ Effector.
 | effects and side logic inside `fn`     | outside the model                                    |
 
 The closest to `fn` is the experimental
-[model with an interface](./keyed-models#setup) — `model(() => { ... })`:
+[model with an interface](./models#setup) — `model(() => { ... })`:
 stores, events, effects and `sample` inside one function, and its own units
 for every instance. It fits tens and hundreds of instances; for larger
 collections use the table above.
@@ -61,7 +66,7 @@ const todoModel = model({
 });
 ```
 
-```ts [Keyed models]
+```ts [Collection]
 const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
@@ -78,7 +83,7 @@ serialized and seeded like any store.
 
 ## Bulk actions
 
-A lens selected instances declaratively. With keyed models an instance event
+A lens selected instances declaratively. With a collection an instance event
 accepts a list of ids, and a selection is an ordinary read of `$instances`.
 
 ::: code-group
@@ -95,7 +100,7 @@ sample({
 });
 ```
 
-```ts [Keyed models]
+```ts [Collection]
 sample({
   clock: allToggled,
   source: Todos.$ids,
@@ -144,7 +149,7 @@ const todoModel = model({
 });
 ```
 
-```ts [Keyed models]
+```ts [Collection]
 const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
@@ -166,7 +171,7 @@ sample({
 :::
 
 Deleting the parent deletes the children in both versions. Unlike the old
-`child`, a model can be [its own child](./keyed-models#child) — a tree.
+`child`, a model can be [its own child](./collections#child) — a tree.
 
 ## References and unions
 
@@ -195,7 +200,7 @@ const bookingModel = model({
 });
 ```
 
-```ts [Keyed models]
+```ts [Collection]
 const passengers = union({ adult: Adults, child: Children });
 
 const Bookings = collection({
@@ -224,7 +229,7 @@ with its own fields.
 ## An instance bound to a screen
 
 `useModel(model, { id, retain: true })` created an instance when a component
-mounted. With keyed models the instance is created by an application event,
+mounted. With a collection the instance is created by an application event,
 and the component only reads it.
 
 ::: code-group
@@ -241,7 +246,7 @@ function Menu({ restaurant }: { restaurant: Restaurant }) {
 }
 ```
 
-```tsx [Keyed models]
+```tsx [Collection]
 // model: `upsert` keeps an existing order and creates a missing one
 sample({
   clock: restaurantOpened,
@@ -262,7 +267,7 @@ function Menu({ restaurant }: { restaurant: Restaurant }) {
 ## React
 
 `useModel` returned a resolved entity: values and `onXxx` handlers in one
-object. Keyed models have separate hooks, and a component subscribes to
+object. A collection has separate hooks, and a component subscribes to
 exactly what it reads.
 
 ::: code-group
@@ -284,7 +289,7 @@ function TodoList() {
 }
 ```
 
-```tsx [Keyed models]
+```tsx [Collection]
 function TodoList() {
   return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
 }
@@ -311,8 +316,8 @@ function TodoItem({ id }: { id: string }) {
 
 ## What has no direct counterpart
 
-- **Effects and reactions inside an instance** — in a collection of data.
-  In a [model with an interface](./keyed-models#setup) they stay inside. A `sample` inside `fn` that
+- **Effects and reactions inside an instance** — in a collection.
+  In a [model](./models#setup) they stay inside. A `sample` inside `fn` that
   reacts to an external unit, or an effect whose result lands in the
   instance, moves outside: call the effect with the id in its params and
   write the result with an instance event.
