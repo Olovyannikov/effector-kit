@@ -1,26 +1,34 @@
-export { loadRestaurantsFx, submitOrderFx } from '../api';
+export {
+  authorizeFx,
+  captureFx,
+  confirmOrderFx,
+  loadRestaurantsFx,
+  refundFx,
+  releaseFx,
+  reserveFx,
+  voidFx,
+} from '../api';
 export { isAdditiveSimple } from './calculateUtils';
 export { $isInOrder, $isOrderLocked, dishAddedToOrder } from './checkout';
 export {
   $currentDishTotalPrice,
   $dish,
   $dishAdditives,
-  $draftAdditives,
+  $draft,
   $missingAdditives,
   additiveAdded,
   additiveRemoved,
-  DraftAdditives,
 } from './dish';
 export {
-  DishOrders,
-  dishOrders,
-  orderedDishes,
+  $currentOrder,
+  $placementProgress,
+  orderLineRemoved,
+  orderPlaced,
   Orders,
   orderSubmitted,
-  orderTotals,
-  submission,
-  type OrderedDish,
+  type OrderLine,
 } from './orders';
+export { Payments, payFx, Placements, placeOrderFx } from './placement';
 export {
   $categories,
   $category,

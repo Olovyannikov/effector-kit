@@ -1,4 +1,3 @@
-import { useInstance } from '@effector-tools/models/react';
 import { useList, useStoreMap, useUnit } from 'effector-react';
 import {
   $currentDishTotalPrice,
@@ -9,8 +8,8 @@ import {
   $missingAdditives,
   additiveAdded,
   additiveRemoved,
+  $draft,
   dishAddedToOrder,
-  DraftAdditives,
   isAdditiveSimple,
   menuOpened,
 } from '../model';
@@ -55,8 +54,13 @@ const AdditiveSimpleItem = ({
   amountPerItem: 'single' | 'many';
   price: number;
 }) => {
-  // Subscribes to the draft of one additive: the other rows do not rerender.
-  const draft = useInstance(DraftAdditives, additive);
+  // Subscribes to one additive of the draft: the other rows do not rerender.
+  const draft = useStoreMap({
+    store: $draft,
+    keys: [additive],
+    fn: (entries, [name]) =>
+      entries.find(entry => entry.additive === name) ?? null,
+  });
   const { onAdd, onRemove } = useUnit({
     onAdd: additiveAdded,
     onRemove: additiveRemoved,

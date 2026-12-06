@@ -1,15 +1,11 @@
-import {
-  useChildIds,
-  useComputed,
-  useModel,
-} from '@effector-tools/models/react';
+import { useChildIds, useModel } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import {
+  $currentOrder,
   Dishes,
   dishes,
   dishOpened,
   orderOpened,
-  orderTotals,
   restaurantsOpened,
 } from '../model';
 import { AddToOrder, Title } from './components';
@@ -37,12 +33,13 @@ const MenuItem = ({ id }: { id: string }) => {
 };
 
 export const MenuView = ({ restaurant }: { restaurant: string }) => {
-  const { onOrderOpen, onBack } = useUnit({
+  const { order, onOrderOpen, onBack } = useUnit({
+    order: $currentOrder,
     onOrderOpen: orderOpened,
     onBack: restaurantsOpened,
   });
   const dishIds = useChildIds(dishes, restaurant);
-  const totalPrice = useComputed(orderTotals, restaurant) ?? 0;
+  const totalPrice = order?.total ?? 0;
 
   return (
     <>

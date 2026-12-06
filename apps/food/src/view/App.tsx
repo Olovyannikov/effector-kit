@@ -14,7 +14,7 @@ export function App() {
     case 'dish':
       return <DishView />;
     case 'order':
-      return <OrderView restaurant={route.restaurant} />;
+      return <OrderView />;
     default:
       return <RestaurantsView />;
   }

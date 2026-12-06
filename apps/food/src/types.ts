@@ -49,3 +49,12 @@ export type Order = {
   restaurant: string;
   dishes: DishOrder[];
 };
+
+/** One dish held by the kitchen of a restaurant while an order is placed. */
+export type Reservation = {
+  restaurant: string;
+  dish: string;
+};
+
+/** An order the backend accepted: it is paid. */
+export type PlacedOrder = Order & { payment: string };
