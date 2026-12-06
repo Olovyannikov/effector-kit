@@ -1,6 +1,6 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — models for Effector (model(() => ...) with its own units per instance, effects that own an instance; collection with child, ref, union, lenses, aliases) and its React hooks (useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — models for Effector (model(() => ...) with its own units per instance, effects that own an instance; collection with child, ref, union, lenses, aliases) and its React hooks (useModel, useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
 ---
 
 # @effector-tools/models
@@ -85,7 +85,9 @@ Rules of a model:
 2. **The function is pure**: it only creates units. It is called once per
    instance and once more to learn the interface.
 3. **Address instances through `events`** (`{ id, payload }` or a list) from
-   the static graph; in a component use `useUnit(Model.instance(id))`.
+   the static graph; in a component use `useModel(Model, id)` — it is `null`
+   for an id that is not in the model. Effect calls through it return nothing;
+   for a derived event or a nested model read `Model.instance(id)`.
 4. **A subscription to an event from outside needs `filter: $active`**:
    the units of an instance are shared between scopes and survive `delete`.
 5. **Stop processes on `deleted`**: abort requests, clear timers. The units
@@ -307,6 +309,20 @@ sample({
 ```
 
 ## React
+
+One instance of a model is `useModel(Model, id)`: the values of its stores and
+its events under their names, `null` for an id that is not in the model.
+
+```tsx
+const note = useModel(Notes, id);
+
+if (!note) return null;
+
+note.title; // a value
+note.renamed('Groceries'); // goes to this instance
+```
+
+The hooks below are for collections.
 
 ```tsx
 import {

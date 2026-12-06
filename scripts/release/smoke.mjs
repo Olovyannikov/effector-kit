@@ -152,6 +152,11 @@ if (typeof react.useInstance !== 'function') {
 if (typeof solid.useCollection !== 'function') {
   throw new Error('solid entry is broken');
 }
+if (
+  [react, solid, vue].some(entry => typeof entry.useModel !== 'function')
+) {
+  throw new Error('useModel is not exported');
+}
 ${scenario}
 console.log('esm ok');
 `,

@@ -308,9 +308,11 @@ both ids must keep working.
 
 ## React
 
-The instance of a model is ordinary units: read them with one `useUnit` from
-`effector-react`, `Notes.instance(id)` gives the units of one id. The hooks
-below are for collections.
+`useModel(Notes, id)` gives one instance of a model: the values of the stores
+of its interface and its events and effects under the same names, `null` for
+an id that is not in the model. The component is subscribed to its own
+instance only. For a narrower subscription bind the units of
+`Notes.instance(id)` with `useUnit`. The hooks below are for collections.
 
 `useCollection` gathers everything a component needs about one instance:
 

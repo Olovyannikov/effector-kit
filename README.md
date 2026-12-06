@@ -76,25 +76,23 @@ Notes.events.opened({ id: 'a' });
 Notes.$instances; // { a: { text: '…', loading: true }, b: { text: '', loading: false } }
 ```
 
-In React an instance is ordinary units, bound with `useUnit`:
+In React `useModel` gives one instance: the values of its stores and its
+events, `null` for an id that is not in the model:
 
 ```tsx
-import { useUnit } from 'effector-react';
+import { useModel } from '@effector-tools/models/react';
 
 function NoteView({ id }: { id: string }) {
-  const note = Notes.instance(id);
-  const { text, loading, onOpen } = useUnit({
-    text: note.text,
-    loading: note.loading,
-    onOpen: note.opened,
-  });
+  const note = useModel(Notes, id);
+
+  if (!note) return null;
 
   return (
     <article>
-      <button onClick={() => onOpen()} disabled={loading}>
+      <button onClick={() => note.opened()} disabled={note.loading}>
         Open
       </button>
-      <p>{text}</p>
+      <p>{note.text}</p>
     </article>
   );
 }

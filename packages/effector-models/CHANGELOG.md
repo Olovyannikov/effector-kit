@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- `useModel(Model, id)` in `@effector-tools/models/react`, `/solid` and `/vue`:
+  one instance of a model — the values of the stores of its interface and its
+  events and effects under the same names. `null` for an id that is not in
+  the model, so render never reads or creates the units of a deleted
+  instance. The component is subscribed to its own instance only; in Solid
+  and Vue the id may be reactive.
+- type `ModelView<Api>`: the result of `useModel`.
+
+`useModel` and `ModelView` were the names of the collection hook and its
+view up to 0.6; since 0.7.0 those are `useCollection` and `CollectionView`.
+Coming from 0.6, rename them first.
+
 ## 0.7.0
 
 Model first: `model` is units created dynamically and grouped by meaning, and

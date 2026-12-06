@@ -1,3 +1,4 @@
+import { useModel } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { Confirmations } from '../model';
 
@@ -11,11 +12,12 @@ export function ConfirmDialog() {
 }
 
 function Question({ id }: { id: string }) {
-  const dialog = Confirmations.instance(id);
-  const { question, onAnswer } = useUnit({
-    question: dialog.question,
-    onAnswer: dialog.answered,
-  });
+  const dialog = useModel(Confirmations, id);
+
+  if (!dialog) return null;
+
+  const { question } = dialog;
+  const onAnswer = (yes: boolean) => dialog.answered(yes);
 
   return (
     <div className="dialog" role="alertdialog" aria-label={question}>

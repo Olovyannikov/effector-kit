@@ -1,3 +1,4 @@
+import { useModel } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import { Notes, selectedDeleted } from '../model';
 
@@ -7,33 +8,24 @@ interface Props {
 }
 
 export function Editor({ id }: Props) {
-  const instance = Notes.instance(id);
-  const note = useUnit({
-    title: instance.title,
-    text: instance.text,
-    serverId: instance.serverId,
-    saved: instance.saved,
-    pinned: instance.pinned,
-    pinning: instance.pinning,
-    pinRefused: instance.pinRefused,
-    onTitleChange: instance.titleChanged,
-    onTextChange: instance.textChanged,
-    onPinToggle: instance.pinToggled,
-    onDelete: selectedDeleted,
-  });
+  // `null` for a note that is already deleted: nothing to edit.
+  const note = useModel(Notes, id);
+  const onDelete = useUnit(selectedDeleted);
+
+  if (!note) return null;
 
   return (
     <section className="editor" aria-label="Editor">
       <input
         aria-label="Title"
         value={note.title}
-        onChange={event => note.onTitleChange(event.target.value)}
+        onChange={event => note.titleChanged(event.target.value)}
       />
       <textarea
         aria-label="Text"
         placeholder="Type while the note is being saved…"
         value={note.text}
-        onChange={event => note.onTextChange(event.target.value)}
+        onChange={event => note.textChanged(event.target.value)}
       />
 
       <dl className="ids">
@@ -65,11 +57,11 @@ export function Editor({ id }: Props) {
           <button
             type="button"
             aria-pressed={note.pinned}
-            onClick={() => note.onPinToggle()}
+            onClick={() => note.pinToggled()}
           >
             {note.pinned ? 'Unpin' : 'Pin'}
           </button>
-          <button type="button" onClick={() => note.onDelete()}>
+          <button type="button" onClick={() => onDelete()}>
             Delete
           </button>
         </div>

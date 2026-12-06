@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { createStore, type EventCallable, type Store } from 'effector';
 
 import type { Computed } from './computed';
+import type { InstanceState } from './setup';
 import {
   type Ids,
   type Instances,
@@ -28,6 +29,9 @@ import {
   isChildrenSpec,
   isComputed,
   type CollectionView,
+  type ModelSource,
+  modelView,
+  type ModelView,
   noIds,
   readMember,
   type RelatedSpec,
@@ -44,6 +48,8 @@ export {
   childrenOf,
   type ChildrenSpec,
   type CollectionView,
+  type ModelSource,
+  type ModelView,
   type UnionInstance,
   type UnionView,
 } from './view';
@@ -579,5 +585,35 @@ function useSingleModel<
     },
     // Ключи и значения связей сравниваем по содержимому
     [realId, state, actions, keys.join('\u0000'), ...values],
+  );
+}
+
+/**
+ * Один экземпляр модели, описанной функцией: значения сторов его интерфейса и
+ * его события и эффекты под теми же именами. Подписан только на свой экземпляр.
+ * Для id, которого нет в модели, — `null`: рендер не создаёт и не читает юниты
+ * экземпляра, которого нет.
+ */
+export function useModel<Api>(
+  model: ModelSource<Api>,
+  id: string | null | undefined,
+): ModelView<Api> | null {
+  const state = useInstance(
+    model as InstancesSource<InstanceState<Api> & object>,
+    id,
+  );
+  const bound = useUnit(model.events as Record<string, EventCallable<any>>);
+
+  return useMemo(
+    () =>
+      modelView<Api>(
+        id,
+        state,
+        bound as Record<
+          string,
+          (call: { id: string; payload: unknown }) => void
+        >,
+      ),
+    [id, state, bound],
   );
 }

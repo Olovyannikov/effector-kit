@@ -9,6 +9,7 @@ import {
 import type { EventCallable, Store } from 'effector';
 
 import type { Computed } from './computed';
+import type { InstanceState } from './setup';
 import {
   type Ids,
   type Instances,
@@ -32,6 +33,9 @@ import {
   isChildrenSpec,
   isComputed,
   type CollectionView,
+  type ModelSource,
+  modelView,
+  type ModelView,
   noIds,
   readMember,
   type RelatedSpec,
@@ -48,6 +52,8 @@ export {
   childrenOf,
   type ChildrenSpec,
   type CollectionView,
+  type ModelSource,
+  type ModelView,
   type UnionInstance,
   type UnionView,
 } from './view';
@@ -508,4 +514,25 @@ function useSingleModel(
   }
 
   return view;
+}
+
+/**
+ * Один экземпляр модели, описанной функцией: значения сторов его интерфейса и
+ * его события и эффекты под теми же именами. Подписан только на свой экземпляр.
+ * Для id, которого нет в модели, — `null`: рендер не создаёт и не читает юниты
+ * экземпляра, которого нет.
+ */
+export function useModel<Api>(
+  model: ModelSource<Api>,
+  id: MaybeRefOrGetter<string | null | undefined>,
+): ComputedRef<ModelView<Api> | null> {
+  const state = useInstance(
+    model as InstancesSource<InstanceState<Api> & object>,
+    id,
+  );
+  const bound = useUnit(
+    model.events as Record<string, EventCallable<any>>,
+  ) as Record<string, (call: { id: string; payload: unknown }) => void>;
+
+  return computed(() => modelView<Api>(toValue(id), state.value, bound));
 }

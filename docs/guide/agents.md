@@ -49,8 +49,8 @@ https://olovyannikov.github.io/effector-kit/llms-full.txt
 
 - models, collections, relations and units are created at module level
 - a model is `model(() => { ... })`: units inside, the interface outside; for
-  tens and hundreds of instances. In React bind `Model.instance(id)` with
-  one `useUnit`
+  tens and hundreds of instances. In React one instance is
+  `useModel(Model, id)`; it is `null` for an id that is not in the model
 - plain data and large lists are a `collection`: instance events are pure
   reducers, side effects are effects plus `sample`
 - one instance of a collection in React is `useCollection(collection, id)`;

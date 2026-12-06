@@ -1,7 +1,13 @@
-import { createStore, type EventCallable, type Store } from 'effector';
+import {
+  createStore,
+  type Effect,
+  type EventCallable,
+  type Store,
+} from 'effector';
 
 import type { Computed } from './computed';
 import type { InstanceEventParams, Instances } from './model';
+import type { InstanceState, Model, ModelEvents } from './setup';
 import type {
   Child,
   CollectionLike,
@@ -174,3 +180,42 @@ export type UnionView<Models extends UnionModels> = {
 }[keyof Models & string];
 
 export const separator: string = '\u0000';
+
+/**
+ * Экземпляр модели в компоненте: значения сторов интерфейса и его события и
+ * эффекты под теми же именами. Событие вызывается с payload и попадает в этот
+ * экземпляр; вызов эффекта ничего не возвращает.
+ */
+export type ModelView<Api> = InstanceState<Api> & {
+  readonly [Name in keyof ModelEvents<Api>]: Api[Name &
+    keyof Api] extends Effect<infer Payload, any, any>
+    ? (payload: Payload) => void
+    : Api[Name & keyof Api] extends EventCallable<infer Payload>
+      ? (payload: Payload) => void
+      : never;
+};
+
+/** Источник для `useModel`: модель, описанная функцией. */
+export type ModelSource<Api> = Pick<Model<Api>, '$instances' | 'events'>;
+
+/**
+ * Собирает вид экземпляра: его состояние и события, которые отправляют payload
+ * в `events` модели с этим id. Для id, которого нет в модели, — `null`.
+ */
+export function modelView<Api>(
+  id: string | null | undefined,
+  state: InstanceState<Api> | undefined,
+  bound: Record<string, (call: { id: string; payload: unknown }) => void>,
+): ModelView<Api> | null {
+  if (id === null || id === undefined || state === undefined) {
+    return null;
+  }
+
+  const view: Record<string, unknown> = { ...state };
+
+  for (const [name, fire] of Object.entries(bound)) {
+    view[name] = (payload: unknown) => fire({ id, payload });
+  }
+
+  return view as ModelView<Api>;
+}

@@ -476,6 +476,26 @@ const stats = computed(
 `Provider` пакета `effector-react`. Везде, где принимается id, подходит и
 алиас; `null` и `undefined` означают «экземпляра нет».
 
+### useModel {#usemodel}
+
+```ts
+function useModel(model, id): ModelView<Api> | null;
+```
+
+Один экземпляр [модели](#model): значения сторов его интерфейса и его события
+и эффекты под теми же именами. `null`, когда id равен `null`, `undefined` или
+его нет в модели, — тогда рендер не читает и не создаёт юниты экземпляра.
+Алиасов у модели нет.
+
+| Поле | Тип | Описание |
+| --- | --- | --- |
+| стор интерфейса | его значение | из `$instances` модели |
+| событие или эффект интерфейса | `(payload) => void` | попадает в этот экземпляр через `events` модели; вызов эффекта ничего не возвращает |
+
+Компонент подписан только на свой экземпляр. Производных событий и других
+значений интерфейса здесь нет: их читают из `model.instance(id)`. См.
+[В компоненте](./models#setup-component).
+
 ### useCollection {#usecollection}
 
 ```ts
@@ -615,6 +635,7 @@ type MaybeAccessor<T> = T | (() => T);
 function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
 function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+function useModel(model, id: MaybeAccessor<Id>): () => ModelView<Api> | null;
 ```
 
 | | React | Solid |
@@ -643,6 +664,7 @@ function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => 
 function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
 function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> | null>;
 ```
 
 | | React | Vue |
@@ -664,6 +686,7 @@ function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Com
 | `SetupContext` | что получает функция описания: `{ id, deleted, $active }` |
 | `SpawnApi<Api>` | тип `spawn` модели |
 | `NamedModel<Api>` | результат `model(create, options?)`: `Model<Api>` с `single` и `keyed` |
+| `ModelView<Api>` | результат [`useModel`](#usemodel), из `@effector-tools/models/react`, `/solid` и `/vue` |
 | `SetupOptions`, `ModelOptions` | параметры `model(create, options)` и `keyed(name, options)` |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |

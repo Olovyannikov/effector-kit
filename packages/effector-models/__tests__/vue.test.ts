@@ -1,4 +1,10 @@
-import { allSettled, fork, type Scope } from 'effector';
+import {
+  allSettled,
+  createEvent,
+  createStore,
+  fork,
+  type Scope,
+} from 'effector';
 import { EffectorScopePlugin } from 'effector-vue/composition';
 import {
   type ComputedRef,
@@ -14,6 +20,7 @@ import {
   collection,
   collectionState,
   computed,
+  model,
   ref,
   union,
 } from '../lib';
@@ -25,6 +32,7 @@ import {
   useInstance,
   useInstanceIds,
   useCollection,
+  useModel,
   useReferrerIds,
   useResolvedId,
   useUnionInstance,
@@ -64,6 +72,16 @@ const Kids = collection({
   events: { grown: (kid, years: number) => ({ ...kid, age: kid.age + years }) },
 });
 const passengers = union({ adult: Adults, kid: Kids });
+
+const Notes = model(
+  () => {
+    const renamed = createEvent<string>();
+    const $title = createStore('').on(renamed, (_, title) => title);
+
+    return { title: $title, renamed };
+  },
+  { name: 'vue-use-model' },
+);
 
 const countDone = (items: Subtask[]) => items.filter(item => item.done).length;
 
@@ -420,5 +438,38 @@ describe('привязки к Vue', () => {
     await allSettled(scope);
     expect(adult.value).toBeUndefined();
     expect(kid.value?.state.name).toBe('Kat');
+  });
+});
+
+describe('useModel во Vue', () => {
+  test('состояние и события экземпляра; null для id не из модели; реактивный id', async () => {
+    const scope = fork();
+
+    await allSettled(Notes.create, { scope, params: ['a', 'b'] });
+
+    const id = signal<string | null>('a');
+    const view = mount(scope, () => useModel(Notes, id));
+
+    expect(view.value).toMatchObject({ title: '' });
+
+    view.value!.renamed('Groceries');
+    expect(view.value?.title).toBe('Groceries');
+    expect(scope.getState(Notes.$instances).b?.title).toBe('');
+
+    id.value = 'b';
+    expect(view.value?.title).toBe('');
+    id.value = 'missing';
+    expect(view.value).toBeNull();
+    id.value = null;
+    expect(view.value).toBeNull();
+
+    await allSettled(Notes.delete, { scope, params: 'a' });
+    id.value = 'a';
+    expect(view.value).toBeNull();
+
+    type View = NonNullable<(typeof view)['value']>;
+
+    expectTypeOf<View['title']>().toEqualTypeOf<string>();
+    expectTypeOf<View['renamed']>().toEqualTypeOf<(payload: string) => void>();
   });
 });
