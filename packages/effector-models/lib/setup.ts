@@ -466,7 +466,7 @@ export function setup<Api extends ModelApi>(
     // Ленивым он быть не может — состояние, изменённое до подключения, в него бы не попало.
     let warned = false;
     const warnFx = createEffect((key: string) => {
-      if (warned) {
+      if (warned || unserialized.length === 0) {
         return;
       }
 
@@ -517,18 +517,18 @@ export function setup<Api extends ModelApi>(
 
         instance.sync = sync;
 
-        // Экземпляр пришёл из `fork({ values })` и впервые меняется: сторы без sid
-        // начинают с начальных значений и затирают то, что прислал сервер.
-        if (unserialized.length > 0) {
-          sample({
-            clock: $state,
-            source: { keys: $keys, counted: $counted },
-            filter: ({ keys, counted }) =>
-              keys.includes(key) && !counted.includes(key),
-            fn: () => key,
-            target: warnFx,
-          });
-        }
+        // Экземпляр пришёл из `fork({ values })` и впервые меняется в этом scope:
+        // scope становится его владельцем. Сторы без sid при этом начинают
+        // с начальных значений и затирают то, что прислал сервер, — об этом
+        // предупреждение.
+        sample({
+          clock: $state,
+          source: { keys: $keys, counted: $counted },
+          filter: ({ keys, counted }) =>
+            keys.includes(key) && !counted.includes(key),
+          fn: () => key,
+          target: [ownFx, warnFx],
+        });
       });
     };
 
@@ -573,6 +573,53 @@ export function setup<Api extends ModelApi>(
           }
         }
       }
+    });
+
+    // Scope становится владельцем экземпляров: пока он их держит, их юниты не
+    // уничтожаются, даже если другой scope удалил те же id.
+    interface Owned {
+      fresh: string[];
+      holder: Holder;
+    }
+    const own = (
+      counted: string[],
+      known: Holder | null,
+      keys: readonly string[],
+    ): Owned => {
+      const holder = known ?? { keys: new Set<string>() };
+      const fresh = [...new Set(keys)].filter(
+        key => !counted.includes(key) && !holder.keys.has(key),
+      );
+
+      if (known === null) {
+        released.register(holder, holder.keys);
+      }
+
+      for (const key of fresh) {
+        owners.set(key, (owners.get(key) ?? 0) + 1);
+        holder.keys.add(key);
+      }
+
+      for (const key of keys) {
+        destroyed.delete(key);
+      }
+
+      return { fresh, holder };
+    };
+    // Id пришёл из `fork({ values })`: `create` для него не вызывали, и владельцем
+    // scope становится при первом касании — вызове через `events` или изменении
+    // экземпляра.
+    const ownFx = attach({
+      source: { keys: $keys, counted: $counted, holder: $holder },
+      effect: (
+        { keys, counted, holder },
+        touched: string | readonly string[],
+      ): Owned =>
+        own(
+          counted,
+          holder,
+          toList(touched).filter(key => keys.includes(key)),
+        ),
     });
 
     const removeFx = attach({
@@ -658,37 +705,26 @@ export function setup<Api extends ModelApi>(
     const materializeFx = attach({
       source: { counted: $counted, holder: $holder },
       effect: (
-        { counted, holder: known },
+        { counted, holder },
         keys: string | readonly string[],
-      ): { fresh: string[]; holder: Holder } => {
-        const fresh = [...new Set(toList(keys))].filter(
-          key => !counted.includes(key),
-        );
-        const holder = known ?? { keys: new Set<string>() };
-
-        if (known === null) {
-          released.register(holder, holder.keys);
-        }
-
-        for (const key of fresh) {
-          owners.set(key, (owners.get(key) ?? 0) + 1);
-          holder.keys.add(key);
-        }
+      ): Owned => {
+        const owned = own(counted, holder, toList(keys));
 
         for (const key of toList(keys)) {
-          destroyed.delete(key);
           // Состояние экземпляра могло остаться в scope с прошлого раза.
           materialize(key).sync?.();
         }
 
-        return { fresh, holder };
+        return owned;
       },
     });
 
     createNode({ parent: [add], child: [materializeFx] });
-    $holder.on(materializeFx.doneData, (_, { holder }) => holder);
+    $holder
+      .on(materializeFx.doneData, (_, { holder }) => holder)
+      .on(ownFx.doneData, (_, { holder }) => holder);
     $counted
-      .on(materializeFx.doneData, (counted, { fresh }) =>
+      .on([materializeFx.doneData, ownFx.doneData], (counted, { fresh }) =>
         fresh.length === 0 ? counted : [...counted, ...fresh],
       )
       .on(removed, (counted, gone) =>
@@ -716,10 +752,20 @@ export function setup<Api extends ModelApi>(
           },
         });
 
-        return [
-          field,
-          callFx.prepend((calls: Call | readonly Call[]) => calls),
-        ];
+        const call = callFx.prepend((calls: Call | readonly Call[]) => calls);
+
+        createNode({
+          parent: [call],
+          child: [
+            ownFx.prepend((calls: Call | readonly Call[]) =>
+              (Array.isArray(calls) ? calls : [calls]).flatMap(({ id }: Call) =>
+                toList(id),
+              ),
+            ),
+          ],
+        });
+
+        return [field, call];
       }),
     );
 

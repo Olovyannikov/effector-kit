@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+### Fixed
+
+- An id that came from `fork({ values })` becomes the scope's own at its
+  first touch: a call through `events` or a change of the instance. Before,
+  only `create` made a scope an owner, so another scope in the same process
+  that created and deleted the same id destroyed its units, and
+  `instance(id)` threw in the hydrated scope.
+
 ## 0.9.1
 
 ### Added
