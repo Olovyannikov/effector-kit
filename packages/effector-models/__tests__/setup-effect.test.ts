@@ -276,3 +276,51 @@ test('spawn: экземпляр создаётся внутри обычного
   expect(results).toHaveLength(2);
   expect(scope.getState(Queries.$keys)).toEqual([]);
 });
+
+test('effect: removed из контекста срабатывает и при успехе; run.state после удаления — undefined', async () => {
+  const ended: string[] = [];
+  const Jobs = model(
+    ({ removed }) => {
+      const progressed = createEvent<number>();
+      const $done = createStore(0).on(progressed, (_, done) => done);
+
+      // Событие «экземпляр уходит» — и при удалении снаружи, и при завершении.
+      removed.watch(() => ended.push('removed'));
+
+      return { done: $done, progressed };
+    },
+    { serialize: 'ignore' },
+  );
+  const scope = fork();
+  const states: unknown[] = [];
+
+  const finishingFx = Jobs.effect(async run => {
+    run.api.progressed(1);
+    states.push(await run.state());
+  });
+
+  await allSettled(finishingFx, { scope });
+  expect(ended).toEqual(['removed']);
+  expect(states).toEqual([{ done: 1 }]);
+
+  let proceed = (): void => {};
+  const removedFx = Jobs.effect(async run => {
+    await new Promise<void>(resolve => {
+      proceed = resolve;
+    });
+    states.push(await run.state());
+  });
+
+  void allSettled(removedFx, { scope });
+  await tick();
+
+  const [key] = scope.getState(Jobs.$keys) as [string];
+
+  scopeBind(Jobs.remove, { scope })(key);
+  await tick();
+  proceed();
+  await allSettled(scope);
+
+  expect(ended).toEqual(['removed', 'removed']);
+  expect(states).toEqual([{ done: 1 }, undefined]);
+});

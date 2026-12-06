@@ -1,6 +1,5 @@
 import {
   attach,
-  createEffect,
   createNode,
   createStore,
   type Effect,
@@ -62,15 +61,21 @@ export interface Task<Params, Done, Fail = Error> {
   readonly '~kind': 'task';
 }
 
-// Один запуск. Объект живёт столько же, сколько запуск, и меняется вместе с ним:
-// по нему эффекты узнают, что случилось с запуском к моменту их выполнения.
+// Один запуск. Объект неизменяемый: редьюсеры только заменяют его. Запуск узнают
+// по `token` — он один на всё время запуска, даже когда экземпляр переезжает на новый id.
 interface Launch {
-  /** Настоящий id экземпляра; меняется вместе с ним при `rename`. */
+  token: object;
+  /** Настоящий id экземпляра. */
   id: string;
   state: unknown;
   params: unknown;
-  /** Запуск принят, и его экземпляр на месте. Заявка на занятый экземпляр остаётся `false`. */
-  live: boolean;
+}
+
+// Чем закончился запуск: то, что сообщил эффект, и его запуск, если тот ещё на месте.
+interface Outcome {
+  launch: Launch;
+  status: 'done' | 'fail';
+  value: unknown;
 }
 
 type Runs = Record<string, Launch>;
@@ -126,7 +131,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
       const real = resolveAlias(aliases, id);
 
       return Object.hasOwn(instances, real)
-        ? { id: real, state: instances[real], params, live: false }
+        ? { token: {}, id: real, state: instances[real], params }
         : null;
     },
   });
@@ -136,53 +141,71 @@ export function task<State, Params, EffectParams, Done, Fail>(
   const claimed = openFx.doneData.filterMap(launch => launch ?? undefined);
 
   // Заявка и проверка — одна запись: из нескольких `start` одного экземпляра проходит первая.
-  $runs.on(claimed, (runs, launch) => {
-    if (Object.hasOwn(runs, launch.id)) {
-      return runs;
-    }
-
-    launch.live = true;
-
-    return { ...runs, [launch.id]: launch };
-  });
+  $runs.on(claimed, (runs, launch) =>
+    Object.hasOwn(runs, launch.id) ? runs : { ...runs, [launch.id]: launch },
+  );
 
   // Эффекты выполняются после записей такта: к этому моменту заявка уже принята или нет.
-  const runFx = createEffect<Launch, Done | typeof SKIPPED, Fail>(launch => {
-    if (!launch.live) {
-      return SKIPPED;
-    }
+  const runFx = attach({
+    source: $runs,
+    effect: (runs, launch: Launch): Done | typeof SKIPPED | Promise<Done> => {
+      if (runs[launch.id]?.token !== launch.token) {
+        return SKIPPED;
+      }
 
-    const { id, params } = launch;
+      const { id, params } = launch;
 
-    return config.effect(
-      (config.map === undefined
-        ? params
-        : config.map(
-            { id, state: launch.state as State, params: params as Params },
-            params as Params,
-          )) as EffectParams,
-    );
-  });
+      return config.effect(
+        (config.map === undefined
+          ? params
+          : config.map(
+              { id, state: launch.state as State, params: params as Params },
+              params as Params,
+            )) as EffectParams,
+      );
+    },
+  }) as unknown as Effect<Launch, Done | typeof SKIPPED, Fail>;
 
   pipe(claimed, runFx);
 
-  $runs.on(runFx.finally, (runs, { params: launch }) =>
-    runs[launch.id] === launch ? without(runs, [launch.id]) : runs,
+  // Итог запуска сверяется с тем, что сейчас в `$runs`: запуск, экземпляр которого
+  // удалили, и пропущенная заявка там не найдутся, а переехавший — найдётся под новым id.
+  const finishFx = attach({
+    source: $runs,
+    effect: (runs, outcome: Outcome): Outcome | null => {
+      const launch = Object.values(runs).find(
+        run => run.token === outcome.launch.token,
+      );
+
+      return launch === undefined ? null : { ...outcome, launch };
+    },
+  });
+
+  pipe(
+    runFx.finally.map((end): Outcome => ({
+      launch: end.params,
+      status: end.status,
+      value: end.status === 'done' ? end.result : end.error,
+    })),
+    finishFx,
   );
 
-  // Результат запуска, экземпляр которого удалили, и пропущенной заявки никуда не идёт.
-  const done = runFx.done.filterMap(({ params: launch, result }) =>
-    launch.live
+  const finished = finishFx.doneData.filterMap(outcome => outcome ?? undefined);
+
+  $runs.on(finished, (runs, { launch }) => without(runs, [launch.id]));
+
+  const done = finished.filterMap(({ launch, status, value }) =>
+    status === 'done'
       ? {
           id: launch.id,
           params: launch.params as Params,
-          result: result as Done,
+          result: value as Done,
         }
       : undefined,
   );
-  const failed = runFx.fail.filterMap(({ params: launch, error }) =>
-    launch.live
-      ? { id: launch.id, params: launch.params as Params, error }
+  const failed = finished.filterMap(({ launch, status, value }) =>
+    status === 'fail'
+      ? { id: launch.id, params: launch.params as Params, error: value as Fail }
       : undefined,
   );
 
@@ -190,10 +213,6 @@ export function task<State, Params, EffectParams, Done, Fail>(
   // `deleted` перечисляет настоящие id: искать их по алиасам не нужно.
   $runs.on(model.deleted, (runs, deleted) => {
     const ids = deleted.filter(id => Object.hasOwn(runs, id));
-
-    for (const id of ids) {
-      runs[id]!.live = false;
-    }
 
     return ids.length === 0 ? runs : without(runs, ids);
   });
@@ -206,9 +225,7 @@ export function task<State, Params, EffectParams, Done, Fail>(
 
     const { [from]: launch, ...rest } = runs;
 
-    launch!.id = to;
-
-    return { ...rest, [to]: launch! };
+    return { ...rest, [to]: { ...launch!, id: to } };
   });
 
   return {

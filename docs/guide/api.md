@@ -123,7 +123,7 @@ inside the same model is a single `deleted`.
 ```ts
 function model<Api>(
   create: (context: SetupContext) => Api,
-  options?: { name?: string; serialize?: 'ignore' },
+  options?: { name?: string; serialize?: 'ignore'; destroyOnRemove?: boolean },
 ): NamedModel<Api>;
 ```
 
@@ -145,31 +145,43 @@ members of the collection throw, and only `single` and `keyed` work.
 | Member of `ModelSetup` | Type | Behaviour |
 | --- | --- | --- |
 | `single(name)` | `(name: string) => Api` | one instance: the units are created at the place of the call |
-| `keyed(name)` | `(name: string) => Keyed<Api>` | a collection of instances by key |
+| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnRemove?: boolean }) => Keyed<Api>` | a collection of instances by key |
 
 `create` gets a context:
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `key` | `string \| null` | the key of the instance; `null` for a single one |
-| `removed` | `Event<void>` | the instance is being removed from the collection; never fires for a single one |
+| `removed` | `Event<void>` | the instance goes away: removed from the collection, or the effect that owns it ended; never fires for a single one |
 | `$active` | `Store<boolean>` | the instance is in the collection of the current scope; always `true` for a single one |
 
 A collection, `Keyed<Api>`:
 
 | Property | Type | Behaviour |
 | --- | --- | --- |
+| `name` | `string` | the name of the collection |
 | `$keys` | `Store<string[]>` | the keys, in the order they were added |
 | `$instances` | `Store<Record<string, InstanceState<Api>>>` | the states of the instances by key; a state is the values of the stores of the interface |
 | `add` | `EventCallable<string \| readonly string[]>` | adds instances; a key that exists is skipped |
 | `remove` | `EventCallable<string \| readonly string[]>` | removes instances; each learns about it from `removed` of its context |
 | `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
-| `instance(key)` | `(key: string) => Api` | the units of one instance, created on first access and cached |
+| `instance(key)` | `(key: string) => Api` | the units of one instance: created by `add`, or on the first read for a key from `fork({ values })`, then cached. Throws for a key whose units are destroyed |
 | `api.<name>` | `EventCallable<{ key, params } \| { key, params }[]>` | a callable event or an effect of the interface, addressed by key; a key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
-| `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances |
+| `destroy(key)` | `(key: string) => void` | destroys the units of an instance and of its nested instances by hand — for a collection with `destroyOnRemove: false` |
 | `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./keyed-models#setup-effect): the instance lives while the effect runs. `run` is `{ key, api, once, state, signal, call }`. What happens on every call is described in [How `effect` works](./keyed-models#setup-effect-how) |
 | `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./keyed-models#setup-spawn); call it inside the handler of an effect |
+
+`run`, what the handler of [`effect(handler)`](#model-setup) gets:
+
+| Field | Type | Behaviour |
+| --- | --- | --- |
+| `key` | `string` | the key of the instance, unique for every call |
+| `api.<name>` | a function | a callable unit of the instance, bound to the scope of the call |
+| `once(name)` | `Promise<payload>` | the next firing of an event of the instance; rejects with an error named `AbortError` if the instance is removed first |
+| `state()` | `Promise<state \| undefined>` | the current state of the instance; `undefined` once it was removed |
+| `signal` | `AbortSignal` | aborted when the instance is removed before the effect ends |
+| `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await` |
 
 - The sid of the keys is `effector-models:<name>:keys`, of the states —
   `effector-models:<name>:instances`. A store of an instance is serialized

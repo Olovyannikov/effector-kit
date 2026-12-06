@@ -122,7 +122,7 @@ const Todos = model({
 ```ts
 function model<Api>(
   create: (context: SetupContext) => Api,
-  options?: { name?: string; serialize?: 'ignore' },
+  options?: { name?: string; serialize?: 'ignore'; destroyOnRemove?: boolean },
 ): NamedModel<Api>;
 ```
 
@@ -143,31 +143,43 @@ function model<Api>(
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |
 | `single(name)` | `(name: string) => Api` | один экземпляр: юниты создаются на месте вызова |
-| `keyed(name)` | `(name: string) => Keyed<Api>` | коллекция экземпляров по ключу |
+| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnRemove?: boolean }) => Keyed<Api>` | коллекция экземпляров по ключу |
 
 `create` получает контекст:
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
 | `key` | `string \| null` | ключ экземпляра; у единственного экземпляра `null` |
-| `removed` | `Event<void>` | экземпляр убирают из коллекции; у единственного экземпляра не срабатывает |
+| `removed` | `Event<void>` | экземпляр уходит: его убрали из коллекции или завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
 | `$active` | `Store<boolean>` | экземпляр есть в коллекции текущего scope; у единственного экземпляра всегда `true` |
 
 Коллекция, `Keyed<Api>`:
 
 | Свойство | Тип | Поведение |
 | --- | --- | --- |
+| `name` | `string` | имя коллекции |
 | `$keys` | `Store<string[]>` | ключи в порядке добавления |
 | `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по ключу; состояние — значения сторов интерфейса |
 | `add` | `EventCallable<string \| readonly string[]>` | добавляет экземпляры; существующий ключ пропускается |
 | `remove` | `EventCallable<string \| readonly string[]>` | убирает экземпляры; каждый узнаёт об этом по `removed` из своего контекста |
 | `removed` | `Event<string[]>` | факт: ключи, которые были в коллекции и убраны |
-| `instance(key)` | `(key: string) => Api` | юниты одного экземпляра; создаются при первом обращении и кэшируются |
+| `instance(key)` | `(key: string) => Api` | юниты одного экземпляра: их создаёт `add` или первое чтение ключа из `fork({ values })`, дальше они в кэше. Для ключа, юниты которого уничтожены, бросает ошибку |
 | `api.<имя>` | `EventCallable<{ key, params } \| { key, params }[]>` | вызываемое событие или эффект интерфейса, адресованные по ключу; ключ, которого нет в коллекции, игнорируется |
 | `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
-| `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров |
+| `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для коллекции с `destroyOnRemove: false` |
 | `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./keyed-models#setup-effect-how) |
 | `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
+
+`run` — что получает обработчик [`effect(handler)`](#model-setup):
+
+| Поле | Тип | Поведение |
+| --- | --- | --- |
+| `key` | `string` | ключ экземпляра, уникальный для каждого вызова |
+| `api.<имя>` | функция | вызываемый юнит экземпляра, привязанный к scope вызова |
+| `once(имя)` | `Promise<payload>` | следующее срабатывание события экземпляра; завершается ошибкой с именем `AbortError`, если экземпляр убрали раньше |
+| `state()` | `Promise<state \| undefined>` | текущее состояние экземпляра; `undefined`, если его уже убрали |
+| `signal` | `AbortSignal` | отменяется, когда экземпляр убирают раньше, чем эффект завершился |
+| `call(fn)` | `Promise<result>` | выполняет функцию в scope вызова в любой момент, в том числе после `await` |
 
 - Sid ключей — `effector-models:<name>:keys`, состояний —
   `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у

@@ -26,6 +26,36 @@
   // rollback live inside the description of a note
   ```
 
+### Changed
+
+- **`instance(key)` does not bring back an instance whose units were
+  destroyed.** It throws until the key is added again. Before, a component
+  still holding a removed key re-created the units, and nothing destroyed
+  them afterwards. A key that came from `fork({ values })` still gets its
+  units on the first read.
+- **`run.state()` is typed `Promise<state | undefined>`:** it resolves
+  `undefined` once the instance was removed, as it did before.
+- **The `removed` event of a description is described as it behaves:** it
+  fires whenever the instance goes away — removed from the collection, or
+  the effect that owns it ended. Stop processes there; a rollback belongs
+  in the handler.
+
+### Fixed
+
+- No `.watch` inside the package: waiting in `run.once` and stopping a run
+  on removal go through the graph.
+- The reducers of a `task` no longer mutate the object of a run; a run is
+  recognised by a token. The behaviour is the same.
+
+### Documentation
+
+- The reference lists `run` as a table, `keyed(name, options?)`,
+  `Keyed.name` and `destroyOnRemove` in the signature of `model`.
+- The guide shows how to read an instance in a component: one `useUnit`
+  with `on*` names.
+- The downloads example turns the Effector plugin on, so the state of every
+  instance is serialized.
+
 ## 0.4.3
 
 ### Changed

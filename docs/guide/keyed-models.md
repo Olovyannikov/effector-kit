@@ -218,7 +218,7 @@ and `keyed(name)` still work.
 | `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
 | `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description, and then its units are destroyed |
 | `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
-| `instance(key)` | the interface | the units of one instance, created on first access and cached |
+| `instance(key)` | the interface | the units of one instance: created by `add`, or on the first read for a key from `fork({ values })`, then cached. Throws for a key whose units are destroyed |
 | `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key; a list of such calls is accepted too. A key that is not in the collection is ignored |
 | `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
 | `destroy(key)` | `(key) => void` | destroys the units of an instance by hand: with `destroyOnRemove: false` |
@@ -239,14 +239,32 @@ const Timer = model(({ key, removed }) => {
 ```
 
 - `key` — the key of the instance in the collection, `null` for a single one
-- `removed` — the instance is being removed from the collection: stop the
-  requests, timers and subscriptions here
+- `removed` — the instance goes away: it is removed from the collection, or
+  the effect that owns it ended. Stop the requests, timers and subscriptions
+  here; a rollback does not belong here — the event fires on success too
 - `$active` — the instance is in the collection of the current scope; it
   limits a subscription to an event from outside, see [Limits](#limits)
 
-In a component the units of an instance are read as usual:
-`useUnit(Submissions.instance(id))`. If the interface has events that
-cannot be called, pass `useUnit` the stores and the callable events only.
+In a component read the units of an instance with one `useUnit` and give
+the events `on*` names:
+
+```tsx
+function FileRow({ id }: { id: string }) {
+  const file = Files.instance(id);
+  const { name, loading, onStart, onCancel } = useUnit({
+    name: file.name,
+    loading: file.loading,
+    onStart: file.start,
+    onCancel: file.cancel,
+  });
+  // ...
+}
+```
+
+`instance(id)` here only reads the units `add` created for the key, so render
+creates nothing. The units of a key that came from `fork({ values })` are
+created on its first read — once per process, then cached. For a key whose
+units were destroyed `instance` throws: add the key again first.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
@@ -296,7 +314,7 @@ The handler gets `run`:
 | `key` | `string` | the key of the instance, unique for every call |
 | `api.<name>` | a function | a callable unit of the instance, bound to the scope of the call: it works after `await` and in callbacks |
 | `once(name)` | `Promise<payload>` | the next firing of an event of the instance |
-| `state()` | `Promise<state>` | the current state of the instance |
+| `state()` | `Promise<state \| undefined>` | the current state of the instance; `undefined` once it was removed |
 | `signal` | `AbortSignal` | aborted when the instance is removed before the effect ends |
 | `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await`: units of other models, nested `effect` and `spawn` |
 
@@ -634,7 +652,12 @@ approach from [How it works](./design), with its price.
   is limited.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
-  the collection and the key are added to them.
+  the collection and the key are added to them. The
+  [downloads](./examples#downloads-work-that-can-be-cancelled) example has
+  the plugin on.
+- **A key that came from `fork({ values })` is not counted** as added in that
+  scope: if another scope adds and removes the same key, its units are
+  destroyed for both.
 - **The function must be pure.** It is called once per instance and once
   more to learn the shape of the interface.
 

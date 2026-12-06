@@ -237,7 +237,7 @@ function createLens<
 
     sample({
       clock: event,
-      source: combine([...deps]),
+      source: [...deps],
       fn: (context, payload) => ({ payload, context }),
       target: called,
     });

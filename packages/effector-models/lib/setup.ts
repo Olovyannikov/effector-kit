@@ -31,10 +31,10 @@ const { withFactory } = effector as unknown as {
  */
 export function factorySid(): string | null {
   const mark = '~';
-  const probe = createStore(null, { sid: mark, serialize: 'ignore' });
-  const sid = probe.sid ?? mark;
+  const $probe = createStore(null, { sid: mark, serialize: 'ignore' });
+  const sid = $probe.sid ?? mark;
 
-  clearNode(probe);
+  clearNode($probe);
 
   return sid === mark ? null : sid.slice(0, -(mark.length + 1));
 }
@@ -75,8 +75,10 @@ export interface SetupContext {
   /** Ключ экземпляра в коллекции; у единственного экземпляра — `null`. */
   readonly key: string | null;
   /**
-   * Экземпляр убирают из коллекции. По этому событию описание останавливает свои
-   * процессы: запросы, таймеры, подписки. У единственного экземпляра не срабатывает.
+   * Экземпляр уходит: его убрали из коллекции или завершился эффект, который им
+   * владеет. По этому событию описание останавливает свои процессы — запросы,
+   * таймеры, подписки. Откат сюда не кладут: событие срабатывает и при успехе.
+   * У единственного экземпляра не срабатывает.
    */
   readonly removed: Event<void>;
   /**
@@ -163,8 +165,11 @@ export interface Run<Api> {
       ? Payload
       : never
   >;
-  /** Текущее состояние экземпляра: значения сторов его интерфейса. */
-  readonly state: () => Promise<InstanceState<Api>>;
+  /**
+   * Текущее состояние экземпляра: значения сторов его интерфейса. `undefined`, если
+   * экземпляр уже убрали из коллекции.
+   */
+  readonly state: () => Promise<InstanceState<Api> | undefined>;
   /** Отменяется, когда экземпляр убирают из коллекции раньше, чем эффект завершился. */
   readonly signal: AbortSignal;
   /**
@@ -202,14 +207,17 @@ export interface Keyed<Api> {
   readonly add: EventCallable<string | readonly string[]>;
   /**
    * Убирает экземпляры из коллекции: каждый узнаёт об этом по событию `removed`
-   * из своего описания. Юниты остаются до `destroy`.
+   * из своего описания, после чего его юниты уничтожаются — если ключ не добавлен
+   * больше ни в одном scope. С `destroyOnRemove: false` юниты остаются до `destroy`.
    */
   readonly remove: EventCallable<string | readonly string[]>;
   /** Факт: ключи экземпляров, которые были в коллекции и убраны. */
   readonly removed: Event<string[]>;
   /**
    * Интерфейс одного экземпляра: те же юниты, что вернула функция описания. Юниты
-   * создаются при первом обращении и дальше берутся из кэша; состояние живёт в scope.
+   * создаются при добавлении ключа или при первом обращении — так их получает и
+   * экземпляр, пришедший из `fork({ values })`; состояние живёт в scope. Для ключа,
+   * юниты которого уже уничтожены, бросает ошибку: его сначала добавляют снова.
    */
   readonly instance: (key: string) => Api;
   /**
@@ -220,8 +228,8 @@ export interface Keyed<Api> {
   /** События интерфейса со всех экземпляров: `{ key, payload }`. */
   readonly any: KeyedEvents<Api>;
   /**
-   * Уничтожает юниты экземпляра. Вызывайте, когда ключ больше не нужен ни в одном
-   * scope: юниты общие для всех scope, поэтому `remove` их не трогает.
+   * Уничтожает юниты экземпляра вручную — для коллекции с `destroyOnRemove: false`.
+   * Вызывайте, когда ключ больше не нужен ни в одном scope: юниты общие для всех scope.
    */
   readonly destroy: (key: string) => void;
   /**
@@ -446,6 +454,9 @@ export function setup<Api extends ModelApi>(
     // В скольких scope ключ добавлен. Юниты общие, поэтому уничтожать их можно,
     // только когда ключ не нужен больше нигде.
     const owners = new Map<string, number>();
+    // Ключи, юниты которых уничтожены и которые с тех пор не добавляли:
+    // `instance(key)` для них не создаёт юниты заново.
+    const destroyed = new Set<string>();
     // Какие ключи этот scope уже посчитал.
     const $counted = createStore<string[]>([], {
       name: `${name}/$counted`,
@@ -464,6 +475,8 @@ export function setup<Api extends ModelApi>(
 
         for (const key of gone) {
           cache.get(key)?.removed();
+          // Эффект, который владеет экземпляром, узнаёт, что его убрали снаружи.
+          stop(key);
 
           if (counted.includes(key)) {
             owners.set(key, (owners.get(key) ?? 1) - 1);
@@ -541,6 +554,7 @@ export function setup<Api extends ModelApi>(
         }
 
         for (const key of toList(keys)) {
+          destroyed.delete(key);
           // Состояние экземпляра могло остаться в scope с прошлого раза.
           materialize(key).sync?.();
         }
@@ -590,6 +604,10 @@ export function setup<Api extends ModelApi>(
       if (known !== undefined) {
         clearNode(known.region, { deep: true });
         cache.delete(key);
+
+        if ((owners.get(key) ?? 0) <= 0) {
+          destroyed.add(key);
+        }
       }
     };
 
@@ -631,18 +649,40 @@ export function setup<Api extends ModelApi>(
       }
     };
 
-    for (const field of emitting) {
-      anyEvents[field]!.watch(({ key, payload }) => {
+    // Ожидание `run.once` разрешается эффектом, подключённым к графу, а не `.watch`.
+    const resolveFx = createEffect(
+      ({
+        field,
+        key,
+        payload,
+      }: {
+        field: string;
+        key: string;
+        payload: unknown;
+      }) => {
         const list = live.get(key)?.waiters.get(field);
 
         if (list !== undefined) {
           live.get(key)!.waiters.delete(field);
           list.forEach(({ resolve }) => resolve(payload));
         }
+      },
+    );
+
+    for (const field of emitting) {
+      createNode({
+        parent: [anyEvents[field]!],
+        child: [
+          resolveFx.prepend(
+            ({ key, payload }: { key: string; payload: unknown }) => ({
+              field,
+              key,
+              payload,
+            }),
+          ),
+        ],
       });
     }
-
-    removed.watch(keys => keys.forEach(stop));
 
     const readFx = attach({
       source: $instances,
@@ -699,7 +739,7 @@ export function setup<Api extends ModelApi>(
             });
             state.waiters.set(field, list);
           }),
-        state: () => read(key) as Promise<InstanceState<Api>>,
+        state: () => read(key) as Promise<InstanceState<Api> | undefined>,
         signal: controller.signal,
         call: fn => call(fn) as Promise<never>,
       };
@@ -710,6 +750,8 @@ export function setup<Api extends ModelApi>(
         live.delete(key);
         removeBound(key);
         destroy(key);
+        // Ключ запуска больше не встретится: помнить его незачем.
+        destroyed.delete(key);
       }
     };
 
@@ -741,7 +783,16 @@ export function setup<Api extends ModelApi>(
       add,
       remove,
       removed,
-      instance: key => materialize(key).api,
+      instance: key => {
+        if (destroyed.has(key)) {
+          throw new Error(
+            `${name}: the units of the instance "${key}" are destroyed. ` +
+              'Add the key again before reading the instance.',
+          );
+        }
+
+        return materialize(key).api;
+      },
       api: api as KeyedApi<Api>,
       any: anyEvents as unknown as KeyedEvents<Api>,
       destroy,
