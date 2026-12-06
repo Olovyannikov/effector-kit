@@ -30,7 +30,7 @@ it. The interface repeats the
 reference application.
 
 The menu is plain data from a backend, so it is kept in
-[collections](./keyed-models#model); what has behaviour is a
+[collections](./keyed-models#collection); what has behaviour is a
 [model](./keyed-models#setup).
 
 - the menu comes from the backend as one nested document; `normalize` puts

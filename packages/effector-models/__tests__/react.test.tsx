@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { collection } from '../lib';
 import { useInstance, useInstanceIds, useModel } from '../lib/react';
 
 interface Slide {
@@ -14,7 +14,7 @@ interface Slide {
   focused: string | null;
 }
 
-const Slides = model({
+const Slides = collection({
   name: 'react-slides',
   defaults: { title: '', focused: null } as Slide,
   events: {

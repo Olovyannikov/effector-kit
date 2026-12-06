@@ -1,7 +1,7 @@
 import { allSettled, fork, serialize, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, model, modelState, ref, union } from '../lib';
+import { child, collection, collectionState, ref, union } from '../lib';
 
 interface Todo {
   title: string;
@@ -14,11 +14,11 @@ interface Subtask {
 }
 
 const createTodos = (name: string) => {
-  const Todos = model({
+  const Todos = collection({
     name: `${name}-todos`,
     defaults: { title: '' } as Todo,
   });
-  const Subtasks = model({
+  const Subtasks = collection({
     name: `${name}-subtasks`,
     defaults: { todoId: '', title: '', done: false } as Subtask,
     events: {
@@ -129,11 +129,11 @@ interface Dashboard {
 }
 
 const createDashboards = (name: string) => {
-  const Counters = model({
+  const Counters = collection({
     name: `${name}-counters`,
     defaults: { count: 0 } as Counter,
   });
-  const Dashboards = model({
+  const Dashboards = collection({
     name: `${name}-dashboards`,
     defaults: { selected: [], pinned: null } as Dashboard,
   });
@@ -219,11 +219,11 @@ interface Kid {
 }
 
 const createBooking = (name: string) => {
-  const Adults = model({
+  const Adults = collection({
     name: `${name}-adults`,
     defaults: { name: '', passport: '' } as Adult,
   });
-  const Kids = model({
+  const Kids = collection({
     name: `${name}-kids`,
     defaults: { name: '', age: 5 } as Kid,
   });
@@ -231,7 +231,7 @@ const createBooking = (name: string) => {
 
   type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
 
-  const Bookings = model({
+  const Bookings = collection({
     name: `${name}-bookings`,
     defaults: { passengers: [] as Passenger[] },
   });
@@ -331,7 +331,7 @@ interface Node {
 
 describe('дерево: модель — ребёнок самой себя', () => {
   const createTree = (name: string) => {
-    const Nodes = model({
+    const Nodes = collection({
       name: `${name}-nodes`,
       defaults: { parentId: null, title: '' } as Node,
     });
@@ -410,8 +410,11 @@ describe('дерево: модель — ребёнок самой себя', ()
 
 describe('child: совпадающие id в разных моделях', () => {
   test('каскад не уходит глубже одного уровня', async () => {
-    const Parents = model({ name: 'ids-parents', defaults: { title: '' } });
-    const Kids = model({ name: 'ids-kids', defaults: { parentId: '' } });
+    const Parents = collection({
+      name: 'ids-parents',
+      defaults: { title: '' },
+    });
+    const Kids = collection({ name: 'ids-kids', defaults: { parentId: '' } });
 
     child({ parent: Parents, model: Kids, key: 'parentId' });
 
@@ -438,7 +441,7 @@ describe('child: совпадающие id в разных моделях', () =
 
 describe('ref внутри одной модели', () => {
   test('ссылки на экземпляры той же модели чистятся при удалении', async () => {
-    const Notes = model({
+    const Notes = collection({
       name: 'self-ref-notes',
       defaults: { title: '', related: [] as string[] },
     });
@@ -494,10 +497,10 @@ describe('связи и scope', () => {
     const todos = createTodos('serialize');
     const scope = fork({
       values: [
-        [todos.Todos.$state, modelState({ a: { title: 'A' } })],
+        [todos.Todos.$state, collectionState({ a: { title: 'A' } })],
         [
           todos.Subtasks.$state,
-          modelState({ a1: { todoId: 'a', title: 'a1', done: false } }),
+          collectionState({ a1: { todoId: 'a', title: 'a1', done: false } }),
         ],
       ],
     });
@@ -508,8 +511,8 @@ describe('связи и scope', () => {
     await allSettled(todos.Todos.delete, { scope, params: 'a' });
 
     expect(serialize(scope)).toEqual({
-      'effector-models:serialize-todos': modelState({}),
-      'effector-models:serialize-subtasks': modelState({}),
+      'effector-models:serialize-todos': collectionState({}),
+      'effector-models:serialize-subtasks': collectionState({}),
     });
   });
 });

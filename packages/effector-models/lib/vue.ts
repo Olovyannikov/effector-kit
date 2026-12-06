@@ -9,17 +9,21 @@ import {
 import type { EventCallable, Store } from 'effector';
 
 import type { Computed } from './computed';
-import { type Ids, type Instances, type Model, resolveAlias } from './model';
+import {
+  type Ids,
+  type Instances,
+  type Collection,
+  resolveAlias,
+} from './model';
 import type {
   Child,
-  ModelLike,
+  CollectionLike,
   Ref,
   Referrers,
   Union,
   UnionModels,
   UnionRef,
 } from './relations';
-import type { Task } from './task';
 import {
   $noAliases,
   type AliasesSource,
@@ -156,7 +160,7 @@ export function useReferrerIds<Models extends UnionModels>(
   target: MaybeRefOrGetter<UnionRef<Models> | null | undefined>,
 ): ComputedRef<string[]>;
 export function useReferrerIds(
-  relation: Ref<ModelLike<any>>,
+  relation: Ref<CollectionLike<any>>,
   target: MaybeRefOrGetter<string | null | undefined>,
 ): ComputedRef<string[]>;
 export function useReferrerIds(
@@ -211,21 +215,6 @@ export function useComputed<Result>(
     const all = instances.value;
 
     return key !== null && Object.hasOwn(all, key) ? all[key] : undefined;
-  });
-}
-
-/** Идёт ли работа задачи над экземпляром — по id или алиасу. */
-export function useTaskPending(
-  target: Pick<Task<any, any, any>, '$pending' | '$aliases'>,
-  id: MaybeRefOrGetter<string | null | undefined>,
-): ComputedRef<boolean> {
-  const realId = useResolvedId(target, id);
-  const pending = useUnit(target.$pending);
-
-  return memo(() => {
-    const key = realId.value;
-
-    return key !== null && Object.hasOwn(pending.value, key);
   });
 }
 
@@ -438,12 +427,12 @@ export function useModel<
   Payloads extends Record<string, unknown>,
   Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
 >(
-  model: Model<State, Payloads>,
+  model: Collection<State, Payloads>,
   id: MaybeRefOrGetter<string | null | undefined>,
   related?: Related & { readonly [K in ReservedKeys]?: never },
 ): ModelView<State, Payloads> & RelatedValues<Related>;
 export function useModel(
-  target: Model<any, any> | Union<any>,
+  target: Collection<any, any> | Union<any>,
   idOrRef: unknown,
   related?: Record<string, RelatedSpec>,
 ): unknown {
@@ -462,7 +451,7 @@ export function useModel(
 }
 
 function useSingleModel(
-  model: Model<any, any>,
+  model: Collection<any, any>,
   id: MaybeRefOrGetter<string | null | undefined>,
   related: Record<string, RelatedSpec> = {},
 ): unknown {

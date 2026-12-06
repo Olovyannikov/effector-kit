@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.15
+
+### Changed
+
+- Requires `@effector-tools/models` 0.7: the state of a form is a
+  `collection`. The API of the forms is the same; `form.model` is now typed
+  as `Collection`.
+
 ## 0.3.14
 
 ### Changed

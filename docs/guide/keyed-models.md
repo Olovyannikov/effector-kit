@@ -57,8 +57,8 @@ problems.
 | The task | What to use |
 | --- | --- |
 | A collection: instances appear and disappear while the application runs | a model |
-| Synchronous logic of an instance: toggling, renaming, a derived field | [instance events](#model) — pure reducers |
-| A request or another effect per instance, several of them in parallel | a [task](#tasks) |
+| Synchronous logic of an instance: toggling, renaming, a derived field | [instance events](#collection) — pure reducers |
+| A request or another effect per instance, several of them in parallel | a [model with an interface](#setup): the effect lives inside the instance |
 | A unit of logic with its own graph — stores, effects, `sample` — whose number is known when modules load | a factory: a plain function or [`@withease/factories`](https://withease.effector.dev/factories/) |
 | The same graph for every item of a collection | a [model with an interface](#setup) — experimental, for tens and hundreds of items |
 
@@ -81,25 +81,21 @@ const createSubmission = () => {
 ```
 
 For a collection the same logic is written once, outside the instances, and
-addressed by id. The state is a field, the effects are tasks, and the runs
-of different instances do not wait for each other:
+addressed by id. The state is a field, and the effects take the id:
 
 ```ts
-const Items = model({ name: 'items', defaults: { submitted: false } });
+const Items = collection({ name: 'items', defaults: { submitted: false } });
 
-const submitting = task(Items, { effect: submitFx, map: ({ id }) => id });
-const unsubmitting = task(Items, { effect: unsubmitFx, map: ({ id }) => id });
-
-sample({ clock: submit, fn: id => ({ id }), target: submitting.start });
-sample({ clock: reset, fn: id => ({ id }), target: unsubmitting.start });
+sample({ clock: submit, target: submitFx });
+sample({ clock: reset, target: unsubmitFx });
 sample({
-  clock: submitting.done,
-  fn: ({ id }) => ({ id, data: { submitted: true } }),
+  clock: submitFx.done,
+  fn: ({ params: id }) => ({ id, data: { submitted: true } }),
   target: Items.update,
 });
 sample({
-  clock: unsubmitting.done,
-  fn: ({ id }) => ({ id, data: { submitted: false } }),
+  clock: unsubmitFx.done,
+  fn: ({ params: id }) => ({ id, data: { submitted: false } }),
   target: Items.update,
 });
 ```
@@ -107,7 +103,7 @@ sample({
 What is lost compared with a factory:
 
 - the logic of an instance is not one closed piece: reducers are in the
-  model, `sample` and tasks are next to it, at module level
+  collection, `sample` and effects are next to it, at module level
 - nesting is nesting of data ([`child`](#child)), not of logic: when the
   top level becomes a collection, the logic of every level below it is
   written at module level too
@@ -129,7 +125,7 @@ an interface: any units and logic inside, and outside — only what the
 function returns.
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 const Submission = model(() => {
   const submit = createEvent<string>();
@@ -676,7 +672,7 @@ approach from [How it works](./design), with its price.
 - **Memory grows with the data.** A store with an event takes about 12 KB,
   an effect about 50 KB; the model above is about 150 KB per instance. This fits tens and
   hundreds of instances, not thousands — for those keep the data in a
-  [collection of data](#model) and the effects in [tasks](#tasks).
+  [collection](#collection) and the effects at module level, taking the id.
 - **The units are shared between scopes; the state is not.** The state of
   an instance and the list of ids live in a scope, as usual. So the units
   of an instance are destroyed on `delete` only when no other scope has
@@ -717,17 +713,17 @@ approach from [How it works](./design), with its price.
 - **The function must be pure.** It is called once per instance and once
   more to learn the shape of the interface.
 
-## Model
+## Collection {#collection}
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos', // unique: the sid of the state is `effector-models:todos`
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -742,7 +738,7 @@ A reducer that returns the same object means "nothing changed": no store
 update and no rerender. A reducer that returns `null` deletes the instance:
 
 ```ts
-const Lines = model({
+const Lines = collection({
   name: 'lines',
   defaults: { title: '', amount: 1 },
   // ids for `add`: line-1, line-2, …; they are never reused
@@ -856,9 +852,9 @@ kept as a whole, also when the new list still contains the deleted id.
 Children store the id of their parent and are deleted together with it.
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
   events: {
@@ -882,7 +878,7 @@ A model can be a child of itself — that is a tree of any depth. The key is
 `null` for a root, and deleting a node deletes its whole branch:
 
 ```ts
-const Nodes = model({
+const Nodes = collection({
   name: 'nodes',
   defaults: { parentId: null as string | null, title: '' },
 });
@@ -896,9 +892,9 @@ A field that points to instances of another model: one id
 (`string | null`) or a list (`string[]`).
 
 ```ts
-import { ref } from '@effector-tools/models';
+import { collection, ref } from '@effector-tools/models';
 
-const Dashboards = model({
+const Dashboards = collection({
   name: 'dashboards',
   defaults: { selected: [] as string[], pinned: null as string | null },
 });
@@ -925,7 +921,7 @@ Several models as one collection. An instance is addressed by
 `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@effector-tools/models';
+import { collection, ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -935,7 +931,7 @@ passengers.delete({ kind: 'kid', id: 'p1' });
 
 type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { passengers: [] as Passenger[] },
 });
@@ -949,7 +945,7 @@ A lens describes a selection of instances; its stores and events are taken
 from it. The [tutorial](./lenses) explains when lenses are worth using.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -991,7 +987,7 @@ value. It is one declaration, and a component gets it together with the
 instance:
 
 ```ts
-import { computed } from '@effector-tools/models';
+import { collection, computed } from '@effector-tools/models';
 
 // The price of an order line lives in the menu: the source is another model.
 const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
@@ -1009,60 +1005,6 @@ Only the instances that changed are computed again, and a result with the
 same fields keeps its reference. The last argument of the function, `get`,
 reads the value of another instance — this is how a value over a branch of
 a tree is written. See the [API reference](./api#computed).
-
-## Tasks
-
-Saving a note, placing an order, loading the details of a row — work that
-belongs to one instance. `task` runs an effect for an instance and keeps
-track of it:
-
-```ts
-import { task } from '@effector-tools/models';
-
-const submission = task(Orders, {
-  effect: submitOrderFx,
-  map: ({ id, state }) => ({ restaurant: id, order: state }),
-});
-
-sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
-sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
-```
-
-- an instance has at most one run: a repeated `start` while it is on the way
-  does nothing, and other instances run independently
-- `useTaskPending(submission, id)` tells a component whether its instance is
-  busy
-
-### While a run is on the way {#task-abort}
-
-Deleting an instance takes its run off: the result reaches neither `done`
-nor `failed`. The request itself goes on — a task does not cancel it and
-writes nothing into the instance before the answer. A process that has to
-be cancelled, that reports its progress or writes optimistically and rolls
-back is a [model with an interface](#setup): see the
-[downloads](./examples#downloads-work-that-can-be-cancelled) and
-[notes](./examples#notes-optimistic-creation) examples.
-
-A request that changes something on the server — placing an order, a
-payment — is better not cancelled at all. Cancelling it on the client does
-not undo it: the server may have accepted the order already, the client will
-never hear the answer, and placing the order again makes a second one. Close
-the instance for changes while its run is on the way instead:
-
-```ts
-// An order that is being placed is closed for changes.
-const $isOrderLocked = combine(
-  submission.$pending,
-  $restaurantName,
-  (pending, restaurant) => Object.hasOwn(pending, restaurant),
-);
-```
-
-This is what the [food order](./examples#food-order) example does: a dish
-cannot be added to an order that is being placed, so what was sent is what
-the user sees.
-
-The full description is in the [reference](./api#task).
 
 ## Aliases
 
@@ -1320,14 +1262,14 @@ The names and the arguments are the same as in React. The differences:
 ## Tests and SSR
 
 The whole model lives in one ordinary store with a sid, `$state`, so it is
-seeded and serialized like any other. `modelState` builds its value from a
+seeded and serialized like any other. `collectionState` builds its value from a
 dictionary of instances:
 
 ```ts
-import { modelState } from '@effector-tools/models';
+import { collection, collectionState } from '@effector-tools/models';
 
 const scope = fork({
-  values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],
+  values: [[Todos.$state, collectionState({ a: { title: 'A', completed: false } })]],
 });
 
 serialize(scope);

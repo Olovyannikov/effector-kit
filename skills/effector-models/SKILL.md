@@ -30,7 +30,7 @@ and disappear with data: list items, form rows, tabs, chats, tree nodes.
 A single screen-level piece of state is an ordinary store, not a model.
 
 Choose the form by what an instance is. Data with synchronous rules, and
-lists that may grow large — a collection of data (`model({ name, defaults })`).
+lists that may grow large — a collection of data (`collection({ name, defaults })`).
 A process with effects of its own, in tens or hundreds of instances —
 a model with an interface (`model(() => { ... })`).
 
@@ -67,14 +67,14 @@ The rules below are for a collection of data.
 ## Model
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -135,7 +135,7 @@ sample({
 ## Relations
 
 ```ts
-import { child, ref, union } from '@effector-tools/models';
+import { child, collection, ref, union } from '@effector-tools/models';
 
 // Children store the parent id in `key`; they are deleted with the parent
 // and follow its rename. `subtasks.$idsByParent` is the index.
@@ -166,7 +166,7 @@ meaning of its own ("completed", "overdue"); with an id in hand, plain
 `update({ id })` is shorter.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
@@ -359,7 +359,7 @@ Rules of this form:
 7. **Give stores a `sid`** (or use the Effector plugin) when their state has
    to be serialized.
 8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
-   instance. For large lists use a collection of data with `task`. Do not
+   instance. For large lists keep the data in a `collection` and the effects at module level, taking the id. Do not
    use this form on a server for an unlimited set of keys: units are never
    freed automatically.
 
@@ -367,7 +367,7 @@ Rules of this form:
 
 ```ts
 import { allSettled, fork, serialize } from 'effector';
-import { modelState } from '@effector-tools/models';
+import { collection, collectionState } from '@effector-tools/models';
 
 test('subtasks are deleted with their todo', async () => {
   const scope = fork();
@@ -384,7 +384,9 @@ test('subtasks are deleted with their todo', async () => {
 
 // Seed and hydrate like any store.
 const scope = fork({
-  values: [[Todos.$state, modelState({ a: { title: 'A', completed: true } })]],
+  values: [
+    [Todos.$state, collectionState({ a: { title: 'A', completed: true } })],
+  ],
 });
 const values = serialize(scope);
 // { 'effector-models:todos': { ids, instances, aliases } }
@@ -404,7 +406,7 @@ tests wrap the tree in `<Provider value={scope}>`.
 | removing ids of deleted instances from another model by hand                                                        | `ref({ from, field, to })`                                                         |
 | scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                               |
 | `flatMap` over a nested answer of a backend and a `sample` per model to store it                                    | `normalize(Model, { id, nested: { key: { relation, id } } })` and its `set`        |
-| a counter store and a `sample` to make ids for new instances                                                        | `model({ createId: index => `todo-${index}` })` and `Model.add(data)`              |
+| a counter store and a `sample` to make ids for new instances                                                        | `collection({ createId: index => `todo-${index}` })` and `Model.add(data)`         |
 | an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                            |
 | a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useModel(Model, id, { value: computedValue })` |
 | `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                            |

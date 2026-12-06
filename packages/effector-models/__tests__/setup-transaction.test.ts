@@ -12,17 +12,17 @@ import {
 import { createAsyncAction } from 'effector-action';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { model, modelState } from '../lib';
+import { collection, collectionState, model } from '../lib';
 
 // Примеры из руководства («Долгая транзакция»): код тот же, что на странице.
 
 // --- Данные и сервер -----------------------------------------------------------
 
-const Stock = model({
+const Stock = collection({
   name: 'tx-stock',
   defaults: { left: 0, reserved: 0 },
 });
-const Orders = model({
+const Orders = collection({
   name: 'tx-orders',
   defaults: { items: [] as string[], payment: '' },
 });
@@ -196,7 +196,7 @@ function setup(refuse: Partial<Record<string, string>> = {}) {
     values: [
       [
         Stock.$state,
-        modelState({
+        collectionState({
           tea: { left: 5, reserved: 0 },
           cup: { left: 2, reserved: 0 },
           rare: { left: 0, reserved: 0 },

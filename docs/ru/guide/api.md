@@ -6,27 +6,25 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`modelState`](#modelstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed), [`task`](#task) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useTaskPending`](#usetaskpending), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
 
-## model {#model}
+## collection {#collection}
 
 ```ts
-function model<State extends object, Payloads = {}>(
-  config: ModelConfig<State, Payloads>,
-): Model<State, Payloads>;
+function collection<State extends object, Payloads = {}>(
+  config: CollectionConfig<State, Payloads>,
+): Collection<State, Payloads>;
 ```
 
-Получив функцию, `model` описывает модель с интерфейсом: см.
-[model: функция](#model-setup). Этот раздел — о коллекции данных.
-
-Создаёт коллекцию экземпляров, адресуемых по id.
+Создаёт коллекцию: простые записи одной формы, адресуемые по id. Для юнитов
+на каждый экземпляр — [модель](#model).
 
 ```ts
-const Todos = model({
+const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -57,7 +55,7 @@ const Todos = model({
 
 | Стор | Тип | Описание |
 | --- | --- | --- |
-| `$state` | `StoreWritable<ModelState<State>>` | `{ ids, instances, aliases }`: единственный записываемый стор модели, у него есть sid. Засевается через [`modelState`](#modelstate) |
+| `$state` | `StoreWritable<CollectionState<State>>` | `{ ids, instances, aliases }`: единственный записываемый стор модели, у него есть sid. Засевается через [`collectionState`](#collectionstate) |
 | `$instances` | `Store<Record<string, State>>` | экземпляры по настоящему id |
 | `$ids` | `Store<string[]>` | id в порядке модели: порядок создания, пока его не поменяли `move` или `set`. Обновляется, только когда меняется набор или порядок |
 | `$aliases` | `Store<Record<string, string>>` | алиас → настоящий id |
@@ -117,7 +115,7 @@ const Todos = model({
 | `name` | `string` | имя из конфигурации |
 | `defaults` | `State` | значения по умолчанию из конфигурации |
 
-## model: функция {#model-setup}
+## model {#model}
 
 ```ts
 function model<Api>(
@@ -128,52 +126,52 @@ function model<Api>(
 
 Экспериментально. Описывает [модель с интерфейсом](./keyed-models#setup):
 `create` создаёт любые юниты и возвращает интерфейс. Пока описание не
-запустили, ничего не создаётся. Результат — коллекция, `Keyed<Api>`, а рядом
+запустили, ничего не создаётся. Результат — сама модель, `Model<Api>`, а рядом
 `single` и `keyed` описания. 
 
 | Параметр | Тип | Описание |
 | --- | --- | --- |
-| `name` | `string` | уникальное имя: из него строятся sid коллекции. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
-| `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров коллекции |
+| `name` | `string` | уникальное имя: из него строятся sid модели. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
+| `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров |
 | `destroyOnDelete` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
 
-Без имени, без плагина и с сериализуемой коллекцией члены коллекции бросают
+Без имени, без плагина и с сериализуемыми экземплярами члены модели бросают
 ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnDelete })` принимает те же параметры.
 
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |
 | `single(name)` | `(name: string) => Api` | один экземпляр: юниты создаются на месте вызова |
-| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnDelete?: boolean }) => Keyed<Api>` | коллекция экземпляров по ключу |
+| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnDelete?: boolean }) => Model<Api>` | модель, запущенная по ключу с этим именем |
 
 `create` получает контекст:
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
 | `id` | `string \| null` | id экземпляра; у единственного экземпляра `null` |
-| `deleted` | `Event<void>` | экземпляр удаляют из коллекции — командой `delete` или потому, что завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
-| `$active` | `Store<boolean>` | экземпляр есть в коллекции текущего scope; у единственного экземпляра всегда `true` |
+| `deleted` | `Event<void>` | экземпляр удаляют из модели — командой `delete` или потому, что завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
+| `$active` | `Store<boolean>` | экземпляр есть в модели в текущем scope; у единственного экземпляра всегда `true` |
 
-Коллекция, `Keyed<Api>`:
+Коллекция, `Model<Api>`:
 
 | Свойство | Тип | Поведение |
 | --- | --- | --- |
-| `name` | `string` | имя коллекции |
+| `name` | `string` | имя модели |
 | `$ids` | `Store<string[]>` | id в порядке создания экземпляров |
 | `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по id; состояние — значения сторов интерфейса |
 | `create` | `EventCallable<string \| readonly string[]>` | создаёт экземпляры с этими id; существующий пропускается |
 | `delete` | `EventCallable<string \| readonly string[]>` | удаляет экземпляры; каждый узнаёт об этом по `deleted` из своего контекста |
-| `deleted` | `Event<string[]>` | факт: id, которые были в коллекции и удалены |
+| `deleted` | `Event<string[]>` | факт: id, которые были в модели и удалены |
 | `instance(id)` | `(id: string) => Api` | юниты одного экземпляра: их создаёт `create` или первое чтение id из `fork({ values })`, дальше они в кэше. Для id, юниты которого уничтожены, бросает ошибку |
-| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции данных. Id, которого нет в коллекции, игнорируется |
-| `destroy(id)` | `(id: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для коллекции с `destroyOnDelete: false` |
+| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции. Id, которого нет в модели, игнорируется |
+| `destroy(id)` | `(id: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для модели с `destroyOnDelete: false` |
 | `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ api, once, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./keyed-models#setup-effect-how) |
 | `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
 
-`run` — что получает обработчик [`effect(handler)`](#model-setup):
+`run` — что получает обработчик [`effect(handler)`](#model):
 
 | Поле | Тип | Поведение |
 | --- | --- | --- |
-| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции данных. Id, которого нет в коллекции, игнорируется |
+| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции. Id, которого нет в модели, игнорируется |
 | `once(имя)` | `Promise<payload>` | следующее срабатывание события экземпляра; завершается ошибкой с именем `AbortError`, если экземпляр удалили раньше |
 | `signal` | `AbortSignal` | отменяется, когда экземпляр удаляют раньше, чем эффект завершился |
 | `call(fn)` | `Promise<result>` | выполняет функцию в scope вызова в любой момент, в том числе после `await` |
@@ -186,13 +184,13 @@ function model<Api>(
 - Юниты экземпляра общие для всех scope, состояние — нет.
   [Ограничения](./keyed-models#ограничения) перечислены в руководстве.
 
-## modelState {#modelstate}
+## collectionState {#collectionstate}
 
 ```ts
-function modelState<State>(
+function collectionState<State>(
   instances: Record<string, State>,
   aliases?: Record<string, string>,
-): ModelState<State>;
+): CollectionState<State>;
 ```
 
 Собирает значение для `$state` из словаря экземпляров — для
@@ -201,7 +199,7 @@ function modelState<State>(
 ```ts
 const scope = fork({
   values: [
-    [Todos.$state, modelState({ a: { title: 'A', completed: false } })],
+    [Todos.$state, collectionState({ a: { title: 'A', completed: false } })],
   ],
 });
 ```
@@ -228,8 +226,8 @@ sample({
 
 ```ts
 function child<Parent extends object, State extends object>(config: {
-  parent: ModelLike<Parent>;
-  model: ModelLike<State>;
+  parent: CollectionLike<Parent>;
+  model: CollectionLike<State>;
   key: keyof State; // поле с типом `string` или `string | null`
 }): Child<State>;
 ```
@@ -244,7 +242,7 @@ function child<Parent extends object, State extends object>(config: {
 
 | Результат | Тип | Описание |
 | --- | --- | --- |
-| `model` | `ModelLike<State>` | модель детей |
+| `model` | `CollectionLike<State>` | модель детей |
 | `key` | `string` | поле ребёнка с id его родителя |
 | `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке модели детей |
 | `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
@@ -312,7 +310,7 @@ sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
 
 ```ts
 function ref<State extends object, Target>(config: {
-  from: ModelLike<State>;
+  from: CollectionLike<State>;
   field: keyof State; // поле с типом `Item | null` или `Item[]`
   to: Target; // модель или объединение
 }): Ref<Target>;
@@ -344,7 +342,7 @@ function ref<State extends object, Target>(config: {
 ## union {#union}
 
 ```ts
-function union<Models extends Record<string, ModelLike<any>>>(
+function union<Models extends Record<string, CollectionLike<any>>>(
   models: Models,
 ): Union<Models>;
 ```
@@ -370,7 +368,7 @@ function union<Models extends Record<string, ModelLike<any>>>(
 
 ```ts
 function lens<State extends object, Payloads>(
-  model: Model<State, Payloads>,
+  model: Collection<State, Payloads>,
 ): Lens<State, Payloads>;
 ```
 
@@ -472,44 +470,6 @@ const stats = computed(
 );
 ```
 
-## task {#task}
-
-```ts
-function task(model, { effect, map? }): Task<Params, Done, Fail>;
-```
-
-Работа над экземпляром модели: эффект, который выполняется для одного
-экземпляра, не больше одного запуска на экземпляр.
-
-```ts
-const submission = task(Orders, {
-  effect: submitOrderFx,
-  map: ({ id }, dishes: DishOrder[]) => ({ restaurant: id, dishes }),
-});
-```
-
-| Параметр | Описание |
-| --- | --- |
-| `model` | модель, экземплярам которой принадлежит работа |
-| `effect` | эффект, который делает работу. В тестах подменяется как обычно, через `fork({ handlers })` |
-| `map` | необязательно: `({ id, state, params }) => параметрыЭффекта`. `id` — настоящий id, `state` — экземпляр в момент запуска. Без `map` эффект получает `params` как есть. Параметры запуска приходят и вторым аргументом, поэтому их тип указывают один раз: `({ id }, params: Draft) => …` |
-
-| Поле | Тип | Описание |
-| --- | --- | --- |
-| `start` | `EventCallable<{ id, params }>` | запускает работу над экземпляром — по id или алиасу. Ничего не делает, пока у экземпляра есть запуск или если такого экземпляра нет. `params` не указывают, если у задачи их нет |
-| `$pending` | `Store<{ [id]: true }>` | экземпляры, у которых есть запуск |
-| `done` | `Event<{ id, params, result }>` | запуск завершился |
-| `failed` | `Event<{ id, params, error }>` | запуск завершился ошибкой |
-
-- Удаление экземпляра снимает его запуск, и результат отбрасывается: не
-  срабатывает ни `done`, ни `failed`. Сам эффект продолжает работу.
-- `rename` переносит запуск на новый id.
-- Несколько вызовов `start` в одном такте обрабатываются все; пропускается
-  только повторный `start` занятого экземпляра.
-- Задача не отменяет запрос и не пишет оптимистично: для этого есть
-  [модель с интерфейсом](./keyed-models#setup).
-- В React — [`useTaskPending`](#usetaskpending).
-
 ## React
 
 Импортируются из `@effector-tools/models/react`. Хуки работают со scope из
@@ -608,15 +568,6 @@ function useComputed(computed, id): Result | undefined;
 [Вычисляемое значение](#computed) одного экземпляра — по id или алиасу.
 Компонент подписан только на своё значение.
 
-### useTaskPending {#usetaskpending}
-
-```ts
-function useTaskPending(task, id): boolean;
-```
-
-Есть ли у [задачи](#task) запуск для экземпляра — по id или алиасу. Компонент
-перерисовывается, только когда меняется ответ для его экземпляра.
-
 ### useReferrerIds {#usereferrerids}
 
 ```ts
@@ -708,19 +659,19 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 
 | Тип | Описание |
 | --- | --- |
-| `Model<State, Payloads>` | результат `model` |
-| `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
+| `Collection<State, Payloads>` | результат `collection` |
+| `ModelSetup<Api>`, `Model<Api>` | описание модели и модель, запущенная по ключу: см. [model](#model) |
 | `SetupContext` | что получает функция описания: `{ id, deleted, $active }` |
-| `SpawnApi<Api>` | тип `spawn` коллекции |
-| `NamedModel<Api>` | результат `model(create, options?)`: `Keyed<Api>` с `single` и `keyed` |
-| `SetupOptions`, `KeyedOptions` | параметры `model(create, options)` и `keyed(name, options)` |
+| `SpawnApi<Api>` | тип `spawn` модели |
+| `NamedModel<Api>` | результат `model(create, options?)`: `Model<Api>` с `single` и `keyed` |
+| `SetupOptions`, `ModelOptions` | параметры `model(create, options)` и `keyed(name, options)` |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
-| `KeyedEvents<Api>` | тип `events` коллекции |
+| `ModelEvents<Api>` | тип `events` модели |
 | `ModelApi` | ограничение на интерфейс: объект любых юнитов |
-| `ModelConfig<State, Payloads>` | аргумент `model` |
-| `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |
-| `ModelState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |
+| `CollectionConfig<State, Payloads>` | аргумент `collection` |
+| `CollectionLike<State>` | часть коллекции, нужная связям: подходит коллекция с любыми событиями экземпляра |
+| `CollectionState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |
 | `Instances<State>` | `Record<string, State>` |
 | `Ids` | `string \| readonly string[]` |
 | `Reducer<State, Payload>` | `(state: State, payload: Payload) => State \| null` |

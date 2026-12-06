@@ -1,4 +1,4 @@
-import type { Model } from '@effector-tools/models';
+import type { Collection } from '@effector-tools/models';
 import type { Event, EventCallable } from 'effector';
 
 import type { FieldsOf, ResetValues, ValuesIn } from './group';
@@ -213,7 +213,7 @@ export interface Form<
    * `serialize` и `fork` работают как с любой моделью. Писать в неё напрямую не стоит:
    * такая запись идёт в обход проверки.
    */
-  readonly model: Model<FormState<V, L>, Record<never, unknown>>;
+  readonly model: Collection<FormState<V, L>, Record<never, unknown>>;
   /** Состояние экземпляра, в который ещё ничего не записали. */
   readonly initialState: FormState<V, L>;
 

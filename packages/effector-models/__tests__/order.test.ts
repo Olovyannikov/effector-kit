@@ -1,18 +1,24 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, lens, model, modelState, type MoveParams } from '../lib';
+import {
+  child,
+  collection,
+  collectionState,
+  lens,
+  type MoveParams,
+} from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `order-${name}-${counter++}`;
 
 const letters = () => {
-  const Items = model({ name: uniq('items'), defaults: { n: 0 } });
+  const Items = collection({ name: uniq('items'), defaults: { n: 0 } });
   const scope = fork({
     values: [
       [
         Items.$state,
-        modelState(
+        collectionState(
           { a: { n: 3 }, b: { n: 1 }, c: { n: 2 }, d: { n: 1 } },
           { first: 'a' },
         ),
@@ -96,15 +102,15 @@ describe('move', () => {
   });
 
   test('порядок детей в связи следует порядку модели', async () => {
-    const Lists = model({ name: uniq('lists'), defaults: { title: '' } });
-    const Cards = model({ name: uniq('cards'), defaults: { listId: '' } });
+    const Lists = collection({ name: uniq('lists'), defaults: { title: '' } });
+    const Cards = collection({ name: uniq('cards'), defaults: { listId: '' } });
     const cards = child({ parent: Lists, model: Cards, key: 'listId' });
     const scope = fork({
       values: [
-        [Lists.$state, modelState({ l: { title: '' }, m: { title: '' } })],
+        [Lists.$state, collectionState({ l: { title: '' }, m: { title: '' } })],
         [
           Cards.$state,
-          modelState({
+          collectionState({
             c1: { listId: 'l' },
             x: { listId: 'm' },
             c2: { listId: 'l' },

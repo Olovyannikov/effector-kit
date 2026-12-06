@@ -13,9 +13,9 @@ import {
   outline,
   subtaskAdded,
   todoAdded,
+  todos,
   Todos,
   todoStats,
-  todos,
 } from './index';
 
 // seed-1  🖱 Double-click to edit

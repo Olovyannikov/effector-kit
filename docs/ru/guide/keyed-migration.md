@@ -62,7 +62,7 @@ const todoModel = model({
 ```
 
 ```ts [Модели с ключами]
-const Todos = model({
+const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -145,7 +145,7 @@ const todoModel = model({
 ```
 
 ```ts [Модели с ключами]
-const Subtasks = model({
+const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
 });
@@ -199,7 +199,7 @@ const bookingModel = model({
 ```ts [Модели с ключами]
 const passengers = union({ adult: Adults, child: Children });
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { route: '', passengers: [] as PassengerRef[] },
 });

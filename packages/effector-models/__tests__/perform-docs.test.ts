@@ -1,7 +1,7 @@
 import { allSettled, createEffect, fork, perform } from 'effector';
 import { expect, test } from 'vitest';
 
-import { model, modelState } from '../lib';
+import { collection, collectionState } from '../lib';
 
 // Код из рассуждения о транзакциях (docs/guide/transactions.md, «Через perform»):
 // тот же, что на странице.
@@ -23,11 +23,11 @@ interface Request extends Move {
 }
 
 const setup = (name: string) => {
-  const Columns = model({
+  const Columns = collection({
     name: `${name}-columns`,
     defaults: { title: '', cardIds: [] } as Column,
   });
-  const Cards = model({
+  const Cards = collection({
     name: `${name}-cards`,
     defaults: { title: '', columnId: '' },
   });
@@ -84,14 +84,14 @@ const setup = (name: string) => {
       values: [
         [
           Columns.$state,
-          modelState({
+          collectionState({
             todo: { title: 'To do', cardIds: ['a', 'b', 'c'] },
             done: { title: 'Done', cardIds: [] },
           }),
         ],
         [
           Cards.$state,
-          modelState({
+          collectionState({
             a: { title: 'A', columnId: 'todo' },
             b: { title: 'B', columnId: 'todo' },
             c: { title: 'C', columnId: 'todo' },

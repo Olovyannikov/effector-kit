@@ -1,5 +1,5 @@
 import { combine, createEvent, createStore, sample } from 'effector';
-import { model, ref } from '@effector-tools/models';
+import { collection, ref } from '@effector-tools/models';
 import {
   Adults,
   Children,
@@ -16,7 +16,7 @@ interface Booking {
   passengers: PassengerRef[];
 }
 
-export const Bookings = model({
+export const Bookings = collection({
   name: 'bookings',
   defaults: { route: '', passengers: [] } as Booking,
   events: {

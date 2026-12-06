@@ -28,7 +28,7 @@
 [food-order](https://github.com/effector/model/tree/main/apps/food-order).
 
 Меню — простые данные с бэкенда, поэтому оно хранится в
-[коллекциях](./keyed-models#модель); то, у чего есть поведение, —
+[коллекциях](./keyed-models#collection); то, у чего есть поведение, —
 [модель](./keyed-models#setup).
 
 - меню приходит с бэкенда одним вложенным документом; `normalize`

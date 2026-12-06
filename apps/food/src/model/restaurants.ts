@@ -1,7 +1,7 @@
 import {
   child,
+  collection,
   lens,
-  model,
   normalize,
   type StateOf,
 } from '@effector-tools/models';
@@ -11,12 +11,12 @@ import type { Additive, Restaurant } from '../types';
 
 // The backend returns restaurants with their menus nested inside. In the
 // application they are two models: a restaurant and a dish that belongs to it.
-export const Restaurants = model({
+export const Restaurants = collection({
   name: 'restaurants',
   defaults: { name: '', description: '', category: [] as string[] },
 });
 
-export const Dishes = model({
+export const Dishes = collection({
   name: 'dishes',
   defaults: {
     restaurant: '',

@@ -14,7 +14,7 @@ What it shows:
 - `deleted` from the context — a note deleted while its request is on the
   way aborts it by itself
 - reading a store from outside the model — the switch "the server refuses"
-- `Keyed.effect` — deleting asks first (`src/model/confirm.ts`): the question
+- `Model.effect` — deleting asks first (`src/model/confirm.ts`): the question
   is an instance that lives while the effect waits for the answer
 - `$instances` in tests — the state of a note as the screen sees it
 

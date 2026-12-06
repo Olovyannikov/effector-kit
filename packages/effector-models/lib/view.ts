@@ -4,7 +4,7 @@ import type { Computed } from './computed';
 import type { InstanceEventParams, Instances } from './model';
 import type {
   Child,
-  ModelLike,
+  CollectionLike,
   UnionInstances,
   UnionModels,
 } from './relations';
@@ -151,7 +151,7 @@ export type BoundFrom<Events> = {
 };
 
 export type MemberState<Member> =
-  Member extends ModelLike<infer State> ? State : never;
+  Member extends CollectionLike<infer State> ? State : never;
 
 /** Экземпляр объединения со всем, что нужно компоненту; по `kind` сужаются `state` и `events`. */
 export type UnionModelView<Models extends UnionModels> = {

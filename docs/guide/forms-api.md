@@ -91,7 +91,7 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 ### State
 
 The state of every instance lives in `form.model` — an ordinary
-[model](./api#model) with the name `form:<name>`. Read it from
+[collection](./api#collection) with the name `form:<name>`. Read it from
 `form.model.$instances`; an instance nobody wrote to yet is absent, and
 `form.initialState` stands for it.
 
@@ -107,7 +107,7 @@ const $values = $order.map(order.getValues);
 | Property | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
-| `model` | `Model<FormState<V, L>, {}>` | the model with the instances of the form. `model.delete(id)` forgets an instance. Do not write into it directly: such a write bypasses validation |
+| `model` | `Collection<FormState<V, L>, {}>` | the model with the instances of the form. `model.delete(id)` forgets an instance. Do not write into it directly: such a write bypasses validation |
 | `initialState` | `FormState<V, L>` | the state of an instance nobody wrote to yet |
 | `getValues` | `(state) => FormValues<V, L>` | all the values: the fields and the rows of the lists as arrays |
 | `isValid` | `(state) => boolean` | no errors: of fields, of rows, of lists and of the form |

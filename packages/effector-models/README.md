@@ -37,7 +37,7 @@ Up to 0.2.4 the package was published as `@olovyannikov/effector-models`; the AP
 ## Model
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 interface Document {
   documentId: string | null;
@@ -47,7 +47,7 @@ interface Document {
 
 const defaults: Document = { documentId: null, pending: null, failed: false };
 
-export const DocumentModel = model({
+export const DocumentModel = collection({
   name: 'document', // unique: sid of the state is `effector-models:document`
   defaults,
   events: {
@@ -107,7 +107,7 @@ sample({
 });
 ```
 
-Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, modelState({ a: { ... } })]] })`.
+Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, collectionState({ a: { ... } })]] })`.
 
 ## A model with an interface
 
@@ -118,7 +118,7 @@ interface: any units and logic inside, and outside only what the function
 returns.
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 const Submission = model(({ deleted }) => {
   const submit = createEvent<string>();
@@ -159,10 +159,10 @@ One case is approximate: a list of references rewritten after the fact is kept a
 Children store the id of their parent in a field and are deleted together with it.
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-const Todos = model({ name: 'todos', defaults: { title: '' } });
-const Subtasks = model({
+const Todos = collection({ name: 'todos', defaults: { title: '' } });
+const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', done: false },
   events: {
@@ -183,7 +183,7 @@ A model can be a child of itself — that is a tree of any depth. The key is
 `null` for a root, and deleting a node deletes its whole branch:
 
 ```ts
-const Nodes = model({
+const Nodes = collection({
   name: 'nodes',
   defaults: { parentId: null as string | null, title: '' },
 });
@@ -196,9 +196,9 @@ const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
 A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).
 
 ```ts
-import { ref } from '@effector-tools/models';
+import { collection, ref } from '@effector-tools/models';
 
-const Dashboards = model({
+const Dashboards = collection({
   name: 'dashboards',
   defaults: { selected: [] as string[], pinned: null as string | null },
 });
@@ -216,7 +216,7 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 An instance is addressed by `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@effector-tools/models';
+import { collection, ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -226,7 +226,7 @@ passengers.delete({ kind: 'kid', id: 'p1' }); // routed to Kids.delete
 
 type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { passengers: [] as Passenger[] },
 });
@@ -240,7 +240,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 A lens describes which instances are meant, without listing them. Its stores and events are properties, created on first access.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
@@ -391,7 +391,6 @@ const Slides = () =>
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
-- `useTaskPending(task, id)` — whether `task(Model, { effect, map? })` has a run for the instance: an effect per instance with `start`, `abort`, `done`, `failed`, stopped when the instance is deleted.
 - `useComputed(computed, id)` — the value of one instance of `computed(Model, source?, fn)`: something derived for every instance, such as a price joined from another model. `useModel(Model, id, { value: computedValue })` gives it together with the instance.
 - `useReferrerIds(ref, targetId)` — ids of the instances that refer to a target of a `ref`; the relation itself has `$idsByTarget`.
 - `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.

@@ -45,9 +45,9 @@ A model is a collection of instances addressed by id. Describe the shape of
 one instance and its events as reducers:
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -55,7 +55,7 @@ export const Todos = model({
   },
 });
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
 });
@@ -117,13 +117,10 @@ function TodoList() {
 
 ## What is inside
 
-- **`model`** — instances as immutable data, events as pure reducers,
+- **`model(() => { ... })`** — a model: stores, effects and `sample` inside
+  one function, outside only what it returns; instances are created by id
+- **`collection`** — records as immutable data, events as pure reducers,
   `create` / `upsert` / `update` / `delete` / `rename`
-- **`model(() => { ... })`** (experimental) — a model as a unit with an
-  interface: stores, effects and `sample` inside one function, outside only
-  what it returns; runs as one instance or as a collection by key
-- **`task`** — an effect per instance of a collection of data: at most one
-  run, `pending` by id
 - **`child`** — owned collections and trees, deleted together with the parent
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed

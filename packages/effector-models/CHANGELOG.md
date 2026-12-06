@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.7.0
+
+Model first: `model` is units created dynamically and grouped by meaning, and
+a collection of plain records is an add-on with its own name. See
+[ADR 0001](https://github.com/Olovyannikov/effector-kit/blob/main/docs/adr/0001-model-first.md).
+
+### Changed
+
+| Before                                   | Now                                                |
+| ---------------------------------------- | -------------------------------------------------- |
+| `model({ name, defaults, events })`      | `collection({ name, defaults, events })`           |
+| type `Model<State, Payloads>`            | type `Collection<State, Payloads>`                 |
+| type `ModelConfig<State, Payloads>`      | type `CollectionConfig<State, Payloads>`           |
+| type `ModelState<State>`, `modelState()` | type `CollectionState<State>`, `collectionState()` |
+| type `ModelLike<State>`                  | type `CollectionLike<State>`                       |
+| type `Keyed<Api>`                        | type `Model<Api>`                                  |
+| type `KeyedOptions`                      | type `ModelOptions`                                |
+| type `KeyedEvents<Api>`                  | type `ModelEvents<Api>`                            |
+
+`model(fn, options?)` takes only a function now. Sids, snapshots and the
+behaviour of both forms stay the same.
+
+```ts
+// before
+import { model } from '@effector-tools/models';
+
+const Todos = model({ name: 'todos', defaults: { title: '' } });
+
+// now
+import { collection } from '@effector-tools/models';
+
+const Todos = collection({ name: 'todos', defaults: { title: '' } });
+```
+
+### Removed
+
+- **`task`** and **`useTaskPending`** (React, Solid, Vue). A process over one
+  instance is an effect inside a model: its `pending` is a store of the
+  interface and is visible per instance in `$instances`; a process that lives
+  for one call is `Model.effect`. The [food
+  order](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
+  example places an order this way.
+
+```ts
+// before
+const submission = task(Orders, { effect: submitOrderFx, map: ({ id }) => id });
+
+// now
+const Orders = model(({ id }) => {
+  const submitFx = attach({ effect: submitOrderFx, mapParams: () => id });
+
+  return { submitting: submitFx.pending, submitFx };
+});
+```
+
 ## 0.6.0
 
 A model with an interface speaks the words of a collection of data: one

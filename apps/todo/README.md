@@ -5,7 +5,7 @@ events are pure reducers.
 
 What it shows:
 
-- `model({ name, defaults, events })` — todos and subtasks
+- `collection({ name, defaults, events })` — todos and subtasks
 - `child(...)` — subtasks belong to a todo and are deleted with it
 - `lens(...)` — filters, counters, "mark all" and "clear completed" as named
   selections

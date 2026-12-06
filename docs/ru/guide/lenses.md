@@ -8,9 +8,9 @@
 Модель для примеров:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false, priority: 0 },
   events: {
@@ -43,7 +43,7 @@ sample({
 С линзой выборка получает имя и описывается один раз:
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 

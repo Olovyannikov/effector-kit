@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, model, modelState, normalize, ref } from '../lib';
+import { child, collection, collectionState, normalize, ref } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `normalize-${name}-${counter++}`;
@@ -18,11 +18,11 @@ interface RestaurantDto {
 }
 
 function setup() {
-  const Restaurants = model({
+  const Restaurants = collection({
     name: uniq('restaurants'),
     defaults: { name: '', city: '' },
   });
-  const Dishes = model({
+  const Dishes = collection({
     name: uniq('dishes'),
     defaults: { restaurant: '', name: '', price: 0 },
   });
@@ -127,7 +127,7 @@ describe('normalize', () => {
 
   test('set не трогает ссылки на оставшиеся экземпляры', async () => {
     const { Dishes, menu, scope } = setup();
-    const Carts = model({
+    const Carts = collection({
       name: uniq('carts'),
       defaults: { items: [] as string[] },
     });
@@ -171,11 +171,11 @@ describe('normalize', () => {
   });
 
   test('data задаёт данные экземпляра; пустой документ очищает модели', async () => {
-    const Restaurants = model({
+    const Restaurants = collection({
       name: uniq('restaurants'),
       defaults: { title: '', dishCount: 0 },
     });
-    const Dishes = model({
+    const Dishes = collection({
       name: uniq('dishes'),
       defaults: { restaurant: '', title: '' },
     });
@@ -224,7 +224,7 @@ describe('normalize: дерево', () => {
   }
 
   function tree() {
-    const Todos = model({
+    const Todos = collection({
       name: uniq('todos'),
       defaults: { parentId: null as string | null, title: '', done: false },
     });
@@ -306,7 +306,9 @@ describe('normalize: дерево', () => {
     await allSettled(outline.set, { scope: built, params: document });
 
     const scope = fork({
-      values: [[Todos.$state, modelState(built.getState(Todos.$instances))]],
+      values: [
+        [Todos.$state, collectionState(built.getState(Todos.$instances))],
+      ],
     });
 
     expect(scope.getState(Todos.$ids)).toHaveLength(6);

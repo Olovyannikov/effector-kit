@@ -1,4 +1,4 @@
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 import { createEffect, sample } from 'effector';
 
 import {
@@ -581,7 +581,7 @@ export function form<
     return awaiting === state.awaiting ? state : { ...state, awaiting };
   };
 
-  const forms = model({
+  const forms = collection({
     name: `form:${config.name}`,
     defaults: initialState,
     // Экземпляр формы появляется при первой записи: создавать его заранее не нужно.

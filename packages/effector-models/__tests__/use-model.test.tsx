@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, model, union } from '../lib';
+import { child, collection, union } from '../lib';
 import { childrenOf, useModel } from '../lib/react';
 
 interface Subtask {
@@ -14,7 +14,7 @@ interface Subtask {
   done: boolean;
 }
 
-const Todos = model({
+const Todos = collection({
   name: 'um-todos',
   defaults: { title: '', completed: false },
   events: {
@@ -22,7 +22,7 @@ const Todos = model({
     renamed: (todo, title: string) => ({ ...todo, title }),
   },
 });
-const Subtasks = model({
+const Subtasks = collection({
   name: 'um-subtasks',
   defaults: { todoId: '', done: false } as Subtask,
   events: {
@@ -227,14 +227,14 @@ describe('useModel', () => {
   });
 });
 
-const Adults = model({
+const Adults = collection({
   name: 'um-adults',
   defaults: { name: '', passport: '' },
   events: {
     passportChanged: (adult, passport: string) => ({ ...adult, passport }),
   },
 });
-const Kids = model({
+const Kids = collection({
   name: 'um-kids',
   defaults: { name: '', age: 5 },
   events: {

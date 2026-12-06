@@ -8,7 +8,7 @@ with the same code.
 The examples share one model:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
 interface TodoDto {
   id: string;
@@ -16,7 +16,7 @@ interface TodoDto {
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -31,7 +31,7 @@ const toItems = (list: TodoDto[]) =>
 
 ## Load a list from a server
 
-Put the response into [`set`](./api#model). It compares the list with what
+Put the response into [`set`](./api#collection). It compares the list with what
 is in the model: missing instances are deleted, new ones are created, the
 rest are replaced.
 
@@ -111,7 +111,7 @@ their menus, todos with subtasks. `normalize` describes once how such a
 document maps to models, and gives `set` and `upsert` for the whole of it:
 
 ```ts
-import { child, normalize } from '@effector-tools/models';
+import { child, collection, normalize } from '@effector-tools/models';
 
 const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
 

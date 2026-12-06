@@ -60,12 +60,12 @@ try {
   ]);
 
   const scenario = `
-const Todos = model({
+const Todos = collection({
   name: 'smoke-todos',
   defaults: { title: '', done: false },
   events: { toggled: todo => ({ ...todo, done: !todo.done }) },
 });
-const Subtasks = model({
+const Subtasks = collection({
   name: 'smoke-subtasks',
   defaults: { todoId: '', title: '' },
 });
@@ -119,7 +119,7 @@ if (submitted?.values.items[0].title !== 'Tea') {
   writeFileSync(
     join(dir, 'esm.mjs'),
     `import { allSettled, createWatch, fork } from 'effector';
-import { child, model, ref, union } from '@effector-tools/models';
+import { child, collection, ref, union } from '@effector-tools/models';
 import * as react from '@effector-tools/models/react';
 import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
@@ -159,7 +159,7 @@ console.log('esm ok');
   writeFileSync(
     join(dir, 'cjs.cjs'),
     `const { allSettled, createWatch, fork } = require('effector');
-const { child, model } = require('@effector-tools/models');
+const { child, collection } = require('@effector-tools/models');
 const react = require('@effector-tools/models/react');
 const { form, required } = require('@effector-tools/forms');
 const formsReact = require('@effector-tools/forms/react');
@@ -196,7 +196,12 @@ if (typeof require('@effector-tools/models/solid').useModel !== 'function') {
   );
   writeFileSync(
     join(dir, 'types.ts'),
-    `import { child, model, union, type UnionRef } from '@effector-tools/models';
+    `import {
+  child,
+  collection,
+  union,
+  type UnionRef,
+} from '@effector-tools/models';
 import { form, required } from '@effector-tools/forms';
 import { useField, useListField } from '@effector-tools/forms/react';
 
@@ -224,8 +229,8 @@ import {
   useUnionInstance,
 } from '@effector-tools/models/react';
 
-const Adults = model({ name: 't-adults', defaults: { passport: '' } });
-const Kids = model({
+const Adults = collection({ name: 't-adults', defaults: { passport: '' } });
+const Kids = collection({
   name: 't-kids',
   defaults: { parentId: null as string | null, age: 5 },
   events: { aged: (kid, age: number) => ({ ...kid, age }) },

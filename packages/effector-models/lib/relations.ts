@@ -2,15 +2,15 @@ import { combine, createEvent, type EventCallable, type Store } from 'effector';
 
 import {
   type Instances,
-  type Model,
+  type Collection,
   resolveAlias,
   setOwn,
   writtenAfter,
 } from './model';
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
-export type ModelLike<State extends object> = Pick<
-  Model<State, Record<never, unknown>>,
+export type CollectionLike<State extends object> = Pick<
+  Collection<State, Record<never, unknown>>,
   | '$instances'
   | '$ids'
   | '$aliases'
@@ -27,10 +27,10 @@ export type ModelLike<State extends object> = Pick<
   | '~track'
 >;
 
-type AnyModel = ModelLike<any>;
+type AnyModel = CollectionLike<any>;
 
 /** Тип экземпляра модели: `StateOf<typeof Todos>`. */
-export type StateOf<M> = M extends ModelLike<infer State> ? State : never;
+export type StateOf<M> = M extends CollectionLike<infer State> ? State : never;
 
 /** Ключи состояния, значение которых подходит под `Value`. */
 type KeysOf<State, Value> = {
@@ -183,15 +183,15 @@ function isUnion(
 // --- child -------------------------------------------------------------------
 
 export interface ChildConfig<Parent extends object, State extends object> {
-  parent: ModelLike<Parent>;
-  model: ModelLike<State>;
+  parent: CollectionLike<Parent>;
+  model: CollectionLike<State>;
   /** Поле дочернего экземпляра с id (или алиасом) родителя; `null` — у ребёнка нет родителя (корень дерева). */
   key: KeysOf<State, string | null>;
 }
 
 export interface Child<State extends object = object> {
   /** Модель дочерних экземпляров. */
-  readonly model: ModelLike<State>;
+  readonly model: CollectionLike<State>;
   /** Поле дочернего экземпляра с id родителя. */
   readonly key: string;
   /** Алиасы родителя: по ним хуки находят детей, когда родитель задан алиасом. */
@@ -289,7 +289,7 @@ export interface RefConfig<
   State extends object,
   Target extends AnyModel | Union<any>,
 > {
-  from: ModelLike<State>;
+  from: CollectionLike<State>;
   /** Поле со ссылкой: одна (`item | null`) или список. */
   field: RefKeys<State, RefItem<Target>>;
   to: Target;

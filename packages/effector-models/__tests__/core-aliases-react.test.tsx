@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, model, union } from '../lib';
+import { child, collection, union } from '../lib';
 import {
   useChildIds,
   useChildren,
@@ -15,19 +15,19 @@ import {
   useUnionInstance,
 } from '../lib/react';
 
-const Chats = model({
+const Chats = collection({
   name: 'car-chats',
   defaults: { title: '' },
   events: {
     renamed: (chat, title: string) => ({ ...chat, title }),
   },
 });
-const Messages = model({
+const Messages = collection({
   name: 'car-messages',
   defaults: { chatId: '', text: '' },
 });
 const messages = child({ parent: Chats, model: Messages, key: 'chatId' });
-const Bots = model({ name: 'car-bots', defaults: { title: '' } });
+const Bots = collection({ name: 'car-bots', defaults: { title: '' } });
 const dialogs = union({ chat: Chats, bot: Bots });
 
 const wrapperFor =

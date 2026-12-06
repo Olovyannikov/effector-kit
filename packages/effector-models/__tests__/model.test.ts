@@ -10,7 +10,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { model, modelState } from '../lib';
+import { collection, collectionState } from '../lib';
 
 interface Document {
   title: string;
@@ -21,7 +21,7 @@ interface Document {
 const defaults: Document = { title: '', pending: null, failed: false };
 
 const createDocuments = (name = 'documents') =>
-  model({
+  collection({
     name,
     defaults,
     events: {
@@ -311,7 +311,7 @@ describe('scope', () => {
       values: [
         [
           Documents.$state,
-          modelState({ a: { title: 'A', pending: null, failed: false } }),
+          collectionState({ a: { title: 'A', pending: null, failed: false } }),
         ],
       ],
     });
@@ -334,7 +334,7 @@ describe('scope', () => {
 
 describe('applied и autoCreate', () => {
   test('applied сообщает действие и экземпляры до и после — на каждый вызов в такте', async () => {
-    const Counters = model({
+    const Counters = collection({
       name: 'applied-counters',
       defaults: { n: 0 },
       events: { added: (counter, by: number) => ({ n: counter.n + by }) },
@@ -382,7 +382,7 @@ describe('applied и autoCreate', () => {
   });
 
   test('autoCreate: первая запись создаёт экземпляр из defaults', async () => {
-    const Counters = model({
+    const Counters = collection({
       name: 'auto-counters',
       defaults: { n: 0 },
       autoCreate: true,

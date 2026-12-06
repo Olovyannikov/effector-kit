@@ -1,15 +1,15 @@
 import {
   child,
+  collection,
   computed,
   lens,
-  model,
   type StateOf,
 } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 
 export type FilterMode = 'all' | 'active' | 'completed';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'tree-todos',
   createId: index => `todo-${index}`,
   defaults: {

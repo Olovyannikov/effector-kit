@@ -14,7 +14,7 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { model } from '../lib';
+import { collection, model } from '../lib';
 import { useInstanceIds, useModel } from '../lib/react';
 
 // Сервер: свой scope на каждый запрос, рендер в строку, снимок состояния.
@@ -43,7 +43,7 @@ function hydrate(html: string, app: React.ReactNode) {
 }
 
 describe('SSR: коллекция данных', () => {
-  const Todos = model({
+  const Todos = collection({
     name: 'ssr-todos',
     defaults: { title: '', done: false },
     events: { toggled: todo => ({ ...todo, done: !todo.done }) },

@@ -4,11 +4,15 @@ import { useMemo } from 'react';
 import { createStore, type EventCallable, type Store } from 'effector';
 
 import type { Computed } from './computed';
-import type { Task } from './task';
-import { type Ids, type Instances, type Model, resolveAlias } from './model';
+import {
+  type Ids,
+  type Instances,
+  type Collection,
+  resolveAlias,
+} from './model';
 import type {
   Child,
-  ModelLike,
+  CollectionLike,
   Ref,
   Referrers,
   Union,
@@ -151,7 +155,7 @@ export function useReferrerIds<Models extends UnionModels>(
   target: UnionRef<Models> | null | undefined,
 ): string[];
 export function useReferrerIds(
-  relation: Ref<ModelLike<any>>,
+  relation: Ref<CollectionLike<any>>,
   target: string | null | undefined,
 ): string[];
 export function useReferrerIds(
@@ -218,20 +222,6 @@ export function useComputed<Result>(
   });
 
   return boxed.value;
-}
-
-/** Идёт ли работа задачи над экземпляром — по id или алиасу. */
-export function useTaskPending(
-  target: Pick<Task<any, any, any>, '$pending' | '$aliases'>,
-  id: string | null | undefined,
-): boolean {
-  const realId = useResolvedId(target, id);
-
-  return useStoreMap({
-    store: target.$pending,
-    keys: [realId],
-    fn: (pending, [key]) => key !== null && Object.hasOwn(pending, key),
-  });
 }
 
 /**
@@ -495,12 +485,12 @@ export function useModel<
   Payloads extends Record<string, unknown>,
   Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
 >(
-  model: Model<State, Payloads>,
+  model: Collection<State, Payloads>,
   id: string | null | undefined,
   related?: Related & { readonly [K in ReservedKeys]?: never },
 ): ModelView<State, Payloads> & RelatedValues<Related>;
 export function useModel(
-  target: Model<any, any> | Union<any>,
+  target: Collection<any, any> | Union<any>,
   idOrRef: unknown,
   related?: Record<string, RelatedSpec>,
 ): unknown {
@@ -517,7 +507,7 @@ function useSingleModel<
   Payloads extends Record<string, unknown>,
   Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
 >(
-  model: Model<State, Payloads>,
+  model: Collection<State, Payloads>,
   id: string | null | undefined,
   related?: Related,
 ): ModelView<State, Payloads> & RelatedValues<Related> {

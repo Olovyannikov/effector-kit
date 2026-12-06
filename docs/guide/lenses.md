@@ -8,9 +8,9 @@ when they are worth using.
 The model for the examples:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false, priority: 0 },
   events: {
@@ -43,7 +43,7 @@ filter will be written again for the counter in the footer, and again for the
 With a lens the selection gets a name and is described once:
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
