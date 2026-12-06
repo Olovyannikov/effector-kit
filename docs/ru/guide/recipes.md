@@ -113,7 +113,7 @@ invalidate({ on: addTodo, refetch: todosQuery });
 ```ts
 import { child, collection, normalize } from '@effector-tools/models';
 
-const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
 
 const menu = normalize(Restaurants, {
   id: (restaurant: RestaurantDto) => restaurant.name,

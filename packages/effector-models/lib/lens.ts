@@ -420,6 +420,6 @@ function createLens<
 export function lens<
   State extends object,
   Payloads extends Record<string, unknown>,
->(model: Collection<State, Payloads>): Lens<State, Payloads> {
-  return createLens(model, state => state.ids, []);
+>(collection: Collection<State, Payloads>): Lens<State, Payloads> {
+  return createLens(collection, state => state.ids, []);
 }

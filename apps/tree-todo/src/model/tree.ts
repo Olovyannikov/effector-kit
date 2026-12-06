@@ -50,7 +50,7 @@ export type Todo = StateOf<typeof Todos>;
 
 // A model can be a child of itself: that is a tree of any depth.
 // Deleting a todo deletes its whole branch.
-export const todos = child({ parent: Todos, model: Todos, key: 'parentId' });
+export const todos = child({ parent: Todos, children: Todos, key: 'parentId' });
 
 export const filterModeChanged = createEvent<FilterMode>();
 export const draftEdited = createEvent<string>();

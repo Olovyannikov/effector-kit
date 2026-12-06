@@ -1,6 +1,6 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases, model(() => ...) with an interface) and its React hooks (useModel, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases, model(() => ...) with an interface) and its React hooks (useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
 ---
 
 # @effector-tools/models
@@ -58,7 +58,7 @@ The rules below are for a collection of data.
 8. **React to facts, not commands**: subscribe to `model.deleted` and
    `model.renamed` (real ids, fire only when something really happened), not
    to `model.delete` and `model.rename`.
-9. **In React use `useModel` for one instance** and render lists by ids, so
+9. **In React use `useCollection` for one instance** and render lists by ids, so
    every item subscribes to its own instance. Do not read `$instances` with
    `useUnit` in a list item.
 10. **Pass stable selectors** (module-level functions) to `useInstance`,
@@ -141,13 +141,13 @@ import { child, collection, ref, union } from '@effector-tools/models';
 // and follow its rename. `subtasks.$idsByParent` is the index.
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 
 // A tree: a model is a child of itself, the key is `string | null`.
 // Deleting a node deletes its whole branch.
-export const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+export const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 
 // A field with one id (`string | null`) or a list (`string[]`).
 // Deleted targets disappear from it, renamed ones are renamed.
@@ -242,11 +242,11 @@ sample({
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useModel(Todos, id, {
+  const todo = useCollection(Todos, id, {
     subtaskIds: subtasks, // ids of the children
     done: childrenOf(subtasks, countCompleted), // a value selected from them
   });
@@ -275,12 +275,12 @@ function countCompleted(items: Subtask[]): number {
 }
 ```
 
-`useModel(model, id, related?)` returns `state`, `exists`, the real `id`,
+`useCollection(model, id, related?)` returns `state`, `exists`, the real `id`,
 `events`, `update(data)`, `remove()` and your keys from `related`. The keys
 `id`, `exists`, `state`, `events`, `update`, `remove` are reserved, and the
 set of keys must not change between renders.
 
-`useModel(union, { kind, id })` returns the same narrowed by `kind`, or
+`useCollection(union, { kind, id })` returns the same narrowed by `kind`, or
 `undefined` when there is no such instance.
 
 Lower-level hooks, for a component that needs one thing only:
@@ -397,27 +397,27 @@ tests wrap the tree in `<Provider value={scope}>`.
 
 ## Common mistakes
 
-| Mistake                                                                                                             | Do instead                                                                         |
-| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `model(...)` or `child(...)` inside a component or a factory called on render                                       | declare at module level                                                            |
-| a fetch, a timer or `Math.random()` inside a reducer                                                                | an effect plus `sample` into `update`                                              |
-| a `sample` with `source: Todos.$instances` that filters ids to delete or update them                                | `lens(Todos).where(...)` and its `delete` / `update`                               |
-| `sample({ clock: Todos.delete, ... })` to react to a deletion                                                       | `clock: Todos.deleted`                                                             |
-| removing ids of deleted instances from another model by hand                                                        | `ref({ from, field, to })`                                                         |
-| scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                               |
-| `flatMap` over a nested answer of a backend and a `sample` per model to store it                                    | `normalize(Model, { id, nested: { key: { relation, id } } })` and its `set`        |
-| a counter store and a `sample` to make ids for new instances                                                        | `collection({ createId: index => `todo-${index}` })` and `Model.add(data)`         |
-| an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                            |
-| a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useModel(Model, id, { value: computedValue })` |
-| `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                            |
-| deleting children in a `sample` on the parent's delete                                                              | `child({ parent, model, key })`                                                    |
-| `useUnit(Todos.$instances)` in every list item                                                                      | `useModel(Todos, id)`                                                              |
-| an inline arrow as a selector on every render                                                                       | a module-level function                                                            |
-| `update` to create an instance                                                                                      | `create` or `upsert`; `update` only reports `missed`                               |
-| `clear` and `create` to load a fresh list from a server                                                             | `set`: only what is gone is deleted, references survive                            |
-| `create` to patch an existing instance                                                                              | `update` or `upsert`; `create` replaces it with defaults                           |
-| deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                       |
-| two models with the same `name`                                                                                     | unique names: the sid is built from the name                                       |
-| a collection of data plus a pile of `sample` and effects for a process of one instance                              | `model(() => { ... })`: the process lives inside the description                   |
-| `model(() => { ... })` for a list of thousands of rows                                                              | a collection of data: units per instance cost 50–150 KB each                       |
-| `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                             |
+| Mistake                                                                                                             | Do instead                                                                              |
+| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `model(...)` or `child(...)` inside a component or a factory called on render                                       | declare at module level                                                                 |
+| a fetch, a timer or `Math.random()` inside a reducer                                                                | an effect plus `sample` into `update`                                                   |
+| a `sample` with `source: Todos.$instances` that filters ids to delete or update them                                | `lens(Todos).where(...)` and its `delete` / `update`                                    |
+| `sample({ clock: Todos.delete, ... })` to react to a deletion                                                       | `clock: Todos.deleted`                                                                  |
+| removing ids of deleted instances from another model by hand                                                        | `ref({ from, field, to })`                                                              |
+| scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                                    |
+| `flatMap` over a nested answer of a backend and a `sample` per model to store it                                    | `normalize(Model, { id, nested: { key: { relation, id } } })` and its `set`             |
+| a counter store and a `sample` to make ids for new instances                                                        | `collection({ createId: index => `todo-${index}` })` and `Model.add(data)`              |
+| an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                                 |
+| a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useCollection(Model, id, { value: computedValue })` |
+| `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                                 |
+| deleting children in a `sample` on the parent's delete                                                              | `child({ parent, model, key })`                                                         |
+| `useUnit(Todos.$instances)` in every list item                                                                      | `useCollection(Todos, id)`                                                              |
+| an inline arrow as a selector on every render                                                                       | a module-level function                                                                 |
+| `update` to create an instance                                                                                      | `create` or `upsert`; `update` only reports `missed`                                    |
+| `clear` and `create` to load a fresh list from a server                                                             | `set`: only what is gone is deleted, references survive                                 |
+| `create` to patch an existing instance                                                                              | `update` or `upsert`; `create` replaces it with defaults                                |
+| deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                            |
+| two models with the same `name`                                                                                     | unique names: the sid is built from the name                                            |
+| a collection of data plus a pile of `sample` and effects for a process of one instance                              | `model(() => { ... })`: the process lives inside the description                        |
+| `model(() => { ... })` for a list of thousands of rows                                                              | a collection of data: units per instance cost 50–150 KB each                            |
+| `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                                  |

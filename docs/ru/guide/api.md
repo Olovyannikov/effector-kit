@@ -7,7 +7,7 @@
 | Точка входа | Экспорты |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -232,17 +232,17 @@ function child<Parent extends object, State extends object>(config: {
 }): Child<State>;
 ```
 
-Объявляет, что экземпляры `model` принадлежат экземплярам `parent`.
+Объявляет, что экземпляры `children` принадлежат экземплярам `parent`.
 
 | Параметр | Описание |
 | --- | --- |
-| `parent` | модель родителей |
-| `model` | модель детей; может быть той же моделью — тогда это дерево |
+| `parent` | коллекция родителей |
+| `children` | коллекция детей; может быть той же коллекцией — тогда это дерево |
 | `key` | поле ребёнка с id (или алиасом) родителя. Его тип — `string` или `string \| null`; `null` значит «родителя нет» |
 
 | Результат | Тип | Описание |
 | --- | --- | --- |
-| `model` | `CollectionLike<State>` | модель детей |
+| `children` | `CollectionLike<State>` | коллекция детей |
 | `key` | `string` | поле ребёнка с id его родителя |
 | `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке модели детей |
 | `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
@@ -257,14 +257,14 @@ function child<Parent extends object, State extends object>(config: {
 ## normalize {#normalize}
 
 ```ts
-function normalize(model, spec): { set; upsert };
+function normalize(collection, spec): { set; upsert };
 ```
 
 Раскладывает вложенный документ — ответ бэкенда, где дети лежат внутри
 родителей, — по моделям одним событием.
 
 ```ts
-const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
 
 const menu = normalize(Restaurants, {
   id: (restaurant: RestaurantDto) => restaurant.name,
@@ -361,7 +361,7 @@ function union<Models extends Record<string, CollectionLike<any>>>(
 
 Собственного состояния у объединения нет. Чтобы обновить экземпляр или
 вызвать его событие, используйте модель его вида или
-[`useModel`](#usemodel) в компоненте. Объединение можно передать в
+[`useCollection`](#usecollection) в компоненте. Объединение можно передать в
 [`ref`](#ref) как цель.
 
 ## lens {#lens}
@@ -415,8 +415,8 @@ function lens<State extends object, Payloads>(
 ## computed {#computed}
 
 ```ts
-function computed(model, fn): Computed<Result>;
-function computed(model, source, fn): Computed<Result>;
+function computed(collection, fn): Computed<Result>;
+function computed(collection, source, fn): Computed<Result>;
 ```
 
 Значение, вычисленное для каждого экземпляра модели: цена строки заказа,
@@ -433,7 +433,7 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
 
 | Аргумент | Описание |
 | --- | --- |
-| `model` | модель или другое вычисляемое значение — всё, у чего есть `$instances`, `$ids` и `$aliases` |
+| `collection` | коллекция или другое вычисляемое значение — всё, у чего есть `$instances`, `$ids` и `$aliases` |
 | `source` | необязательный стор или объект со сторами, как в `combine`. Так значение видит другие модели |
 | `fn` | `(state, id, get) => Result`, а с источником — `(state, source, id, get) => Result` |
 
@@ -452,7 +452,7 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
   бросает ошибку.
 - Вычисляемое значение только для чтения: писать в него нечего.
 - В React используйте [`useComputed`](#usecomputed) или передайте
-  вычисляемое значение в `related` хука [`useModel`](#usemodel).
+  вычисляемое значение в `related` хука [`useCollection`](#usecollection).
 
 Если функция использует `get`, укажите тип её результата: его нельзя вывести
 из функции, которая ссылается на собственный результат.
@@ -476,18 +476,18 @@ const stats = computed(
 `Provider` пакета `effector-react`. Везде, где принимается id, подходит и
 алиас; `null` и `undefined` означают «экземпляра нет».
 
-### useModel {#usemodel}
+### useCollection {#usecollection}
 
 ```ts
-function useModel(model, id, related?): ModelView & RelatedValues;
-function useModel(union, ref): UnionModelView | undefined;
+function useCollection(collection, id, related?): CollectionView & RelatedValues;
+function useCollection(union, ref): UnionView | undefined;
 ```
 
 Всё про один экземпляр одним хуком.
 
 | Аргумент | Описание |
 | --- | --- |
-| `model` | модель |
+| `collection` | коллекция |
 | `id` | `string \| null \| undefined` |
 | `related` | необязательный объект, значения которого — связь [`child`](#child) (даёт id детей) или [`childrenOf`](#childrenof) (даёт детей или выбранное из них значение) или значение [`computed`](#computed) (даёт значение этого экземпляра). Ключи `id`, `exists`, `state`, `events`, `update` и `remove` заняты. Набор ключей должен быть постоянным между рендерами |
 
@@ -515,15 +515,15 @@ function childrenOf(relation): ChildrenSpec<State, State[]>;
 function childrenOf(relation, selector, isEqual?): ChildrenSpec<State, Selected>;
 ```
 
-Для `related` в `useModel`: дети экземпляра или выбранное из них значение —
+Для `related` в `useCollection`: дети экземпляра или выбранное из них значение —
 сумма, счётчик. Передавайте стабильный `selector` (объявленный вне
 компонента), чтобы не было переподписок.
 
 ### useInstance {#useinstance}
 
 ```ts
-function useInstance(model, id): State | undefined;
-function useInstance(model, id, selector, isEqual?): Selected;
+function useInstance(source, id): State | undefined;
+function useInstance(source, id, selector, isEqual?): Selected;
 ```
 
 Один экземпляр или выбранное из него значение. Компонент подписан только на
@@ -533,7 +533,7 @@ function useInstance(model, id, selector, isEqual?): Selected;
 ### useInstanceIds {#useinstanceids}
 
 ```ts
-function useInstanceIds(model): string[];
+function useInstanceIds(source): string[];
 ```
 
 Id экземпляров модели. Перерисовывает, только когда меняется их набор или
@@ -612,16 +612,16 @@ function useResolvedId(model, id: string | null | undefined): string | null;
 ```ts
 type MaybeAccessor<T> = T | (() => T);
 
-function useModel(model, id: MaybeAccessor<Id>, related?): ModelView & RelatedValues;
-function useModel(union, ref: MaybeAccessor<Ref>): () => UnionModelView | undefined;
-function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
+function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
+function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
 ```
 
 | | React | Solid |
 | --- | --- | --- |
 | id, id родителя, ссылка | значение | значение или функция, которая его читает |
-| `useModel(model, id, related?)` | объект, новый при каждом изменении | один объект; его свойства отслеживаются при чтении, как у `props` |
-| `useModel(union, ref)` и остальные хуки | значение | функция чтения |
+| `useCollection(collection, id, related?)` | объект, новый при каждом изменении | один объект; его свойства отслеживаются при чтении, как у `props` |
+| `useCollection(union, ref)` и остальные хуки | значение | функция чтения |
 | действия | привязаны к id рендера | читают id в момент вызова |
 | набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
 
@@ -640,16 +640,16 @@ function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => S
 новее). Набор хуков и их аргументы те же, что [в React](#react); отличия:
 
 ```ts
-function useModel(model, id: MaybeRefOrGetter<Id>, related?): ModelView & RelatedValues;
-function useModel(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionModelView | undefined>;
-function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
+function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
+function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
 ```
 
 | | React | Vue |
 | --- | --- | --- |
 | id, id родителя, ссылка | значение | значение, ref или функция |
-| `useModel(model, id, related?)` | объект, новый при каждом изменении | один обычный объект; его свойства отслеживаются при чтении |
-| `useModel(union, ref)` и остальные хуки | значение | `ComputedRef` |
+| `useCollection(collection, id, related?)` | объект, новый при каждом изменении | один обычный объект; его свойства отслеживаются при чтении |
+| `useCollection(union, ref)` и остальные хуки | значение | `ComputedRef` |
 | действия | привязаны к id рендера | читают id в момент вызова |
 | набор ключей в `related` | должен быть постоянным | фиксируется при вызове |
 
@@ -696,7 +696,7 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | результат `computed`, то, над чем оно строится, и тип `get` |
 | `LensSource`, `LensSourceValue<Source>` | источник линзы — стор или объект со сторами — и его значение |
-| `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
+| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
 
 `StateOf` даёт тип экземпляра, не объявляя его отдельно:
 

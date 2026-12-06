@@ -69,7 +69,7 @@ const Subtasks = collection({
   name: 'smoke-subtasks',
   defaults: { todoId: '', title: '' },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 const scope = fork();
 
 await allSettled(Todos.create, { scope, params: { id: 'a' } });
@@ -128,7 +128,7 @@ import * as formsSolid from '@effector-tools/forms/solid';
 import * as vue from '@effector-tools/models/vue';
 import * as formsVue from '@effector-tools/forms/vue';
 
-if (typeof vue.useModel !== 'function') {
+if (typeof vue.useCollection !== 'function') {
   throw new Error('vue entry is broken');
 }
 if (typeof formsVue.useField !== 'function') {
@@ -149,7 +149,7 @@ if (typeof ref !== 'function' || typeof union !== 'function') {
 if (typeof react.useInstance !== 'function') {
   throw new Error('react entry is broken');
 }
-if (typeof solid.useModel !== 'function') {
+if (typeof solid.useCollection !== 'function') {
   throw new Error('solid entry is broken');
 }
 ${scenario}
@@ -164,7 +164,7 @@ const react = require('@effector-tools/models/react');
 const { form, required } = require('@effector-tools/forms');
 const formsReact = require('@effector-tools/forms/react');
 
-if (typeof require('@effector-tools/models/vue').useModel !== 'function') {
+if (typeof require('@effector-tools/models/vue').useCollection !== 'function') {
   throw new Error('vue entry is broken');
 }
 if (typeof require('@effector-tools/forms/vue').useForm !== 'function') {
@@ -182,7 +182,7 @@ if (typeof formsReact.useForm !== 'function') {
 if (typeof react.useChildren !== 'function') {
   throw new Error('react entry is broken');
 }
-if (typeof require('@effector-tools/models/solid').useModel !== 'function') {
+if (typeof require('@effector-tools/models/solid').useCollection !== 'function') {
   throw new Error('solid entry is broken');
 }
 
@@ -235,7 +235,7 @@ const Kids = collection({
   defaults: { parentId: null as string | null, age: 5 },
   events: { aged: (kid, age: number) => ({ ...kid, age }) },
 });
-const kids = child({ parent: Kids, model: Kids, key: 'parentId' });
+const kids = child({ parent: Kids, children: Kids, key: 'parentId' });
 const passengers = union({ adult: Adults, kid: Kids });
 
 export const passenger: UnionRef<typeof passengers.models> = {
@@ -256,16 +256,16 @@ export function useChecks() {
 
   return { age, total, passport };
 }
-import { useModel as useSolidModel } from '@effector-tools/models/solid';
+import { useCollection as useSolidCollection } from '@effector-tools/models/solid';
 import { useField as useSolidField } from '@effector-tools/forms/solid';
 
-import { useModel as useVueModel } from '@effector-tools/models/vue';
+import { useCollection as useVueCollection } from '@effector-tools/models/vue';
 import { useField as useVueField } from '@effector-tools/forms/vue';
 
 export function vueChecks() {
-  const kid = useVueModel(Kids, () => 'k1');
+  const kid = useVueCollection(Kids, () => 'k1');
   const age: number | undefined = kid.state?.age;
-  const instance = useVueModel(passengers, passenger).value;
+  const instance = useVueCollection(passengers, passenger).value;
   const passport: string | undefined =
     instance?.kind === 'adult' ? instance.state.passport : undefined;
   const urgent: boolean = useVueField(order, 'urgent', () => 'one').value;
@@ -286,9 +286,9 @@ export function solidFormChecks() {
 }
 
 export function solidChecks() {
-  const kid = useSolidModel(Kids, () => 'k1');
+  const kid = useSolidCollection(Kids, () => 'k1');
   const age: number | undefined = kid.state?.age;
-  const instance = useSolidModel(passengers, passenger)();
+  const instance = useSolidCollection(passengers, passenger)();
   const passport: string | undefined =
     instance?.kind === 'adult' ? instance.state.passport : undefined;
 

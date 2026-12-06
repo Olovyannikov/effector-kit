@@ -3,24 +3,28 @@
 ## 0.7.0
 
 Model first: `model` is units created dynamically and grouped by meaning, and
-a collection of plain records is an add-on with its own name. See
+a collection of plain data is an add-on with its own name. See
 [ADR 0001](https://github.com/Olovyannikov/effector-kit/blob/main/docs/adr/0001-model-first.md).
 
 ### Changed
 
-| Before                                   | Now                                                |
-| ---------------------------------------- | -------------------------------------------------- |
-| `model({ name, defaults, events })`      | `collection({ name, defaults, events })`           |
-| type `Model<State, Payloads>`            | type `Collection<State, Payloads>`                 |
-| type `ModelConfig<State, Payloads>`      | type `CollectionConfig<State, Payloads>`           |
-| type `ModelState<State>`, `modelState()` | type `CollectionState<State>`, `collectionState()` |
-| type `ModelLike<State>`                  | type `CollectionLike<State>`                       |
-| type `Keyed<Api>`                        | type `Model<Api>`                                  |
-| type `KeyedOptions`                      | type `ModelOptions`                                |
-| type `KeyedEvents<Api>`                  | type `ModelEvents<Api>`                            |
+| Before                                         | Now                                                                                |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `model({ name, defaults, events })`            | `collection({ name, defaults, events })`                                           |
+| type `Model<State, Payloads>`                  | type `Collection<State, Payloads>`                                                 |
+| type `ModelConfig<State, Payloads>`            | type `CollectionConfig<State, Payloads>`                                           |
+| type `ModelState<State>`, `modelState()`       | type `CollectionState<State>`, `collectionState()`                                 |
+| type `ModelLike<State>`                        | type `CollectionLike<State>`                                                       |
+| type `Keyed<Api>`                              | type `Model<Api>`                                                                  |
+| type `KeyedOptions`                            | type `ModelOptions`                                                                |
+| type `KeyedEvents<Api>`                        | type `ModelEvents<Api>`                                                            |
+| `child({ parent, model, key })`                | `child({ parent, children, key })`; the relation has `children` instead of `model` |
+| `useModel(collection, id)` (React, Solid, Vue) | `useCollection(collection, id)`                                                    |
+| types `ModelView`, `UnionModelView`            | `CollectionView`, `UnionView`                                                      |
 
-`model(fn, options?)` takes only a function now. Sids, snapshots and the
-behaviour of both forms stay the same.
+`model(fn, options?)` takes only a function now; `useModel` is free for a
+hook of a model later. Sids, snapshots and the behaviour of both forms stay
+the same.
 
 ```ts
 // before

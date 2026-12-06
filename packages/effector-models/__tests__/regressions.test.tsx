@@ -14,7 +14,7 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { child, collection, ref, union } from '../lib';
-import { childrenOf, useChildren, useModel } from '../lib/react';
+import { childrenOf, useChildren, useCollection } from '../lib/react';
 
 afterEach(cleanup);
 
@@ -42,7 +42,7 @@ describe('связи теряют факт, когда он приходит д�
         link: null as string | null,
       },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     ref({ from: N, field: 'link', to: N });
     const scope = fork();
     await allSettled(N.create, {
@@ -67,8 +67,8 @@ describe('связи теряют факт, когда он приходит д�
       defaults: { parentId: null as string | null },
     });
     const F = collection({ name: uniq('f'), defaults: { nodeId: '' } });
-    child({ parent: N, model: N, key: 'parentId' });
-    child({ parent: N, model: F, key: 'nodeId' });
+    child({ parent: N, children: N, key: 'parentId' });
+    child({ parent: N, children: F, key: 'nodeId' });
     const scope = fork();
     await allSettled(N.create, {
       scope,
@@ -145,7 +145,7 @@ describe('связи теряют факт, когда он приходит д�
     sample({ clock: go, fn: () => 'a', target: P.delete });
     sample({ clock: go, fn: () => 'b', target: P.delete });
     const C = collection({ name: uniq('c'), defaults: { pid: '' } });
-    child({ parent: P, model: C, key: 'pid' });
+    child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: [{ id: 'a' }, { id: 'b' }] });
     await allSettled(C.create, {
@@ -219,7 +219,7 @@ describe('порядок id', () => {
   test('числовые id сортируются, а не идут в порядке создания', async () => {
     const P = collection({ name: uniq('p'), defaults: { t: '' } });
     const C = collection({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -237,7 +237,7 @@ describe('порядок id', () => {
   test('rename переносит экземпляр в конец списка', async () => {
     const P = collection({ name: uniq('p'), defaults: { t: '' } });
     const C = collection({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -336,7 +336,7 @@ describe('react: смена вида запроса детей', () => {
   const seed = async () => {
     const P = collection({ name: uniq('p'), defaults: { t: '' } });
     const C = collection({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -365,13 +365,14 @@ describe('react: смена вида запроса детей', () => {
     expect(result.current).toEqual([{ pid: 'p' }]);
   });
 
-  test('useModel: childrenOf(rel, selector) → childrenOf(rel) — TypeError', async () => {
+  test('useCollection: childrenOf(rel, selector) → childrenOf(rel) — TypeError', async () => {
     const { P, rel, scope } = await seed();
     const selected = childrenOf(rel, toNull);
     const plain = childrenOf(rel);
     const { result, rerender } = renderHook(
       ({ full }: { full: boolean }) =>
-        useModel(P, 'p', { kids: full ? plain : selected }).kids as unknown,
+        useCollection(P, 'p', { kids: full ? plain : selected })
+          .kids as unknown,
       { wrapper: wrapperFor(scope), initialProps: { full: false } },
     );
 
@@ -390,7 +391,7 @@ describe('после перехода на редьюсеры', () => {
       name: uniq('f'),
       defaults: { owner: null as string | null },
     });
-    child({ parent: T, model: C, key: 'tid' });
+    child({ parent: T, children: C, key: 'tid' });
     ref({ from: F, field: 'owner', to: T });
     const scope = fork();
     const facts: string[][] = [];
@@ -444,7 +445,7 @@ describe('после перехода на редьюсеры', () => {
       params: { id: 'a', payload: 5 },
     });
 
-    const { result } = renderHook(() => useModel(M, 'a'), {
+    const { result } = renderHook(() => useCollection(M, 'a'), {
       wrapper: wrapperFor(scope),
     });
 

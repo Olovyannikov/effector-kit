@@ -1,5 +1,5 @@
 import { useUnit } from 'effector-react';
-import { useModel, type UnionModelView } from '@effector-tools/models/react';
+import { useCollection, type UnionView } from '@effector-tools/models/react';
 import {
   calculatePrice,
   passengerRemoved,
@@ -7,11 +7,11 @@ import {
   type PassengerRef,
 } from '../model';
 
-type Passenger = UnionModelView<typeof passengers.models>;
+type Passenger = UnionView<typeof passengers.models>;
 
 export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
   // One hook for a passenger of any kind: `kind` narrows `state` and `events`.
-  const view = useModel(passengers, passenger);
+  const view = useCollection(passengers, passenger);
   const onRemove = useUnit(passengerRemoved);
 
   if (!view) {

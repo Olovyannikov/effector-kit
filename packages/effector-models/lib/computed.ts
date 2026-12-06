@@ -70,7 +70,7 @@ function sameResult(next: unknown, prev: unknown): boolean {
  * }));
  *
  * rows.$instances; // Store<Record<id, { total: number }>>
- * useModel(OrderLines, id, { row: rows }); // row — значение этого экземпляра
+ * useCollection(OrderLines, id, { row: rows }); // row — значение этого экземпляра
  * ```
  *
  * Источник — стор или объект со сторами, как в `combine`: так значение видит другие

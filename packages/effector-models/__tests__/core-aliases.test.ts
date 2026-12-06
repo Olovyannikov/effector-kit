@@ -235,7 +235,7 @@ describe('алиасы и связи', () => {
         lists: [] as string[],
       },
     });
-    const cards = child({ parent: Lists, model: Cards, key: 'listId' });
+    const cards = child({ parent: Lists, children: Cards, key: 'listId' });
 
     ref({ from: Boards, field: 'activeList', to: Lists });
     ref({ from: Boards, field: 'lists', to: Lists });
@@ -318,7 +318,7 @@ describe('алиасы и связи', () => {
       defaults: { parentId: null as string | null },
     });
 
-    child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    child({ parent: Nodes, children: Nodes, key: 'parentId' });
 
     const scope = fork();
 

@@ -51,7 +51,7 @@ export const Subtasks = collection({
 ```ts
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -145,7 +145,7 @@ sample({ clock: completedCleared, target: completed.delete });
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@effector-tools/models/react';
+import { childrenOf, useCollection } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -162,7 +162,7 @@ export function TodoList() {
 function TodoItem({ id }: { id: string }) {
   // Один хук на одну задачу: состояние, события и нужное из дочерних.
   // `done` — агрегат: перерисовка только при смене числа.
-  const { state: todo, events, subtaskIds, done } = useModel(Todos, id, {
+  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });

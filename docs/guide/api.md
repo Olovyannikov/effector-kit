@@ -7,7 +7,7 @@ parameters, the result and the edge cases. For an introduction read the
 | Entry point | Exports |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
-| `@effector-tools/models/react` | [`useModel`](#usemodel), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -234,17 +234,17 @@ function child<Parent extends object, State extends object>(config: {
 }): Child<State>;
 ```
 
-Declares that the instances of `model` belong to the instances of `parent`.
+Declares that the instances of `children` belong to the instances of `parent`.
 
 | Option | Description |
 | --- | --- |
-| `parent` | the model of the parents |
-| `model` | the model of the children; may be the same model — that is a tree |
+| `parent` | the collection of the parents |
+| `children` | the collection of the children; may be the same collection — that is a tree |
 | `key` | the field of a child with the id (or an alias) of its parent. Its type must be `string` or `string \| null`; `null` means "no parent" |
 
 | Result | Type | Description |
 | --- | --- | --- |
-| `model` | `CollectionLike<State>` | the model of the children |
+| `children` | `CollectionLike<State>` | the collection of the children |
 | `key` | `string` | the field of a child with the id of its parent |
 | `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in the order of the model of the children |
 | `parent.$aliases` | `Store<Record<string, string>>` | the aliases of the parent; the hooks use them |
@@ -260,14 +260,14 @@ Behaviour:
 ## normalize {#normalize}
 
 ```ts
-function normalize(model, spec): { set; upsert };
+function normalize(collection, spec): { set; upsert };
 ```
 
 Puts a nested document — an answer of a backend where children lie inside
 their parents — into models with one event.
 
 ```ts
-const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
 
 const menu = normalize(Restaurants, {
   id: (restaurant: RestaurantDto) => restaurant.name,
@@ -364,7 +364,7 @@ Several models as one collection: an instance is addressed by
 | `delete` | `EventCallable<{ kind, id } \| Array>` | routed to `delete` |
 
 A union has no state of its own. To update an instance or to call its
-events, use the model of its kind, or [`useModel`](#usemodel) in a
+events, use the model of its kind, or [`useCollection`](#usecollection) in a
 component. A union is accepted by [`ref`](#ref) as a target.
 
 ## lens {#lens}
@@ -417,8 +417,8 @@ them; the methods below narrow the selection and return a new lens. See the
 ## computed {#computed}
 
 ```ts
-function computed(model, fn): Computed<Result>;
-function computed(model, source, fn): Computed<Result>;
+function computed(collection, fn): Computed<Result>;
+function computed(collection, source, fn): Computed<Result>;
 ```
 
 A value computed for every instance of a model: the price of an order line,
@@ -435,7 +435,7 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
 
 | Argument | Description |
 | --- | --- |
-| `model` | a model, or another computed value — anything with `$instances`, `$ids` and `$aliases` |
+| `collection` | a collection, or another computed value — anything with `$instances`, `$ids` and `$aliases` |
 | `source` | optional: a store or an object of stores, as in `combine`. This is how a value sees other models |
 | `fn` | `(state, id, get) => Result`, or `(state, source, id, get) => Result` with a source |
 
@@ -454,7 +454,7 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
   `get` throws.
 - A computed value is read-only: there is nothing to write into.
 - In React use [`useComputed`](#usecomputed), or pass the computed value to
-  `related` of [`useModel`](#usemodel).
+  `related` of [`useCollection`](#usecollection).
 
 When the function uses `get`, annotate its result: the type cannot be
 inferred from a function that refers to its own result.
@@ -478,18 +478,18 @@ Import from `@effector-tools/models/react`. The hooks work with the scope
 from `Provider` of `effector-react`. Everywhere an id is accepted, an alias
 works too; `null` and `undefined` mean "no instance".
 
-### useModel {#usemodel}
+### useCollection {#usecollection}
 
 ```ts
-function useModel(model, id, related?): ModelView & RelatedValues;
-function useModel(union, ref): UnionModelView | undefined;
+function useCollection(collection, id, related?): CollectionView & RelatedValues;
+function useCollection(union, ref): UnionView | undefined;
 ```
 
 Everything about one instance in one hook.
 
 | Argument | Description |
 | --- | --- |
-| `model` | a model |
+| `collection` | a collection |
 | `id` | `string \| null \| undefined` |
 | `related` | optional: an object whose values are a [`child`](#child) relation (gives the ids of the children) or [`childrenOf`](#childrenof) (gives the children or a value selected from them), or a [`computed`](#computed) value (gives the value of this instance). The keys `id`, `exists`, `state`, `events`, `update` and `remove` are reserved. Keep the set of keys constant between renders |
 
@@ -517,15 +517,15 @@ function childrenOf(relation): ChildrenSpec<State, State[]>;
 function childrenOf(relation, selector, isEqual?): ChildrenSpec<State, Selected>;
 ```
 
-For `related` of `useModel`: the children of the instance, or a value
+For `related` of `useCollection`: the children of the instance, or a value
 selected from them — a sum, a counter. Pass a stable `selector` (declared
 outside the component) to avoid re-subscribing.
 
 ### useInstance {#useinstance}
 
 ```ts
-function useInstance(model, id): State | undefined;
-function useInstance(model, id, selector, isEqual?): Selected;
+function useInstance(source, id): State | undefined;
+function useInstance(source, id, selector, isEqual?): Selected;
 ```
 
 One instance, or a value selected from it. The component is subscribed to
@@ -535,7 +535,7 @@ does not exist; `isEqual` defaults to `Object.is`.
 ### useInstanceIds {#useinstanceids}
 
 ```ts
-function useInstanceIds(model): string[];
+function useInstanceIds(source): string[];
 ```
 
 The ids of the model. Rerenders only when their set or order changes.
@@ -615,16 +615,16 @@ their arguments are the same as [in React](#react); the differences:
 ```ts
 type MaybeAccessor<T> = T | (() => T);
 
-function useModel(model, id: MaybeAccessor<Id>, related?): ModelView & RelatedValues;
-function useModel(union, ref: MaybeAccessor<Ref>): () => UnionModelView | undefined;
-function useInstance(model, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
+function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
+function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
+function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
 ```
 
 | | React | Solid |
 | --- | --- | --- |
 | id, parent id, reference | a value | a value or a function that reads it |
-| `useModel(model, id, related?)` | an object, new when something changed | one object; its properties are tracked when read, like `props` |
-| `useModel(union, ref)` and the other hooks | a value | an accessor |
+| `useCollection(collection, id, related?)` | an object, new when something changed | one object; its properties are tracked when read, like `props` |
+| `useCollection(union, ref)` and the other hooks | a value | an accessor |
 | actions | bound to the id of the render | read the id at the moment of the call |
 | the set of keys in `related` | must be constant | fixed at the call |
 
@@ -644,16 +644,16 @@ later). The set of hooks and their arguments are the same as
 [in React](#react); the differences:
 
 ```ts
-function useModel(model, id: MaybeRefOrGetter<Id>, related?): ModelView & RelatedValues;
-function useModel(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionModelView | undefined>;
-function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
+function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
+function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
+function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
 ```
 
 | | React | Vue |
 | --- | --- | --- |
 | id, parent id, reference | a value | a value, a ref or a getter |
-| `useModel(model, id, related?)` | an object, new when something changed | one plain object; its properties are tracked when read |
-| `useModel(union, ref)` and the other hooks | a value | a `ComputedRef` |
+| `useCollection(collection, id, related?)` | an object, new when something changed | one plain object; its properties are tracked when read |
+| `useCollection(union, ref)` and the other hooks | a value | a `ComputedRef` |
 | actions | bound to the id of the render | read the id at the moment of the call |
 | the set of keys in `related` | must be constant | fixed at the call |
 
@@ -700,7 +700,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | the result of `computed`, what it is built over and the type of `get` |
 | `LensSource`, `LensSourceValue<Source>` | a source of a lens — a store or an object of stores — and its value |
-| `ModelView`, `UnionModelView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
+| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
 
 `StateOf` gives the type of an instance without declaring it separately:
 

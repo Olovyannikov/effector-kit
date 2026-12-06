@@ -9,7 +9,7 @@ What it shows:
 - `child(...)` — subtasks belong to a todo and are deleted with it
 - `lens(...)` — filters, counters, "mark all" and "clear completed" as named
   selections
-- `useModel` — one hook per item: its state, events and what it needs from
+- `useCollection` — one hook per item: its state, events and what it needs from
   the subtasks; every item subscribes to its own instance
 
 ```bash

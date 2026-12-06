@@ -1,4 +1,4 @@
-import { useModel } from '@effector-tools/models/react';
+import { useCollection } from '@effector-tools/models/react';
 import clsx from 'clsx';
 import { useStoreMap, useUnit } from 'effector-react';
 import {
@@ -46,7 +46,7 @@ const CategoryFilter = () => {
 
 const RestaurantCard = ({ id }: { id: string }) => {
   // Subscribes to one restaurant: the others do not rerender this card.
-  const { state } = useModel(Restaurants, id);
+  const { state } = useCollection(Restaurants, id);
   const onOpen = useUnit(restaurantOpened);
   const total = useStoreMap({
     store: Orders.$instances,

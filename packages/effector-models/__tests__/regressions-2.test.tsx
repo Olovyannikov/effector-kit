@@ -14,7 +14,7 @@ describe('дерево: реакция на собственный факт вы
       name: uniq('n'),
       defaults: { parentId: null as string | null },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     const tree = [{ id: 'root' }, { id: 'kid', data: { parentId: 'root' } }];
     const reload = createEvent();
     const cleared = N.clear.prepend(() => {});
@@ -98,7 +98,7 @@ describe('после второго ревью', () => {
       name: 'r2-tree-fact',
       defaults: { parentId: null as string | null },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     const scope = fork();
     const facts: string[][] = [];
     createWatch({ unit: N.deleted, scope, fn: ids => facts.push(ids) });
@@ -142,7 +142,7 @@ describe('после второго ревью', () => {
   test('алиас и родитель с id "__proto__" не трогают прототипы', async () => {
     const P = collection({ name: 'r2-proto-p', defaults: { t: '' } });
     const C = collection({ name: 'r2-proto-c', defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'real' } });
     await allSettled(P.alias, {
@@ -180,7 +180,7 @@ describe('связь между двумя моделями и команды т
         title: '',
       },
     });
-    child({ parent: Lists, model: Cards, key: 'listId' });
+    child({ parent: Lists, children: Cards, key: 'listId' });
     ref({ from: Boards, field: 'active', to: Lists });
     ref({ from: Boards, field: 'pinned', to: Lists });
 

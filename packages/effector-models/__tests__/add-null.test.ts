@@ -98,7 +98,7 @@ describe('редьюсер возвращает null — экземпляр уд
       events: { archived: () => null },
     });
     const Cards = collection({ name: uniq('cards'), defaults: { listId: '' } });
-    child({ parent: Lists, model: Cards, key: 'listId' });
+    child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
         [

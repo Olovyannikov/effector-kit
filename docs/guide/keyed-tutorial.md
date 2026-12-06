@@ -52,7 +52,7 @@ it an ownership: deleting a todo deletes its subtasks.
 ```ts
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -147,7 +147,7 @@ one todo rerenders one component.
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@effector-tools/models/react';
+import { childrenOf, useCollection } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -164,7 +164,7 @@ export function TodoList() {
 function TodoItem({ id }: { id: string }) {
   // One hook for one todo: its state, events and what is needed from the children.
   // `done` is an aggregate: it rerenders only when the number changes.
-  const { state: todo, events, subtaskIds, done } = useModel(Todos, id, {
+  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });

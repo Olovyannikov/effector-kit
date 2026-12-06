@@ -1,7 +1,7 @@
 # effector-tools
 
 Libraries for building effector applications out of models: units created
-dynamically, grouped by meaning, with collections of plain records as an add-on
+dynamically, grouped by meaning, with collections of plain data as an add-on
 for normalized data.
 
 ## Language
@@ -14,17 +14,18 @@ A description of effector units that belong together by meaning, from which
 _Avoid_: keyed model, setup model, factory
 
 **Instance**:
-One set of units created from a **Model**, addressed by its id.
-_Avoid_: item, entry, copy
+What lives under one id: in a **Model** a set of units, in a **Collection** a
+plain value.
+_Avoid_: item, entry, record, copy
 
 **Interface**:
-The units an **Instance** exposes: everything its **Model** description
+The units an **Instance** of a **Model** exposes: everything the description
 returns.
 _Avoid_: API object, shape
 
 **Collection**:
-An add-on for plain records: many records of one shape kept as data, with
-reducers, relations and lenses over them, without units per record.
+An add-on for plain data: many **Instances** of one shape kept as values, with
+reducers, relations and lenses over them, without units per instance.
 _Avoid_: data model, store of models, keyed store
 
 ### Food example

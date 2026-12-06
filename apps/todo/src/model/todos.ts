@@ -31,6 +31,6 @@ export const Subtasks = collection({
 // Subtasks belong to a todo: they are deleted together with it.
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });

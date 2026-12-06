@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
 import { child, collection, collectionState, computed } from '../lib';
-import { useComputed, useModel } from '../lib/react';
+import { useComputed, useCollection } from '../lib/react';
 
 afterEach(cleanup);
 
@@ -124,7 +124,7 @@ describe('computed', () => {
       name: uniq('order-lines'),
       defaults: { order: '', line: '' },
     });
-    const linesOf = child({ parent: Orders, model: LinesOf, key: 'order' });
+    const linesOf = child({ parent: Orders, children: LinesOf, key: 'order' });
     const totals = computed(
       Orders,
       {
@@ -161,7 +161,7 @@ describe('computed: значения по ветке дерева через get
       defaults: { parentId: null as string | null, done: false },
       events: { toggled: node => ({ ...node, done: !node.done }) },
     });
-    const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
     const $onlyDone = createStore(false, { name: uniq('only-done') });
     const flipped = createEvent();
     $onlyDone.on(flipped, value => !value);
@@ -262,13 +262,13 @@ describe('computed: значения по ветке дерева через get
 });
 
 describe('React', () => {
-  test('useModel отдаёт вычисляемое значение своего экземпляра; чужие изменения не перерисовывают', async () => {
+  test('useCollection отдаёт вычисляемое значение своего экземпляра; чужие изменения не перерисовывают', async () => {
     const { Lines, rows, scope } = shop();
     let renders = 0;
 
     function Line({ id }: { id: string }) {
       renders += 1;
-      const line = useModel(Lines, id, { row: rows });
+      const line = useCollection(Lines, id, { row: rows });
 
       return <output aria-label={id}>{line.row?.total}</output>;
     }

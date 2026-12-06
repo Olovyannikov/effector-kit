@@ -15,7 +15,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { collection, model } from '../lib';
-import { useInstanceIds, useModel } from '../lib/react';
+import { useInstanceIds, useCollection } from '../lib/react';
 
 // Сервер: свой scope на каждый запрос, рендер в строку, снимок состояния.
 // Клиент: scope из снимка, гидрация той же разметки, дальше приложение живёт.
@@ -50,7 +50,7 @@ describe('SSR: коллекция данных', () => {
   });
 
   function Row({ id }: { id: string }) {
-    const { state, events } = useModel(Todos, id);
+    const { state, events } = useCollection(Todos, id);
 
     return (
       <li>

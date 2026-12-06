@@ -75,7 +75,7 @@ type AnyModel = CollectionLike<any>;
  *   id: (restaurant: RestaurantDto) => restaurant.name,
  *   nested: {
  *     dishes: {
- *       relation: dishes, // child({ parent: Restaurants, model: Dishes, key: 'restaurant' })
+ *       relation: dishes, // child({ parent: Restaurants, children: Dishes, key: 'restaurant' })
  *       id: (dish, { parentId }) => `${parentId}/${dish.name}`,
  *     },
  *   },
@@ -88,7 +88,7 @@ type AnyModel = CollectionLike<any>;
  * без вложенных списков.
  */
 export function normalize<Input, State extends object>(
-  model: CollectionLike<State>,
+  collection: CollectionLike<State>,
   spec: NormalizeSpec<Input, State>,
 ): Normalizer<Input> {
   const models = new Set<AnyModel>();
@@ -101,14 +101,14 @@ export function normalize<Input, State extends object>(
       const nested = inner as NestedSpec<unknown>;
 
       if (nested.recursive) {
-        models.add(nested.relation.model);
+        models.add(nested.relation.children);
       } else {
-        visit(nested.relation.model, nested);
+        visit(nested.relation.children, nested);
       }
     }
   };
 
-  visit(model, spec);
+  visit(collection, spec);
 
   const collect = (input: Input[]): Map<AnyModel, CreateParams<object>[]> => {
     const items = new Map<AnyModel, CreateParams<object>[]>();
@@ -155,7 +155,7 @@ export function normalize<Input, State extends object>(
           if (Array.isArray(children)) {
             walk(
               children,
-              nested.relation.model,
+              nested.relation.children,
               nested.recursive ? level : nested,
               { id, key: nested.relation.key },
             );
@@ -164,7 +164,7 @@ export function normalize<Input, State extends object>(
       });
     };
 
-    walk(input, model, spec, null);
+    walk(input, collection, spec, null);
 
     return items;
   };

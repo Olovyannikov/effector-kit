@@ -28,7 +28,7 @@ function setup() {
     name: uniq('subtasks'),
     defaults: { todoId: '', done: false },
   });
-  const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+  const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
   const $filter = createStore<Filter>('all', { name: uniq('filter') });
   const filterChanged = createEvent<Filter>();
   $filter.on(filterChanged, (_, filter) => filter);

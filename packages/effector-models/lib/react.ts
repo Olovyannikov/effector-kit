@@ -27,7 +27,7 @@ import {
   type InstancesSource,
   isChildrenSpec,
   isComputed,
-  type ModelView,
+  type CollectionView,
   noIds,
   readMember,
   type RelatedSpec,
@@ -37,15 +37,15 @@ import {
   sameItems,
   separator,
   type UnionInstance,
-  type UnionModelView,
+  type UnionView,
 } from './view';
 
 export {
   childrenOf,
   type ChildrenSpec,
-  type ModelView,
+  type CollectionView,
   type UnionInstance,
-  type UnionModelView,
+  type UnionView,
 } from './view';
 
 interface Boxed<T> {
@@ -82,27 +82,27 @@ export function useResolvedId(
  * запись в другие его не перерисовывает, ссылка стабильна, пока экземпляр не поменялся.
  */
 export function useInstance<State extends object>(
-  model: InstancesSource<State>,
+  source: InstancesSource<State>,
   id: string | null | undefined,
 ): State | undefined;
 export function useInstance<State extends object, Selected>(
-  model: InstancesSource<State>,
+  source: InstancesSource<State>,
   id: string | null | undefined,
   selector: (state: State | undefined) => Selected,
   isEqual?: (next: Selected, prev: Selected) => boolean,
 ): Selected;
 export function useInstance<State extends object, Selected>(
-  model: InstancesSource<State>,
+  source: InstancesSource<State>,
   id: string | null | undefined,
   selector: (state: State | undefined) => Selected = identity as (
     state: State | undefined,
   ) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean = Object.is,
 ): Selected {
-  const realId = useResolvedId({ $aliases: model.$aliases ?? $noAliases }, id);
+  const realId = useResolvedId({ $aliases: source.$aliases ?? $noAliases }, id);
   // useStoreMap пропускает undefined как «нет обновления» — значение в обёртке
   const boxed = useStoreMap({
-    store: model.$instances,
+    store: source.$instances,
     keys: [realId, selector, isEqual],
     fn: (instances, [key, select]): Boxed<Selected> => ({
       value: select(
@@ -119,9 +119,9 @@ export function useInstance<State extends object, Selected>(
 }
 
 /** Id экземпляров модели; перерисовывает, только когда меняется их набор или порядок. */
-export function useInstanceIds(model: IdsSource): string[] {
+export function useInstanceIds(source: IdsSource): string[] {
   return useStoreMap({
-    store: model.$ids,
+    store: source.$ids,
     keys: [],
     fn: ids => ids,
     updateFilter: (next: string[], prev: string[]) => !sameIds(next, prev),
@@ -299,7 +299,7 @@ export function useChildren<State extends object, Selected>(
 ): Selected | State[] {
   const ids = useChildIds(relation, parentId);
   const boxed = useStoreMap({
-    store: relation.model.$instances,
+    store: relation.children.$instances,
     keys: [ids, selector, isEqual],
     fn: (instances, [currentIds, select]): Boxed<Selected | State[]> => {
       const children = currentIds.flatMap(id => {
@@ -353,7 +353,9 @@ function useRelated(spec: RelatedSpec, parentId: string | null): unknown {
   const boxed = useStoreMap({
     store: (own
       ? spec.$instances
-      : (relation?.model.$instances ?? $nothing)) as Store<Instances<object>>,
+      : (relation?.children.$instances ?? $nothing)) as Store<
+      Instances<object>
+    >,
     keys: [ids, full, selector, isEqual, own, parentId],
     fn: (
       instances,
@@ -400,7 +402,7 @@ const noRelated: Record<string, RelatedSpec> = {};
 function useUnionModel<Models extends UnionModels>(
   union: Union<Models>,
   ref: UnionRef<Models> | null | undefined,
-): UnionModelView<Models> | undefined {
+): UnionView<Models> | undefined {
   const instance = useUnionInstance(union, ref);
   // События всех моделей объединения одним плоским набором: число хуков не зависит от вида.
   const shape = useMemo(() => {
@@ -451,7 +453,7 @@ function useUnionModel<Models extends UnionModels>(
     () =>
       instance === undefined || actions === undefined
         ? undefined
-        : ({ ...instance, ...actions } as unknown as UnionModelView<Models>),
+        : ({ ...instance, ...actions } as unknown as UnionView<Models>),
     [instance, actions],
   );
 }
@@ -460,15 +462,15 @@ function useUnionModel<Models extends UnionModels>(
  * Экземпляр объединения по ссылке `{ kind, id }`: состояние, события своей модели, запись и удаление.
  * `undefined`, если экземпляра нет.
  */
-export function useModel<Models extends UnionModels>(
+export function useCollection<Models extends UnionModels>(
   union: Union<Models>,
   ref: UnionRef<Models> | null | undefined,
-): UnionModelView<Models> | undefined;
+): UnionView<Models> | undefined;
 /**
  * Всё про один экземпляр одним хуком: состояние, события, запись и — по желанию — его дети.
  *
  * ```tsx
- * const todo = useModel(Todos, id, {
+ * const todo = useCollection(Todos, id, {
  *   subtaskIds: subtasks,
  *   done: childrenOf(subtasks, countCompleted),
  * });
@@ -480,16 +482,16 @@ export function useModel<Models extends UnionModels>(
  * Id может быть алиасом. Компонент перерисовывается, когда меняется сам экземпляр
  * или запрошенное из связей. Набор ключей в `related` должен быть постоянным.
  */
-export function useModel<
+export function useCollection<
   State extends object,
   Payloads extends Record<string, unknown>,
   Related extends Record<string, RelatedSpec> = Record<never, RelatedSpec>,
 >(
-  model: Collection<State, Payloads>,
+  collection: Collection<State, Payloads>,
   id: string | null | undefined,
   related?: Related & { readonly [K in ReservedKeys]?: never },
-): ModelView<State, Payloads> & RelatedValues<Related>;
-export function useModel(
+): CollectionView<State, Payloads> & RelatedValues<Related>;
+export function useCollection(
   target: Collection<any, any> | Union<any>,
   idOrRef: unknown,
   related?: Record<string, RelatedSpec>,
@@ -510,7 +512,7 @@ function useSingleModel<
   model: Collection<State, Payloads>,
   id: string | null | undefined,
   related?: Related,
-): ModelView<State, Payloads> & RelatedValues<Related> {
+): CollectionView<State, Payloads> & RelatedValues<Related> {
   const given = id ?? null;
   const realId = useResolvedId(model, given);
   const state = useInstance(model, realId);
@@ -572,7 +574,7 @@ function useSingleModel<
         view[key] = values[index];
       });
 
-      return view as unknown as ModelView<State, Payloads> &
+      return view as unknown as CollectionView<State, Payloads> &
         RelatedValues<Related>;
     },
     // Ключи и значения связей сравниваем по содержимому

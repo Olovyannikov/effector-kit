@@ -66,7 +66,7 @@ export const readMember = (
     ? undefined
     : instances[id];
 
-/** Описание данных о детях для `useModel`: сами дети или выбранное из них значение. */
+/** Описание данных о детях для `useCollection`: сами дети или выбранное из них значение. */
 export interface ChildrenSpec<State extends object, Selected> {
   readonly '~kind': 'children';
   readonly relation: Child<State>;
@@ -75,7 +75,7 @@ export interface ChildrenSpec<State extends object, Selected> {
 }
 
 /**
- * Для `useModel`: дети экземпляра (или выбранное из них значение — сумма, счётчик).
+ * Для `useCollection`: дети экземпляра (или выбранное из них значение — сумма, счётчик).
  * Сама связь без `childrenOf` даёт только id детей.
  */
 export function childrenOf<State extends object>(
@@ -96,7 +96,7 @@ export function childrenOf<State extends object, Selected>(
 
 export type RelatedSpec = Child<any> | ChildrenSpec<any, any> | Computed<any>;
 
-/** Имена, занятые самим `useModel`: связям их давать нельзя. */
+/** Имена, занятые самим `useCollection`: связям их давать нельзя. */
 export type ReservedKeys =
   | 'id'
   | 'exists'
@@ -116,7 +116,7 @@ export type RelatedValues<Related> = {
       : string[];
 };
 
-export interface ModelView<
+export interface CollectionView<
   State extends object,
   Payloads extends Record<string, unknown>,
 > {
@@ -154,7 +154,7 @@ export type MemberState<Member> =
   Member extends CollectionLike<infer State> ? State : never;
 
 /** Экземпляр объединения со всем, что нужно компоненту; по `kind` сужаются `state` и `events`. */
-export type UnionModelView<Models extends UnionModels> = {
+export type UnionView<Models extends UnionModels> = {
   [K in keyof Models & string]: {
     readonly kind: K;
     /** Настоящий id экземпляра. */

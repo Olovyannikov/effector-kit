@@ -24,7 +24,7 @@ import {
   useComputed,
   useInstance,
   useInstanceIds,
-  useModel,
+  useCollection,
   useReferrerIds,
   useResolvedId,
   useUnionInstance,
@@ -50,7 +50,7 @@ const Subtasks = collection({
     toggled: subtask => ({ ...subtask, done: !subtask.done }),
   },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 const titleLength = computed(Todos, todo => todo.title.length);
 
 const Adults = collection({
@@ -224,10 +224,10 @@ describe('привязки к Solid', () => {
     expect(runs()).toBe(2);
   });
 
-  test('useModel: событие уходит текущему id', async () => {
+  test('useCollection: событие уходит текущему id', async () => {
     const scope = seed();
     const [id, setId] = createSignal('a');
-    const events = mount(scope, () => useModel(Todos, id).events);
+    const events = mount(scope, () => useCollection(Todos, id).events);
 
     events.renamed('One');
     setId('b');
@@ -322,9 +322,9 @@ describe('привязки к Solid', () => {
     expect(toB()).toEqual([]);
   });
 
-  test('useModel: состояние, события, запись и удаление', async () => {
+  test('useCollection: состояние, события, запись и удаление', async () => {
     const scope = seed();
-    const todo = mount(scope, () => useModel(Todos, 'first'));
+    const todo = mount(scope, () => useCollection(Todos, 'first'));
 
     expect(todo.id).toBe('a');
     expect(todo.exists).toBe(true);
@@ -350,10 +350,10 @@ describe('привязки к Solid', () => {
     >();
   });
 
-  test('useModel: связи читаются как свойства, каждое отслеживается отдельно', async () => {
+  test('useCollection: связи читаются как свойства, каждое отслеживается отдельно', async () => {
     const scope = seed();
     const todo = mount(scope, () =>
-      useModel(Todos, 'a', {
+      useCollection(Todos, 'a', {
         subtaskIds: subtasks,
         items: childrenOf(subtasks),
         done: childrenOf(subtasks, countDone),
@@ -379,10 +379,10 @@ describe('привязки к Solid', () => {
     expectTypeOf(todo.length).toEqualTypeOf<number | undefined>();
   });
 
-  test('useModel: id-функция переключает экземпляр, действия идут текущему', async () => {
+  test('useCollection: id-функция переключает экземпляр, действия идут текущему', async () => {
     const scope = seed();
     const [id, setId] = createSignal<string | null>('a');
-    const todo = mount(scope, () => useModel(Todos, id));
+    const todo = mount(scope, () => useCollection(Todos, id));
 
     setId('b');
     expect(todo.state?.title).toBe('Bee');
@@ -403,10 +403,13 @@ describe('привязки к Solid', () => {
   test('объединение: экземпляр по ссылке, события своей модели', async () => {
     const scope = seed();
     const { adult, kid, instance, missing } = mount(scope, () => ({
-      adult: useModel(passengers, { kind: 'adult', id: 'lead' }),
-      kid: useModel(passengers, () => ({ kind: 'kid' as const, id: 'p1' })),
+      adult: useCollection(passengers, { kind: 'adult', id: 'lead' }),
+      kid: useCollection(passengers, () => ({
+        kind: 'kid' as const,
+        id: 'p1',
+      })),
       instance: useUnionInstance(passengers, { kind: 'adult', id: 'p1' }),
-      missing: useModel(passengers, { kind: 'kid', id: 'nobody' }),
+      missing: useCollection(passengers, { kind: 'kid', id: 'nobody' }),
     }));
 
     expect(missing()).toBeUndefined();

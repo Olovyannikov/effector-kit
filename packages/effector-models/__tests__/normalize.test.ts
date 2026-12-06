@@ -28,7 +28,7 @@ function setup() {
   });
   const dishes = child({
     parent: Restaurants,
-    model: Dishes,
+    children: Dishes,
     key: 'restaurant',
   });
   const menu = normalize(Restaurants, {
@@ -181,7 +181,7 @@ describe('normalize', () => {
     });
     const dishes = child({
       parent: Restaurants,
-      model: Dishes,
+      children: Dishes,
       key: 'restaurant',
     });
     const menu = normalize(Restaurants, {
@@ -228,7 +228,7 @@ describe('normalize: дерево', () => {
       name: uniq('todos'),
       defaults: { parentId: null as string | null, title: '', done: false },
     });
-    const todos = child({ parent: Todos, model: Todos, key: 'parentId' });
+    const todos = child({ parent: Todos, children: Todos, key: 'parentId' });
     const outline = normalize(Todos, {
       id: (_: TodoDto, { parentId, index }) =>
         parentId === null ? `t${index + 1}` : `${parentId}.${index + 1}`,

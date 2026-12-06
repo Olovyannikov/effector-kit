@@ -11,7 +11,7 @@ import {
   useChildIds,
   useChildren,
   useInstance,
-  useModel,
+  useCollection,
   useUnionInstance,
 } from '../lib/react';
 
@@ -26,7 +26,7 @@ const Messages = collection({
   name: 'car-messages',
   defaults: { chatId: '', text: '' },
 });
-const messages = child({ parent: Chats, model: Messages, key: 'chatId' });
+const messages = child({ parent: Chats, children: Messages, key: 'chatId' });
 const Bots = collection({ name: 'car-bots', defaults: { title: '' } });
 const dialogs = union({ chat: Chats, bot: Bots });
 
@@ -117,11 +117,14 @@ describe('хуки и алиасы', () => {
     expect(result.current).toEqual({ title: 'Changed' });
   });
 
-  test('useModel: события пишут в экземпляр по алиасу', async () => {
+  test('useCollection: события пишут в экземпляр по алиасу', async () => {
     const scope = await seed();
-    const { result } = renderHook(() => useModel(Chats, 'route-1').events, {
-      wrapper: wrapperFor(scope),
-    });
+    const { result } = renderHook(
+      () => useCollection(Chats, 'route-1').events,
+      {
+        wrapper: wrapperFor(scope),
+      },
+    );
 
     act(() => {
       result.current.renamed('From hook');

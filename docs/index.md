@@ -31,7 +31,7 @@ features:
     details: One instance reachable by several ids — a draft id next to the server id. Everything that takes an id takes an alias.
     link: /guide/keyed-models#aliases
   - title: One hook in React
-    details: useModel gives the state, the events and what is needed from the children. Every component subscribes to its own instance.
+    details: useCollection gives the state, the events and what is needed from the children. Every component subscribes to its own instance.
     link: /guide/keyed-models#react
   - title: Scope first
     details: Works with fork, allSettled and Provider, so models are tested without a UI.

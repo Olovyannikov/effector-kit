@@ -864,7 +864,7 @@ export const Subtasks = collection({
 
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 
@@ -883,7 +883,7 @@ const Nodes = collection({
   defaults: { parentId: null as string | null, title: '' },
 });
 
-const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 ```
 
 ### ref
@@ -996,7 +996,7 @@ const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
 ```
 
 ```tsx
-const line = useModel(OrderLines, id, { row: rows });
+const line = useCollection(OrderLines, id, { row: rows });
 
 line.row?.total;
 ```
@@ -1025,7 +1025,7 @@ Chats.unalias('route-id'); // the instance stays
 ```
 
 ```tsx
-const chat = useModel(Chats, routeId);
+const chat = useCollection(Chats, routeId);
 chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
@@ -1051,18 +1051,18 @@ both ids must keep working.
 
 ## React
 
-`useModel` gathers everything a component needs about one instance:
+`useCollection` gathers everything a component needs about one instance:
 
 ```tsx
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // One hook for one instance: state, events, writes and its children.
-  const todo = useModel(Todos, id, {
+  const todo = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1109,7 +1109,7 @@ by `kind` — the state and the events are those of the model of that kind —
 and is `undefined` when there is no such instance:
 
 ```tsx
-const passenger = useModel(passengers, { kind: 'kid', id });
+const passenger = useCollection(passengers, { kind: 'kid', id });
 
 if (passenger?.kind === 'kid') {
   passenger.state.age;
@@ -1118,7 +1118,7 @@ if (passenger?.kind === 'kid') {
 }
 ```
 
-The hooks below are the parts `useModel` is made of. Use them when a
+The hooks below are the parts `useCollection` is made of. Use them when a
 component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.
 
@@ -1149,11 +1149,11 @@ import { For, Show } from 'solid-js';
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/solid';
 
 function TodoItem(props: { id: string }) {
-  const todo = useModel(Todos, () => props.id, {
+  const todo = useCollection(Todos, () => props.id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1189,10 +1189,10 @@ from how Solid works — a component runs once:
 
 - An id, a parent id or a reference may be a function: `() => props.id`.
   The result follows it. A plain value is read once.
-- `useModel(model, id, related?)` returns an object whose properties are
+- `useCollection(model, id, related?)` returns an object whose properties are
   read like `props`: `todo.state`, `todo.done`. Each one is tracked
   separately; destructuring breaks the tracking.
-- The other hooks — and `useModel(union, ref)` — return an accessor:
+- The other hooks — and `useCollection(union, ref)` — return an accessor:
   `useInstance(Todos, id)()`.
 - The actions read the id at the moment of the call, so they always go to
   the current instance.
@@ -1211,10 +1211,10 @@ the scope given to `EffectorScopePlugin` of `effector-vue/composition`.
 
 ```vue
 <script setup lang="ts">
-import { childrenOf, useModel } from '@effector-tools/models/vue';
+import { childrenOf, useCollection } from '@effector-tools/models/vue';
 
 const props = defineProps<{ id: string }>();
-const todo = useModel(Todos, () => props.id, {
+const todo = useCollection(Todos, () => props.id, {
   subtaskIds: subtasks,
   done: childrenOf(subtasks, countCompleted),
 });
@@ -1251,12 +1251,12 @@ The names and the arguments are the same as in React. The differences:
 
 - An id, a parent id or a reference may be a ref or a getter:
   `() => props.id`. The result follows it.
-- `useModel(model, id, related?)` returns a plain object whose properties
+- `useCollection(model, id, related?)` returns a plain object whose properties
   are read like `props` — in a template and in `computed`: `todo.state`,
   `todo.done`. Each one is tracked separately; destructuring breaks the
   tracking. The object is not a `reactive`: the state stays the object the
   store holds.
-- The other hooks — and `useModel(union, ref)` — return a `ComputedRef`.
+- The other hooks — and `useCollection(union, ref)` — return a `ComputedRef`.
 - The actions read the id at the moment of the call.
 
 ## Tests and SSR
@@ -1361,9 +1361,9 @@ The code is checked by
 The [examples](./examples) of this site are complete applications with
 model tests and a UI test:
 
-- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
+- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useCollection`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — nested data from a backend, `set`, a lens with a source, `autoCreate`
-- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` with a union
+- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useCollection` with a union
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — a tree: a model as a `child` of itself
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — a [model with an interface](#setup): a note that saves and pins itself
 - [`apps/exports`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/exports) — a process as a model: an instance that lives while an effect runs (`spawn`, `effect`, `serialize: 'ignore'`)

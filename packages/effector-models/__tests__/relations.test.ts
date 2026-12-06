@@ -25,7 +25,7 @@ const createTodos = (name: string) => {
       toggled: subtask => ({ ...subtask, done: !subtask.done }),
     },
   });
-  const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+  const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
   return { Todos, Subtasks, subtasks };
 };
@@ -335,7 +335,7 @@ describe('дерево: модель — ребёнок самой себя', ()
       name: `${name}-nodes`,
       defaults: { parentId: null, title: '' } as Node,
     });
-    const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 
     return { Nodes, nodes };
   };
@@ -416,7 +416,7 @@ describe('child: совпадающие id в разных моделях', () =
     });
     const Kids = collection({ name: 'ids-kids', defaults: { parentId: '' } });
 
-    child({ parent: Parents, model: Kids, key: 'parentId' });
+    child({ parent: Parents, children: Kids, key: 'parentId' });
 
     const scope = fork();
 

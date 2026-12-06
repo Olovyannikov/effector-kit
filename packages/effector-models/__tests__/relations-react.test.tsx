@@ -23,7 +23,7 @@ const Subtasks = collection({
     toggled: subtask => ({ ...subtask, done: !subtask.done }),
   },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
 const Adults = collection({ name: 'rr-adults', defaults: { passport: '' } });
 const Kids = collection({

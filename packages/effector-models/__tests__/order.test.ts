@@ -104,7 +104,7 @@ describe('move', () => {
   test('порядок детей в связи следует порядку модели', async () => {
     const Lists = collection({ name: uniq('lists'), defaults: { title: '' } });
     const Cards = collection({ name: uniq('cards'), defaults: { listId: '' } });
-    const cards = child({ parent: Lists, model: Cards, key: 'listId' });
+    const cards = child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
         [Lists.$state, collectionState({ l: { title: '' }, m: { title: '' } })],

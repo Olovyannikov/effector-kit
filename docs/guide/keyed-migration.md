@@ -22,7 +22,7 @@ Effector.
 | derived stores inside `fn`             | `map` / `combine` over `$instances`, or a hook selector |
 | `model.lens...target()`                | an instance event with one id or a list, or `update` |
 | `model.lens.where(...).delete()`       | `sample` from `$instances` to `delete`               |
-| `child(model)` inside `fn`             | `child({ parent, model, key })` — a field with the parent id |
+| `child(model)` inside `fn`             | `child({ parent, children, key })` — a field with the parent id |
 | `ref(model)` inside `fn`               | a field with ids + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + one `update` per kind                      |
 | aliases | `model.alias` / `model.unalias`, or `rename` when the id simply changes |
@@ -150,7 +150,7 @@ const Subtasks = collection({
   defaults: { todoId: '', title: '', completed: false },
 });
 
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
 sample({
   clock: subtaskAdded,
@@ -290,7 +290,7 @@ function TodoList() {
 }
 
 function TodoItem({ id }: { id: string }) {
-  const { state: todo, events } = useModel(Todos, id);
+  const { state: todo, events } = useCollection(Todos, id);
 
   if (!todo) return null;
 

@@ -31,7 +31,7 @@ export type DishState = StateOf<typeof Dishes>;
 
 export const dishes = child({
   parent: Restaurants,
-  model: Dishes,
+  children: Dishes,
   key: 'restaurant',
 });
 

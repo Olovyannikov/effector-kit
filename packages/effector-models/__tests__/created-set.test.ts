@@ -304,7 +304,7 @@ describe('set', () => {
   test('дети пропавших родителей удаляются, дети оставшихся — нет', async () => {
     const Lists = collection({ name: uniq('lists'), defaults: { title: '' } });
     const Cards = collection({ name: uniq('cards'), defaults: { listId: '' } });
-    child({ parent: Lists, model: Cards, key: 'listId' });
+    child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
         [
@@ -331,7 +331,7 @@ describe('set', () => {
       name: uniq('nodes'),
       defaults: { parentId: null as string | null },
     });
-    child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    child({ parent: Nodes, children: Nodes, key: 'parentId' });
     const scope = fork({
       values: [[Nodes.$state, collectionState({ root: { parentId: null } })]],
     });

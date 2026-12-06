@@ -862,7 +862,7 @@ export const Subtasks = collection({
 
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 
@@ -881,7 +881,7 @@ const Nodes = collection({
   defaults: { parentId: null as string | null, title: '' },
 });
 
-const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 ```
 
 ### ref
@@ -991,7 +991,7 @@ const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
 ```
 
 ```tsx
-const line = useModel(OrderLines, id, { row: rows });
+const line = useCollection(OrderLines, id, { row: rows });
 
 line.row?.total;
 ```
@@ -1020,7 +1020,7 @@ Chats.unalias('route-id'); // экземпляр остаётся
 ```
 
 ```tsx
-const chat = useModel(Chats, routeId);
+const chat = useCollection(Chats, routeId);
 chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
@@ -1045,18 +1045,18 @@ const messageIds = useChildIds(messages, routeId);
 
 ## React
 
-`useModel` собирает всё, что компоненту нужно про один экземпляр:
+`useCollection` собирает всё, что компоненту нужно про один экземпляр:
 
 ```tsx
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // Один хук на один экземпляр: состояние, события, запись и его дети.
-  const todo = useModel(Todos, id, {
+  const todo = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1103,7 +1103,7 @@ function TodoList() {
 `undefined`, если такого экземпляра нет:
 
 ```tsx
-const passenger = useModel(passengers, { kind: 'kid', id });
+const passenger = useCollection(passengers, { kind: 'kid', id });
 
 if (passenger?.kind === 'kid') {
   passenger.state.age;
@@ -1112,7 +1112,7 @@ if (passenger?.kind === 'kid') {
 }
 ```
 
-Хуки ниже — части, из которых собран `useModel`. Используйте их, когда
+Хуки ниже — части, из которых собран `useCollection`. Используйте их, когда
 компоненту нужно что-то одно: например, `useInstance` с селектором, чтобы
 подписаться на единственное поле.
 
@@ -1143,11 +1143,11 @@ import { For, Show } from 'solid-js';
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/solid';
 
 function TodoItem(props: { id: string }) {
-  const todo = useModel(Todos, () => props.id, {
+  const todo = useCollection(Todos, () => props.id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1183,10 +1183,10 @@ function TodoList() {
 
 - Id, id родителя и ссылку можно передать функцией: `() => props.id`.
   Результат следует за ней. Обычное значение читается один раз.
-- `useModel(model, id, related?)` возвращает объект, свойства которого
+- `useCollection(model, id, related?)` возвращает объект, свойства которого
   читаются как свойства `props`: `todo.state`, `todo.done`. Каждое
   отслеживается отдельно; деструктуризация эту связь разрывает.
-- Остальные хуки — и `useModel(union, ref)` — возвращают функцию чтения:
+- Остальные хуки — и `useCollection(union, ref)` — возвращают функцию чтения:
   `useInstance(Todos, id)()`.
 - Действия читают id в момент вызова, поэтому всегда уходят текущему
   экземпляру.
@@ -1205,10 +1205,10 @@ scope, переданным в `EffectorScopePlugin` из `effector-vue/composit
 
 ```vue
 <script setup lang="ts">
-import { childrenOf, useModel } from '@effector-tools/models/vue';
+import { childrenOf, useCollection } from '@effector-tools/models/vue';
 
 const props = defineProps<{ id: string }>();
-const todo = useModel(Todos, () => props.id, {
+const todo = useCollection(Todos, () => props.id, {
   subtaskIds: subtasks,
   done: childrenOf(subtasks, countCompleted),
 });
@@ -1245,12 +1245,12 @@ const ids = useInstanceIds(Todos);
 
 - Id, id родителя и ссылку можно передать ref-ом или функцией:
   `() => props.id`. Результат следует за ней.
-- `useModel(model, id, related?)` возвращает обычный объект, свойства
+- `useCollection(model, id, related?)` возвращает обычный объект, свойства
   которого читаются как свойства `props` — в шаблоне и в `computed`:
   `todo.state`, `todo.done`. Каждое отслеживается отдельно;
   деструктуризация эту связь разрывает. Объект — не `reactive`: состояние
   остаётся тем самым объектом, который хранит стор.
-- Остальные хуки — и `useModel(union, ref)` — возвращают `ComputedRef`.
+- Остальные хуки — и `useCollection(union, ref)` — возвращают `ComputedRef`.
 - Действия читают id в момент вызова.
 
 ## Тесты и SSR
@@ -1355,9 +1355,9 @@ await allSettled(appStarted, { scope });
 [Примеры](./examples) этого сайта — готовые приложения с тестами модели и
 UI-тестом:
 
-- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
+- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useCollection`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — вложенные данные с бэкенда, `set`, линза с источником, `autoCreate`
-- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` с объединением
+- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useCollection` с объединением
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — дерево: модель как `child` самой себя
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — [модель с интерфейсом](#setup): заметка, которая сама сохраняется и закрепляется
 - [`apps/exports`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/exports) — процесс как модель: экземпляр, который живёт, пока идёт эффект (`spawn`, `effect`, `serialize: 'ignore'`)

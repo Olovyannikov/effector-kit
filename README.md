@@ -63,7 +63,7 @@ export const Subtasks = collection({
 // Subtasks belong to a todo: they are deleted together with it.
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -88,10 +88,10 @@ Render in React. A list renders ids; every item is one hook and subscribes to
 its own instance:
 
 ```tsx
-import { useInstanceIds, useModel } from '@effector-tools/models/react';
+import { useInstanceIds, useCollection } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useModel(Todos, id, { subtaskIds: subtasks });
+  const todo = useCollection(Todos, id, { subtaskIds: subtasks });
 
   if (!todo.state) return null;
 
@@ -129,7 +129,7 @@ function TodoList() {
   urgent") with its own stores and events
 - **aliases** — one instance reachable by several ids, for example a draft id
   next to the server id
-- **`useModel`** — the state, the events and what is needed from the children
+- **`useCollection`** — the state, the events and what is needed from the children
   in one hook
 - **Scope support** — one store with a sid per model: `fork`, `allSettled`,
   `serialize` and hydration work as with any other store
@@ -180,10 +180,10 @@ documentation.
 
 | App                             | Shows                                                          |
 | ------------------------------- | -------------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                                   |
+| [`todo`](./apps/todo)           | `model`, `child`, `useCollection`                              |
 | [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate`        |
 | [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`             |
-| [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                        |
+| [`booking`](./apps/booking)     | `union`, `ref`, `useCollection` with a union                   |
 | [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself            |
 | [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself          |
 | [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors            |

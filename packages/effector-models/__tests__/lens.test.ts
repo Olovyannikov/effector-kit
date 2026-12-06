@@ -235,7 +235,7 @@ describe('lens', () => {
       name: `lens-subtasks-${counter++}`,
       defaults: { todoId: '' },
     });
-    child({ parent: Todos, model: Subtasks, key: 'todoId' });
+    child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
     const completed = lens(Todos).where(todo => todo.completed);
     const scope = await seed(Todos);

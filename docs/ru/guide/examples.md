@@ -16,7 +16,7 @@
   вместе со своей задачей
 - фильтры, счётчики, «отметить все» и «удалить выполненные» —
   [линзы](./lenses)
-- каждый элемент — один [`useModel`](./keyed-models#react), подписанный
+- каждый элемент — один [`useCollection`](./keyed-models#react), подписанный
   на свой экземпляр
 
 <Demo app="todo" title="Список задач · @effector-tools/models" :height="560" open-label="Открыть" source-label="Исходники" />
@@ -58,7 +58,7 @@
 - бронирование хранит ссылки `{ kind, id }` в поле, за целостностью которого
   следит [`ref`](./keyed-models#ref): удалённый пассажир сам пропадает
   из него
-- карточка пассажира — один `useModel(union, ref)`: по `kind` сужаются
+- карточка пассажира — один `useCollection(union, ref)`: по `kind` сужаются
   состояние и события
 
 <Demo app="booking" title="Бронирование · @effector-tools/models" :height="820" open-label="Открыть" source-label="Исходники" />
