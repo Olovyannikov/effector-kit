@@ -7,11 +7,11 @@ What it shows:
 
 - `model(() => { ... })` — a note is a model with an interface
   (`src/model/note.ts`): typing, saving and pinning are inside one function
-- a stable key — the note keeps the id it was created with; the id given by
+- a stable id — the note keeps the id it was created with; the id given by
   the server is a field, so the selection is never rewritten
 - separate stores — a refused pin goes back, and the text typed meanwhile is
   not touched
-- `removed` from the context — a note deleted while its request is on the
+- `deleted` from the context — a note deleted while its request is on the
   way aborts it by itself
 - reading a store from outside the model — the switch "the server refuses"
 - `Keyed.effect` — deleting asks first (`src/model/confirm.ts`): the question

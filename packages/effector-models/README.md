@@ -120,13 +120,13 @@ returns.
 ```ts
 import { model } from '@effector-tools/models';
 
-const Submission = model(({ removed }) => {
+const Submission = model(({ deleted }) => {
   const submit = createEvent<string>();
   const $submitted = createStore(false);
   const submitFx = createEffect((by: string) => {});
 
   sample({ clock: submit, target: submitFx });
-  $submitted.on(submitFx.done, () => true).reset(removed);
+  $submitted.on(submitFx.done, () => true).reset(deleted);
 
   return { $submitted, $pending: submitFx.pending, submit };
 });
@@ -134,15 +134,15 @@ const Submission = model(({ removed }) => {
 const submission = Submission.single('submission'); // one instance
 const Submissions = Submission.keyed('submissions'); // a collection by key
 
-Submissions.add(['a', 'b']);
-Submissions.api.submit({ key: 'a', params: 'me' }); // from the static graph
+Submissions.create(['a', 'b']);
+Submissions.events.submit({ id: 'a', payload: 'me' }); // from the static graph
 Submissions.instance('a').$pending; // the units of one instance
 Submissions.$instances; // the states of all the instances by key
 ```
 
 Every instance gets its own units, so this form fits tens and hundreds of
 instances, not thousands: for large lists keep the data in a collection, as
-above. Nesting, a model without state, the context (`key`, `removed`,
+above. Nesting, a model without state, the context (`id`, `deleted`,
 `$active`) and the limits are described in the
 [guide](https://olovyannikov.github.io/effector-kit/guide/keyed-models#setup).
 

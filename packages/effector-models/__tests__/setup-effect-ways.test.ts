@@ -46,22 +46,22 @@ const Checkouts = model(
 let runs = 0;
 
 const byHandFx = createEffect(async (cart: Cart) => {
-  const key = `checkout-${(runs += 1)}`;
+  const id = `checkout-${(runs += 1)}`;
   // После первого `await` обработчик теряет scope, поэтому всё, что понадобится
   // позже, привязывается к нему заранее.
-  const remove = scopeBind(Checkouts.remove, { safe: true });
-  const stepChanged = scopeBind(Checkouts.api.stepChanged, { safe: true });
+  const remove = scopeBind(Checkouts.delete, { safe: true });
+  const stepChanged = scopeBind(Checkouts.events.stepChanged, { safe: true });
   const pay = scopeBind(payFx, { safe: true });
 
-  Checkouts.add(key);
+  Checkouts.create(id);
 
   try {
     await reserveFx(cart.item);
-    stepChanged({ key, params: 'paying' });
+    stepChanged({ id, payload: 'paying' });
 
     return await pay(cart.total);
   } finally {
-    remove(key);
+    remove(id);
   }
 });
 
@@ -188,7 +188,7 @@ describe('один процесс — три способа записи', () =>
     await tick();
 
     expect(running()).toHaveLength(2);
-    expect(new Set(scope.getState(Checkouts.$keys)).size).toBe(2);
+    expect(new Set(scope.getState(Checkouts.$ids)).size).toBe(2);
   });
 });
 

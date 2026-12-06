@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.14
+
+### Changed
+
+- Requires `@effector-tools/models` 0.6. The forms use nothing of what that
+  version renamed or removed; the API of the forms is the same.
+
 ## 0.3.13
 
 ### Changed

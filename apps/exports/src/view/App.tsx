@@ -25,7 +25,7 @@ export function App() {
     toasts: Toasts.$instances,
     onExport: exportRequested,
     onCancel: exportCancelled,
-    onDismiss: Toasts.api.dismissed,
+    onDismiss: Toasts.events.dismissed,
   });
   const runningKeys = Object.keys(running);
 
@@ -93,7 +93,7 @@ export function App() {
             <button
               type="button"
               aria-label="Dismiss"
-              onClick={() => onDismiss({ key })}
+              onClick={() => onDismiss({ id: key })}
             >
               ×
             </button>

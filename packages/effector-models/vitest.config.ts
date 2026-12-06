@@ -12,6 +12,8 @@ const config: ViteUserConfig = defineConfig({
   },
   test: {
     include: ['./__tests__/*.test.ts', './__tests__/*.test.tsx'],
+    // Тесты на освобождение юнитов вызывают сборщик мусора.
+    execArgv: ['--expose-gc'],
     server: { deps: { inline: [/effector-solid/] } },
   },
 });

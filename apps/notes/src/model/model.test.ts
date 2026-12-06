@@ -32,12 +32,12 @@ const deleteSelected = async (scope: Scope, answer: boolean) => {
   void allSettled(selectedDeleted, { scope });
   await tick();
 
-  const [key] = scope.getState(Confirmations.$keys) as [string];
+  const [key] = scope.getState(Confirmations.$ids) as [string];
   const question = scope.getState(Confirmations.$instances)[key]!.question;
 
-  void allSettled(Confirmations.api.answered, {
+  void allSettled(Confirmations.events.answered, {
     scope,
-    params: { key, params: answer },
+    params: { id: key, payload: answer },
   });
   await tick();
 
@@ -49,12 +49,12 @@ const noteOf = (scope: Scope, key: string) =>
   scope.getState(Notes.$instances)[key];
 
 describe('notes model', () => {
-  test('a saved note keeps its key and gets the server id', async () => {
+  test('a saved note keeps its id and gets the server id', async () => {
     const scope = savedAs('note-a');
 
     await allSettled(noteAdded, { scope });
 
-    expect(scope.getState(Notes.$keys)).toEqual(['draft-1']);
+    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
     expect(noteOf(scope, 'draft-1')).toMatchObject({
       title: 'New note',
       text: '',
@@ -65,9 +65,9 @@ describe('notes model', () => {
     // the selection is not rewritten
     expect(scope.getState($selectedId)).toBe('draft-1');
 
-    await allSettled(Notes.api.textChanged, {
+    await allSettled(Notes.events.textChanged, {
       scope,
-      params: { key: 'draft-1', params: 'After saving' },
+      params: { id: 'draft-1', payload: 'After saving' },
     });
 
     expect(noteOf(scope, 'draft-1')?.text).toBe('After saving');
@@ -128,15 +128,15 @@ describe('notes model', () => {
 
     // "Keep" leaves everything as it was, and the question is gone.
     expect(await deleteSelected(scope, false)).toBe('Delete “New note”?');
-    expect(scope.getState(Notes.$keys)).toEqual(['draft-1']);
-    expect(scope.getState(Confirmations.$keys)).toEqual([]);
+    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
+    expect(scope.getState(Confirmations.$ids)).toEqual([]);
 
     await deleteSelected(scope, true);
 
-    expect(scope.getState(Notes.$keys)).toEqual([]);
+    expect(scope.getState(Notes.$ids)).toEqual([]);
     expect(scope.getState(Notes.$instances)).toEqual({});
     expect(scope.getState($selectedId)).toBeNull();
-    expect(scope.getState(Confirmations.$keys)).toEqual([]);
+    expect(scope.getState(Confirmations.$ids)).toEqual([]);
   });
 
   test('a draft deleted before the answer is not brought back', async () => {
@@ -159,7 +159,7 @@ describe('notes model', () => {
     answer({ draftId: 'draft-1', id: 'note-a' });
     await settled;
 
-    expect(scope.getState(Notes.$keys)).toEqual([]);
+    expect(scope.getState(Notes.$ids)).toEqual([]);
     expect(scope.getState(Notes.$instances)).toEqual({});
   });
 });
@@ -193,9 +193,9 @@ describe('pinning', () => {
     const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     const note = () => noteOf(scope, 'draft-1');
     const toggle = async () => {
-      void allSettled(Notes.api.pinToggled, {
+      void allSettled(Notes.events.pinToggled, {
         scope,
-        params: { key: 'draft-1' },
+        params: { id: 'draft-1' },
       });
       await tick();
     };
@@ -229,9 +229,9 @@ describe('pinning', () => {
 
     await allSettled(noteAdded, { scope });
     await toggle();
-    void allSettled(Notes.api.textChanged, {
+    void allSettled(Notes.events.textChanged, {
       scope,
-      params: { key: 'draft-1', params: 'Typed while pinning' },
+      params: { id: 'draft-1', payload: 'Typed while pinning' },
     });
     await tick();
 

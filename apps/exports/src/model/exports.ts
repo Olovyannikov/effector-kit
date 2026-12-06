@@ -21,7 +21,7 @@ export const $files = createStore<ExportedFile[]>([]).on(
 sample({ clock: exportRequested, target: exportFx });
 
 // Cancelling is removing the instance: it stops its request by itself.
-sample({ clock: exportCancelled, target: Exports.remove });
+sample({ clock: exportCancelled, target: Exports.delete });
 
 sample({
   clock: exportFx.doneData,

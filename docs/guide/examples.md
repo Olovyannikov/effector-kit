@@ -116,8 +116,8 @@ them, cancel one, remove another on the way.
   once and each row knows only about itself
 - "Cancel" aborts the `AbortController` the file keeps for its request; an
   answer that comes after that is thrown away
-- removing a file on the way needs no command: the instance learns that it
-  is removed and aborts its request by itself
+- deleting a file on the way needs no command: the instance learns that it
+  is deleted and aborts its request by itself
 - "Download all" and "Cancel all" call every instance with one list; a file
   decides by itself whether there is anything to start or to cancel
 - the counter of active downloads is a value over `$instances`, the states
@@ -136,7 +136,7 @@ they are ready. Start a few, cancel one, dismiss a notification.
   when the call ends
 - the list "In progress" is `Exports.$instances`: the exports that run now,
   each with its state — an effect is no longer a black box with `pending`
-- "Cancel" removes the instance, and the instance stops its request by
+- "Cancel" deletes the instance, and the instance stops its request by
   itself; the outer effect fails like any other
 - a notification is an instance too, brought up by an
   [effect that owns it](./keyed-models#setup-effect): it stays on the screen

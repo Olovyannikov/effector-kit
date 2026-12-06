@@ -334,7 +334,7 @@ describe('транзакция с экземпляром', () => {
       'authorize:30',
       'capture:auth-30',
     ]);
-    expect(scope.getState(Checkouts.$keys)).toEqual([]);
+    expect(scope.getState(Checkouts.$ids)).toEqual([]);
   });
 
   test('сбой в одной из параллельных веток: отменяется то, что успело выполниться', async () => {
@@ -345,7 +345,7 @@ describe('транзакция с экземпляром', () => {
 
     expect(errors).toEqual(['Reservation failed']);
     expect(log).toEqual(['reserve:tea', 'reserve:cup', 'release:tea']);
-    expect(scope.getState(Checkouts.$keys)).toEqual([]);
+    expect(scope.getState(Checkouts.$ids)).toEqual([]);
   });
 
   test('сбой во вложенной транзакции доходит до внешней после её собственной отмены', async () => {

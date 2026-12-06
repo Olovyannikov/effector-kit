@@ -13,7 +13,7 @@ import { NoteRow } from './NoteRow';
 export function App() {
   const { ids, selectedId, serverFails, onNoteAdd, onServerFailsToggle } =
     useUnit({
-      ids: Notes.$keys,
+      ids: Notes.$ids,
       selectedId: $selectedId,
       serverFails: $serverFails,
       onNoteAdd: noteAdded,

@@ -35,7 +35,6 @@ export {
   type InstanceState,
   type Keyed,
   type KeyedOptions,
-  type KeyedApi,
   type KeyedEvents,
   type ModelApi,
   type ModelSetup,

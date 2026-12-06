@@ -14,7 +14,7 @@ export type FileStatus = 'idle' | 'done' | 'cancelled' | 'failed';
 
 // One file with its own download. Everything it needs is inside: the state,
 // the request and the rules. Outside there is only what the function returns.
-export const File = model(({ removed }) => {
+export const File = model(({ deleted }) => {
   const described = createEvent<{ name: string; size: number }>();
   const start = createEvent();
   const cancel = createEvent();
@@ -61,7 +61,7 @@ export const File = model(({ removed }) => {
 
   // Cancelled by hand or together with the file. What was received stays.
   const aborted = sample({
-    clock: [cancel, removed],
+    clock: [cancel, deleted],
     source: $request,
     filter: Boolean,
   });

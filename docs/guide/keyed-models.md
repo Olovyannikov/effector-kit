@@ -161,13 +161,12 @@ same in both:
 const submission = Submission.single('submission');
 submission.submit('me');
 
-// A collection by key.
+// A collection by id.
 const Submissions = Submission.keyed('submissions');
 
-Submissions.add(['a', 'b']);
-Submissions.api.submit({ key: 'a', params: 'me' }); // from the static graph
+Submissions.create(['a', 'b']);
+Submissions.events.submit({ id: 'a', payload: 'me' }); // from the static graph
 Submissions.instance('a').$pending; // the units of one instance
-Submissions.any.submit; // Event<{ key, payload }> from every instance
 ```
 
 `model` returns the collection itself — `single` and `keyed` are there to
@@ -177,8 +176,8 @@ second argument holds the options:
 | Option | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | a unique name: the sids of the collection are built from it |
-| `serialize` | `'ignore'` | do not serialize the collection: its keys and the states of its instances. For what lives only while the application runs — the runs of an effect, open dialogs |
-| `destroyOnRemove` | `boolean` | destroy the units of an instance when it is removed. Default: `true` |
+| `serialize` | `'ignore'` | do not serialize the collection: its ids and the states of its instances. For what lives only while the application runs — the runs of an effect, open dialogs |
+| `destroyOnDelete` | `boolean` | destroy the units of an instance when it is deleted. Default: `true` |
 
 A collection needs sids, and they come from one of two places:
 
@@ -207,40 +206,39 @@ get sids too, so the state of the instances is serialized without writing
 `sid` by hand.
 
 A collection with `serialize: 'ignore'` needs neither. Otherwise, without a
-name and without the plugin, there is no collection: reading `add`,
+name and without the plugin, there is no collection: reading `create`,
 `$instances` and the rest throws an error that says so, and `single(name)`
 and `keyed(name)` still work.
 
 | Property of a collection | Type | Behaviour |
 | --- | --- | --- |
-| `$keys` | `Store<string[]>` | the keys, in the order they were added |
-| `$instances` | `Store<Record<key, state>>` | the states of all the instances by key, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. |
-| `add` | `EventCallable<string \| string[]>` | adds instances; a key that exists is skipped |
-| `remove` | `EventCallable<string \| string[]>` | removes instances from the collection; each of them learns about it from `removed` of its description, and then its units are destroyed |
-| `removed` | `Event<string[]>` | a fact: the keys that were in the collection and are removed |
-| `instance(key)` | the interface | the units of one instance: created by `add`, or on the first read for a key from `fork({ values })`, then cached. Throws for a key whose units are destroyed |
-| `api.<name>` | `EventCallable<{ key, params }>` | an event or an effect of the interface, addressed by key; a list of such calls is accepted too. A key that is not in the collection is ignored |
-| `any.<name>` | `Event<{ key, payload }>` | an event of the interface from every instance |
-| `destroy(key)` | `(key) => void` | destroys the units of an instance by hand: with `destroyOnRemove: false` |
+| `$ids` | `Store<string[]>` | the ids, in the order the instances were created |
+| `$instances` | `Store<Record<id, state>>` | the states of all the instances by id, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. |
+| `create` | `EventCallable<string \| string[]>` | creates instances with these ids; an id that exists is skipped |
+| `delete` | `EventCallable<string \| string[]>` | deletes instances from the collection; each of them learns about it from `deleted` of its description, and then its units are destroyed |
+| `deleted` | `Event<string[]>` | a fact: the ids that were in the collection and are deleted |
+| `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
+| `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a collection of data: one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the collection is ignored |
+| `destroy(id)` | `(id) => void` | destroys the units of an instance by hand: with `destroyOnDelete: false` |
 
 The function gets what it knows about its instance:
 
 ```ts
-const Timer = model(({ key, removed }) => {
+const Timer = model(({ id, deleted }) => {
   const start = createEvent();
   const stopFx = createEffect(() => {});
   const $running = createStore(false).on(start, () => true);
 
-  // The instance stops its own process when it is removed.
-  sample({ clock: removed, source: $running, filter: Boolean, target: stopFx });
+  // The instance stops its own process when it is deleted.
+  sample({ clock: deleted, source: $running, filter: Boolean, target: stopFx });
 
   return { start, $running };
 });
 ```
 
-- `key` — the key of the instance in the collection, `null` for a single one
-- `removed` — the instance goes away: it is removed from the collection, or
-  the effect that owns it ended. Stop the requests, timers and subscriptions
+- `id` — the id of the instance in the collection, `null` for a single one
+- `deleted` — the instance is deleted from the collection: by `delete`, or
+  because the effect that owns it ended. Stop the requests, timers and subscriptions
   here; a rollback does not belong here — the event fires on success too
 - `$active` — the instance is in the collection of the current scope; it
   limits a subscription to an event from outside, see [Limits](#limits)
@@ -261,10 +259,10 @@ function FileRow({ id }: { id: string }) {
 }
 ```
 
-`instance(id)` here only reads the units `add` created for the key, so render
-creates nothing. The units of a key that came from `fork({ values })` are
-created on its first read — once per process, then cached. For a key whose
-units were destroyed `instance` throws: add the key again first.
+`instance(id)` here only reads the units `create` made for the id, so render
+creates nothing. The units of an id that came from `fork({ values })` are
+created on its first read — once per process, then cached. For an id whose
+units were destroyed `instance` throws: create the instance again first.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
@@ -274,7 +272,7 @@ the same time, each with its own `$pending`.
 An instance can live exactly as long as an effect runs. `effect` of a
 collection makes such an effect: every call brings up its own instance, the
 handler works with it, and when the effect ends — with a result or with an
-error — the instance is removed and its units are destroyed.
+error — the instance is deleted and its units are destroyed.
 
 ```ts
 const Confirmation = model(() => {
@@ -294,14 +292,14 @@ const confirmFx = Confirmations.effect(async (run, question: string) => {
 });
 ```
 
-While the effect runs, its instance is in `$keys` and `$instances` like any
+While the effect runs, its instance is in `$ids` and `$instances` like any
 other, so an effect stops being a black box with `pending`: it has a state
 that can be shown and events it can be answered with.
 
 ```ts
 // The screen shows the open questions and answers through the collection.
 Confirmations.$instances; // { 'confirmations#1': { question: 'Delete “Groceries”?' } }
-Confirmations.api.answered({ key, params: true });
+Confirmations.events.answered({ id, payload: true });
 
 // The rest of the logic sees an ordinary effect.
 sample({ clock: confirmFx.doneData, filter: Boolean, target: noteRemoved });
@@ -311,11 +309,9 @@ The handler gets `run`:
 
 | Field | Type | Behaviour |
 | --- | --- | --- |
-| `key` | `string` | the key of the instance, unique for every call |
-| `api.<name>` | a function | a callable unit of the instance, bound to the scope of the call: it works after `await` and in callbacks |
+| `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a collection of data: one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the collection is ignored |
 | `once(name)` | `Promise<payload>` | the next firing of an event of the instance |
-| `state()` | `Promise<state \| undefined>` | the current state of the instance; `undefined` once it was removed |
-| `signal` | `AbortSignal` | aborted when the instance is removed before the effect ends |
+| `signal` | `AbortSignal` | aborted when the instance is deleted before the effect ends |
 | `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await`: units of other models, nested `effect` and `spawn` |
 
 - several calls run at once, each with its own instance
@@ -323,7 +319,7 @@ The handler gets `run`:
   [Several models in one action](./transactions#long-transaction): by itself
   it needs no instance, and an instance is added when its progress has to be
   shown
-- if the instance is removed from outside — `Confirmations.remove(key)` — a
+- if the instance is deleted from outside — `Confirmations.delete(id)` — a
   pending `once` rejects with an error named `AbortError`, and the effect
   fails unless the handler catches it
 - `once` hears only what fires after it was called
@@ -337,14 +333,14 @@ The handler gets `run`:
 `pending`, usable in `sample`, replaceable in `fork({ handlers })`. The
 difference is what happens around the handler on every call:
 
-1. **Before the handler.** The collection makes a key that is unique for the
-   call, adds an instance with it and binds its units to the scope of the
-   call. From this moment the instance is in `$keys` and `$instances`.
+1. **Before the handler.** The collection makes an id that is unique for the
+   call, creates an instance with it and binds its units to the scope of the
+   call. From this moment the instance is in `$ids` and `$instances`.
 2. **The handler runs** and gets the instance as `run`. `run.api` writes into
-   it without a key, `run.once` waits for an event of it, `run.call` calls
+   it without an id, `run.once` waits for an event of it, `run.call` calls
    anything else. All of them work after `await`.
 3. **After the handler** — whether it returned or threw — the instance is
-   removed, and its units are destroyed. The result or the error goes on as
+   deleted, and its units are destroyed. The result or the error goes on as
    the `done` or the `fail` of the effect.
 
 So an instance exists exactly from the start of a call to its end, and two
@@ -372,26 +368,26 @@ const Checkouts = model(
 By hand it is an effect that does all three steps itself:
 
 ```ts
-// 1. By hand: an ordinary effect that brings an instance up and removes it.
+// 1. By hand: an ordinary effect that brings an instance up and deletes it.
 let runs = 0;
 
 const byHandFx = createEffect(async (cart: Cart) => {
-  const key = `checkout-${(runs += 1)}`;
+  const id = `checkout-${(runs += 1)}`;
   // After the first `await` a handler loses its scope, so everything needed
   // later is bound to it in advance.
-  const remove = scopeBind(Checkouts.remove, { safe: true });
-  const stepChanged = scopeBind(Checkouts.api.stepChanged, { safe: true });
+  const remove = scopeBind(Checkouts.delete, { safe: true });
+  const stepChanged = scopeBind(Checkouts.events.stepChanged, { safe: true });
   const pay = scopeBind(payFx, { safe: true });
 
-  Checkouts.add(key);
+  Checkouts.create(id);
 
   try {
     await reserveFx(cart.item);
-    stepChanged({ key, params: 'paying' });
+    stepChanged({ id, payload: 'paying' });
 
     return await pay(cart.total);
   } finally {
-    remove(key);
+    remove(id);
   }
 });
 ```
@@ -399,7 +395,7 @@ const byHandFx = createEffect(async (cart: Cart) => {
 With `effect` only the process is left:
 
 ```ts
-// 2. `effect`: the same, but the key, the instance and the scope are the
+// 2. `effect`: the same, but the id, the instance and the scope are the
 // business of the collection.
 const checkoutFx = Checkouts.effect(async (run, cart: Cart) => {
   await run.call(() => reserveFx(cart.item));
@@ -428,7 +424,7 @@ const plainFx = createAsyncAction({
 
 | | By hand | `effect` | Without an instance |
 | --- | --- | --- | --- |
-| A key, `add` and `remove` | written by hand | done by the collection | not needed |
+| An id, `create` and `delete` | written by hand | done by the collection | not needed |
 | Calls after `await` | `scopeBind` for every unit, in advance | `run.api`, `run.call` | `target` |
 | The state of a running call | in `$instances` | in `$instances` | only `pending` |
 | An answer from outside | by hand | `run.once` | no |
@@ -473,12 +469,12 @@ and then every instance has a query of its own.
 ```ts
 // Farfetched: every instance has its own query — its data, status and error.
 const Products = model(
-  ({ key }) => {
+  ({ id }) => {
     const detailsQuery = createFarfetchedQuery({
       // The name gives the stores of the query their sids; the collection adds
-      // the key of the instance to them.
+      // the id of the instance to them.
       name: 'details',
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
     });
 
     return {
@@ -493,9 +489,9 @@ const Products = model(
 
 // effector-refetch: the same with its query.
 const Articles = model(
-  ({ key }) => {
+  ({ id }) => {
     const detailsQuery = createQuery({
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
     });
 
     return {
@@ -508,11 +504,11 @@ const Articles = model(
 );
 ```
 
-- `Products.api.load({ key })` starts the query of one instance;
+- `Products.events.load({ id })` starts the query of one instance;
   `Products.$instances` holds the data, the status and the error of each
-- the answers come independently, and a removed instance takes its query
+- the answers come independently, and a deleted instance takes its query
   with it
-- the stores of a Farfetched query have sids, and the collection adds the key
+- the stores of a Farfetched query have sids, and the collection adds the id
   of the instance to them: the data of every instance is serialized and
   comes back from `fork({ values })` without a request
 
@@ -528,7 +524,7 @@ list keep one query for the whole list and put its result into a
 The process may also be described inside the model, and only its lifetime
 tied to a call. `spawn.<name>` calls an effect of the interface on a fresh
 instance: it brings the instance up, runs the effect and, when it ends,
-removes the instance and destroys its units.
+deletes the instance and destroys its units.
 
 ```ts
 // A request as a model: what it does and what is seen of it is in one place.
@@ -561,7 +557,7 @@ const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
   effect and returns its promise
 - call it inside the handler of an effect, before the first `await`: this
   is how the instance gets into the scope of that effect
-- while the call is on the way, the instance is in `$keys` and `$instances`:
+- while the call is on the way, the instance is in `$ids` and `$instances`:
   `Queries.$instances` is the list of the requests that run now, each with
   its state
 - the outer effect stays ordinary: it is mocked in `fork({ handlers })`,
@@ -581,16 +577,16 @@ operations alone: the outside calls an event and does not know which
 effects stand behind it, in which order they run and what is sent where.
 
 ```ts
-const Sharing = model(({ key }) => {
+const Sharing = model(({ id }) => {
   const linkCopied = createEvent();
   const printed = createEvent();
 
   // How an operation is carried out is known only here.
   const copyFx = attach({
     effect: copyTextFx,
-    mapParams: () => `https://example.com/notes/${key}`,
+    mapParams: () => `https://example.com/notes/${id}`,
   });
-  const printFx = attach({ effect: openPrintFx, mapParams: () => key ?? '' });
+  const printFx = attach({ effect: openPrintFx, mapParams: () => id ?? '' });
 
   sample({ clock: linkCopied, target: copyFx });
   sample({ clock: printed, target: printFx });
@@ -608,14 +604,13 @@ The interface has two commands and one fact, and not a single store:
 const sharing = Sharing.single('sharing');
 sharing.linkCopied();
 
-// A collection: an operation is addressed by key, a fact comes with the key.
+// A collection: an operation is addressed by id.
 const Sharings = Sharing.keyed('sharings');
-Sharings.api.linkCopied({ key: 'note-1' });
-Sharings.any.shared; // Event<{ key, payload }>
+Sharings.events.linkCopied({ id: 'note-1' });
 ```
 
 Such a model has nothing to serialize, and in `$instances` its instances
-are empty objects: the collection knows only their keys.
+are empty objects: the collection knows only their ids.
 
 ### Nesting {#setup-nesting}
 
@@ -631,21 +626,21 @@ const Subtask = model(() => {
   return { done: $done, toggle };
 });
 
-const Todo = model(({ removed }) => {
+const Todo = model(({ deleted }) => {
   const subtaskAdded = createEvent<string>();
   const subtaskToggled = createEvent<string>();
 
   // Every todo has its own collection of subtasks.
   const subtasks = Subtask.keyed('subtasks');
 
-  sample({ clock: subtaskAdded, target: subtasks.add });
+  sample({ clock: subtaskAdded, target: subtasks.create });
   sample({
     clock: subtaskToggled,
-    fn: key => ({ key }),
-    target: subtasks.api.toggle,
+    fn: id => ({ id }),
+    target: subtasks.events.toggle,
   });
-  // The todo is removed — its subtasks go with it.
-  sample({ clock: removed, source: subtasks.$keys, target: subtasks.remove });
+  // The todo is deleted — its subtasks go with it.
+  sample({ clock: deleted, source: subtasks.$ids, target: subtasks.delete });
 
   // A value over the nested collection is the logic of the todo.
   const $progress = subtasks.$instances.map(items => {
@@ -661,14 +656,14 @@ const Todos = Todo.keyed('todos');
 ```
 
 - every parent gets its own nested collection: subtasks of different todos
-  with the same key are different instances, also after serialization
+  with the same id are different instances, also after serialization
 - a component reaches a nested instance through its parent —
-  `Todos.instance(id).subtasks.instance(key)` — and calls its units directly
+  `Todos.instance(id).subtasks.instance(subtaskId)` — and calls its units directly
 - from the static graph a nested instance is addressed through an event of
   the parent, like `subtaskToggled` above: `api` of a nested collection
   belongs to one parent
-- removing the parent does not remove the nested instances by itself: pass
-  it on with `removed`, as above. When the units of the parent are destroyed, the
+- deleting the parent does not delete the nested instances by itself: pass
+  it on with `deleted`, as above. When the units of the parent are destroyed, the
   units of the nested instances go with them
 - a nested collection is one more set of units per parent: count it in the
   memory
@@ -683,11 +678,11 @@ approach from [How it works](./design), with its price.
   hundreds of instances, not thousands — for those keep the data in a
   [collection of data](#model) and the effects in [tasks](#tasks).
 - **The units are shared between scopes; the state is not.** The state of
-  an instance and the list of keys live in a scope, as usual. So the units
-  of an instance are destroyed on `remove` only when no other scope has
-  added the same key. While another scope holds it:
+  an instance and the list of ids live in a scope, as usual. So the units
+  of an instance are destroyed on `delete` only when no other scope has
+  created the same instance. While another scope holds it:
   - an event from outside that the description subscribed to still reaches
-    the units, also in the scope where the instance was removed. Limit such
+    the units, also in the scope where the instance was deleted. Limit such
     a subscription with `$active`:
 
     ```ts
@@ -697,24 +692,27 @@ approach from [How it works](./design), with its price.
     });
     ```
 
-  - the state of the removed instance stays in its scope, and adding the
-    same key again continues from it. Reset on `removed` what must never
-    survive: `$count.reset(removed)`.
+  - the state of the deleted instance stays in its scope, and creating it
+    again continues from it. Reset on `deleted` what must never
+    survive: `$count.reset(deleted)`.
 
   With one scope — an ordinary application in a browser — neither happens:
-  a removed instance is gone, and one added again starts from the defaults.
-  Calls through `api` check the key by themselves.
-- **A scope that ends without removing its instances frees nothing.** With
-  server rendering every request adds the units of its keys to one process,
-  and they stay there. Use this form on a server only when the set of keys
-  is limited.
+  a deleted instance is gone, and one created again starts from the defaults.
+  Calls through `events` check the id by themselves.
+- **A scope that is gone frees its instances.** A server does not delete the
+  instances of a request: its scope just becomes garbage. When the garbage
+  collector takes the scope, its instances count as deleted, and the units no
+  other scope needs are destroyed. This happens when the collector runs, not at
+  once, so memory follows the requests in flight, not all the requests served.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
-  the collection and the key are added to them. The
+  the collection and the id are added to them. Without sids the state of the
+  instances stays on the server, and hydration renders them from their
+  defaults. It is the rule for any store of Effector; the
   [downloads](./examples#downloads-work-that-can-be-cancelled) example has
   the plugin on.
-- **A key that came from `fork({ values })` is not counted** as added in that
-  scope: if another scope adds and removes the same key, its units are
+- **An id that came from `fork({ values })` is not counted** as created in that
+  scope: if another scope creates and deletes the same instance, its units are
   destroyed for both.
 - **The function must be pure.** It is called once per instance and once
   more to learn the shape of the interface.
@@ -765,7 +763,7 @@ Lines.add({ title: 'Tea' }); // the model gives the id itself
 | `$instances` | — | `Record<id, State>`, derived from `$state` |
 | `$ids` | — | `string[]` in the order of the model; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
-| `add` | `data` or an array | creates with an id the model gives itself; see `createId` |
+| `create` | `EventCallable<string \| string[]>` | creates instances with these ids; an id that exists is skipped |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
 | `set` | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest |
 | `update`        | `{ id, data }`                   | existing instances only                     |

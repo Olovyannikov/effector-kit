@@ -134,7 +134,7 @@ describe('notifications', () => {
 
     const [first] = Object.keys(scope.getState(Toasts.$instances)) as [string];
 
-    void allSettled(Toasts.api.dismissed, { scope, params: { key: first } });
+    void allSettled(Toasts.events.dismissed, { scope, params: { id: first } });
     await tick();
 
     expect(toasts()).toEqual(['report.pdf is ready']);

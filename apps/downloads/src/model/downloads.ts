@@ -13,35 +13,35 @@ export const allCancelled = createEvent();
 sample({
   clock: filesLoaded,
   fn: files => files.map(file => file.id),
-  target: Files.add,
+  target: Files.create,
 });
 
 sample({
   clock: filesLoaded,
   fn: files =>
-    files.map(({ id, name, size }) => ({ key: id, params: { name, size } })),
-  target: Files.api.described,
+    files.map(({ id, name, size }) => ({ id, payload: { name, size } })),
+  target: Files.events.described,
 });
 
 // A file decides by itself whether it can be started or cancelled.
 sample({
   clock: allStarted,
-  source: Files.$keys,
-  fn: keys => keys.map(key => ({ key })),
-  target: Files.api.start,
+  source: Files.$ids,
+  fn: ids => ({ id: ids }),
+  target: Files.events.start,
 });
 
 sample({
   clock: allCancelled,
-  source: Files.$keys,
-  fn: keys => keys.map(key => ({ key })),
-  target: Files.api.cancel,
+  source: Files.$ids,
+  fn: ids => ({ id: ids }),
+  target: Files.events.cancel,
 });
 
-// A removed file learns about it and aborts its request by itself.
-sample({ clock: removeClicked, target: Files.remove });
+// A deleted file learns about it and aborts its request by itself.
+sample({ clock: removeClicked, target: Files.delete });
 
-// A value over all the files: the states of the instances by key.
+// A value over all the files: the states of the instances by id.
 export const $activeCount = Files.$instances.map(
   files => Object.values(files).filter(file => file.loading).length,
 );

@@ -14,7 +14,7 @@ import { type Format, renderFx } from '../api';
 // The collection is not serialized — a process lives only while the
 // application runs — so it needs no name.
 export const Exports = model(
-  ({ removed }) => {
+  ({ deleted }) => {
     const progressed = createEvent<number>();
 
     const $format = createStore<Format | null>(null);
@@ -42,10 +42,10 @@ export const Exports = model(
     $format.on(runFx, (_, format) => format);
     $request.on(renderWithRequestFx, (_, { request }) => request);
 
-    // The export goes away — removed from the list, or done — and its request
+    // The export goes away — deleted from the list, or done — and its request
     // stops; aborting a request that is over does nothing.
     sample({
-      clock: removed,
+      clock: deleted,
       source: $request,
       filter: Boolean,
       target: abortFx,
