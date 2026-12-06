@@ -131,6 +131,7 @@ and `keyed(name)` still work.
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
 | `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
 | `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a [collection](./collections#collection): one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the model is ignored |
+| `emitted.<name>` | `Event<{ id, payload }>` | an event of the interface as it fires inside the instances: [events from instances](#setup-emitted) |
 | `destroy(id)` | `(id) => void` | destroys the units of an instance by hand: with `destroyOnDelete: false` |
 
 The function gets what it knows about its instance:
@@ -154,6 +155,42 @@ const Timer = model(({ id, deleted }) => {
   here; a rollback does not belong here — the event fires on success too
 - `$active` — the instance is in the model in the current scope; it
   limits a subscription to an event from outside, see [Limits](#limits)
+
+### Events from instances {#setup-emitted}
+
+`events` carries calls into the instances. The way back is `emitted`: on
+every firing of an event of any instance, `emitted.<name>` gets the id of
+that instance and the payload. It is a plain event for the static graph:
+
+```ts
+const Note = model(() => {
+  const save = createEvent();
+  const saveFx = createEffect(() => {});
+  const saved = saveFx.done;
+
+  sample({ clock: save, target: saveFx });
+
+  return { save, saved };
+});
+
+const Notes = Note.keyed('notes');
+
+sample({
+  clock: Notes.emitted.saved,
+  fn: ({ id }) => `Note ${id} is saved`,
+  target: notifyFx,
+});
+```
+
+- every event of the interface is there, callable and derived. A callable
+  event fires there whoever called it: `events`, `instance(id)`, or a
+  `sample` inside the instance
+- effects and stores are not there. Return what the outside should hear as
+  an event: `saved: saveFx.doneData`; a state is read from `$instances`
+- one firing of an instance is one firing of `emitted`, in the scope where
+  it happened. An event called for several ids fires once per id
+- the instances of [`effect`](#setup-effect) and [`spawn`](#setup-spawn)
+  report under their service ids, as in `$ids`
 
 ### In a component {#setup-component}
 
@@ -244,7 +281,7 @@ The handler gets `run`:
 
 | Field | Type | Behaviour |
 | --- | --- | --- |
-| `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a [collection](./collections#collection): one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the model is ignored |
+| `api.<name>` | `(payload) => void \| Promise<Done>` | the callable events and effects of the instance, bound to the scope of the call: they work after `await` too |
 | `once(name)` | `Promise<payload>` | the next firing of an event of the instance |
 | `signal` | `AbortSignal` | aborted when the instance is deleted before the effect ends |
 | `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await`: units of other models, nested `effect` and `spawn` |

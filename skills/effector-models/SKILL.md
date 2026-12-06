@@ -59,6 +59,7 @@ const Uploads = Upload.keyed('uploads'); // instances by id
 
 Uploads.create('a');
 Uploads.events.start({ id: 'a' }); // a target for `sample`
+Uploads.emitted.start; // Event<{ id, payload }>: an event fired inside any instance
 Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
 ```
 
@@ -88,6 +89,9 @@ Rules of a model:
    the static graph; in a component use `useModel(Model, id)` — it is `null`
    for an id that is not in the model. Effect calls through it return nothing;
    for a derived event or a nested model read `Model.instance(id)`.
+   **Listen to instances through `emitted`**: `Model.emitted.saved` gets
+   `{ id, payload }` on every firing of `saved` in any instance — return what
+   the outside must hear as an event (`saved: saveFx.doneData`).
 4. **A subscription to an event from outside needs `filter: $active`**:
    the units of an instance are shared between scopes and survive `delete`.
 5. **Stop processes on `deleted`**: abort requests, clear timers. The units
