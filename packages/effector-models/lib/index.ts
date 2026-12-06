@@ -36,6 +36,7 @@ export {
   type InstanceState,
   type Model,
   type ModelApi,
+  type ModelEmitted,
   type ModelEvents,
   type ModelOptions,
   type ModelSetup,

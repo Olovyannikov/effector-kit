@@ -164,6 +164,7 @@ The model, `Model<Api>`:
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
 | `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
 | `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
+| `emitted.<name>` | `Event<{ id: string; payload }>` | an event of the interface — callable or derived — on every firing inside any instance, with the id of that instance. [Events from instances](./models#setup-emitted) |
 | `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
 | `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
 | `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect |
@@ -172,7 +173,7 @@ The model, `Model<Api>`:
 
 | Field | Type | Behaviour |
 | --- | --- | --- |
-| `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
+| `api.<name>` | `(payload) => void \| Promise<Done>` | the callable events and effects of the instance, bound to the scope of the call: they work after `await` too |
 | `once(name)` | `Promise<payload>` | the next firing of an event of the instance; rejects with an error named `AbortError` if the instance is deleted first |
 | `signal` | `AbortSignal` | aborted when the instance is deleted before the effect ends |
 | `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await` |
@@ -695,6 +696,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
 | `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
 | `ModelEvents<Api>` | the type of `events` of a model |
+| `ModelEmitted<Api>` | the type of `emitted` of a model |
 | `ModelApi` | the constraint on an interface: an object of any units |
 | `CollectionConfig<State, Payloads>` | the argument of `collection` |
 | `CollectionLike<State>` | the part of a collection the relations need: a collection with any instance events fits |

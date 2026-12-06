@@ -118,8 +118,8 @@ if (submitted?.values.items[0].title !== 'Tea') {
 
   writeFileSync(
     join(dir, 'esm.mjs'),
-    `import { allSettled, createWatch, fork } from 'effector';
-import { child, collection, ref, union } from '@effector-tools/models';
+    `import { allSettled, createEvent, createWatch, fork } from 'effector';
+import { child, collection, model, ref, union } from '@effector-tools/models';
 import * as react from '@effector-tools/models/react';
 import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
@@ -156,6 +156,19 @@ if (
   [react, solid, vue].some(entry => typeof entry.useModel !== 'function')
 ) {
   throw new Error('useModel is not exported');
+}
+{
+  const Pings = model(() => ({ ping: createEvent() }), { name: 'smoke-pings' });
+  const pingScope = fork();
+  let pinged;
+
+  createWatch({ unit: Pings.emitted.ping, scope: pingScope, fn: call => (pinged = call.id) });
+  await allSettled(Pings.create, { scope: pingScope, params: 'p' });
+  await allSettled(Pings.events.ping, { scope: pingScope, params: { id: 'p' } });
+
+  if (pinged !== 'p') {
+    throw new Error('emitted did not fire');
+  }
 }
 ${scenario}
 console.log('esm ok');

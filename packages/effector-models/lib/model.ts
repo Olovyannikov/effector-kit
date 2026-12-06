@@ -626,6 +626,7 @@ const instanceMembers = [
   'deleted',
   'instance',
   'events',
+  'emitted',
   'destroy',
   'effect',
   'spawn',

@@ -113,6 +113,18 @@ export type ModelEvents<Api> = {
       : never;
 };
 
+/**
+ * События интерфейса, которые экземпляры отправляют наружу: на каждое срабатывание
+ * события любого экземпляра — `{ id, payload }` с id этого экземпляра.
+ */
+export type ModelEmitted<Api> = {
+  readonly [
+    K in keyof Api as Api[K] extends Event<any> ? K : never
+  ]: Api[K] extends Event<infer Payload>
+    ? Event<{ id: string; payload: Payload }>
+    : never;
+};
+
 /** Состояние экземпляра: значения сторов его интерфейса под теми же именами. */
 export type InstanceState<Api> = {
   readonly [
@@ -208,6 +220,13 @@ export interface Model<Api> {
    * Вызов для id, которого нет в модели, ничего не делает.
    */
   readonly events: ModelEvents<Api>;
+  /**
+   * События интерфейса, которые срабатывают внутри экземпляров, — для подписки
+   * из статического графа: `emitted.saved` получает `{ id, payload }` на каждое
+   * срабатывание `saved` любого экземпляра, кто бы его ни вызвал. Сюда попадают
+   * и вызываемые, и производные события; эффекты — нет.
+   */
+  readonly emitted: ModelEmitted<Api>;
   /**
    * Уничтожает юниты экземпляра вручную — для модели с `destroyOnDelete: false`.
    * Вызывайте, когда экземпляр больше не нужен ни в одном scope: юниты общие для всех.
@@ -358,6 +377,14 @@ export function setup<Api extends ModelApi>(
         }),
       ]),
     );
+
+    // Наружу — с id вместо служебного ключа. `map`, а не `sample`: на каждый вызов.
+    const emitted = Object.fromEntries(
+      emitting.map(field => [
+        field,
+        anyEvents[field]!.map(({ key, payload }) => ({ id: key, payload })),
+      ]),
+    ) as ModelEmitted<Api>;
 
     const materialize = (key: string): Instance<Api> => {
       const known = cache.get(key);
@@ -813,6 +840,7 @@ export function setup<Api extends ModelApi>(
         return materialize(key).api;
       },
       events: api as ModelEvents<Api>,
+      emitted,
       destroy,
       effect,
       spawn,

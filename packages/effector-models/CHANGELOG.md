@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+
+- `Model.emitted.<name>`: the events of the interface as they fire inside the
+  instances, `Event<{ id, payload }>` for the static graph. Every event is
+  there, callable and derived, whoever called it; effects and stores are not.
+  One firing of an instance is one firing of `emitted`, in its scope.
+- type `ModelEmitted<Api>`: the type of `emitted`.
+
+### Fixed
+
+- docs: the table of `run` listed `events.<name>`; the handler gets `api.<name>`.
+
 ## 0.8.0
 
 ### Added
