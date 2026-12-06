@@ -22,10 +22,10 @@ interface PinAttempt {
 }
 
 // One note with everything that happens to it: typing, saving in the
-// background and pinning. The key of an instance is the id the note was
+// background and pinning. The id of an instance is the id the note was
 // created with, and it never changes: the id given by the server is a field.
-export const Note = model(({ key, removed }) => {
-  const id = key ?? '';
+export const Note = model(({ id: instanceId, deleted }) => {
+  const id = instanceId ?? '';
 
   const titleChanged = createEvent<string>();
   const textChanged = createEvent<string>();
@@ -98,10 +98,10 @@ export const Note = model(({ key, removed }) => {
     fn: ({ status }) => status === 'fail',
   });
 
-  // A removed note stops its request by itself. The request is read before the
-  // store is cleared: clearing on `removed` directly would leave nothing to abort.
+  // A deleted note stops its request by itself. The request is read before the
+  // store is cleared: clearing on `deleted` directly would leave nothing to abort.
   const pinAborted = sample({
-    clock: removed,
+    clock: deleted,
     source: $pinRequest,
     filter: Boolean,
   });

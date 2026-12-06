@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.6.0
+
+A model with an interface speaks the words of a collection of data: one
+vocabulary for both forms of `model`.
+
+### Changed
+
+| Before                            | Now                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `$keys`                           | `$ids`                                                                                                        |
+| `add(keys)`                       | `create(ids)`                                                                                                 |
+| `remove(keys)`                    | `delete(ids)`                                                                                                 |
+| the fact `removed`                | the fact `deleted`                                                                                            |
+| `instance(key)`                   | `instance(id)`                                                                                                |
+| `api.<name>({ key, params })`     | `events.<name>({ id, payload })`; `id` is one id or several, as for an instance event of a collection of data |
+| context `{ key, removed }`        | context `{ id, deleted }`                                                                                     |
+| option `destroyOnRemove`          | option `destroyOnDelete`                                                                                      |
+| sid `effector-models:<name>:keys` | sid `effector-models:<name>:ids`                                                                              |
+
+```ts
+// before
+Files.add(['a', 'b']);
+Files.api.start({ key: 'a' });
+Files.remove('a');
+
+// now
+Files.create(['a', 'b']);
+Files.events.start({ id: ['a', 'b'] });
+Files.delete('a');
+```
+
+The sid of the list of ids changed: a snapshot saved by an earlier version
+does not bring the list back.
+
+### Removed
+
+- **`any`** — the events of the interface from every instance. Values over
+  all the instances are `$instances`.
+- **`run.key` and `run.state()`** of an effect that owns an instance. The
+  state of a run is in `$instances`.
+
 ## 0.5.0
 
 ### Removed

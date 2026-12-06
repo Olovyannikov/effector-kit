@@ -122,7 +122,7 @@ const Todos = model({
 ```ts
 function model<Api>(
   create: (context: SetupContext) => Api,
-  options?: { name?: string; serialize?: 'ignore'; destroyOnRemove?: boolean },
+  options?: { name?: string; serialize?: 'ignore'; destroyOnDelete?: boolean },
 ): NamedModel<Api>;
 ```
 
@@ -135,22 +135,22 @@ function model<Api>(
 | --- | --- | --- |
 | `name` | `string` | уникальное имя: из него строятся sid коллекции. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
 | `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров коллекции |
-| `destroyOnRemove` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
+| `destroyOnDelete` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
 
 Без имени, без плагина и с сериализуемой коллекцией члены коллекции бросают
-ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnRemove })` принимает те же параметры.
+ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnDelete })` принимает те же параметры.
 
 | Член `ModelSetup` | Тип | Поведение |
 | --- | --- | --- |
 | `single(name)` | `(name: string) => Api` | один экземпляр: юниты создаются на месте вызова |
-| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnRemove?: boolean }) => Keyed<Api>` | коллекция экземпляров по ключу |
+| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnDelete?: boolean }) => Keyed<Api>` | коллекция экземпляров по ключу |
 
 `create` получает контекст:
 
 | Поле | Тип | Описание |
 | --- | --- | --- |
-| `key` | `string \| null` | ключ экземпляра; у единственного экземпляра `null` |
-| `removed` | `Event<void>` | экземпляр уходит: его убрали из коллекции или завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
+| `id` | `string \| null` | id экземпляра; у единственного экземпляра `null` |
+| `deleted` | `Event<void>` | экземпляр удаляют из коллекции — командой `delete` или потому, что завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
 | `$active` | `Store<boolean>` | экземпляр есть в коллекции текущего scope; у единственного экземпляра всегда `true` |
 
 Коллекция, `Keyed<Api>`:
@@ -158,30 +158,27 @@ function model<Api>(
 | Свойство | Тип | Поведение |
 | --- | --- | --- |
 | `name` | `string` | имя коллекции |
-| `$keys` | `Store<string[]>` | ключи в порядке добавления |
-| `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по ключу; состояние — значения сторов интерфейса |
-| `add` | `EventCallable<string \| readonly string[]>` | добавляет экземпляры; существующий ключ пропускается |
-| `remove` | `EventCallable<string \| readonly string[]>` | убирает экземпляры; каждый узнаёт об этом по `removed` из своего контекста |
-| `removed` | `Event<string[]>` | факт: ключи, которые были в коллекции и убраны |
-| `instance(key)` | `(key: string) => Api` | юниты одного экземпляра: их создаёт `add` или первое чтение ключа из `fork({ values })`, дальше они в кэше. Для ключа, юниты которого уничтожены, бросает ошибку |
-| `api.<имя>` | `EventCallable<{ key, params } \| { key, params }[]>` | вызываемое событие или эффект интерфейса, адресованные по ключу; ключ, которого нет в коллекции, игнорируется |
-| `any.<имя>` | `Event<{ key, payload }>` | событие интерфейса со всех экземпляров |
-| `destroy(key)` | `(key: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для коллекции с `destroyOnRemove: false` |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ key, api, once, state, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./keyed-models#setup-effect-how) |
+| `$ids` | `Store<string[]>` | id в порядке создания экземпляров |
+| `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по id; состояние — значения сторов интерфейса |
+| `create` | `EventCallable<string \| readonly string[]>` | создаёт экземпляры с этими id; существующий пропускается |
+| `delete` | `EventCallable<string \| readonly string[]>` | удаляет экземпляры; каждый узнаёт об этом по `deleted` из своего контекста |
+| `deleted` | `Event<string[]>` | факт: id, которые были в коллекции и удалены |
+| `instance(id)` | `(id: string) => Api` | юниты одного экземпляра: их создаёт `create` или первое чтение id из `fork({ values })`, дальше они в кэше. Для id, юниты которого уничтожены, бросает ошибку |
+| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции данных. Id, которого нет в коллекции, игнорируется |
+| `destroy(id)` | `(id: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для коллекции с `destroyOnDelete: false` |
+| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./keyed-models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ api, once, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./keyed-models#setup-effect-how) |
 | `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./keyed-models#setup-spawn); вызывают внутри обработчика эффекта |
 
 `run` — что получает обработчик [`effect(handler)`](#model-setup):
 
 | Поле | Тип | Поведение |
 | --- | --- | --- |
-| `key` | `string` | ключ экземпляра, уникальный для каждого вызова |
-| `api.<имя>` | функция | вызываемый юнит экземпляра, привязанный к scope вызова |
-| `once(имя)` | `Promise<payload>` | следующее срабатывание события экземпляра; завершается ошибкой с именем `AbortError`, если экземпляр убрали раньше |
-| `state()` | `Promise<state \| undefined>` | текущее состояние экземпляра; `undefined`, если его уже убрали |
-| `signal` | `AbortSignal` | отменяется, когда экземпляр убирают раньше, чем эффект завершился |
+| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции данных. Id, которого нет в коллекции, игнорируется |
+| `once(имя)` | `Promise<payload>` | следующее срабатывание события экземпляра; завершается ошибкой с именем `AbortError`, если экземпляр удалили раньше |
+| `signal` | `AbortSignal` | отменяется, когда экземпляр удаляют раньше, чем эффект завершился |
 | `call(fn)` | `Promise<result>` | выполняет функцию в scope вызова в любой момент, в том числе после `await` |
 
-- Sid ключей — `effector-models:<name>:keys`, состояний —
+- Sid ключей — `effector-models:<name>:ids`, состояний —
   `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у
   него есть sid; перед ним добавляется `effector-models:<name>:<key>|`.
 - `create` должна быть чистой: она вызывается по разу на экземпляр и ещё раз,
@@ -713,13 +710,13 @@ function useInstance(model, id: MaybeRefOrGetter<Id>, selector?, isEqual?): Comp
 | --- | --- |
 | `Model<State, Payloads>` | результат `model` |
 | `ModelSetup<Api>`, `Keyed<Api>` | модель, описанная функцией, и её коллекция по ключу: см. [model: функция](#model-setup) |
-| `SetupContext` | что получает функция описания: `{ key, removed, $active }` |
+| `SetupContext` | что получает функция описания: `{ id, deleted, $active }` |
 | `SpawnApi<Api>` | тип `spawn` коллекции |
 | `NamedModel<Api>` | результат `model(create, options?)`: `Keyed<Api>` с `single` и `keyed` |
 | `SetupOptions`, `KeyedOptions` | параметры `model(create, options)` и `keyed(name, options)` |
 | `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
 | `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
-| `KeyedApi<Api>`, `KeyedEvents<Api>` | типы `api` и `any` коллекции |
+| `KeyedEvents<Api>` | тип `events` коллекции |
 | `ModelApi` | ограничение на интерфейс: объект любых юнитов |
 | `ModelConfig<State, Payloads>` | аргумент `model` |
 | `ModelLike<State>` | часть модели, нужная связям: подходит модель с любыми событиями экземпляра |

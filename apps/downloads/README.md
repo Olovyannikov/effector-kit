@@ -10,7 +10,7 @@ What it shows:
   outside there are only `start`, `cancel` and what the screen reads
 - `keyed` — every file is an instance with its own units: several downloads
   go at once, and a row is subscribed to its own file only
-- `removed` from the context — a file removed on the way aborts its request
+- `deleted` from the context — a file deleted on the way aborts its request
   by itself
 - the Effector plugin in `vite.config.ts` — the stores inside the description
   get sids, and the state of every file is serialized

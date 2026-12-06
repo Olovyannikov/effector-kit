@@ -16,11 +16,11 @@ const fetchDetailsFx = createEffect<string, Details>();
 
 // Farfetched: у каждого экземпляра свой запрос — свои данные, статус и ошибка.
 const Products = model(
-  ({ key }) => {
+  ({ id }) => {
     const detailsQuery = createFarfetchedQuery({
       // Имя даёт сторам запроса sid; ключ экземпляра к ним добавит коллекция.
       name: 'details',
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
     });
 
     return {
@@ -35,9 +35,9 @@ const Products = model(
 
 // effector-refetch: то же с его запросом.
 const Articles = model(
-  ({ key }) => {
+  ({ id }) => {
     const detailsQuery = createQuery({
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
     });
 
     return {
@@ -80,10 +80,10 @@ describe('запрос внутри описания модели', () => {
   test('Farfetched: у каждого экземпляра свой запрос', async () => {
     const { scope, log, gates, tick } = setup();
 
-    await allSettled(Products.add, { scope, params: ['a', 'b', 'broken'] });
-    void allSettled(Products.api.load, {
+    await allSettled(Products.create, { scope, params: ['a', 'b', 'broken'] });
+    void allSettled(Products.events.load, {
       scope,
-      params: [{ key: 'a' }, { key: 'b' }, { key: 'broken' }],
+      params: [{ id: 'a' }, { id: 'b' }, { id: 'broken' }],
     });
     await tick();
 
@@ -118,17 +118,17 @@ describe('запрос внутри описания модели', () => {
     });
 
     // Экземпляр убран — его запрос уничтожен вместе с ним.
-    await allSettled(Products.remove, { scope, params: 'a' });
+    await allSettled(Products.delete, { scope, params: 'a' });
     await tick();
-    await allSettled(Products.api.load, { scope, params: { key: 'a' } });
+    await allSettled(Products.events.load, { scope, params: { id: 'a' } });
     expect(log).toEqual(['a', 'b', 'broken']);
   });
 
   test('effector-refetch: то же самое', async () => {
     const { scope, gates, tick } = setup();
 
-    await allSettled(Articles.add, { scope, params: ['x', 'y'] });
-    void allSettled(Articles.api.load, { scope, params: { key: 'x' } });
+    await allSettled(Articles.create, { scope, params: ['x', 'y'] });
+    void allSettled(Articles.events.load, { scope, params: { id: 'x' } });
     await tick();
 
     expect(scope.getState(Articles.$instances)).toMatchObject({
@@ -148,8 +148,8 @@ describe('запрос внутри описания модели', () => {
   test('что попадает в снимок', async () => {
     const { scope, gates, tick } = setup();
 
-    await allSettled(Products.add, { scope, params: 'a' });
-    void allSettled(Products.api.load, { scope, params: { key: 'a' } });
+    await allSettled(Products.create, { scope, params: 'a' });
+    void allSettled(Products.events.load, { scope, params: { id: 'a' } });
     await tick();
     gates['a']!();
     await allSettled(scope);
@@ -162,8 +162,8 @@ describe('запрос внутри описания модели', () => {
       'effector-models:queries-products:a|ff.details.$data',
       'effector-models:queries-products:a|ff.details.$stale',
       'effector-models:queries-products:a|ff.details.$status',
+      'effector-models:queries-products:ids',
       'effector-models:queries-products:instances',
-      'effector-models:queries-products:keys',
     ]);
 
     // И гидрируется: данные на месте, запроса на сервер нет.

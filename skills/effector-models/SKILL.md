@@ -306,9 +306,9 @@ the function returns. Use it when an instance owns a process: a request, a
 timer, an optimistic write with a rollback.
 
 ```ts
-const Upload = model(({ key, removed, $active }) => {
+const Upload = model(({ id, deleted, $active }) => {
   const start = createEvent();
-  const $loaded = createStore(0).reset(removed);
+  const $loaded = createStore(0).reset(deleted);
   const uploadFx = createEffect(() => {});
 
   sample({ clock: start, target: uploadFx });
@@ -318,10 +318,10 @@ const Upload = model(({ key, removed, $active }) => {
 
 const upload = Upload.single('upload'); // one instance, plain units
 const Uploads = Upload.keyed('uploads'); // a collection by key
-// or at once: const Uploads = model(({ key }) => { ... }, { name: 'uploads' })
+// or at once: const Uploads = model(({ id }) => { ... }, { name: 'uploads' })
 
-Uploads.add('a');
-Uploads.api.start({ key: 'a' }); // a target for `sample`
+Uploads.create('a');
+Uploads.events.start({ id: 'a' }); // a target for `sample`
 Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
 ```
 
@@ -342,19 +342,19 @@ Rules of this form:
 
 1. **`Model.single(name)` and `Model.keyed(name)` are called at module
    level** or inside another description. The units of an instance are
-   created by the library; never call `instance(key)` for a key that is not
+   created by the library; never call `instance(id)` for an id that is not
    in the collection.
 2. **The function is pure**: it only creates units. It is called once per
    instance and once more to learn the interface.
-3. **Address instances through `api`** (`{ key, params }` or a list) from the
-   static graph; in a component use `useUnit(Model.instance(id))`.
+3. **Address instances through `events`** (`{ id, payload }` or a list) from
+   the static graph; in a component use `useUnit(Model.instance(id))`.
 4. **A subscription to an event from outside needs `filter: $active`**:
-   the units of an instance are shared between scopes and survive `remove`.
-5. **Stop processes on `removed`**: abort requests, clear timers. The units
-   of a removed instance are destroyed afterwards, unless another scope has
-   added the same key — then `.reset(removed)` what must not survive.
-6. **Read the request before clearing its store.** `$request.reset(removed)`
-   next to a `sample` on `removed` with `source: $request` leaves nothing to
+   the units of an instance are shared between scopes and survive `delete`.
+5. **Stop processes on `deleted`**: abort requests, clear timers. The units
+   of a deleted instance are destroyed afterwards, unless another scope has
+   created the same instance — then `.reset(deleted)` what must not survive.
+6. **Read the request before clearing its store.** `$request.reset(deleted)`
+   next to a `sample` on `deleted` with `source: $request` leaves nothing to
    abort: derive an event with `sample` first and reset on that event.
 7. **Give stores a `sid`** (or use the Effector plugin) when their state has
    to be serialized.

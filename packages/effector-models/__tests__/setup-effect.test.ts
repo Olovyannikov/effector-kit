@@ -38,7 +38,6 @@ const Upload = model(() => {
 const setup = (name: string) => {
   const Uploads = Upload.keyed(name);
   const steps: Record<string, (loaded: number) => void> = {};
-  const log: string[] = [];
 
   // Эффект владеет экземпляром: поднимает его на время работы и убирает в конце.
   const uploadFx = Uploads.effect(async (run, file: string) => {
@@ -51,7 +50,6 @@ const setup = (name: string) => {
     });
 
     run.api.phaseChanged('confirming');
-    log.push(`${file}:${JSON.stringify(await run.state())}`);
 
     // Эффект ждёт ответа снаружи — события своего экземпляра.
     const publish = await run.once('confirmed');
@@ -59,11 +57,11 @@ const setup = (name: string) => {
     return publish ? `${file}:published` : `${file}:discarded`;
   });
 
-  return { Uploads, uploadFx, steps, log };
+  return { Uploads, uploadFx, steps };
 };
 
 test('effect: экземпляр живёт, пока идёт эффект, и получает ответы снаружи', async () => {
-  const { Uploads, uploadFx, steps, log } = setup('fx-uploads');
+  const { Uploads, uploadFx, steps } = setup('fx-uploads');
   const scope = fork();
   const results: string[] = [];
 
@@ -80,9 +78,9 @@ test('effect: экземпляр живёт, пока идёт эффект, и 
   await tick();
 
   // Два вызова — два независимых экземпляра.
-  const [first, second] = scope.getState(Uploads.$keys) as [string, string];
+  const [first, second] = scope.getState(Uploads.$ids) as [string, string];
 
-  expect(scope.getState(Uploads.$keys)).toHaveLength(2);
+  expect(scope.getState(Uploads.$ids)).toHaveLength(2);
 
   steps['a.png']!(40);
   steps['b.png']!(100);
@@ -92,23 +90,21 @@ test('effect: экземпляр живёт, пока идёт эффект, и 
     [first]: { loaded: 40, phase: 'uploading' },
     [second]: { loaded: 100, phase: 'confirming' },
   });
-  // Обработчик прочитал состояние своего экземпляра после `await`.
-  expect(log).toEqual(['b.png:{"loaded":100,"phase":"confirming"}']);
 
   // Ответ работающему эффекту — событие его экземпляра.
-  scopeBind(Uploads.api.confirmed, { scope })({ key: second, params: true });
+  scopeBind(Uploads.events.confirmed, { scope })({ id: second, payload: true });
   await tick();
 
   expect(results).toEqual(['b.png:published']);
-  expect(scope.getState(Uploads.$keys)).toEqual([first]);
+  expect(scope.getState(Uploads.$ids)).toEqual([first]);
 
   steps['a.png']!(100);
   await tick();
-  scopeBind(Uploads.api.confirmed, { scope })({ key: first, params: false });
+  scopeBind(Uploads.events.confirmed, { scope })({ id: first, payload: false });
   await allSettled(scope);
 
   expect(results).toEqual(['b.png:published', 'a.png:discarded']);
-  expect(scope.getState(Uploads.$keys)).toEqual([]);
+  expect(scope.getState(Uploads.$ids)).toEqual([]);
   expect(scope.getState(Uploads.$instances)).toEqual({});
 });
 
@@ -139,14 +135,14 @@ test('effect: экземпляр убрали снаружи — ожидани�
   void allSettled(uploadFx, { scope });
   await tick();
 
-  const [key] = scope.getState(Uploads.$keys) as [string];
+  const [key] = scope.getState(Uploads.$ids) as [string];
 
-  scopeBind(Uploads.remove, { scope })(key);
+  scopeBind(Uploads.delete, { scope })(key);
   await allSettled(scope);
 
   expect(seen).toEqual([{ aborted: true, error: 'AbortError' }]);
   expect(failed).toEqual(['AbortError']);
-  expect(scope.getState(Uploads.$keys)).toEqual([]);
+  expect(scope.getState(Uploads.$ids)).toEqual([]);
 });
 
 test('effect: ошибка обработчика тоже убирает экземпляр; запуски в разных scope не пересекаются', async () => {
@@ -179,27 +175,27 @@ test('effect: ошибка обработчика тоже убирает экз
   fail();
   await allSettled(first);
   expect(errors).toEqual(['network']);
-  expect(first.getState(Uploads.$keys)).toEqual([]);
+  expect(first.getState(Uploads.$ids)).toEqual([]);
 
   void allSettled(waitingFx, { scope: first });
   void allSettled(waitingFx, { scope: second });
   await tick();
 
-  const [inFirst] = first.getState(Uploads.$keys) as [string];
-  const [inSecond] = second.getState(Uploads.$keys) as [string];
+  const [inFirst] = first.getState(Uploads.$ids) as [string];
+  const [inSecond] = second.getState(Uploads.$ids) as [string];
 
   // У каждого вызова свой ключ: ответ в одном scope не трогает другой.
   expect(inFirst).not.toBe(inSecond);
-  scopeBind(Uploads.api.confirmed, { scope: first })({
-    key: inFirst,
-    params: true,
+  scopeBind(Uploads.events.confirmed, { scope: first })({
+    id: inFirst,
+    payload: true,
   });
   await allSettled(first);
 
-  expect(first.getState(Uploads.$keys)).toEqual([]);
-  expect(second.getState(Uploads.$keys)).toEqual([inSecond]);
+  expect(first.getState(Uploads.$ids)).toEqual([]);
+  expect(second.getState(Uploads.$ids)).toEqual([inSecond]);
 
-  scopeBind(Uploads.remove, { scope: second })(inSecond);
+  scopeBind(Uploads.delete, { scope: second })(inSecond);
   await allSettled(second);
 });
 
@@ -260,7 +256,7 @@ test('spawn: экземпляр создаётся внутри обычного
     { id: 'a', attempt: 1, loading: true },
     { id: 'b', attempt: 1, loading: true },
   ]);
-  expect(other.getState(Queries.$keys)).toEqual([]);
+  expect(other.getState(Queries.$ids)).toEqual([]);
 
   answers['b']!('Buy milk');
   await tick();
@@ -274,53 +270,49 @@ test('spawn: экземпляр создаётся внутри обычного
   await allSettled(scope);
 
   expect(results).toHaveLength(2);
-  expect(scope.getState(Queries.$keys)).toEqual([]);
+  expect(scope.getState(Queries.$ids)).toEqual([]);
 });
 
-test('effect: removed из контекста срабатывает и при успехе; run.state после удаления — undefined', async () => {
+test('effect: deleted из контекста срабатывает и при успехе, и при удалении снаружи', async () => {
   const ended: string[] = [];
   const Jobs = model(
-    ({ removed }) => {
+    ({ deleted }) => {
       const progressed = createEvent<number>();
       const $done = createStore(0).on(progressed, (_, done) => done);
 
-      // Событие «экземпляр уходит» — и при удалении снаружи, и при завершении.
-      removed.watch(() => ended.push('removed'));
+      // Экземпляр удаляют — и командой `delete`, и когда завершился его эффект.
+      deleted.watch(() => ended.push('deleted'));
 
       return { done: $done, progressed };
     },
     { serialize: 'ignore' },
   );
   const scope = fork();
-  const states: unknown[] = [];
 
   const finishingFx = Jobs.effect(async run => {
     run.api.progressed(1);
-    states.push(await run.state());
   });
 
   await allSettled(finishingFx, { scope });
-  expect(ended).toEqual(['removed']);
-  expect(states).toEqual([{ done: 1 }]);
+  expect(ended).toEqual(['deleted']);
 
   let proceed = (): void => {};
-  const removedFx = Jobs.effect(async run => {
-    await new Promise<void>(resolve => {
-      proceed = resolve;
-    });
-    states.push(await run.state());
-  });
+  const deletedFx = Jobs.effect(
+    () =>
+      new Promise<void>(resolve => {
+        proceed = resolve;
+      }),
+  );
 
-  void allSettled(removedFx, { scope });
+  void allSettled(deletedFx, { scope });
   await tick();
 
-  const [key] = scope.getState(Jobs.$keys) as [string];
+  const [id] = scope.getState(Jobs.$ids) as [string];
 
-  scopeBind(Jobs.remove, { scope })(key);
+  scopeBind(Jobs.delete, { scope })(id);
   await tick();
   proceed();
   await allSettled(scope);
 
-  expect(ended).toEqual(['removed', 'removed']);
-  expect(states).toEqual([{ done: 1 }, undefined]);
+  expect(ended).toEqual(['deleted', 'deleted']);
 });

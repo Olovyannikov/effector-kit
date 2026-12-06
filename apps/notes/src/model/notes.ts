@@ -21,14 +21,14 @@ const $lastDraft = createStore(0);
 sample({
   clock: notesLoaded,
   fn: notes => notes.map(note => note.id),
-  target: Notes.add,
+  target: Notes.create,
 });
 
 sample({
   clock: notesLoaded,
   fn: notes =>
-    notes.map(({ id, title, text }) => ({ key: id, params: { title, text } })),
-  target: Notes.api.loaded,
+    notes.map(({ id, title, text }) => ({ id, payload: { title, text } })),
+  target: Notes.events.loaded,
 });
 
 sample({ clock: appStarted, fn: ({ notes }) => notes, target: notesLoaded });
@@ -53,19 +53,19 @@ sample({
 });
 
 // Optimistic creation: the note appears at once and saves itself.
-sample({ clock: draftRequested, target: [Notes.add, $selectedId] });
+sample({ clock: draftRequested, target: [Notes.create, $selectedId] });
 
 sample({
   clock: draftRequested,
-  fn: key => ({ key }),
-  target: Notes.api.created,
+  fn: id => ({ id }),
+  target: Notes.events.created,
 });
 
 // Deleting asks first. The effect lives as long as the question is open; the
 // note is removed only when the answer is "yes".
 const deletionConfirmFx = attach({
   effect: confirmFx,
-  mapParams: ({ title }: { key: string; title: string }) =>
+  mapParams: ({ title }: { id: string; title: string }) =>
     `Delete “${title || 'Untitled'}”?`,
 });
 
@@ -75,7 +75,7 @@ sample({
   filter: ({ selectedId, notes }) =>
     selectedId !== null && Object.hasOwn(notes, selectedId),
   fn: ({ selectedId, notes }) => ({
-    key: selectedId!,
+    id: selectedId!,
     title: notes[selectedId!]!.title,
   }),
   target: deletionConfirmFx,
@@ -84,13 +84,13 @@ sample({
 sample({
   clock: deletionConfirmFx.done,
   filter: ({ result }) => result,
-  fn: ({ params }) => params.key,
-  target: Notes.remove,
+  fn: ({ params }) => params.id,
+  target: Notes.delete,
 });
 
-// `removed` is a fact: the keys that really left the collection.
+// `deleted` is a fact: the ids that really left the collection.
 sample({
-  clock: Notes.removed,
+  clock: Notes.deleted,
   source: $selectedId,
   filter: (selectedId, keys) =>
     selectedId !== null && keys.includes(selectedId),

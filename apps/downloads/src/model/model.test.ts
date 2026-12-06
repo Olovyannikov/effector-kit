@@ -64,9 +64,9 @@ async function setup() {
     };
   };
   const loadingIds = () =>
-    scope.getState(Files.$keys).filter(id => file(id).loading);
-  const start = (key: string) => fire(Files.api.start, { key });
-  const cancel = (key: string) => fire(Files.api.cancel, { key });
+    scope.getState(Files.$ids).filter(id => file(id).loading);
+  const start = (id: string) => fire(Files.events.start, { id });
+  const cancel = (id: string) => fire(Files.events.cancel, { id });
   const callOf = (name: string) => calls.findLast(call => call.name === name)!;
 
   return { scope, calls, fire, file, callOf, tick, loadingIds, start, cancel };
@@ -131,7 +131,7 @@ describe('downloads model', () => {
     await fire(removeClicked, 'a');
 
     expect(callOf('a.pdf').signal.aborted).toBe(true);
-    expect(scope.getState(Files.$keys)).toEqual(['b', 'c']);
+    expect(scope.getState(Files.$ids)).toEqual(['b', 'c']);
     expect(scope.getState($activeCount)).toBe(0);
     expect(loadingIds()).toEqual([]);
   });
@@ -186,7 +186,7 @@ describe('downloads model', () => {
 test('the state of every file is serialized and hydrated', async () => {
   const { scope, fire, callOf, tick } = await setup();
 
-  await fire(Files.api.start, { key: 'a' });
+  await fire(Files.events.start, { id: 'a' });
   callOf('a.pdf').onProgress(40);
   await tick();
 
@@ -204,5 +204,5 @@ test('the state of every file is serialized and hydrated', async () => {
 
   expect(hydrated.getState(file.name)).toBe('a.pdf');
   expect(hydrated.getState(file.loaded)).toBe(40);
-  expect(hydrated.getState(Files.$keys)).toEqual(['a', 'b', 'c']);
+  expect(hydrated.getState(Files.$ids)).toEqual(['a', 'b', 'c']);
 });

@@ -4,7 +4,7 @@ import { FileRow } from './FileRow';
 
 export function App() {
   const { ids, activeCount, onAllStart, onAllCancel } = useUnit({
-    ids: Files.$keys,
+    ids: Files.$ids,
     activeCount: $activeCount,
     onAllStart: allStarted,
     onAllCancel: allCancelled,
