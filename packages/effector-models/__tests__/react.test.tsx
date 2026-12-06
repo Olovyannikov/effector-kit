@@ -6,15 +6,15 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { model } from '../lib';
-import { useInstance, useInstanceIds, useModel } from '../lib/react';
+import { collection } from '../lib';
+import { useInstance, useInstanceIds, useCollection } from '../lib/react';
 
 interface Slide {
   title: string;
   focused: string | null;
 }
 
-const Slides = model({
+const Slides = collection({
   name: 'react-slides',
   defaults: { title: '', focused: null } as Slide,
   events: {
@@ -160,11 +160,11 @@ describe('useInstanceIds', () => {
   });
 });
 
-describe('useModel: события', () => {
+describe('useCollection: события', () => {
   test('события привязаны к id и к scope из Provider', async () => {
     const scope = await seeded();
     const Focus = () => {
-      const { focused } = useModel(Slides, 'a').events;
+      const { focused } = useCollection(Slides, 'a').events;
 
       return (
         <button type="button" onClick={() => focused('el')}>

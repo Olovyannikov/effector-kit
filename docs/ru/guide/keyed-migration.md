@@ -22,7 +22,7 @@
 | производные сторы внутри `fn`             | `map` / `combine` по `$instances` или селектор хука |
 | `model.lens...target()`                | событие экземпляра с одним id или списком, либо `update` |
 | `model.lens.where(...).delete()`       | `sample` из `$instances` в `delete`               |
-| `child(model)` внутри `fn`             | `child({ parent, model, key })` — поле с id родителя |
+| `child(model)` внутри `fn`             | `child({ parent, children, key })` — поле с id родителя |
 | `ref(model)` внутри `fn`               | поле с id + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + по одному `update` на вид                      |
 | алиасы | `model.alias` / `model.unalias` или `rename`, если id просто меняется |
@@ -62,7 +62,7 @@ const todoModel = model({
 ```
 
 ```ts [Модели с ключами]
-const Todos = model({
+const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -145,12 +145,12 @@ const todoModel = model({
 ```
 
 ```ts [Модели с ключами]
-const Subtasks = model({
+const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
 });
 
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
 sample({
   clock: subtaskAdded,
@@ -199,7 +199,7 @@ const bookingModel = model({
 ```ts [Модели с ключами]
 const passengers = union({ adult: Adults, child: Children });
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { route: '', passengers: [] as PassengerRef[] },
 });
@@ -291,7 +291,7 @@ function TodoList() {
 }
 
 function TodoItem({ id }: { id: string }) {
-  const { state: todo, events } = useModel(Todos, id);
+  const { state: todo, events } = useCollection(Todos, id);
 
   if (!todo) return null;
 

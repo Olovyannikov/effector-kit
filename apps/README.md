@@ -8,10 +8,10 @@ of the documentation.
 
 | App                        | Shows                                                          |
 | -------------------------- | -------------------------------------------------------------- |
-| [`todo`](./todo)           | `model`, `child`, `useModel`                                   |
+| [`todo`](./todo)           | `model`, `child`, `useCollection`                              |
 | [`food`](./food)           | nested data from a backend, `set`, lenses, `autoCreate`        |
 | [`tickets`](./tickets)     | `@effector-tools/forms`: rows as cards, `variants`             |
-| [`booking`](./booking)     | `union`, `ref`, `useModel` with a union                        |
+| [`booking`](./booking)     | `union`, `ref`, `useCollection` with a union                   |
 | [`tree-todo`](./tree-todo) | a model as a `child` of itself: a tree of any depth            |
 | [`notes`](./notes)         | `model(() => ...)`: a note that saves and pins itself          |
 | [`form`](./form)           | `@effector-tools/forms`: rules, rows, server errors            |

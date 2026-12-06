@@ -9,9 +9,9 @@ import {
 
 import type {
   InstanceEventParams,
-  Model,
+  Collection,
   ModelLink,
-  ModelState,
+  CollectionState,
 } from './model';
 
 /** Источник для условия линзы: стор или объект со сторами, как в `combine`. */
@@ -122,7 +122,10 @@ export interface Lens<
 
 // Значения сторов-источников, в порядке их добавления.
 type Context = readonly unknown[];
-type Select<State> = (state: ModelState<State>, context: Context) => string[];
+type Select<State> = (
+  state: CollectionState<State>,
+  context: Context,
+) => string[];
 
 interface Call<Payload> {
   payload: Payload;
@@ -179,7 +182,7 @@ function createLens<
   State extends object,
   Payloads extends Record<string, unknown>,
 >(
-  model: Model<State, Payloads>,
+  model: Collection<State, Payloads>,
   select: Select<State>,
   // Сторы, от которых зависит выборка: их значения приходят в `select` вторым аргументом.
   deps: readonly Store<unknown>[],
@@ -187,7 +190,7 @@ function createLens<
   const narrow = (
     next: (
       ids: string[],
-      state: ModelState<State>,
+      state: CollectionState<State>,
       context: Context,
     ) => string[],
     dep?: Store<unknown>,
@@ -203,12 +206,12 @@ function createLens<
 
   // Производный стор выборки. Без источников зависит только от модели.
   const derive = <Value>(
-    compute: (state: ModelState<State>, context: Context) => Value,
+    compute: (state: CollectionState<State>, context: Context) => Value,
   ): Store<Value> =>
     deps.length === 0
       ? model.$state.map(state => compute(state, noContext))
       : combine([model.$state, ...deps], ([state, ...context]) =>
-          compute(state as ModelState<State>, context),
+          compute(state as CollectionState<State>, context),
         );
 
   // Событие линзы и запись в модель по нему. Без источников событие подключено
@@ -252,7 +255,7 @@ function createLens<
   ): EventCallable<Payload> =>
     command<Payload>('applySelected', ({ payload, context }) => ({
       action,
-      select: (state: ModelState<State>) => select(state, context),
+      select: (state: CollectionState<State>) => select(state, context),
       change: change(payload),
     }));
 
@@ -377,7 +380,7 @@ function createLens<
     command<void>(
       'deleteSelected',
       ({ context }) =>
-        (state: ModelState<State>) =>
+        (state: CollectionState<State>) =>
           select(state, context),
     ),
   );
@@ -417,6 +420,6 @@ function createLens<
 export function lens<
   State extends object,
   Payloads extends Record<string, unknown>,
->(model: Model<State, Payloads>): Lens<State, Payloads> {
-  return createLens(model, state => state.ids, []);
+>(collection: Collection<State, Payloads>): Lens<State, Payloads> {
+  return createLens(collection, state => state.ids, []);
 }

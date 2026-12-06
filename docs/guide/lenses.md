@@ -8,9 +8,9 @@ when they are worth using.
 The model for the examples:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false, priority: 0 },
   events: {
@@ -43,7 +43,7 @@ filter will be written again for the counter in the footer, and again for the
 With a lens the selection gets a name and is described once:
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -235,7 +235,7 @@ function Footer() {
 ```
 
 For a list of items render `$ids` and let every item subscribe to its own
-instance with [`useModel`](./keyed-models#react) — a lens says which items to
+instance with [`useCollection`](./keyed-models#react) — a lens says which items to
 show, not how to render one.
 
 ## Tests
@@ -262,7 +262,7 @@ name in the product ("completed", "overdue", "selected"), it is read in
 several places, or something is done with it as a whole.
 
 It is not needed when you already hold the id. `Todos.update({ id, data })`
-and `useModel(Todos, id)` are shorter and say exactly what happens. A lens
+and `useCollection(Todos, id)` are shorter and say exactly what happens. A lens
 with `only([id])` is a longer way to write the same.
 
 Three limits to keep in mind:

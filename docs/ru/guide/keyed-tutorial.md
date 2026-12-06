@@ -13,7 +13,7 @@
 
 ```ts
 // model/todos.ts
-import { child, model } from '@effector-tools/models';
+import { child, collection } from '@effector-tools/models';
 
 export interface Todo {
   title: string;
@@ -26,7 +26,7 @@ export interface Subtask {
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -34,7 +34,7 @@ export const Todos = model({
   },
 });
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false } as Subtask,
   events: {
@@ -51,7 +51,7 @@ export const Subtasks = model({
 ```ts
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -103,7 +103,7 @@ sample({ clock: Todos.create, target: $draft.reinit });
 события.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -145,7 +145,7 @@ sample({ clock: completedCleared, target: completed.delete });
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@effector-tools/models/react';
+import { childrenOf, useCollection } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -162,7 +162,7 @@ export function TodoList() {
 function TodoItem({ id }: { id: string }) {
   // Один хук на одну задачу: состояние, события и нужное из дочерних.
   // `done` — агрегат: перерисовка только при смене числа.
-  const { state: todo, events, subtaskIds, done } = useModel(Todos, id, {
+  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -216,13 +216,13 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-Состояние можно и засеять напрямую, как любой стор, — `modelState` из
+Состояние можно и засеять напрямую, как любой стор, — `collectionState` из
 `@effector-tools/models` собирает его из словаря экземпляров:
 
 ```ts
 const scope = fork({
   values: [
-    [Todos.$state, modelState({ a: { title: 'A', completed: true } })],
+    [Todos.$state, collectionState({ a: { title: 'A', completed: true } })],
   ],
 });
 ```

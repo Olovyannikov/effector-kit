@@ -1,4 +1,4 @@
-import { model, union, type UnionRef } from '@effector-tools/models';
+import { collection, union, type UnionRef } from '@effector-tools/models';
 
 export interface Adult {
   name: string;
@@ -13,7 +13,7 @@ export interface Child {
 
 // Two passenger kinds with different documents and different rules.
 
-export const Adults = model({
+export const Adults = collection({
   name: 'adults',
   defaults: { name: '', passport: '' } as Adult,
   events: {
@@ -25,7 +25,7 @@ export const Adults = model({
   },
 });
 
-export const Children = model({
+export const Children = collection({
   name: 'children',
   defaults: { name: '', birthCertificate: '', age: 5 } as Child,
   events: {

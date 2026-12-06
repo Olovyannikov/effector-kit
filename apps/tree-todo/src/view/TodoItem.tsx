@@ -5,7 +5,7 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { useModel } from '@effector-tools/models/react';
+import { useCollection } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import {
   subtaskAdded,
@@ -30,7 +30,7 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
     remove,
     subtaskIds,
     stats = noStats,
-  } = useModel(Todos, id, { subtaskIds: todos, stats: todoStats });
+  } = useCollection(Todos, id, { subtaskIds: todos, stats: todoStats });
   const onSubtaskAdd = useUnit(subtaskAdded);
   const editInput = useRef<HTMLInputElement>(null);
   const editing = todo?.editing ?? false;

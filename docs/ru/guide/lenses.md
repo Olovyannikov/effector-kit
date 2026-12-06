@@ -8,9 +8,9 @@
 Модель для примеров:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false, priority: 0 },
   events: {
@@ -43,7 +43,7 @@ sample({
 С линзой выборка получает имя и описывается один раз:
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -238,7 +238,7 @@ function Footer() {
 ```
 
 Для списка элементов рендерите `$ids`, а каждый элемент пусть подписывается
-на свой экземпляр через [`useModel`](./keyed-models#react): линза говорит,
+на свой экземпляр через [`useCollection`](./keyed-models#react): линза говорит,
 какие элементы показывать, а не как рисовать один.
 
 ## Тесты
@@ -265,7 +265,7 @@ test('clears completed todos', async () => {
 местах или с ней что-то делают целиком.
 
 Она не нужна, когда id уже на руках. `Todos.update({ id, data })` и
-`useModel(Todos, id)` короче и говорят ровно то, что происходит. Линза с
+`useCollection(Todos, id)` короче и говорят ровно то, что происходит. Линза с
 `only([id])` — более длинная запись того же.
 
 Три ограничения, о которых стоит помнить:

@@ -46,7 +46,7 @@ Effector строит программу как граф юнитов: стор�
 Состояние модели устроено так же:
 
 ```ts
-interface ModelState<State> {
+interface CollectionState<State> {
   ids: string[]; // порядок
   instances: Record<string, State>; // данные по id
   aliases: Record<string, string>; // дополнительные имена

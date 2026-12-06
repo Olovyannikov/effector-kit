@@ -5,8 +5,8 @@ import { allSettled, createEvent, createStore, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, computed, model, modelState } from '../lib';
-import { useComputed, useModel } from '../lib/react';
+import { child, collection, collectionState, computed } from '../lib';
+import { useComputed, useCollection } from '../lib/react';
 
 afterEach(cleanup);
 
@@ -14,8 +14,8 @@ let counter = 0;
 const uniq = (name: string) => `computed-${name}-${counter++}`;
 
 function shop() {
-  const Dishes = model({ name: uniq('dishes'), defaults: { price: 0 } });
-  const Lines = model({
+  const Dishes = collection({ name: uniq('dishes'), defaults: { price: 0 } });
+  const Lines = collection({
     name: uniq('lines'),
     defaults: { dish: '', amount: 1 },
     events: { increased: line => ({ ...line, amount: line.amount + 1 }) },
@@ -28,10 +28,13 @@ function shop() {
   });
   const scope = fork({
     values: [
-      [Dishes.$state, modelState({ tea: { price: 5 }, pie: { price: 20 } })],
+      [
+        Dishes.$state,
+        collectionState({ tea: { price: 5 }, pie: { price: 20 } }),
+      ],
       [
         Lines.$state,
-        modelState(
+        collectionState(
           { l1: { dish: 'tea', amount: 2 }, l2: { dish: 'pie', amount: 1 } },
           { first: 'l1' },
         ),
@@ -96,13 +99,13 @@ describe('computed', () => {
   });
 
   test('без источника; результат — не обязательно объект', async () => {
-    const Todos = model({
+    const Todos = collection({
       name: uniq('todos'),
       defaults: { title: '' },
     });
     const lengths = computed(Todos, todo => todo.title.length);
     const scope = fork({
-      values: [[Todos.$state, modelState({ a: { title: 'abc' } })]],
+      values: [[Todos.$state, collectionState({ a: { title: 'abc' } })]],
     });
 
     expect(scope.getState(lengths.$instances)).toEqual({ a: 3 });
@@ -113,12 +116,15 @@ describe('computed', () => {
 
   test('вычисление над вычислением: итог по детям', async () => {
     const { Lines, rows, scope } = shop();
-    const Orders = model({ name: uniq('orders'), defaults: { title: '' } });
-    const LinesOf = model({
+    const Orders = collection({
+      name: uniq('orders'),
+      defaults: { title: '' },
+    });
+    const LinesOf = collection({
       name: uniq('order-lines'),
       defaults: { order: '', line: '' },
     });
-    const linesOf = child({ parent: Orders, model: LinesOf, key: 'order' });
+    const linesOf = child({ parent: Orders, children: LinesOf, key: 'order' });
     const totals = computed(
       Orders,
       {
@@ -150,12 +156,12 @@ describe('computed', () => {
 
 describe('computed: значения по ветке дерева через get', () => {
   function tree() {
-    const Nodes = model({
+    const Nodes = collection({
       name: uniq('nodes'),
       defaults: { parentId: null as string | null, done: false },
       events: { toggled: node => ({ ...node, done: !node.done }) },
     });
-    const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
     const $onlyDone = createStore(false, { name: uniq('only-done') });
     const flipped = createEvent();
     $onlyDone.on(flipped, value => !value);
@@ -188,7 +194,7 @@ describe('computed: значения по ветке дерева через get
       values: [
         [
           Nodes.$state,
-          modelState({
+          collectionState({
             root: { parentId: null, done: false },
             a: { parentId: 'root', done: false },
             a1: { parentId: 'a', done: true },
@@ -236,7 +242,7 @@ describe('computed: значения по ветке дерева через get
   });
 
   test('зависимость от самого себя — ошибка с понятным текстом', () => {
-    const Loop = model({ name: uniq('loop'), defaults: { next: '' } });
+    const Loop = collection({ name: uniq('loop'), defaults: { next: '' } });
     const broken = computed(
       Loop,
       (item, _id, get): number => (get(item.next) ?? 0) + 1,
@@ -245,7 +251,10 @@ describe('computed: значения по ветке дерева через get
     expect(() =>
       fork({
         values: [
-          [Loop.$state, modelState({ a: { next: 'b' }, b: { next: 'a' } })],
+          [
+            Loop.$state,
+            collectionState({ a: { next: 'b' }, b: { next: 'a' } }),
+          ],
         ],
       }).getState(broken.$instances),
     ).toThrow(/depends on itself/);
@@ -253,13 +262,13 @@ describe('computed: значения по ветке дерева через get
 });
 
 describe('React', () => {
-  test('useModel отдаёт вычисляемое значение своего экземпляра; чужие изменения не перерисовывают', async () => {
+  test('useCollection отдаёт вычисляемое значение своего экземпляра; чужие изменения не перерисовывают', async () => {
     const { Lines, rows, scope } = shop();
     let renders = 0;
 
     function Line({ id }: { id: string }) {
       renders += 1;
-      const line = useModel(Lines, id, { row: rows });
+      const line = useCollection(Lines, id, { row: rows });
 
       return <output aria-label={id}>{line.row?.total}</output>;
     }

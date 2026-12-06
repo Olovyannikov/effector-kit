@@ -58,8 +58,8 @@ pnpm add effector-vue vue
 | Задача | Что использовать |
 | --- | --- |
 | Коллекция: экземпляры появляются и исчезают, пока приложение работает | модель |
-| Синхронная логика экземпляра: переключить, переименовать, вычислить поле | [события экземпляра](#модель) — чистые редьюсеры |
-| Запрос или другой эффект на экземпляр, несколько параллельно | [задача](#задачи) |
+| Синхронная логика экземпляра: переключить, переименовать, вычислить поле | [события экземпляра](#collection) — чистые редьюсеры |
+| Запрос или другой эффект на экземпляр, несколько параллельно | [модель с интерфейсом](#setup): эффект живёт внутри экземпляра |
 | Единица логики со своим графом — сторы, эффекты, `sample`, — число которых известно при загрузке модулей | фабрика: обычная функция или [`@withease/factories`](https://withease.effector.dev/factories/) |
 | Такой же граф на каждый элемент коллекции | [модель с интерфейсом](#setup) — экспериментально, для десятков и сотен элементов |
 
@@ -82,33 +82,29 @@ const createSubmission = () => {
 ```
 
 Для коллекции та же логика пишется один раз, вне экземпляров, и адресуется
-по id. Состояние — поле, эффекты — задачи, а запуски разных экземпляров не
-ждут друг друга:
+по id. Состояние — поле, а эффекты принимают id:
 
 ```ts
-const Items = model({ name: 'items', defaults: { submitted: false } });
+const Items = collection({ name: 'items', defaults: { submitted: false } });
 
-const submitting = task(Items, { effect: submitFx, map: ({ id }) => id });
-const unsubmitting = task(Items, { effect: unsubmitFx, map: ({ id }) => id });
-
-sample({ clock: submit, fn: id => ({ id }), target: submitting.start });
-sample({ clock: reset, fn: id => ({ id }), target: unsubmitting.start });
+sample({ clock: submit, target: submitFx });
+sample({ clock: reset, target: unsubmitFx });
 sample({
-  clock: submitting.done,
-  fn: ({ id }) => ({ id, data: { submitted: true } }),
+  clock: submitFx.done,
+  fn: ({ params: id }) => ({ id, data: { submitted: true } }),
   target: Items.update,
 });
 sample({
-  clock: unsubmitting.done,
-  fn: ({ id }) => ({ id, data: { submitted: false } }),
+  clock: unsubmitFx.done,
+  fn: ({ params: id }) => ({ id, data: { submitted: false } }),
   target: Items.update,
 });
 ```
 
 Что теряется по сравнению с фабрикой:
 
-- логика экземпляра — не один замкнутый кусок: редьюсеры в модели, `sample`
-  и задачи рядом с ней, на уровне модуля
+- логика экземпляра — не один замкнутый кусок: редьюсеры в коллекции,
+  `sample` и эффекты рядом с ней, на уровне модуля
 - вложенность — это вложенность данных ([`child`](#child)), а не логики:
   когда верхний уровень становится коллекцией, логика всех уровней под ним
   тоже пишется на уровне модуля
@@ -130,7 +126,7 @@ API может поменяться в минорной версии. Прежд
 функция вернула.
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 const Submission = model(() => {
   const submit = createEvent<string>();
@@ -675,7 +671,7 @@ const Todos = Todo.keyed('todos');
 - **Память растёт вместе с данными.** Стор с событием занимает около 12 КБ,
   эффект — около 50 КБ; модель выше — около 150 КБ на экземпляр. Это подходит
   для десятков и сотен экземпляров, не для тысяч: для них держите данные в
-  [коллекции данных](#модель), а эффекты — в [задачах](#задачи).
+  [коллекции](#collection), а эффекты — на уровне модуля, с id в параметре.
 - **Юниты общие для всех scope, состояние — нет.** Состояние экземпляра и
   список id живут в scope, как обычно. Поэтому при `delete` юниты
   экземпляра уничтожаются, только когда тот же экземпляр не создан больше ни в
@@ -715,17 +711,17 @@ const Todos = Todo.keyed('todos');
 - **Функция должна быть чистой.** Она вызывается по разу на экземпляр и ещё
   один раз, чтобы узнать форму интерфейса.
 
-## Модель
+## Коллекция {#collection}
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 interface Todo {
   title: string;
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos', // unique: the sid of the state is `effector-models:todos`
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -740,7 +736,7 @@ export const Todos = model({
 обновляется, перерисовки нет. Редьюсер, вернувший `null`, удаляет экземпляр:
 
 ```ts
-const Lines = model({
+const Lines = collection({
   name: 'lines',
   defaults: { title: '', amount: 1 },
   // id для `add`: line-1, line-2, …; они не повторяются
@@ -854,9 +850,9 @@ id и сохраняется.
 Дети хранят id родителя и удаляются вместе с ним.
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
   events: {
@@ -866,7 +862,7 @@ export const Subtasks = model({
 
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 
@@ -880,12 +876,12 @@ subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>
 глубины. У корня ключ равен `null`, а удаление узла удаляет всю его ветку:
 
 ```ts
-const Nodes = model({
+const Nodes = collection({
   name: 'nodes',
   defaults: { parentId: null as string | null, title: '' },
 });
 
-const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 ```
 
 ### ref
@@ -894,9 +890,9 @@ const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
 список (`string[]`).
 
 ```ts
-import { ref } from '@effector-tools/models';
+import { collection, ref } from '@effector-tools/models';
 
-const Dashboards = model({
+const Dashboards = collection({
   name: 'dashboards',
   defaults: { selected: [] as string[], pinned: null as string | null },
 });
@@ -922,7 +918,7 @@ selected.$idsByTarget; // Store<Record<counterId, dashboardId[]>>
 `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@effector-tools/models';
+import { collection, ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -932,7 +928,7 @@ passengers.delete({ kind: 'kid', id: 'p1' });
 
 type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { passengers: [] as Passenger[] },
 });
@@ -946,7 +942,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 Когда линзы стоит использовать, рассказано в [учебнике](./lenses).
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const completed = lens(Todos).where(todo => todo.completed);
 
@@ -986,7 +982,7 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 объявляется один раз, а компонент получает его вместе с экземпляром:
 
 ```ts
-import { computed } from '@effector-tools/models';
+import { collection, computed } from '@effector-tools/models';
 
 // Цена строки заказа лежит в меню: источник — другая модель.
 const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
@@ -995,7 +991,7 @@ const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
 ```
 
 ```tsx
-const line = useModel(OrderLines, id, { row: rows });
+const line = useCollection(OrderLines, id, { row: rows });
 
 line.row?.total;
 ```
@@ -1004,59 +1000,6 @@ line.row?.total;
 полями сохраняет ссылку. Последний аргумент функции, `get`, читает значение
 другого экземпляра — так записывается величина по ветке дерева. Подробнее —
 в [справочнике по API](./api#computed).
-
-## Задачи
-
-Сохранить заметку, оформить заказ, догрузить подробности строки — работа,
-которая относится к одному экземпляру. `task` запускает эффект для экземпляра
-и следит за запуском:
-
-```ts
-import { task } from '@effector-tools/models';
-
-const submission = task(Orders, {
-  effect: submitOrderFx,
-  map: ({ id, state }) => ({ restaurant: id, order: state }),
-});
-
-sample({ clock: orderSubmitted, fn: id => ({ id }), target: submission.start });
-sample({ clock: submission.done, fn: ({ id }) => id, target: Orders.delete });
-```
-
-- у экземпляра не больше одного запуска: повторный `start`, пока работа идёт,
-  ничего не делает; остальные экземпляры работают независимо
-- `useTaskPending(submission, id)` сообщает компоненту, занят ли его экземпляр
-
-### Пока запуск идёт {#task-abort}
-
-Удаление экземпляра снимает его запуск: результат не доходит ни до `done`,
-ни до `failed`. Сам запрос при этом продолжается — задача его не отменяет и
-до ответа ничего в экземпляр не пишет. Процесс, который нужно отменять,
-который сообщает о прогрессе или пишет оптимистично и откатывается, — это
-[модель с интерфейсом](#setup): см. примеры
-[«Загрузки»](./examples#загрузки-работа-которую-можно-отменить) и
-[«Заметки»](./examples#заметки-оптимистичное-создание).
-
-Запрос, который что-то меняет на сервере, — оформление заказа, платёж —
-лучше не отменять вовсе. Отмена на клиенте его не отменяет: сервер мог уже
-принять заказ, ответа клиент не услышит, а повторное оформление создаст
-второй заказ. Вместо этого экземпляр закрывают для изменений, пока его
-запуск в пути:
-
-```ts
-// Заказ, который оформляется, закрыт для изменений.
-const $isOrderLocked = combine(
-  submission.$pending,
-  $restaurantName,
-  (pending, restaurant) => Object.hasOwn(pending, restaurant),
-);
-```
-
-Так устроен пример [«Заказ еды»](./examples#заказ-еды): в заказ, который
-оформляется, блюдо добавить нельзя — на сервер ушло то же, что видит
-пользователь.
-
-Полное описание — в [справочнике](./api#task).
 
 ## Алиасы
 
@@ -1077,7 +1020,7 @@ Chats.unalias('route-id'); // экземпляр остаётся
 ```
 
 ```tsx
-const chat = useModel(Chats, routeId);
+const chat = useCollection(Chats, routeId);
 chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
@@ -1102,18 +1045,18 @@ const messageIds = useChildIds(messages, routeId);
 
 ## React
 
-`useModel` собирает всё, что компоненту нужно про один экземпляр:
+`useCollection` собирает всё, что компоненту нужно про один экземпляр:
 
 ```tsx
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // Один хук на один экземпляр: состояние, события, запись и его дети.
-  const todo = useModel(Todos, id, {
+  const todo = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1160,7 +1103,7 @@ function TodoList() {
 `undefined`, если такого экземпляра нет:
 
 ```tsx
-const passenger = useModel(passengers, { kind: 'kid', id });
+const passenger = useCollection(passengers, { kind: 'kid', id });
 
 if (passenger?.kind === 'kid') {
   passenger.state.age;
@@ -1169,7 +1112,7 @@ if (passenger?.kind === 'kid') {
 }
 ```
 
-Хуки ниже — части, из которых собран `useModel`. Используйте их, когда
+Хуки ниже — части, из которых собран `useCollection`. Используйте их, когда
 компоненту нужно что-то одно: например, `useInstance` с селектором, чтобы
 подписаться на единственное поле.
 
@@ -1200,11 +1143,11 @@ import { For, Show } from 'solid-js';
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/solid';
 
 function TodoItem(props: { id: string }) {
-  const todo = useModel(Todos, () => props.id, {
+  const todo = useCollection(Todos, () => props.id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -1240,10 +1183,10 @@ function TodoList() {
 
 - Id, id родителя и ссылку можно передать функцией: `() => props.id`.
   Результат следует за ней. Обычное значение читается один раз.
-- `useModel(model, id, related?)` возвращает объект, свойства которого
+- `useCollection(model, id, related?)` возвращает объект, свойства которого
   читаются как свойства `props`: `todo.state`, `todo.done`. Каждое
   отслеживается отдельно; деструктуризация эту связь разрывает.
-- Остальные хуки — и `useModel(union, ref)` — возвращают функцию чтения:
+- Остальные хуки — и `useCollection(union, ref)` — возвращают функцию чтения:
   `useInstance(Todos, id)()`.
 - Действия читают id в момент вызова, поэтому всегда уходят текущему
   экземпляру.
@@ -1262,10 +1205,10 @@ scope, переданным в `EffectorScopePlugin` из `effector-vue/composit
 
 ```vue
 <script setup lang="ts">
-import { childrenOf, useModel } from '@effector-tools/models/vue';
+import { childrenOf, useCollection } from '@effector-tools/models/vue';
 
 const props = defineProps<{ id: string }>();
-const todo = useModel(Todos, () => props.id, {
+const todo = useCollection(Todos, () => props.id, {
   subtaskIds: subtasks,
   done: childrenOf(subtasks, countCompleted),
 });
@@ -1302,25 +1245,25 @@ const ids = useInstanceIds(Todos);
 
 - Id, id родителя и ссылку можно передать ref-ом или функцией:
   `() => props.id`. Результат следует за ней.
-- `useModel(model, id, related?)` возвращает обычный объект, свойства
+- `useCollection(model, id, related?)` возвращает обычный объект, свойства
   которого читаются как свойства `props` — в шаблоне и в `computed`:
   `todo.state`, `todo.done`. Каждое отслеживается отдельно;
   деструктуризация эту связь разрывает. Объект — не `reactive`: состояние
   остаётся тем самым объектом, который хранит стор.
-- Остальные хуки — и `useModel(union, ref)` — возвращают `ComputedRef`.
+- Остальные хуки — и `useCollection(union, ref)` — возвращают `ComputedRef`.
 - Действия читают id в момент вызова.
 
 ## Тесты и SSR
 
 Вся модель живёт в одном обычном сторе с sid — `$state`, поэтому она
-засевается и сериализуется как любой другой стор. `modelState` собирает его
+засевается и сериализуется как любой другой стор. `collectionState` собирает его
 значение из словаря экземпляров:
 
 ```ts
-import { modelState } from '@effector-tools/models';
+import { collection, collectionState } from '@effector-tools/models';
 
 const scope = fork({
-  values: [[Todos.$state, modelState({ a: { title: 'A', completed: false } })]],
+  values: [[Todos.$state, collectionState({ a: { title: 'A', completed: false } })]],
 });
 
 serialize(scope);
@@ -1412,9 +1355,9 @@ await allSettled(appStarted, { scope });
 [Примеры](./examples) этого сайта — готовые приложения с тестами модели и
 UI-тестом:
 
-- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useModel`
+- [`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo) — `child`, `useCollection`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food) — вложенные данные с бэкенда, `set`, линза с источником, `autoCreate`
-- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useModel` с объединением
+- [`apps/booking`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/booking) — `union`, `ref`, `useCollection` с объединением
 - [`apps/tree-todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/tree-todo) — дерево: модель как `child` самой себя
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes) — [модель с интерфейсом](#setup): заметка, которая сама сохраняется и закрепляется
 - [`apps/exports`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/exports) — процесс как модель: экземпляр, который живёт, пока идёт эффект (`spawn`, `effect`, `serialize: 'ignore'`)

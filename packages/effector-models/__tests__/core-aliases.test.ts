@@ -1,10 +1,10 @@
 import { allSettled, createWatch, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, model, ref, union } from '../lib';
+import { child, collection, ref, union } from '../lib';
 
 const createChats = (name: string) =>
-  model({
+  collection({
     name,
     defaults: { title: '', unread: 0 },
     events: {
@@ -220,19 +220,22 @@ describe('алиасы в ядре модели', () => {
 
 describe('алиасы и связи', () => {
   const createBoard = (name: string) => {
-    const Lists = model({ name: `${name}-lists`, defaults: { title: '' } });
-    const Cards = model({
+    const Lists = collection({
+      name: `${name}-lists`,
+      defaults: { title: '' },
+    });
+    const Cards = collection({
       name: `${name}-cards`,
       defaults: { listId: '', title: '' },
     });
-    const Boards = model({
+    const Boards = collection({
       name: `${name}-boards`,
       defaults: {
         activeList: null as string | null,
         lists: [] as string[],
       },
     });
-    const cards = child({ parent: Lists, model: Cards, key: 'listId' });
+    const cards = child({ parent: Lists, children: Cards, key: 'listId' });
 
     ref({ from: Boards, field: 'activeList', to: Lists });
     ref({ from: Boards, field: 'lists', to: Lists });
@@ -310,12 +313,12 @@ describe('алиасы и связи', () => {
   });
 
   test('дерево: ветка удаляется по алиасу корня', async () => {
-    const Nodes = model({
+    const Nodes = collection({
       name: 'core-alias-tree',
       defaults: { parentId: null as string | null },
     });
 
-    child({ parent: Nodes, model: Nodes, key: 'parentId' });
+    child({ parent: Nodes, children: Nodes, key: 'parentId' });
 
     const scope = fork();
 
@@ -346,8 +349,11 @@ describe('алиасы и связи', () => {
   });
 
   test('union: удаление по ссылке с алиасом', async () => {
-    const Adults = model({ name: 'core-alias-adults', defaults: { name: '' } });
-    const Kids = model({ name: 'core-alias-kids', defaults: { age: 5 } });
+    const Adults = collection({
+      name: 'core-alias-adults',
+      defaults: { name: '' },
+    });
+    const Kids = collection({ name: 'core-alias-kids', defaults: { age: 5 } });
     const passengers = union({ adult: Adults, kid: Kids });
     const scope = fork();
 

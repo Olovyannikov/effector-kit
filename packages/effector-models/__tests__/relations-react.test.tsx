@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, model, union } from '../lib';
+import { child, collection, union } from '../lib';
 import {
   useChildIds,
   useChildren,
@@ -15,18 +15,18 @@ import {
   useUnionInstance,
 } from '../lib/react';
 
-const Todos = model({ name: 'rr-todos', defaults: { title: '' } });
-const Subtasks = model({
+const Todos = collection({ name: 'rr-todos', defaults: { title: '' } });
+const Subtasks = collection({
   name: 'rr-subtasks',
   defaults: { todoId: '', done: false },
   events: {
     toggled: subtask => ({ ...subtask, done: !subtask.done }),
   },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
-const Adults = model({ name: 'rr-adults', defaults: { passport: '' } });
-const Kids = model({
+const Adults = collection({ name: 'rr-adults', defaults: { passport: '' } });
+const Kids = collection({
   name: 'rr-kids',
   defaults: { age: 5 },
   events: {

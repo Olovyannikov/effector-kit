@@ -1,15 +1,15 @@
 import {
   child,
+  collection,
   computed,
   lens,
-  model,
   type StateOf,
 } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 
 export type FilterMode = 'all' | 'active' | 'completed';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'tree-todos',
   createId: index => `todo-${index}`,
   defaults: {
@@ -50,7 +50,7 @@ export type Todo = StateOf<typeof Todos>;
 
 // A model can be a child of itself: that is a tree of any depth.
 // Deleting a todo deletes its whole branch.
-export const todos = child({ parent: Todos, model: Todos, key: 'parentId' });
+export const todos = child({ parent: Todos, children: Todos, key: 'parentId' });
 
 export const filterModeChanged = createEvent<FilterMode>();
 export const draftEdited = createEvent<string>();

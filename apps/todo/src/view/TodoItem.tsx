@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@effector-tools/models/react';
+import { childrenOf, useCollection } from '@effector-tools/models/react';
 import {
   subtaskAdded,
   Subtasks,
@@ -18,7 +18,7 @@ export function TodoItem({ id }: { id: string }) {
     remove,
     subtaskIds,
     done,
-  } = useModel(Todos, id, {
+  } = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: completedCount,
   });
@@ -80,7 +80,7 @@ export function TodoItem({ id }: { id: string }) {
 }
 
 function SubtaskItem({ id }: { id: string }) {
-  const { state: subtask, events, remove } = useModel(Subtasks, id);
+  const { state: subtask, events, remove } = useCollection(Subtasks, id);
 
   if (!subtask) {
     return null;

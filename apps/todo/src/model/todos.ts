@@ -1,4 +1,4 @@
-import { child, model } from '@effector-tools/models';
+import { child, collection } from '@effector-tools/models';
 
 export interface Todo {
   title: string;
@@ -12,7 +12,7 @@ export interface Subtask {
 }
 
 // An instance is plain immutable data, an instance event is a pure reducer.
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -20,7 +20,7 @@ export const Todos = model({
   },
 });
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false } as Subtask,
   events: {
@@ -31,6 +31,6 @@ export const Subtasks = model({
 // Subtasks belong to a todo: they are deleted together with it.
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });

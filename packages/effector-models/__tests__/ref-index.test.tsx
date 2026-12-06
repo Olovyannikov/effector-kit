@@ -5,7 +5,7 @@ import { Provider } from 'effector-react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { model, modelState, ref, type StateOf, union } from '../lib';
+import { collection, collectionState, ref, type StateOf, union } from '../lib';
 import { useReferrerIds } from '../lib/react';
 
 afterEach(cleanup);
@@ -14,8 +14,8 @@ let counter = 0;
 const uniq = (name: string) => `ri-${name}-${counter++}`;
 
 function boards() {
-  const Counters = model({ name: uniq('counters'), defaults: { n: 0 } });
-  const Boards = model({
+  const Counters = collection({ name: uniq('counters'), defaults: { n: 0 } });
+  const Boards = collection({
     name: uniq('boards'),
     defaults: { selected: [] as string[], pinned: null as string | null },
   });
@@ -25,11 +25,14 @@ function boards() {
     values: [
       [
         Counters.$state,
-        modelState({ a: { n: 1 }, b: { n: 2 }, c: { n: 3 } }, { alias: 'a' }),
+        collectionState(
+          { a: { n: 1 }, b: { n: 2 }, c: { n: 3 } },
+          { alias: 'a' },
+        ),
       ],
       [
         Boards.$state,
-        modelState({
+        collectionState({
           x: { selected: ['a', 'b', 'a'], pinned: 'b' },
           y: { selected: ['alias'], pinned: null },
           z: { selected: [], pinned: 'b' },
@@ -89,24 +92,24 @@ describe('ref.$idsByTarget', () => {
   });
 
   test('объединение: индекс по ключу модели и по id', async () => {
-    const Adults = model({ name: uniq('adults'), defaults: { name: '' } });
-    const Kids = model({ name: uniq('kids'), defaults: { age: 0 } });
+    const Adults = collection({ name: uniq('adults'), defaults: { name: '' } });
+    const Kids = collection({ name: uniq('kids'), defaults: { age: 0 } });
     const passengers = union({ adult: Adults, kid: Kids });
     type Passenger =
       | { kind: 'adult'; id: string }
       | { kind: 'kid'; id: string };
-    const Bookings = model({
+    const Bookings = collection({
       name: uniq('bookings'),
       defaults: { passengers: [] as Passenger[] },
     });
     const booked = ref({ from: Bookings, field: 'passengers', to: passengers });
     const scope = fork({
       values: [
-        [Adults.$state, modelState({ p1: { name: 'Ann' } })],
-        [Kids.$state, modelState({ p1: { age: 5 } })],
+        [Adults.$state, collectionState({ p1: { name: 'Ann' } })],
+        [Kids.$state, collectionState({ p1: { age: 5 } })],
         [
           Bookings.$state,
-          modelState({
+          collectionState({
             b1: {
               passengers: [
                 { kind: 'adult', id: 'p1' },
@@ -185,7 +188,7 @@ describe('useReferrerIds', () => {
 });
 
 test('StateOf даёт тип экземпляра модели', () => {
-  const Todos = model({
+  const Todos = collection({
     name: uniq('todos'),
     defaults: { title: '', done: false },
     events: { toggled: todo => ({ ...todo, done: !todo.done }) },

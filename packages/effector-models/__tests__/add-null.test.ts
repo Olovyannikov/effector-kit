@@ -1,14 +1,14 @@
 import { allSettled, createWatch, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, lens, model, modelState } from '../lib';
+import { child, collection, collectionState, lens } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `an-${name}-${counter++}`;
 
 describe('редьюсер возвращает null — экземпляр удаляется', () => {
   function cart() {
-    const Lines = model({
+    const Lines = collection({
       name: uniq('lines'),
       defaults: { title: '', amount: 1 },
       events: {
@@ -21,7 +21,7 @@ describe('редьюсер возвращает null — экземпляр уд
       values: [
         [
           Lines.$state,
-          modelState(
+          collectionState(
             { a: { title: 'A', amount: 2 }, b: { title: 'B', amount: 1 } },
             { first: 'a' },
           ),
@@ -92,19 +92,22 @@ describe('редьюсер возвращает null — экземпляр уд
   });
 
   test('удаление из события каскадно удаляет детей', async () => {
-    const Lists = model({
+    const Lists = collection({
       name: uniq('lists'),
       defaults: { title: '' },
       events: { archived: () => null },
     });
-    const Cards = model({ name: uniq('cards'), defaults: { listId: '' } });
-    child({ parent: Lists, model: Cards, key: 'listId' });
+    const Cards = collection({ name: uniq('cards'), defaults: { listId: '' } });
+    child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
-        [Lists.$state, modelState({ l: { title: 'L' }, m: { title: 'M' } })],
+        [
+          Lists.$state,
+          collectionState({ l: { title: 'L' }, m: { title: 'M' } }),
+        ],
         [
           Cards.$state,
-          modelState({ c1: { listId: 'l' }, c2: { listId: 'm' } }),
+          collectionState({ c1: { listId: 'l' }, c2: { listId: 'm' } }),
         ],
       ],
     });
@@ -125,7 +128,7 @@ describe('редьюсер возвращает null — экземпляр уд
   });
 
   test('autoCreate: null для отсутствующего экземпляра ничего не создаёт', async () => {
-    const Drafts = model({
+    const Drafts = collection({
       name: uniq('drafts'),
       defaults: { amount: 0 },
       autoCreate: true,
@@ -144,7 +147,7 @@ describe('редьюсер возвращает null — экземпляр уд
 
 describe('add: модель сама выдаёт id', () => {
   const todos = () =>
-    model({
+    collection({
       name: uniq('todos'),
       defaults: { title: '', done: false },
       createId: index => `todo-${index}`,
@@ -192,7 +195,7 @@ describe('add: модель сама выдаёт id', () => {
       values: [
         [
           Todos.$state,
-          modelState(
+          collectionState(
             { 'todo-1': { title: 'Mine', done: false } },
             { 'todo-2': 'todo-1' },
           ),
@@ -235,7 +238,7 @@ describe('add: модель сама выдаёт id', () => {
   });
 
   test('по умолчанию id — имя модели и номер', async () => {
-    const Notes = model({ name: 'an-notes', defaults: { text: '' } });
+    const Notes = collection({ name: 'an-notes', defaults: { text: '' } });
     const scope = fork();
 
     await allSettled(Notes.add, { scope, params: {} });

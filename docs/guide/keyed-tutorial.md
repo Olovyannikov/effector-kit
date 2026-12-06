@@ -14,7 +14,7 @@ it receives the instance and a payload and returns the next instance.
 
 ```ts
 // model/todos.ts
-import { child, model } from '@effector-tools/models';
+import { child, collection } from '@effector-tools/models';
 
 export interface Todo {
   title: string;
@@ -27,7 +27,7 @@ export interface Subtask {
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
   events: {
@@ -35,7 +35,7 @@ export const Todos = model({
   },
 });
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false } as Subtask,
   events: {
@@ -52,7 +52,7 @@ it an ownership: deleting a todo deletes its subtasks.
 ```ts
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -104,7 +104,7 @@ own. A [lens](./lenses) names such a selection once and gives its stores and
 events.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -147,7 +147,7 @@ one todo rerenders one component.
 
 ```tsx
 import { useUnit } from 'effector-react';
-import { childrenOf, useModel } from '@effector-tools/models/react';
+import { childrenOf, useCollection } from '@effector-tools/models/react';
 
 export function TodoList() {
   const visibleIds = useUnit($visibleIds);
@@ -164,7 +164,7 @@ export function TodoList() {
 function TodoItem({ id }: { id: string }) {
   // One hook for one todo: its state, events and what is needed from the children.
   // `done` is an aggregate: it rerenders only when the number changes.
-  const { state: todo, events, subtaskIds, done } = useModel(Todos, id, {
+  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -218,13 +218,13 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-State can also be seeded directly, like any store — `modelState` from
+State can also be seeded directly, like any store — `collectionState` from
 `@effector-tools/models` builds it from a dictionary of instances:
 
 ```ts
 const scope = fork({
   values: [
-    [Todos.$state, modelState({ a: { title: 'A', completed: true } })],
+    [Todos.$state, collectionState({ a: { title: 'A', completed: true } })],
   ],
 });
 ```

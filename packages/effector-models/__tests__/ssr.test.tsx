@@ -14,8 +14,8 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { model } from '../lib';
-import { useInstanceIds, useModel } from '../lib/react';
+import { collection, model } from '../lib';
+import { useInstanceIds, useCollection } from '../lib/react';
 
 // Сервер: свой scope на каждый запрос, рендер в строку, снимок состояния.
 // Клиент: scope из снимка, гидрация той же разметки, дальше приложение живёт.
@@ -43,14 +43,14 @@ function hydrate(html: string, app: React.ReactNode) {
 }
 
 describe('SSR: коллекция данных', () => {
-  const Todos = model({
+  const Todos = collection({
     name: 'ssr-todos',
     defaults: { title: '', done: false },
     events: { toggled: todo => ({ ...todo, done: !todo.done }) },
   });
 
   function Row({ id }: { id: string }) {
-    const { state, events } = useModel(Todos, id);
+    const { state, events } = useCollection(Todos, id);
 
     return (
       <li>

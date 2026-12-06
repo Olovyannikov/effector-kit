@@ -13,8 +13,8 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, model, ref, union } from '../lib';
-import { childrenOf, useChildren, useModel } from '../lib/react';
+import { child, collection, ref, union } from '../lib';
+import { childrenOf, useChildren, useCollection } from '../lib/react';
 
 afterEach(cleanup);
 
@@ -35,14 +35,14 @@ const uniq = (name: string) => `rr-${name}-${counter++}`;
 // за тик приходит дважды до того, как sample связи дошёл до своей очереди, первый факт теряется.
 describe('связи теряют факт, когда он приходит дважды за тик', () => {
   test('дерево + ref на себя: ссылка на удалённый корень остаётся', async () => {
-    const N = model({
+    const N = collection({
       name: uniq('n'),
       defaults: {
         parentId: null as string | null,
         link: null as string | null,
       },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     ref({ from: N, field: 'link', to: N });
     const scope = fork();
     await allSettled(N.create, {
@@ -62,13 +62,13 @@ describe('связи теряют факт, когда он приходит д�
   });
 
   test('дерево + обычные дети узлов: дети удалённого корня остаются', async () => {
-    const N = model({
+    const N = collection({
       name: uniq('n'),
       defaults: { parentId: null as string | null },
     });
-    const F = model({ name: uniq('f'), defaults: { nodeId: '' } });
-    child({ parent: N, model: N, key: 'parentId' });
-    child({ parent: N, model: F, key: 'nodeId' });
+    const F = collection({ name: uniq('f'), defaults: { nodeId: '' } });
+    child({ parent: N, children: N, key: 'parentId' });
+    child({ parent: N, children: F, key: 'nodeId' });
     const scope = fork();
     await allSettled(N.create, {
       scope,
@@ -89,11 +89,14 @@ describe('связи теряют факт, когда он приходит д�
   });
 
   test('union.delete со ссылками разных видов: ref чистит только последний вид', async () => {
-    const A = model({ name: uniq('a'), defaults: { n: 0 } });
-    const K = model({ name: uniq('k'), defaults: { n: 0 } });
+    const A = collection({ name: uniq('a'), defaults: { n: 0 } });
+    const K = collection({ name: uniq('k'), defaults: { n: 0 } });
     const people = union({ adult: A, kid: K });
     type Person = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
-    const B = model({ name: uniq('b'), defaults: { list: [] as Person[] } });
+    const B = collection({
+      name: uniq('b'),
+      defaults: { list: [] as Person[] },
+    });
     ref({ from: B, field: 'list', to: people });
     const refs: Person[] = [
       { kind: 'adult', id: 'a1' },
@@ -114,11 +117,14 @@ describe('связи теряют факт, когда он приходит д�
   });
 
   test('два delete цели за тик, sample объявлены до ref: первая ссылка остаётся', async () => {
-    const T = model({ name: uniq('t'), defaults: { n: 0 } });
+    const T = collection({ name: uniq('t'), defaults: { n: 0 } });
     const go = createEvent();
     sample({ clock: go, fn: () => 'a', target: T.delete });
     sample({ clock: go, fn: () => 'b', target: T.delete });
-    const F = model({ name: uniq('f'), defaults: { list: [] as string[] } });
+    const F = collection({
+      name: uniq('f'),
+      defaults: { list: [] as string[] },
+    });
     ref({ from: F, field: 'list', to: T });
     const scope = fork();
     await allSettled(T.create, { scope, params: [{ id: 'a' }, { id: 'b' }] });
@@ -134,12 +140,12 @@ describe('связи теряют факт, когда он приходит д�
   });
 
   test('два delete родителя за тик, sample объявлены до child: дети первого остаются', async () => {
-    const P = model({ name: uniq('p'), defaults: { n: 0 } });
+    const P = collection({ name: uniq('p'), defaults: { n: 0 } });
     const go = createEvent();
     sample({ clock: go, fn: () => 'a', target: P.delete });
     sample({ clock: go, fn: () => 'b', target: P.delete });
-    const C = model({ name: uniq('c'), defaults: { pid: '' } });
-    child({ parent: P, model: C, key: 'pid' });
+    const C = collection({ name: uniq('c'), defaults: { pid: '' } });
+    child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: [{ id: 'a' }, { id: 'b' }] });
     await allSettled(C.create, {
@@ -162,7 +168,7 @@ describe('связи теряют факт, когда он приходит д�
 // выполняются в порядке объявления sample внутри model(), а не в порядке вызова.
 describe('команды модели, запущенные подряд в одном тике', () => {
   test('одно событие экземпляра дважды: первый вызов теряется', async () => {
-    const M = model({
+    const M = collection({
       name: uniq('m'),
       defaults: { n: 0 },
       events: { inc: s => ({ ...s, n: s.n + 1 }) },
@@ -180,7 +186,7 @@ describe('команды модели, запущенные подряд в од
   });
 
   test('rename, затем update по новому id: update выполняется раньше rename', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const go = createEvent();
     const moved = M.rename.prepend(() => ({ from: 'draft', to: 'server' }));
     const filled = M.update.prepend(() => ({ id: 'server', data: { n: 5 } }));
@@ -194,7 +200,7 @@ describe('команды модели, запущенные подряд в од
   });
 
   test('delete, затем create того же id: экземпляра в итоге нет', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const go = createEvent();
     const dropped = M.delete.prepend(() => 'a');
     const made = M.create.prepend(() => ({ id: 'a', data: { n: 9 } }));
@@ -211,9 +217,9 @@ describe('команды модели, запущенные подряд в од
 // 3. README: `$idsByParent` — «in creation order». Порядок берётся из порядка ключей объекта.
 describe('порядок id', () => {
   test('числовые id сортируются, а не идут в порядке создания', async () => {
-    const P = model({ name: uniq('p'), defaults: { t: '' } });
-    const C = model({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const P = collection({ name: uniq('p'), defaults: { t: '' } });
+    const C = collection({ name: uniq('c'), defaults: { pid: '' } });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -229,9 +235,9 @@ describe('порядок id', () => {
   });
 
   test('rename переносит экземпляр в конец списка', async () => {
-    const P = model({ name: uniq('p'), defaults: { t: '' } });
-    const C = model({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const P = collection({ name: uniq('p'), defaults: { t: '' } });
+    const C = collection({ name: uniq('c'), defaults: { pid: '' } });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -256,7 +262,7 @@ describe('порядок id', () => {
 // 4. `instances[id]` без проверки собственного ключа находит свойства Object.prototype.
 describe('id, совпадающий со свойством Object.prototype', () => {
   test('update несуществующего "constructor" создаёт экземпляр вместо missed', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     const missed: unknown[] = [];
     createWatch({ unit: M.missed, scope, fn: item => missed.push(item) });
@@ -271,7 +277,7 @@ describe('id, совпадающий со свойством Object.prototype', 
   });
 
   test('upsert нового "toString" не применяет defaults', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
 
     await allSettled(M.upsert, { scope, params: { id: 'toString' } });
@@ -283,7 +289,7 @@ describe('id, совпадающий со свойством Object.prototype', 
 // 5. Сторы помечаются изменёнными без изменений.
 describe('лишние обновления сторов', () => {
   test('clear пустой модели обновляет $instances', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     let updates = 0;
     createWatch({ unit: M.$instances.updates, scope, fn: () => updates++ });
@@ -294,7 +300,7 @@ describe('лишние обновления сторов', () => {
   });
 
   test('запись в поле экземпляра обновляет $ids', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     await allSettled(M.create, { scope, params: { id: 'a' } });
     let updates = 0;
@@ -309,8 +315,8 @@ describe('лишние обновления сторов', () => {
 // 6. Типы: ref принимает поле `string` (без null), а при удалении цели пишет в него null.
 describe('типы ref', () => {
   test('одиночная ссылка обязана допускать null', () => {
-    const T = model({ name: uniq('t'), defaults: { t: '' } });
-    const F = model({
+    const T = collection({ name: uniq('t'), defaults: { t: '' } });
+    const F = collection({
       name: uniq('f'),
       defaults: { owner: '', maybe: null as string | null, many: [''] },
     });
@@ -328,9 +334,9 @@ describe('типы ref', () => {
 // считая оба массивами детей.
 describe('react: смена вида запроса детей', () => {
   const seed = async () => {
-    const P = model({ name: uniq('p'), defaults: { t: '' } });
-    const C = model({ name: uniq('c'), defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const P = collection({ name: uniq('p'), defaults: { t: '' } });
+    const C = collection({ name: uniq('c'), defaults: { pid: '' } });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'p' } });
     await allSettled(C.create, {
@@ -359,13 +365,14 @@ describe('react: смена вида запроса детей', () => {
     expect(result.current).toEqual([{ pid: 'p' }]);
   });
 
-  test('useModel: childrenOf(rel, selector) → childrenOf(rel) — TypeError', async () => {
+  test('useCollection: childrenOf(rel, selector) → childrenOf(rel) — TypeError', async () => {
     const { P, rel, scope } = await seed();
     const selected = childrenOf(rel, toNull);
     const plain = childrenOf(rel);
     const { result, rerender } = renderHook(
       ({ full }: { full: boolean }) =>
-        useModel(P, 'p', { kids: full ? plain : selected }).kids as unknown,
+        useCollection(P, 'p', { kids: full ? plain : selected })
+          .kids as unknown,
       { wrapper: wrapperFor(scope), initialProps: { full: false } },
     );
 
@@ -378,13 +385,13 @@ describe('react: смена вида запроса детей', () => {
 
 describe('после перехода на редьюсеры', () => {
   test('clear сообщает об удалённых в deleted, и связи на него реагируют', async () => {
-    const T = model({ name: uniq('t'), defaults: { t: '' } });
-    const C = model({ name: uniq('c'), defaults: { tid: '' } });
-    const F = model({
+    const T = collection({ name: uniq('t'), defaults: { t: '' } });
+    const C = collection({ name: uniq('c'), defaults: { tid: '' } });
+    const F = collection({
       name: uniq('f'),
       defaults: { owner: null as string | null },
     });
-    child({ parent: T, model: C, key: 'tid' });
+    child({ parent: T, children: C, key: 'tid' });
     ref({ from: F, field: 'owner', to: T });
     const scope = fork();
     const facts: string[][] = [];
@@ -409,7 +416,7 @@ describe('после перехода на редьюсеры', () => {
   });
 
   test('create существующего id сохраняет его место, upsert и create добавляют в конец', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     await allSettled(M.create, {
       scope,
@@ -423,7 +430,7 @@ describe('после перехода на редьюсеры', () => {
   });
 
   test('необязательный payload редьюсера можно не передавать', async () => {
-    const M = model({
+    const M = collection({
       name: uniq('m'),
       defaults: { n: 0 },
       events: {
@@ -438,7 +445,7 @@ describe('после перехода на редьюсеры', () => {
       params: { id: 'a', payload: 5 },
     });
 
-    const { result } = renderHook(() => useModel(M, 'a'), {
+    const { result } = renderHook(() => useCollection(M, 'a'), {
       wrapper: wrapperFor(scope),
     });
 

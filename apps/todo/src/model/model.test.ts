@@ -10,8 +10,8 @@ import {
   draftSubmitted,
   filterChanged,
   subtaskAdded,
-  subtasks,
   Subtasks,
+  subtasks,
   Todos,
 } from './index';
 

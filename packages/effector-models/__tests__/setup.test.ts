@@ -647,7 +647,7 @@ test('model(fn) под плагином Effector: коллекция без им
   expect(hydrated.getState(Second.instance('x').count)).toBe(0);
 });
 
-test('model(fn) без имени и без плагина: описание работает, коллекции нет', async () => {
+test('model(fn) без имени и без плагина: описание работает, экземпляров нет', async () => {
   const Counter = model(() => {
     const inc = createEvent();
     const $count = createStore(0).on(inc, n => n + 1);
@@ -655,7 +655,7 @@ test('model(fn) без имени и без плагина: описание р�
     return { count: $count, inc };
   });
 
-  expect(() => Counter.create).toThrowError(/needs a name/);
+  expect(() => Counter.create).toThrowError(/need a name/);
   expect(() => Counter.create).toThrowError(/serialize: 'ignore'/);
   expect(() => Counter.$instances).toThrowError(/factories/);
 

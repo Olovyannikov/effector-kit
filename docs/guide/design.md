@@ -48,7 +48,7 @@ Toolkit packages it as `createEntityAdapter` with a state of the form
 The state of a model has the same shape:
 
 ```ts
-interface ModelState<State> {
+interface CollectionState<State> {
   ids: string[]; // the order
   instances: Record<string, State>; // the data by id
   aliases: Record<string, string>; // additional names

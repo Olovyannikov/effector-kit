@@ -49,7 +49,7 @@ https://olovyannikov.github.io/effector-kit/llms-full.txt
 
 - models, relations and units are created at module level
 - instance events are pure reducers; side effects are effects plus `sample`
-- one instance in React is `useModel(model, id)`; lists render ids
+- one instance in React is `useCollection(model, id)`; lists render ids
 - react to `model.deleted` / `model.renamed`, not to the commands
 - a model with its own graph and effects is `model(() => { ... })`: for tens
   and hundreds of instances, not for large lists
@@ -68,7 +68,7 @@ in a review:
   the parent's delete, or removes an id from a list in another model. That is
   what `child` and `ref` are for.
 - **A list item reads the whole `$instances`** with `useUnit` — every write
-  rerenders every item. One instance is `useModel(model, id)`.
+  rerenders every item. One instance is `useCollection(model, id)`.
 - **A selector is an inline arrow**: `useInstance`, `useChildren` and
   `childrenOf` re-subscribe when the function changes.
 - **`create` is used to patch**: it replaces the instance with defaults. A

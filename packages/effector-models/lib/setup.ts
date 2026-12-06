@@ -39,17 +39,17 @@ export function factorySid(): string | null {
   return sid === mark ? null : sid.slice(0, -(mark.length + 1));
 }
 
-/** Параметры коллекции экземпляров. */
-export interface KeyedOptions {
+/** Параметры экземпляров модели. */
+export interface ModelOptions {
   /**
-   * `'ignore'` — коллекцию не сериализовать: её id и свод состояний не попадают
+   * `'ignore'` — экземпляры не сериализовать: их id и свод состояний не попадают
    * в `serialize` и не приходят из `fork({ values })`. Так поступают с тем, что живёт
    * только во время работы, — например, с запусками эффектов. Сторы самих экземпляров
    * это не затрагивает: у стора с sid сериализация задаётся там, где он создан.
    */
   serialize?: 'ignore';
   /**
-   * Уничтожать юниты экземпляра, когда его удаляют из коллекции. По умолчанию `true`:
+   * Уничтожать юниты экземпляра, когда его удаляют из модели. По умолчанию `true`:
    * удалённый экземпляр перестаёт реагировать на что-либо, а созданный снова начинает
    * с начального состояния. Юниты общие для всех scope, поэтому уничтожаются они,
    * только когда экземпляр не создан больше ни в одном scope. `false` оставляет юниты
@@ -58,11 +58,11 @@ export interface KeyedOptions {
   destroyOnDelete?: boolean;
 }
 
-/** Параметры модели с интерфейсом. */
-export interface SetupOptions extends KeyedOptions {
+/** Параметры модели. */
+export interface SetupOptions extends ModelOptions {
   /**
-   * Уникальное имя: из него строятся sid коллекции. Необязательно, если sid даёт
-   * плагин Effector или если коллекцию не нужно сериализовать.
+   * Уникальное имя: из него строятся sid модели. Необязательно, если sid даёт
+   * плагин Effector или если модель не нужно сериализовать.
    */
   name?: string;
 }
@@ -72,17 +72,17 @@ export type ModelApi = Record<string, unknown>;
 
 /** Что описание знает о своём экземпляре. */
 export interface SetupContext {
-  /** Id экземпляра в коллекции; у единственного экземпляра — `null`. */
+  /** Id экземпляра в модели; у единственного экземпляра — `null`. */
   readonly id: string | null;
   /**
-   * Экземпляр удаляют из коллекции — командой `delete` или потому, что завершился
+   * Экземпляр удаляют из модели — командой `delete` или потому, что завершился
    * эффект, который им владеет. По этому событию описание останавливает свои
    * процессы — запросы, таймеры, подписки. Откат сюда не кладут: событие
    * срабатывает и при успехе эффекта. У единственного экземпляра не срабатывает.
    */
   readonly deleted: Event<void>;
   /**
-   * Экземпляр есть в коллекции текущего scope. Юниты экземпляра общие для всех scope,
+   * Экземпляр есть в модели текущего scope. Юниты экземпляра общие для всех scope,
    * поэтому событие снаружи доходит до них и там, где такого экземпляра нет, и после
    * удаления. Подписку на внешнее событие ограничивают этим стором:
    * `sample({ clock: outside, filter: $active, target })`.
@@ -91,7 +91,7 @@ export interface SetupContext {
   readonly $active: Store<boolean>;
 }
 
-// Вызов события экземпляра — как в коллекции данных: один id или несколько и payload;
+// Вызов события экземпляра — как в коллекции: один id или несколько и payload;
 // у юнита без параметра payload необязателен.
 type EventCall<Payload> = [Payload] extends [void]
   ? { id: string | readonly string[]; payload?: undefined }
@@ -101,7 +101,7 @@ type EventCall<Payload> = [Payload] extends [void]
  * События и эффекты интерфейса, адресованные экземпляру по id: `{ id, payload }`
  * или список таких вызовов — у каждого свой payload.
  */
-export type KeyedEvents<Api> = {
+export type ModelEvents<Api> = {
   readonly [
     K in keyof Api as Api[K] extends EventCallable<any> | Effect<any, any, any>
       ? K
@@ -140,19 +140,19 @@ export interface Run<Api> {
    * и после `await`, и из колбэков.
    */
   readonly api: {
-    readonly [UnitName in keyof KeyedEvents<Api>]: BoundUnit<
+    readonly [UnitName in keyof ModelEvents<Api>]: BoundUnit<
       Api[UnitName & keyof Api]
     >;
   };
   /**
    * Ждёт следующего срабатывания события экземпляра и отдаёт его payload — так
-   * работающий эффект получает ответ снаружи. Если экземпляр удалили из коллекции,
+   * работающий эффект получает ответ снаружи. Если экземпляр удалили из модели,
    * ожидание завершается ошибкой с именем `AbortError`.
    */
   readonly once: <EventName extends EventNames<Api>>(
     event: EventName,
   ) => Promise<Api[EventName] extends Event<infer Payload> ? Payload : never>;
-  /** Отменяется, когда экземпляр удаляют из коллекции раньше, чем эффект завершился. */
+  /** Отменяется, когда экземпляр удаляют из модели раньше, чем эффект завершился. */
   readonly signal: AbortSignal;
   /**
    * Выполняет функцию в scope запуска — в любой момент, в том числе после `await`.
@@ -175,25 +175,25 @@ export type SpawnApi<Api> = {
     : never;
 };
 
-/** Коллекция экземпляров модели по ключу. */
-export interface Keyed<Api> {
+/** Модель: экземпляры по id и юниты, которыми ими управляют. */
+export interface Model<Api> {
   readonly name: string;
   /** Id экземпляров в порядке создания. */
   readonly $ids: Store<string[]>;
   /**
-   * Состояния всех экземпляров коллекции по id — для списков, фильтров и сводных
+   * Состояния всех экземпляров модели по id — для списков, фильтров и сводных
    * значений. Экземпляр, который не менялся, сохраняет ссылку.
    */
   readonly $instances: Store<Record<string, InstanceState<Api>>>;
   /** Создаёт экземпляры с этими id; существующий пропускается. */
   readonly create: EventCallable<string | readonly string[]>;
   /**
-   * Удаляет экземпляры из коллекции: каждый узнаёт об этом по событию `deleted`
+   * Удаляет экземпляры из модели: каждый узнаёт об этом по событию `deleted`
    * из своего описания, после чего его юниты уничтожаются — если экземпляр не создан
    * больше ни в одном scope. С `destroyOnDelete: false` юниты остаются до `destroy`.
    */
   readonly delete: EventCallable<string | readonly string[]>;
-  /** Факт: id экземпляров, которые были в коллекции и удалены. */
+  /** Факт: id экземпляров, которые были в модели и удалены. */
   readonly deleted: Event<string[]>;
   /**
    * Интерфейс одного экземпляра: те же юниты, что вернула функция описания. Юниты
@@ -204,12 +204,12 @@ export interface Keyed<Api> {
   readonly instance: (id: string) => Api;
   /**
    * События и эффекты интерфейса для статического графа, как события экземпляра
-   * в коллекции данных: `events.submit({ id, payload })` или список таких вызовов.
-   * Вызов для id, которого нет в коллекции, ничего не делает.
+   * в коллекции: `events.submit({ id, payload })` или список таких вызовов.
+   * Вызов для id, которого нет в модели, ничего не делает.
    */
-  readonly events: KeyedEvents<Api>;
+  readonly events: ModelEvents<Api>;
   /**
-   * Уничтожает юниты экземпляра вручную — для коллекции с `destroyOnDelete: false`.
+   * Уничтожает юниты экземпляра вручную — для модели с `destroyOnDelete: false`.
    * Вызывайте, когда экземпляр больше не нужен ни в одном scope: юниты общие для всех.
    */
   readonly destroy: (id: string) => void;
@@ -238,18 +238,18 @@ export interface Keyed<Api> {
 
 /**
  * Описание модели: единица с интерфейсом. Само ничего не создаёт — его запускают
- * в одном экземпляре (`single`) или в коллекции по ключу (`keyed`).
+ * в одном экземпляре (`single`) или по ключу (`keyed`).
  */
 export interface ModelSetup<Api> {
   /** Один экземпляр: юниты создаются на месте вызова, на уровне модуля. */
   readonly single: (name: string) => Api;
   /** Коллекция экземпляров по ключу. */
-  readonly keyed: (name: string, options?: KeyedOptions) => Keyed<Api>;
+  readonly keyed: (name: string, options?: ModelOptions) => Model<Api>;
   readonly '~kind': 'setup';
 }
 
-/** Модель, описанная функцией и сразу запущенная как коллекция с данным именем. */
-export type NamedModel<Api> = Keyed<Api> &
+/** Модель, описанная функцией и сразу запущенная по ключу с данным именем. */
+export type NamedModel<Api> = Model<Api> &
   Pick<ModelSetup<Api>, 'single' | 'keyed'>;
 
 interface Instance<Api> {
@@ -275,7 +275,7 @@ const toList = (keys: string | readonly string[]): readonly string[] =>
 export function setup<Api extends ModelApi>(
   create: (context: SetupContext) => Api,
 ): ModelSetup<Api> {
-  // Запуск описания: его юниты и событие, которым коллекция сообщает об удалении.
+  // Запуск описания: его юниты и событие, которым модель сообщает об удалении.
   const run = (
     sid: string,
     key: string | null,
@@ -309,8 +309,8 @@ export function setup<Api extends ModelApi>(
   const single = (name: string): Api =>
     run(`effector-models:${name}`, null).api;
 
-  const keyed = (name: string, options: KeyedOptions = {}): Keyed<Api> => {
-    // Sid остаётся и у несериализуемой коллекции: из него строятся sid экземпляров.
+  const keyed = (name: string, options: ModelOptions = {}): Model<Api> => {
+    // Sid остаётся и у несериализуемой модели: из него строятся sid экземпляров.
     const serialize =
       options.serialize === 'ignore' ? { serialize: 'ignore' as const } : {};
     const $keys = createStore<string[]>([], {
@@ -429,7 +429,7 @@ export function setup<Api extends ModelApi>(
       });
     };
 
-    // Экземпляр узнаёт об удалении, пока его ключ ещё в коллекции: так он успевает
+    // Экземпляр узнаёт об удалении, пока его ключ ещё в модели: так он успевает
     // остановить свои процессы через собственные юниты.
     const destroyOnDelete = options.destroyOnDelete ?? true;
     // В скольких scope ключ добавлен. Юниты общие, поэтому уничтожать их можно,
@@ -512,7 +512,7 @@ export function setup<Api extends ModelApi>(
     const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
     const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
 
-    // Всё, что сообщили экземпляры, — в том числе убранные из коллекции.
+    // Всё, что сообщили экземпляры, — в том числе убранные из модели.
     const $reported = createStore<States>(
       {},
       {
@@ -812,7 +812,7 @@ export function setup<Api extends ModelApi>(
 
         return materialize(key).api;
       },
-      events: api as KeyedEvents<Api>,
+      events: api as ModelEvents<Api>,
       destroy,
       effect,
       spawn,

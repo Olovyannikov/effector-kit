@@ -1,7 +1,7 @@
 import { allSettled, createEvent, createWatch, fork, sample } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, model, ref, union } from '../lib';
+import { child, collection, ref, union } from '../lib';
 
 // Регрессионные тесты второго ревью ядра: названия описывают ошибку до исправления.
 
@@ -10,11 +10,11 @@ const uniq = (name: string) => `r2-${name}-${counter++}`;
 
 describe('дерево: реакция на собственный факт выполняется внутри той же записи', () => {
   test('дерево: clear и create тех же id в одном такте — каскад удаляет новые узлы', async () => {
-    const N = model({
+    const N = collection({
       name: uniq('n'),
       defaults: { parentId: null as string | null },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     const tree = [{ id: 'root' }, { id: 'kid', data: { parentId: 'root' } }];
     const reload = createEvent();
     const cleared = N.clear.prepend(() => {});
@@ -31,7 +31,7 @@ describe('дерево: реакция на собственный факт вы
 
 describe('факты и повторная запись того же объекта состояния', () => {
   test('восстановление сохранённого $state повторяет факт renamed', async () => {
-    const P = model({ name: uniq('p'), defaults: { n: 0 } });
+    const P = collection({ name: uniq('p'), defaults: { n: 0 } });
     const scope = fork();
     const facts: unknown[] = [];
     createWatch({ unit: P.renamed, scope, fn: item => facts.push(item) });
@@ -48,7 +48,7 @@ describe('факты и повторная запись того же объек
 
 describe('инварианты', () => {
   test('id "__proto__": ids и instances расходятся', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     await allSettled(M.create, { scope, params: { id: '__proto__' } });
     await allSettled(M.create, { scope, params: { id: '__proto__' } });
@@ -58,7 +58,7 @@ describe('инварианты', () => {
   });
 
   test('upsert "__proto__"', async () => {
-    const M = model({ name: uniq('m'), defaults: { n: 0 } });
+    const M = collection({ name: uniq('m'), defaults: { n: 0 } });
     const scope = fork();
     await allSettled(M.upsert, { scope, params: { id: '__proto__' } });
     const { ids, instances } = scope.getState(M.$state);
@@ -68,11 +68,11 @@ describe('инварианты', () => {
 
 describe('ref на union', () => {
   test('rename цели теряет остальные поля ссылки', async () => {
-    const A = model({ name: uniq('a'), defaults: { n: 0 } });
-    const K = model({ name: uniq('k'), defaults: { n: 0 } });
+    const A = collection({ name: uniq('a'), defaults: { n: 0 } });
+    const K = collection({ name: uniq('k'), defaults: { n: 0 } });
     const people = union({ adult: A, kid: K });
     type Seat = { kind: 'adult' | 'kid'; id: string; seat: number };
-    const B = model({ name: uniq('b'), defaults: { list: [] as Seat[] } });
+    const B = collection({ name: uniq('b'), defaults: { list: [] as Seat[] } });
     ref({ from: B, field: 'list', to: people });
     const scope = fork();
     await allSettled(A.create, { scope, params: { id: 'a1' } });
@@ -94,11 +94,11 @@ describe('ref на union', () => {
 
 describe('после второго ревью', () => {
   test('удаление ветки дерева — один факт deleted со всеми id', async () => {
-    const N = model({
+    const N = collection({
       name: 'r2-tree-fact',
       defaults: { parentId: null as string | null },
     });
-    child({ parent: N, model: N, key: 'parentId' });
+    child({ parent: N, children: N, key: 'parentId' });
     const scope = fork();
     const facts: string[][] = [];
     createWatch({ unit: N.deleted, scope, fn: ids => facts.push(ids) });
@@ -119,8 +119,8 @@ describe('после второго ревью', () => {
   });
 
   test('две связи ref из одной модели на одну цель работают обе', async () => {
-    const T = model({ name: 'r2-two-refs-t', defaults: { t: '' } });
-    const F = model({
+    const T = collection({ name: 'r2-two-refs-t', defaults: { t: '' } });
+    const F = collection({
       name: 'r2-two-refs-f',
       defaults: { one: null as string | null, many: [] as string[] },
     });
@@ -140,9 +140,9 @@ describe('после второго ревью', () => {
   });
 
   test('алиас и родитель с id "__proto__" не трогают прототипы', async () => {
-    const P = model({ name: 'r2-proto-p', defaults: { t: '' } });
-    const C = model({ name: 'r2-proto-c', defaults: { pid: '' } });
-    const rel = child({ parent: P, model: C, key: 'pid' });
+    const P = collection({ name: 'r2-proto-p', defaults: { t: '' } });
+    const C = collection({ name: 'r2-proto-c', defaults: { pid: '' } });
+    const rel = child({ parent: P, children: C, key: 'pid' });
     const scope = fork();
     await allSettled(P.create, { scope, params: { id: 'real' } });
     await allSettled(P.alias, {
@@ -167,12 +167,12 @@ describe('после второго ревью', () => {
 
 describe('связь между двумя моделями и команды того же такта', () => {
   const createBoard = () => {
-    const Lists = model({ name: uniq('lists'), defaults: { title: '' } });
-    const Cards = model({
+    const Lists = collection({ name: uniq('lists'), defaults: { title: '' } });
+    const Cards = collection({
       name: uniq('cards'),
       defaults: { listId: '', title: '' },
     });
-    const Boards = model({
+    const Boards = collection({
       name: uniq('boards'),
       defaults: {
         active: null as string | null,
@@ -180,7 +180,7 @@ describe('связь между двумя моделями и команды т
         title: '',
       },
     });
-    child({ parent: Lists, model: Cards, key: 'listId' });
+    child({ parent: Lists, children: Cards, key: 'listId' });
     ref({ from: Boards, field: 'active', to: Lists });
     ref({ from: Boards, field: 'pinned', to: Lists });
 

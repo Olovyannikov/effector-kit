@@ -14,7 +14,7 @@ Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by 
 | Contract defaults on `create`                       | not applied                                                            | applied                                                    |
 | `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                         |
 | Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
-| React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
+| React `useCollection(lens)`                         | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
 
 `child`, `ref` and `union` are available as [relations](#relations) between models: plain data plus integrity rules. Aliases are built into the model: see [aliases](#aliases--one-instance-several-ids). `fn` with a graph inside an instance has a counterpart too, experimental: [a model with an interface](#a-model-with-an-interface). In a collection of data side effects stay outside, as usual in Effector.
 
@@ -37,7 +37,7 @@ Up to 0.2.4 the package was published as `@olovyannikov/effector-models`; the AP
 ## Model
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 interface Document {
   documentId: string | null;
@@ -47,7 +47,7 @@ interface Document {
 
 const defaults: Document = { documentId: null, pending: null, failed: false };
 
-export const DocumentModel = model({
+export const DocumentModel = collection({
   name: 'document', // unique: sid of the state is `effector-models:document`
   defaults,
   events: {
@@ -107,7 +107,7 @@ sample({
 });
 ```
 
-Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, modelState({ a: { ... } })]] })`.
+Tests seed a model like any store: `fork({ values: [[DocumentModel.$state, collectionState({ a: { ... } })]] })`.
 
 ## A model with an interface
 
@@ -118,7 +118,7 @@ interface: any units and logic inside, and outside only what the function
 returns.
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection, model } from '@effector-tools/models';
 
 const Submission = model(({ deleted }) => {
   const submit = createEvent<string>();
@@ -159,10 +159,10 @@ One case is approximate: a list of references rewritten after the fact is kept a
 Children store the id of their parent in a field and are deleted together with it.
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-const Todos = model({ name: 'todos', defaults: { title: '' } });
-const Subtasks = model({
+const Todos = collection({ name: 'todos', defaults: { title: '' } });
+const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', done: false },
   events: {
@@ -170,7 +170,7 @@ const Subtasks = model({
   },
 });
 
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
 subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>, in creation order
 ```
@@ -183,12 +183,12 @@ A model can be a child of itself — that is a tree of any depth. The key is
 `null` for a root, and deleting a node deletes its whole branch:
 
 ```ts
-const Nodes = model({
+const Nodes = collection({
   name: 'nodes',
   defaults: { parentId: null as string | null, title: '' },
 });
 
-const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
+const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 ```
 
 ### `ref` — tracked instances
@@ -196,9 +196,9 @@ const nodes = child({ parent: Nodes, model: Nodes, key: 'parentId' });
 A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).
 
 ```ts
-import { ref } from '@effector-tools/models';
+import { collection, ref } from '@effector-tools/models';
 
-const Dashboards = model({
+const Dashboards = collection({
   name: 'dashboards',
   defaults: { selected: [] as string[], pinned: null as string | null },
 });
@@ -216,7 +216,7 @@ ref({ from: Dashboards, field: 'pinned', to: Counters });
 An instance is addressed by `{ kind, id }`.
 
 ```ts
-import { ref, union } from '@effector-tools/models';
+import { collection, ref, union } from '@effector-tools/models';
 
 const passengers = union({ adult: Adults, kid: Kids });
 
@@ -226,7 +226,7 @@ passengers.delete({ kind: 'kid', id: 'p1' }); // routed to Kids.delete
 
 type Passenger = { kind: 'adult'; id: string } | { kind: 'kid'; id: string };
 
-const Bookings = model({
+const Bookings = collection({
   name: 'bookings',
   defaults: { passengers: [] as Passenger[] },
 });
@@ -240,7 +240,7 @@ ref({ from: Bookings, field: 'passengers', to: passengers });
 A lens describes which instances are meant, without listing them. Its stores and events are properties, created on first access.
 
 ```ts
-import { lens } from '@effector-tools/models';
+import { collection, lens } from '@effector-tools/models';
 
 const all = lens(Todos);
 const completed = all.where(todo => todo.completed);
@@ -278,7 +278,7 @@ Chats.unalias('route-id'); // the instance stays
 ```
 
 ```tsx
-const chat = useModel(Chats, routeId);
+const chat = useCollection(Chats, routeId);
 chat.events.renamed('New title');
 const messageIds = useChildIds(messages, routeId);
 ```
@@ -304,18 +304,18 @@ both ids must keep working.
 
 ## React
 
-`useModel` gathers everything a component needs about one instance:
+`useCollection` gathers everything a component needs about one instance:
 
 ```tsx
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
   // One hook for one instance: state, events, writes and its children.
-  const todo = useModel(Todos, id, {
+  const todo = useCollection(Todos, id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -362,7 +362,7 @@ by `kind` — the state and the events are those of the model of that kind —
 and is `undefined` when there is no such instance:
 
 ```tsx
-const passenger = useModel(passengers, { kind: 'kid', id });
+const passenger = useCollection(passengers, { kind: 'kid', id });
 
 if (passenger?.kind === 'kid') {
   passenger.state.age;
@@ -371,7 +371,7 @@ if (passenger?.kind === 'kid') {
 }
 ```
 
-The hooks below are the parts `useModel` is made of. Use them when a
+The hooks below are the parts `useCollection` is made of. Use them when a
 component needs one thing only — for example `useInstance` with a selector to
 subscribe to a single field.
 
@@ -391,8 +391,7 @@ const Slides = () =>
 - `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
-- `useTaskPending(task, id)` — whether `task(Model, { effect, map? })` has a run for the instance: an effect per instance with `start`, `abort`, `done`, `failed`, stopped when the instance is deleted.
-- `useComputed(computed, id)` — the value of one instance of `computed(Model, source?, fn)`: something derived for every instance, such as a price joined from another model. `useModel(Model, id, { value: computedValue })` gives it together with the instance.
+- `useComputed(computed, id)` — the value of one instance of `computed(Model, source?, fn)`: something derived for every instance, such as a price joined from another model. `useCollection(Model, id, { value: computedValue })` gives it together with the instance.
 - `useReferrerIds(ref, targetId)` — ids of the instances that refer to a target of a `ref`; the relation itself has `$idsByTarget`.
 - `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
@@ -410,11 +409,11 @@ import { For, Show } from 'solid-js';
 import {
   childrenOf,
   useInstanceIds,
-  useModel,
+  useCollection,
 } from '@effector-tools/models/solid';
 
 function TodoItem(props: { id: string }) {
-  const todo = useModel(Todos, () => props.id, {
+  const todo = useCollection(Todos, () => props.id, {
     subtaskIds: subtasks,
     done: childrenOf(subtasks, countCompleted),
   });
@@ -450,10 +449,10 @@ from how Solid works — a component runs once:
 
 - An id, a parent id or a reference may be a function: `() => props.id`.
   The result follows it. A plain value is read once.
-- `useModel(model, id, related?)` returns an object whose properties are
+- `useCollection(model, id, related?)` returns an object whose properties are
   read like `props`: `todo.state`, `todo.done`. Each one is tracked
   separately; destructuring breaks the tracking.
-- The other hooks — and `useModel(union, ref)` — return an accessor:
+- The other hooks — and `useCollection(union, ref)` — return an accessor:
   `useInstance(Todos, id)()`.
 - The actions read the id at the moment of the call, so they always go to
   the current instance.
@@ -470,10 +469,10 @@ the scope given to `EffectorScopePlugin` of `effector-vue/composition`.
 
 ```vue
 <script setup lang="ts">
-import { childrenOf, useModel } from '@effector-tools/models/vue';
+import { childrenOf, useCollection } from '@effector-tools/models/vue';
 
 const props = defineProps<{ id: string }>();
-const todo = useModel(Todos, () => props.id, {
+const todo = useCollection(Todos, () => props.id, {
   subtaskIds: subtasks,
   done: childrenOf(subtasks, countCompleted),
 });
@@ -510,12 +509,12 @@ The names and the arguments are the same as in React. The differences:
 
 - An id, a parent id or a reference may be a ref or a getter:
   `() => props.id`. The result follows it.
-- `useModel(model, id, related?)` returns a plain object whose properties
+- `useCollection(model, id, related?)` returns a plain object whose properties
   are read like `props` — in a template and in `computed`: `todo.state`,
   `todo.done`. Each one is tracked separately; destructuring breaks the
   tracking. The object is not a `reactive`: the state stays the object the
   store holds.
-- The other hooks — and `useModel(union, ref)` — return a `ComputedRef`.
+- The other hooks — and `useCollection(union, ref)` — return a `ComputedRef`.
 - The actions read the id at the moment of the call.
 
 ## AI agents

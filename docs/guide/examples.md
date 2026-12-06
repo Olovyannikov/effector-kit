@@ -17,7 +17,7 @@ A todo list with subtasks.
   deleted together with their todo
 - filters, counters, "mark all" and "clear completed" are
   [lenses](./lenses)
-- every item is one [`useModel`](./keyed-models#react) and subscribes
+- every item is one [`useCollection`](./keyed-models#react) and subscribes
   to its own instance
 
 <Demo app="todo" title="Todo list · @effector-tools/models" :height="560" />
@@ -30,7 +30,7 @@ it. The interface repeats the
 reference application.
 
 The menu is plain data from a backend, so it is kept in
-[collections](./keyed-models#model); what has behaviour is a
+[collections](./keyed-models#collection); what has behaviour is a
 [model](./keyed-models#setup).
 
 - the menu comes from the backend as one nested document; `normalize` puts
@@ -61,7 +61,7 @@ A booking with adults and children that have different documents.
 - the booking keeps `{ kind, id }` references in a field kept consistent by
   [`ref`](./keyed-models#ref): a deleted passenger disappears from it
   by itself
-- a passenger card is one `useModel(union, ref)`: `kind` narrows the state
+- a passenger card is one `useCollection(union, ref)`: `kind` narrows the state
   and the events
 
 <Demo app="booking" title="Booking · @effector-tools/models" :height="820" />

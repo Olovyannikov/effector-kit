@@ -8,7 +8,7 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, lens, model, modelState } from '../lib';
+import { child, collection, collectionState, lens } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `ls-${name}-${counter++}`;
@@ -16,7 +16,7 @@ const uniq = (name: string) => `ls-${name}-${counter++}`;
 type Filter = 'all' | 'active' | 'done';
 
 function setup() {
-  const Todos = model({
+  const Todos = collection({
     name: uniq('todos'),
     defaults: { title: '', done: false },
     events: {
@@ -24,11 +24,11 @@ function setup() {
       renamed: (todo, title: string) => ({ ...todo, title }),
     },
   });
-  const Subtasks = model({
+  const Subtasks = collection({
     name: uniq('subtasks'),
     defaults: { todoId: '', done: false },
   });
-  const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+  const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
   const $filter = createStore<Filter>('all', { name: uniq('filter') });
   const filterChanged = createEvent<Filter>();
   $filter.on(filterChanged, (_, filter) => filter);
@@ -42,7 +42,7 @@ function setup() {
     values: [
       [
         Todos.$state,
-        modelState({
+        collectionState({
           a: { title: 'A', done: false },
           b: { title: 'B', done: true },
           c: { title: 'C', done: false },
@@ -50,7 +50,7 @@ function setup() {
       ],
       [
         Subtasks.$state,
-        modelState({
+        collectionState({
           s1: { todoId: 'a', done: true },
           s2: { todoId: 'a', done: true },
           s3: { todoId: 'c', done: false },

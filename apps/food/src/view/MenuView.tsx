@@ -1,4 +1,4 @@
-import { useChildIds, useModel } from '@effector-tools/models/react';
+import { useChildIds, useCollection } from '@effector-tools/models/react';
 import { useUnit } from 'effector-react';
 import {
   $currentOrder,
@@ -11,7 +11,7 @@ import {
 import { AddToOrder, Title } from './components';
 
 const MenuItem = ({ id }: { id: string }) => {
-  const { state } = useModel(Dishes, id);
+  const { state } = useCollection(Dishes, id);
   const onOpen = useUnit(dishOpened);
 
   if (!state) {

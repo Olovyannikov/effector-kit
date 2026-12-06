@@ -157,8 +157,7 @@ What to keep in mind:
 - **The rollback returns the whole value.** If somebody changed the list of
   a column while the request was on the way, that change is lost. To avoid
   it, pass what the action wrote next to `before` and return a field only
-  when it still holds that value — the rule
-  [`task`](./keyed-models#tasks) follows for `optimistic`.
+  when it still holds that value.
 - **`action` is synchronous.** An asynchronous step is an effect in
   `target`, and what follows it is another `perform` on its `done` or
   `fail`, as above.
@@ -391,8 +390,9 @@ candidate than a primitive.
 Often not.
 
 - **The change lives in one instance.** Keep the order of cards in one
-  board instance, and [`task`](./keyed-models#tasks) with `optimistic` is
-  enough.
+  board instance: a [model](./keyed-models#setup) writes and rolls back
+  inside it, as the [notes](./examples#notes-optimistic-creation) example
+  does.
 - **The server is the source of truth.** For money, stock or anything where
   showing a wrong value is worse than showing a spinner, write the answer
   of the server with `set` or `upsert` when the request is done.

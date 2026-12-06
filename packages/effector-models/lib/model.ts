@@ -90,7 +90,7 @@ export interface Missed {
 }
 
 /** Всё состояние модели: единственный источник правды, остальные сторы выводятся из него. */
-export interface ModelState<State> {
+export interface CollectionState<State> {
   /** Id экземпляров в порядке модели: порядок создания, пока его не поменяли `move` или `set`. */
   ids: string[];
   instances: Instances<State>;
@@ -102,7 +102,7 @@ export interface ModelState<State> {
   lastId?: number;
 }
 
-export interface ModelConfig<
+export interface CollectionConfig<
   State extends object,
   Payloads extends Record<string, unknown>,
 > {
@@ -130,7 +130,7 @@ export interface Applied<State> {
   changes: { id: string; prev: State; next: State }[];
 }
 
-export interface Model<
+export interface Collection<
   State extends object,
   Payloads extends Record<string, unknown>,
 > {
@@ -138,9 +138,9 @@ export interface Model<
   readonly defaults: State;
   /**
    * Состояние модели одним стором с sid: экземпляры и алиасы. В него пишут все события модели;
-   * им же засевают тесты: `fork({ values: [[Model.$state, modelState({ a: { ... } })]] })`.
+   * им же засевают тесты: `fork({ values: [[Collection.$state, collectionState({ a: { ... } })]] })`.
    */
-  readonly $state: StoreWritable<ModelState<State>>;
+  readonly $state: StoreWritable<CollectionState<State>>;
   readonly $instances: Store<Instances<State>>;
   /**
    * Id экземпляров в порядке модели: порядок создания, пока его не поменяли `move` или `set`.
@@ -256,7 +256,7 @@ export type ModelLink<State, Payload> =
        * Удаляет экземпляры, выбранные из текущего состояния, — как `delete`, с фактом `deleted`.
        */
       to: 'deleteSelected';
-      fn: (payload: Payload) => (state: ModelState<State>) => string[];
+      fn: (payload: Payload) => (state: CollectionState<State>) => string[];
     }
   | {
       /**
@@ -266,7 +266,7 @@ export type ModelLink<State, Payload> =
       to: 'applySelected';
       fn: (payload: Payload) => {
         action: string;
-        select: (state: ModelState<State>) => string[];
+        select: (state: CollectionState<State>) => string[];
         change: (instance: State) => State | null;
       };
     }
@@ -343,10 +343,10 @@ const sameFields = (a: object, b: object): boolean => {
  * Состояние модели из словаря экземпляров — для засева `$state` в тестах и при гидрации.
  * Порядок id берётся из порядка ключей.
  */
-export function modelState<State>(
+export function collectionState<State>(
   instances: Instances<State>,
   aliases: Record<string, string> = {},
-): ModelState<State> {
+): CollectionState<State> {
   return { ids: Object.keys(instances), instances, aliases };
 }
 
@@ -402,10 +402,10 @@ function mergeFacts(facts: Fact[], instances: object): Fact[] {
 }
 
 function commit<State>(
-  state: ModelState<State>,
-  next: Partial<ModelState<State>>,
+  state: CollectionState<State>,
+  next: Partial<CollectionState<State>>,
   facts: Fact[] = [],
-): ModelState<State> {
+): CollectionState<State> {
   const ids = next.ids ?? state.ids;
   const instances = next.instances ?? state.instances;
   const aliases = next.aliases ?? state.aliases;
@@ -421,7 +421,7 @@ function commit<State>(
   }
 
   const lastId = next.lastId ?? state.lastId;
-  const result: ModelState<State> =
+  const result: CollectionState<State> =
     lastId === undefined
       ? { ids, instances, aliases }
       : { ids, instances, aliases, lastId };
@@ -455,14 +455,14 @@ export function writtenAfter(
 
 // Применяет функцию к существующим экземплярам. Ссылка на словарь меняется, только если поменялся экземпляр.
 function applyTo<State>(
-  state: ModelState<State>,
+  state: CollectionState<State>,
   action: string,
   ids: Ids,
   onWrite: (prev: State | undefined, next: State) => void,
   // Если заданы — отсутствующий экземпляр создаётся из них при первой записи.
   defaults: State | undefined,
   fn: (state: State) => State | null,
-): ModelState<State> {
+): CollectionState<State> {
   const { instances, aliases } = state;
   let next = instances;
   const missing: string[] = [];
@@ -538,9 +538,9 @@ function applyTo<State>(
 
 // Удаляет экземпляры по настоящим id вместе с их алиасами.
 function removeFrom<State>(
-  state: ModelState<State>,
+  state: CollectionState<State>,
   ids: readonly string[],
-): ModelState<State> {
+): CollectionState<State> {
   const real = [...new Set(ids)].filter(id =>
     Object.hasOwn(state.instances, id),
   );
@@ -572,36 +572,23 @@ function removeFrom<State>(
 }
 
 /**
- * Модель как единица с интерфейсом: внутри функции — любые юниты и логика, наружу —
- * то, что она вернула. Запускается в одном экземпляре или в коллекции по ключу.
- */
-/**
- * Результат — сразу коллекция экземпляров по ключу; `single` и `keyed` запускают
- * описание ещё раз, например внутри другого описания.
+ * Модель: юниты, которые создаются динамически и объединены по смыслу. Внутри
+ * функции — любые юниты и логика, наружу — то, что она вернула; экземпляры
+ * создаются по id.
  *
- * Коллекции нужны sid. Они строятся из `name`; без имени их даёт плагин Effector
+ * Результат — сразу модель с экземплярами; `single` и `keyed` запускают описание
+ * ещё раз, например внутри другого описания.
+ *
+ * Модели нужны sid. Они строятся из `name`; без имени их даёт плагин Effector
  * (Babel или SWC), если пакет `@effector-tools/models` указан в его опции `factories`.
- * Коллекции с `serialize: 'ignore'` не нужно ни то, ни другое. Иначе коллекции нет —
+ * Модели с `serialize: 'ignore'` не нужно ни то, ни другое. Иначе экземпляров нет —
  * остаются только `single` и `keyed`.
  */
 export function model<Api extends ModelApi>(
   create: (context: SetupContext) => Api,
-  options?: SetupOptions,
-): NamedModel<Api>;
-/** Коллекция данных по ключу: экземпляр — значение, события — чистые редьюсеры. */
-export function model<
-  State extends object,
-  Payloads extends Record<string, unknown> = Record<never, unknown>,
->(config: ModelConfig<State, Payloads>): Model<State, Payloads>;
-export function model(
-  config: ModelConfig<any, any> | ((context: SetupContext) => ModelApi),
   options: SetupOptions = {},
-): Model<any, any> | NamedModel<ModelApi> {
-  if (typeof config !== 'function') {
-    return collection(config);
-  }
-
-  const description = setup(config);
+): NamedModel<Api> {
+  const description = setup(create);
   const again = { single: description.single, keyed: description.keyed };
   const { name, ...keyedOptions } = options;
 
@@ -609,13 +596,13 @@ export function model(
     return { ...description.keyed(name, keyedOptions), ...again };
   }
 
-  // Имени нет. Если вызов обёрнут плагином Effector, sid коллекции получают его
-  // префикс сами — достаточно создать её здесь же, внутри вызова.
+  // Имени нет. Если вызов обёрнут плагином Effector, sid модели получают его
+  // префикс сами — достаточно запустить её здесь же, внутри вызова.
   if (factorySid() !== null) {
     return { ...description.keyed('model', keyedOptions), ...again };
   }
 
-  // Несериализуемой коллекции стабильные sid не нужны — хватит уникальных.
+  // Несериализуемой модели стабильные sid не нужны — хватит уникальных.
   if (keyedOptions.serialize === 'ignore') {
     anonymous += 1;
 
@@ -625,12 +612,12 @@ export function model(
     };
   }
 
-  return withoutCollection(again);
+  return withoutInstances(again);
 }
 
 let anonymous = 0;
 
-const collectionMembers = [
+const instanceMembers = [
   'name',
   '$ids',
   '$instances',
@@ -644,39 +631,44 @@ const collectionMembers = [
   'spawn',
 ] as const;
 
-// Без имени и без плагина у коллекции не было бы sid. Обращение к ней — ошибка
-// с объяснением, а не коллекция, состояние которой молча не сериализуется.
-function withoutCollection(
-  again: Pick<ModelSetup<ModelApi>, 'single' | 'keyed'>,
-): NamedModel<ModelApi> {
+// Без имени и без плагина у экземпляров не было бы sid. Обращение к ним — ошибка
+// с объяснением, а не экземпляры, состояние которых молча не сериализуется.
+function withoutInstances<Api extends ModelApi>(
+  again: Pick<ModelSetup<Api>, 'single' | 'keyed'>,
+): NamedModel<Api> {
   const result = { ...again, '~kind': 'setup' };
 
-  for (const member of collectionMembers) {
+  for (const member of instanceMembers) {
     Object.defineProperty(result, member, {
       get() {
         throw new Error(
-          `model(): "${member}" belongs to a collection, and a collection needs a name. ` +
+          `model(): "${member}" belongs to the instances of a model, and they need a name. ` +
             `Pass it — model(() => ..., { name }) — or add '@effector-tools/models' ` +
             `to "factories" of the Effector Babel/SWC plugin, ` +
-            `or pass { serialize: 'ignore' } if the collection is not serialized.`,
+            `or pass { serialize: 'ignore' } if the instances are not serialized.`,
         );
       },
     });
   }
 
-  return result as unknown as NamedModel<ModelApi>;
+  return result as unknown as NamedModel<Api>;
 }
 
-function collection<
+/**
+ * Коллекция: много простых записей одной формы, хранимых как данные, — с
+ * редьюсерами, связями и линзами, без юнитов на каждую запись. Дополнение к модели
+ * для нормализованных данных.
+ */
+export function collection<
   State extends object,
   Payloads extends Record<string, unknown> = Record<never, unknown>,
->(config: ModelConfig<State, Payloads>): Model<State, Payloads> {
+>(config: CollectionConfig<State, Payloads>): Collection<State, Payloads> {
   const { name, defaults } = config;
   const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
 
   // Все записи — редьюсеры одного стора. Так команды, пришедшие подряд в одном такте,
   // выполняются по очереди и каждая видит результат предыдущей.
-  const $state = createStore<ModelState<State>>(
+  const $state = createStore<CollectionState<State>>(
     { ids: [], instances: {}, aliases: {} },
     { sid: `effector-models:${name}`, name: `${name}/$state` },
   );
@@ -705,7 +697,10 @@ function collection<
   const implicit = config.autoCreate ? defaults : undefined;
 
   // Реакции модели на собственные факты (дерево, ссылка на себя).
-  type Hook = (state: ModelState<State>, payload: never) => ModelState<State>;
+  type Hook = (
+    state: CollectionState<State>,
+    payload: never,
+  ) => CollectionState<State>;
   const hooks: Record<'deleted' | 'renamed', Hook[]> = {
     deleted: [],
     renamed: [],
@@ -714,9 +709,9 @@ function collection<
   // Доводит запись до конца: реакции на собственные факты выполняются сразу,
   // пока очередной шаг не перестанет порождать новые факты.
   const settle = (
-    before: ModelState<State>,
-    after: ModelState<State>,
-  ): ModelState<State> => {
+    before: CollectionState<State>,
+    after: CollectionState<State>,
+  ): CollectionState<State> => {
     if (after === before) {
       return before;
     }
@@ -761,7 +756,10 @@ function collection<
 
   const on = <Payload>(
     clock: Event<Payload>,
-    reducer: (state: ModelState<State>, payload: Payload) => ModelState<State>,
+    reducer: (
+      state: CollectionState<State>,
+      payload: Payload,
+    ) => CollectionState<State>,
   ): void => {
     $state.on(clock, (state, payload) => {
       now += 1;
@@ -796,7 +794,7 @@ function collection<
     name: `${name}/create`,
   });
   const reduceCreate = (
-    state: ModelState<State>,
+    state: CollectionState<State>,
     params: CreateParams<State> | CreateParams<State>[],
   ) => {
     const items = toArray(params);
@@ -874,7 +872,7 @@ function collection<
     name: `${name}/upsert`,
   });
   const reduceUpsert = (
-    state: ModelState<State>,
+    state: CollectionState<State>,
     params: CreateParams<State> | CreateParams<State>[],
   ) => {
     const items = toArray(params);
@@ -914,7 +912,7 @@ function collection<
 
   const set = createEvent<CreateParams<State>[]>({ name: `${name}/set` });
   const reduceSet = (
-    state: ModelState<State>,
+    state: CollectionState<State>,
     items: CreateParams<State>[],
   ) => {
     const instances: Instances<State> = {};
@@ -982,7 +980,7 @@ function collection<
   );
 
   const remove = createEvent<Ids>({ name: `${name}/delete` });
-  const reduceDelete = (state: ModelState<State>, ids: Ids) =>
+  const reduceDelete = (state: CollectionState<State>, ids: Ids) =>
     removeFrom(
       state,
       toList(ids).map(id => resolveAlias(state.aliases, id)),
@@ -1125,10 +1123,10 @@ function collection<
   });
 
   const applyLink = <Payload>(
-    state: ModelState<State>,
+    state: CollectionState<State>,
     target: ModelLink<State, Payload>,
     payload: Payload,
-  ): ModelState<State> => {
+  ): CollectionState<State> => {
     switch (target.to) {
       case 'create':
       case 'upsert':
@@ -1266,7 +1264,7 @@ function collection<
     renamed,
     move,
     clear,
-    events: events as Model<State, Payloads>['events'],
+    events: events as Collection<State, Payloads>['events'],
     missed,
     applied,
     '~link': link,

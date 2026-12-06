@@ -2,15 +2,15 @@ import { combine, createEvent, type EventCallable, type Store } from 'effector';
 
 import {
   type Instances,
-  type Model,
+  type Collection,
   resolveAlias,
   setOwn,
   writtenAfter,
 } from './model';
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
-export type ModelLike<State extends object> = Pick<
-  Model<State, Record<never, unknown>>,
+export type CollectionLike<State extends object> = Pick<
+  Collection<State, Record<never, unknown>>,
   | '$instances'
   | '$ids'
   | '$aliases'
@@ -27,10 +27,10 @@ export type ModelLike<State extends object> = Pick<
   | '~track'
 >;
 
-type AnyModel = ModelLike<any>;
+type AnyModel = CollectionLike<any>;
 
 /** Тип экземпляра модели: `StateOf<typeof Todos>`. */
-export type StateOf<M> = M extends ModelLike<infer State> ? State : never;
+export type StateOf<M> = M extends CollectionLike<infer State> ? State : never;
 
 /** Ключи состояния, значение которых подходит под `Value`. */
 type KeysOf<State, Value> = {
@@ -183,15 +183,15 @@ function isUnion(
 // --- child -------------------------------------------------------------------
 
 export interface ChildConfig<Parent extends object, State extends object> {
-  parent: ModelLike<Parent>;
-  model: ModelLike<State>;
+  parent: CollectionLike<Parent>;
+  children: CollectionLike<State>;
   /** Поле дочернего экземпляра с id (или алиасом) родителя; `null` — у ребёнка нет родителя (корень дерева). */
   key: KeysOf<State, string | null>;
 }
 
 export interface Child<State extends object = object> {
-  /** Модель дочерних экземпляров. */
-  readonly model: ModelLike<State>;
+  /** Коллекция дочерних экземпляров. */
+  readonly children: CollectionLike<State>;
   /** Поле дочернего экземпляра с id родителя. */
   readonly key: string;
   /** Алиасы родителя: по ним хуки находят детей, когда родитель задан алиасом. */
@@ -207,14 +207,14 @@ export interface Child<State extends object = object> {
 export function child<Parent extends object, State extends object>(
   config: ChildConfig<Parent, State>,
 ): Child<State> {
-  const { parent, model, key } = config;
+  const { parent, children, key } = config;
   const parentOf = (state: State): unknown =>
     (state as Record<string, unknown>)[key];
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
   const $idsByParent = combine(
-    model.$ids,
-    model.$instances,
+    children.$ids,
+    children.$instances,
     parent.$aliases,
     (ids, instances, aliases) => {
       const index: Record<string, string[]> = {};
@@ -241,9 +241,9 @@ export function child<Parent extends object, State extends object>(
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
   // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
   // когда удалять нечего, факта нет — каскад останавливается.
-  model['~track'](key);
+  children['~track'](key);
 
-  model['~react'](parent, 'deleted', {
+  children['~react'](parent, 'deleted', {
     to: 'deleteWhere',
     fn: ids => state => {
       const parentId = parentOf(state);
@@ -257,7 +257,7 @@ export function child<Parent extends object, State extends object>(
     },
   });
 
-  model['~react'](parent, 'renamed', {
+  children['~react'](parent, 'renamed', {
     to: 'patch',
     fn: fact => instances => {
       const { from, to } = fact;
@@ -277,7 +277,7 @@ export function child<Parent extends object, State extends object>(
     },
   });
 
-  return { model, key, parent: { $aliases: parent.$aliases }, $idsByParent };
+  return { children, key, parent: { $aliases: parent.$aliases }, $idsByParent };
 }
 
 // --- ref ---------------------------------------------------------------------
@@ -289,7 +289,7 @@ export interface RefConfig<
   State extends object,
   Target extends AnyModel | Union<any>,
 > {
-  from: ModelLike<State>;
+  from: CollectionLike<State>;
   /** Поле со ссылкой: одна (`item | null`) или список. */
   field: RefKeys<State, RefItem<Target>>;
   to: Target;

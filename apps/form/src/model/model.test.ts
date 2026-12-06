@@ -4,9 +4,9 @@ import {
   $placed,
   checkEmailFx,
   order,
-  placeOrderFx,
   type OrderResult,
   type OrderValues,
+  placeOrderFx,
 } from './index';
 
 const stateOf = (scope: ReturnType<typeof fork>) =>

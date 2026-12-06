@@ -11,7 +11,7 @@ import { createMutation, createQuery, invalidate } from 'effector-refetch';
 import { persist } from 'effector-storage';
 import { describe, expect, test } from 'vitest';
 
-import { model, modelState, ref } from '../lib';
+import { collection, collectionState, ref } from '../lib';
 
 // Тесты рецептов из документации (docs/guide/recipes.md): код в них тот же, что на странице.
 
@@ -25,7 +25,7 @@ interface TodoDto {
 }
 
 const todos = () =>
-  model({
+  collection({
     name: uniq('todos'),
     defaults: { title: '', completed: false },
     events: {
@@ -39,7 +39,7 @@ const toItems = (list: TodoDto[]) =>
 describe('загрузка списка', () => {
   test('эффект → set: повторная загрузка не трогает ссылки и неизменённые экземпляры', async () => {
     const Todos = todos();
-    const Boards = model({
+    const Boards = collection({
       name: uniq('boards'),
       defaults: { pinned: null as string | null },
     });
@@ -52,7 +52,7 @@ describe('загрузка списка', () => {
       { id: 'b', title: 'B', completed: false },
     ];
     const scope = fork({
-      values: [[Boards.$state, modelState({ main: { pinned: 'a' } })]],
+      values: [[Boards.$state, collectionState({ main: { pinned: 'a' } })]],
       handlers: [[loadTodosFx, () => response]],
     });
 
@@ -126,7 +126,7 @@ describe('загрузка списка', () => {
 
 describe('реакция на создание', () => {
   test('created запускает загрузку для новых экземпляров', async () => {
-    const Chats = model({ name: uniq('chats'), defaults: { title: '' } });
+    const Chats = collection({ name: uniq('chats'), defaults: { title: '' } });
     const loaded: string[][] = [];
     const loadMessagesFx = createEffect((chatIds: string[]) => {
       loaded.push(chatIds);
@@ -162,7 +162,10 @@ describe('оптимистичное изменение с откатом', () =
     let fails = true;
     const scope = fork({
       values: [
-        [Todos.$state, modelState({ a: { title: 'A', completed: false } })],
+        [
+          Todos.$state,
+          collectionState({ a: { title: 'A', completed: false } }),
+        ],
       ],
       handlers: [
         [
@@ -234,7 +237,7 @@ describe('сохранение между сессиями', () => {
 // Рецепт «Создать до ответа сервера» (docs/guide/recipes.md): код тот же, что на странице.
 describe('создание до ответа сервера', () => {
   const setup = (name: string) => {
-    const Notes = model({
+    const Notes = collection({
       name,
       defaults: { title: '', text: '' },
     });

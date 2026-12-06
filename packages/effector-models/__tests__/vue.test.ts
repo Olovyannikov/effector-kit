@@ -1,4 +1,4 @@
-import { allSettled, createEffect, fork, type Scope } from 'effector';
+import { allSettled, fork, type Scope } from 'effector';
 import { EffectorScopePlugin } from 'effector-vue/composition';
 import {
   type ComputedRef,
@@ -9,7 +9,14 @@ import {
 } from 'vue';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, computed, model, modelState, ref, task, union } from '../lib';
+import {
+  child,
+  collection,
+  collectionState,
+  computed,
+  ref,
+  union,
+} from '../lib';
 import {
   childrenOf,
   useChildIds,
@@ -17,10 +24,9 @@ import {
   useComputed,
   useInstance,
   useInstanceIds,
-  useModel,
+  useCollection,
   useReferrerIds,
   useResolvedId,
-  useTaskPending,
   useUnionInstance,
 } from '../lib/vue';
 
@@ -29,7 +35,7 @@ interface Subtask {
   done: boolean;
 }
 
-const Todos = model({
+const Todos = collection({
   name: 'solid-todos',
   defaults: { title: '', completed: false },
   events: {
@@ -37,22 +43,22 @@ const Todos = model({
     renamed: (todo, title: string) => ({ ...todo, title }),
   },
 });
-const Subtasks = model({
+const Subtasks = collection({
   name: 'solid-subtasks',
   defaults: { todoId: '', done: false } as Subtask,
   events: {
     toggled: subtask => ({ ...subtask, done: !subtask.done }),
   },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 const titleLength = computed(Todos, todo => todo.title.length);
 
-const Adults = model({
+const Adults = collection({
   name: 'solid-adults',
   defaults: { name: '', passport: '' },
   events: { cleared: adult => ({ ...adult, passport: '' }) },
 });
-const Kids = model({
+const Kids = collection({
   name: 'solid-kids',
   defaults: { name: '', age: 0 },
   events: { grown: (kid, years: number) => ({ ...kid, age: kid.age + years }) },
@@ -66,7 +72,7 @@ const seed = (): Scope =>
     values: [
       [
         Todos.$state,
-        modelState(
+        collectionState(
           {
             a: { title: 'A', completed: false },
             b: { title: 'Bee', completed: false },
@@ -76,7 +82,7 @@ const seed = (): Scope =>
       ],
       [
         Subtasks.$state,
-        modelState({
+        collectionState({
           a1: { todoId: 'a', done: true },
           a2: { todoId: 'a', done: false },
           b1: { todoId: 'b', done: false },
@@ -84,9 +90,12 @@ const seed = (): Scope =>
       ],
       [
         Adults.$state,
-        modelState({ p1: { name: 'Ann', passport: '42' } }, { lead: 'p1' }),
+        collectionState(
+          { p1: { name: 'Ann', passport: '42' } },
+          { lead: 'p1' },
+        ),
       ],
-      [Kids.$state, modelState({ p1: { name: 'Kit', age: 5 } })],
+      [Kids.$state, collectionState({ p1: { name: 'Kit', age: 5 } })],
     ],
   });
 
@@ -190,10 +199,10 @@ describe('привязки к Vue', () => {
     expect(runs()).toBe(2);
   });
 
-  test('useModel: событие уходит текущему id', async () => {
+  test('useCollection: событие уходит текущему id', async () => {
     const scope = seed();
     const id = signal('a');
-    const events = mount(scope, () => useModel(Todos, id).events);
+    const events = mount(scope, () => useCollection(Todos, id).events);
 
     events.renamed('One');
     id.value = 'b';
@@ -259,36 +268,8 @@ describe('привязки к Vue', () => {
     expect(length.value).toBe(4);
   });
 
-  test('useTaskPending: пока идёт работа над экземпляром', async () => {
-    let finish!: () => void;
-    const saveFx = createEffect(
-      () =>
-        new Promise<void>(resolve => {
-          finish = resolve;
-        }),
-    );
-    const saving = task(Todos, { effect: saveFx });
-    const scope = seed();
-    const { own, other } = mount(scope, () => ({
-      own: useTaskPending(saving, 'first'),
-      other: useTaskPending(saving, 'b'),
-    }));
-
-    expect(own.value).toBe(false);
-
-    const settled = allSettled(saving.start, { scope, params: { id: 'a' } });
-
-    await new Promise(resolve => setTimeout(resolve));
-    expect(own.value).toBe(true);
-    expect(other.value).toBe(false);
-
-    finish();
-    await settled;
-    expect(own.value).toBe(false);
-  });
-
   test('useReferrerIds: кто ссылается на цель', async () => {
-    const Boards = model({
+    const Boards = collection({
       name: 'solid-boards',
       defaults: { selected: [] as string[] },
     });
@@ -316,9 +297,9 @@ describe('привязки к Vue', () => {
     expect(toB.value).toEqual([]);
   });
 
-  test('useModel: состояние, события, запись и удаление', async () => {
+  test('useCollection: состояние, события, запись и удаление', async () => {
     const scope = seed();
-    const todo = mount(scope, () => useModel(Todos, 'first'));
+    const todo = mount(scope, () => useCollection(Todos, 'first'));
 
     expect(todo.id).toBe('a');
     expect(todo.exists).toBe(true);
@@ -344,10 +325,10 @@ describe('привязки к Vue', () => {
     >();
   });
 
-  test('useModel: связи читаются как свойства, каждое отслеживается отдельно', async () => {
+  test('useCollection: связи читаются как свойства, каждое отслеживается отдельно', async () => {
     const scope = seed();
     const todo = mount(scope, () =>
-      useModel(Todos, 'a', {
+      useCollection(Todos, 'a', {
         subtaskIds: subtasks,
         items: childrenOf(subtasks),
         done: childrenOf(subtasks, countDone),
@@ -373,10 +354,10 @@ describe('привязки к Vue', () => {
     expectTypeOf(todo.length).toEqualTypeOf<number | undefined>();
   });
 
-  test('useModel: id-функция переключает экземпляр, действия идут текущему', async () => {
+  test('useCollection: id-функция переключает экземпляр, действия идут текущему', async () => {
     const scope = seed();
     const id = signal<string | null>('a');
-    const todo = mount(scope, () => useModel(Todos, id));
+    const todo = mount(scope, () => useCollection(Todos, id));
 
     id.value = 'b';
     expect(todo.state?.title).toBe('Bee');
@@ -397,10 +378,13 @@ describe('привязки к Vue', () => {
   test('объединение: экземпляр по ссылке, события своей модели', async () => {
     const scope = seed();
     const { adult, kid, instance, missing } = mount(scope, () => ({
-      adult: useModel(passengers, { kind: 'adult', id: 'lead' }),
-      kid: useModel(passengers, () => ({ kind: 'kid' as const, id: 'p1' })),
+      adult: useCollection(passengers, { kind: 'adult', id: 'lead' }),
+      kid: useCollection(passengers, () => ({
+        kind: 'kid' as const,
+        id: 'p1',
+      })),
       instance: useUnionInstance(passengers, { kind: 'adult', id: 'p1' }),
-      missing: useModel(passengers, { kind: 'kid', id: 'nobody' }),
+      missing: useCollection(passengers, { kind: 'kid', id: 'nobody' }),
     }));
 
     expect(missing.value).toBeUndefined();

@@ -6,15 +6,15 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, model, union } from '../lib';
-import { childrenOf, useModel } from '../lib/react';
+import { child, collection, union } from '../lib';
+import { childrenOf, useCollection } from '../lib/react';
 
 interface Subtask {
   todoId: string;
   done: boolean;
 }
 
-const Todos = model({
+const Todos = collection({
   name: 'um-todos',
   defaults: { title: '', completed: false },
   events: {
@@ -22,14 +22,14 @@ const Todos = model({
     renamed: (todo, title: string) => ({ ...todo, title }),
   },
 });
-const Subtasks = model({
+const Subtasks = collection({
   name: 'um-subtasks',
   defaults: { todoId: '', done: false } as Subtask,
   events: {
     toggled: subtask => ({ ...subtask, done: !subtask.done }),
   },
 });
-const subtasks = child({ parent: Todos, model: Subtasks, key: 'todoId' });
+const subtasks = child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
 const countDone = (items: Subtask[]) => items.filter(item => item.done).length;
 
@@ -65,10 +65,10 @@ afterEach(() => {
   cleanup();
 });
 
-describe('useModel', () => {
+describe('useCollection', () => {
   test('состояние, события, запись и удаление одного экземпляра', async () => {
     const scope = await seed();
-    const { result } = renderHook(() => useModel(Todos, 'a'), {
+    const { result } = renderHook(() => useCollection(Todos, 'a'), {
       wrapper: wrapperFor(scope),
     });
 
@@ -99,7 +99,7 @@ describe('useModel', () => {
     const scope = await seed();
     const { result } = renderHook(
       () =>
-        useModel(Todos, 'a', {
+        useCollection(Todos, 'a', {
           subtaskIds: subtasks,
           items: childrenOf(subtasks),
           done: childrenOf(subtasks, countDone),
@@ -137,7 +137,7 @@ describe('useModel', () => {
       () => {
         renders += 1;
 
-        return useModel(Todos, 'a', {
+        return useCollection(Todos, 'a', {
           subtaskIds: subtasks,
           done: childrenOf(subtasks, countDone),
         });
@@ -183,7 +183,7 @@ describe('useModel', () => {
     });
 
     const { result } = renderHook(
-      () => useModel(Todos, 'route', { subtaskIds: subtasks }),
+      () => useCollection(Todos, 'route', { subtaskIds: subtasks }),
       { wrapper: wrapperFor(scope) },
     );
 
@@ -200,7 +200,7 @@ describe('useModel', () => {
     const scope = await seed();
     const before = scope.getState(Todos.$instances);
     const { result } = renderHook(
-      () => useModel(Todos, null, { subtaskIds: subtasks }),
+      () => useCollection(Todos, null, { subtaskIds: subtasks }),
       { wrapper: wrapperFor(scope) },
     );
 
@@ -221,20 +221,20 @@ describe('useModel', () => {
 
   test('занятые имена связям давать нельзя', () => {
     // @ts-expect-error `state` занят самим хуком
-    const broken = () => useModel(Todos, 'a', { state: subtasks });
+    const broken = () => useCollection(Todos, 'a', { state: subtasks });
 
     expect(broken).toBeTypeOf('function');
   });
 });
 
-const Adults = model({
+const Adults = collection({
   name: 'um-adults',
   defaults: { name: '', passport: '' },
   events: {
     passportChanged: (adult, passport: string) => ({ ...adult, passport }),
   },
 });
-const Kids = model({
+const Kids = collection({
   name: 'um-kids',
   defaults: { name: '', age: 5 },
   events: {
@@ -258,11 +258,11 @@ const seedPassengers = async () => {
   return scope;
 };
 
-describe('useModel с объединением', () => {
+describe('useCollection с объединением', () => {
   test('по kind сужаются состояние и события своей модели', async () => {
     const scope = await seedPassengers();
     const { result } = renderHook(
-      () => useModel(passengers, { kind: 'kid', id: 'k1' }),
+      () => useCollection(passengers, { kind: 'kid', id: 'k1' }),
       { wrapper: wrapperFor(scope) },
     );
     const view = result.current;
@@ -318,7 +318,7 @@ describe('useModel с объединением', () => {
       ({ kind, id }: { kind: 'adult' | 'kid'; id: string }) => {
         renders += 1;
 
-        return useModel(passengers, { kind, id });
+        return useCollection(passengers, { kind, id });
       },
       {
         wrapper: wrapperFor(scope),

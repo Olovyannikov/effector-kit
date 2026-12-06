@@ -45,9 +45,9 @@ A model is a collection of instances addressed by id. Describe the shape of
 one instance and its events as reducers:
 
 ```ts
-import { child, model } from '@effector-tools/models';
+import { child, collection, model } from '@effector-tools/models';
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -55,7 +55,7 @@ export const Todos = model({
   },
 });
 
-export const Subtasks = model({
+export const Subtasks = collection({
   name: 'subtasks',
   defaults: { todoId: '', title: '', completed: false },
 });
@@ -63,7 +63,7 @@ export const Subtasks = model({
 // Subtasks belong to a todo: they are deleted together with it.
 export const subtasks = child({
   parent: Todos,
-  model: Subtasks,
+  children: Subtasks,
   key: 'todoId',
 });
 ```
@@ -88,10 +88,10 @@ Render in React. A list renders ids; every item is one hook and subscribes to
 its own instance:
 
 ```tsx
-import { useInstanceIds, useModel } from '@effector-tools/models/react';
+import { useInstanceIds, useCollection } from '@effector-tools/models/react';
 
 function TodoItem({ id }: { id: string }) {
-  const todo = useModel(Todos, id, { subtaskIds: subtasks });
+  const todo = useCollection(Todos, id, { subtaskIds: subtasks });
 
   if (!todo.state) return null;
 
@@ -117,13 +117,10 @@ function TodoList() {
 
 ## What is inside
 
-- **`model`** — instances as immutable data, events as pure reducers,
+- **`model(() => { ... })`** — a model: stores, effects and `sample` inside
+  one function, outside only what it returns; instances are created by id
+- **`collection`** — records as immutable data, events as pure reducers,
   `create` / `upsert` / `update` / `delete` / `rename`
-- **`model(() => { ... })`** (experimental) — a model as a unit with an
-  interface: stores, effects and `sample` inside one function, outside only
-  what it returns; runs as one instance or as a collection by key
-- **`task`** — an effect per instance of a collection of data: at most one
-  run, `pending` by id
 - **`child`** — owned collections and trees, deleted together with the parent
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed
@@ -132,7 +129,7 @@ function TodoList() {
   urgent") with its own stores and events
 - **aliases** — one instance reachable by several ids, for example a draft id
   next to the server id
-- **`useModel`** — the state, the events and what is needed from the children
+- **`useCollection`** — the state, the events and what is needed from the children
   in one hook
 - **Scope support** — one store with a sid per model: `fork`, `allSettled`,
   `serialize` and hydration work as with any other store
@@ -183,10 +180,10 @@ documentation.
 
 | App                             | Shows                                                          |
 | ------------------------------- | -------------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useModel`                                   |
+| [`todo`](./apps/todo)           | `model`, `child`, `useCollection`                              |
 | [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate`        |
 | [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`             |
-| [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                        |
+| [`booking`](./apps/booking)     | `union`, `ref`, `useCollection` with a union                   |
 | [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself            |
 | [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself          |
 | [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors            |

@@ -8,7 +8,7 @@
 В примерах одна и та же модель:
 
 ```ts
-import { model } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
 interface TodoDto {
   id: string;
@@ -16,7 +16,7 @@ interface TodoDto {
   completed: boolean;
 }
 
-export const Todos = model({
+export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false },
   events: {
@@ -31,7 +31,7 @@ const toItems = (list: TodoDto[]) =>
 
 ## Загрузить список с сервера
 
-Положите ответ в [`set`](./api#model). Он сравнивает список с тем, что есть
+Положите ответ в [`set`](./api#collection). Он сравнивает список с тем, что есть
 в модели: пропавшие экземпляры удаляются, новые создаются, остальные
 заменяются.
 
@@ -111,9 +111,9 @@ invalidate({ on: addTodo, refetch: todosQuery });
 раскладывается по моделям, и даёт `set` и `upsert` на весь документ:
 
 ```ts
-import { child, normalize } from '@effector-tools/models';
+import { child, collection, normalize } from '@effector-tools/models';
 
-const dishes = child({ parent: Restaurants, model: Dishes, key: 'restaurant' });
+const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
 
 const menu = normalize(Restaurants, {
   id: (restaurant: RestaurantDto) => restaurant.name,

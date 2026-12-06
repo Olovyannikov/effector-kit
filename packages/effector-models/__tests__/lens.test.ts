@@ -8,12 +8,12 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, lens, model, modelState } from '../lib';
+import { child, collection, collectionState, lens } from '../lib';
 
 let counter = 0;
 
 const createTodos = () => {
-  const Todos = model({
+  const Todos = collection({
     name: `lens-todos-${counter++}`,
     defaults: { title: '', completed: false, priority: 0 },
     events: {
@@ -231,11 +231,11 @@ describe('lens', () => {
 
   test('факты и связи работают: applied, deleted, каскад', async () => {
     const Todos = createTodos();
-    const Subtasks = model({
+    const Subtasks = collection({
       name: `lens-subtasks-${counter++}`,
       defaults: { todoId: '' },
     });
-    child({ parent: Todos, model: Subtasks, key: 'todoId' });
+    child({ parent: Todos, children: Subtasks, key: 'todoId' });
 
     const completed = lens(Todos).where(todo => todo.completed);
     const scope = await seed(Todos);
@@ -273,7 +273,7 @@ describe('lens', () => {
       values: [
         [
           Todos.$state,
-          modelState({ x: { title: 'X', completed: true, priority: 0 } }),
+          collectionState({ x: { title: 'X', completed: true, priority: 0 } }),
         ],
       ],
     });
