@@ -465,6 +465,63 @@ invalidate({ on: checkout, refetch: ordersQuery });
 события, которыми ему отвечают. Пока `checkoutMutation.$pending` равен
 `true`, `Checkouts.$instances` показывает, на каком шаге оформление.
 
+#### Запрос внутри модели {#setup-queries-inside}
+
+Работает и наоборот: запрос можно создать внутри описания, и тогда у каждого
+экземпляра он свой.
+
+```ts
+// Farfetched: у каждого экземпляра свой запрос — свои данные, статус и ошибка.
+const Products = model(
+  ({ key }) => {
+    const detailsQuery = createFarfetchedQuery({
+      // Имя даёт сторам запроса sid; ключ экземпляра к ним добавит коллекция.
+      name: 'details',
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+    });
+
+    return {
+      details: detailsQuery.$data,
+      loading: detailsQuery.$pending,
+      failed: detailsQuery.$failed,
+      load: detailsQuery.start,
+    };
+  },
+  { name: 'queries-products' },
+);
+
+// effector-refetch: то же с его запросом.
+const Articles = model(
+  ({ key }) => {
+    const detailsQuery = createQuery({
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => key ?? '' }),
+    });
+
+    return {
+      details: detailsQuery.$data,
+      loading: detailsQuery.$pending,
+      load: detailsQuery.start,
+    };
+  },
+  { name: 'queries-articles' },
+);
+```
+
+- `Products.api.load({ key })` запускает запрос одного экземпляра;
+  `Products.$instances` хранит данные, статус и ошибку каждого
+- ответы приходят независимо, а убранный экземпляр забирает свой запрос с
+  собой
+- у сторов запроса Farfetched есть sid, а коллекция добавляет к ним ключ
+  экземпляра: данные каждого экземпляра сериализуются и возвращаются из
+  `fork({ values })` без запроса
+
+Цена — память. Запрос — это много юнитов: экземпляр с запросом Farfetched
+занимает около 0,8 МБ, с запросом effector-refetch — около 1,6 МБ, против
+примерно 70 КБ у экземпляра с одним обычным эффектом. Запрос на экземпляр
+подходит для нескольких экземпляров: открытые вкладки, панели, мастер. Для
+списка держите один запрос на весь список и кладите его результат в
+[коллекцию данных](./recipes#загрузить-список-с-сервера).
+
 ### Экземпляр на один вызов {#setup-spawn}
 
 Процесс можно описать и внутри модели, а к вызову привязать только время его
