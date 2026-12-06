@@ -101,7 +101,8 @@ Rules of a model:
    next to a `sample` on `deleted` with `source: $request` leaves nothing to
    abort: derive an event with `sample` first and reset on that event.
 7. **Give stores a `sid`** (or use the Effector plugin) when their state has
-   to be serialized.
+   to be serialized. Without sids the first change of a hydrated instance
+   resets its fields to the defaults; the model warns about it in the console.
 8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
    instance. For large lists keep the data in a [collection](#collection) and the effects at module level, taking the id. Do not
    use this form on a server for an unlimited set of keys: units are never

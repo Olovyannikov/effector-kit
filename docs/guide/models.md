@@ -679,8 +679,13 @@ approach from [How it works](./design), with its price.
 - **Serialization needs sids.** The stores of an instance are saved when
   they have sids — from the Effector plugin or given by hand; the name of
   the model and the id are added to them. Without sids the state of the
-  instances stays on the server, and hydration renders them from their
-  defaults. It is the rule for any store of Effector; the
+  instances stays on the server. The first render on the client still shows
+  it — `$instances` is serialized by the model — but the stores of the
+  instance start from their defaults, and its first change overwrites the
+  rest of the fields with them. When that happens, the model warns once in
+  the console outside production and names the stores; `serialize` on the
+  server warns about the same stores too. It is the rule for any store of
+  Effector; the
   [downloads](./examples#downloads-work-that-can-be-cancelled) example has
   the plugin on.
 - **An id that came from `fork({ values })` is not counted** as created in that
@@ -776,8 +781,9 @@ await allSettled(appStarted, { scope });
 
 - **The stores of an instance need sids** to reach the client. Here the sid
   is given by hand; the Effector plugin with `factories` gives it to every
-  store of the description. Without a sid the client renders the instance
-  from its defaults.
+  store of the description. Without a sid the state is lost on the client at
+  the first change of the instance, and the model warns about it — see
+  [Limits](#limits).
 - **Parallel requests do not see each other**: two requests with `['a', 'b']`
   and `['b', 'c']` load and render only their own instances.
 - **Nothing has to be cleaned up after a request**: when its scope becomes

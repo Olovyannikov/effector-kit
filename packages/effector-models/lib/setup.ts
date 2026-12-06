@@ -284,6 +284,23 @@ interface Call {
   payload?: unknown;
 }
 
+// Предупреждения — только при разработке.
+const dev = (): boolean =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env?.NODE_ENV !== 'production';
+
+// Узлы, созданные в регионе, — и во вложенных в него регионах: у региона нет `op`.
+const ownedBy = (region: Node, seen = new Set<Node>()): Node[] =>
+  region.family.links.flatMap(node => {
+    if (seen.has(node)) {
+      return [];
+    }
+
+    seen.add(node);
+
+    return node.meta.op === undefined ? ownedBy(node, seen) : [node];
+  });
+
 const toList = (keys: string | readonly string[]): readonly string[] =>
   typeof keys === 'string' ? [keys] : keys;
 
@@ -367,6 +384,27 @@ export function setup<Api extends ModelApi>(
       ]),
     );
 
+    // Сторы описания без sid: их состояние не сериализуется. Производные и
+    // `serialize: 'ignore'` не в счёт — их и не должны сериализовать.
+    const unserialized =
+      options.serialize === 'ignore' || !dev()
+        ? []
+        : ownedBy(probe)
+            .filter(
+              node =>
+                node.meta.op === 'store' &&
+                !node.meta.derived &&
+                !node.meta.sid &&
+                node.meta.serialize !== 'ignore',
+            )
+            .map(
+              node =>
+                stateful.find(
+                  field =>
+                    (shape[field] as { graphite?: Node }).graphite === node,
+                ) ?? null,
+            );
+
     clearNode(probe, { deep: true });
 
     const anyEvents = Object.fromEntries(
@@ -426,6 +464,31 @@ export function setup<Api extends ModelApi>(
 
     // Сводный стор: экземпляры сообщают в него состояние с момента создания.
     // Ленивым он быть не может — состояние, изменённое до подключения, в него бы не попало.
+    let warned = false;
+    const warnFx = createEffect((key: string) => {
+      if (warned) {
+        return;
+      }
+
+      warned = true;
+
+      const fields = unserialized.filter(field => field !== null);
+      const hidden = unserialized.length - fields.length;
+      const list = [
+        ...fields.map(field => `"${field}"`),
+        ...(hidden > 0 ? [`${hidden} store(s) outside the interface`] : []),
+      ].join(', ');
+
+      console.warn(
+        `${name}: the instance "${key}" came from fork({ values }), but some ` +
+          `stores of the model have no sid: ${list}. Their state is not ` +
+          'serialized, so they start from the defaults and overwrite what the ' +
+          'server sent. Add "@effector-tools/models" to "factories" of the ' +
+          'Effector plugin or give these stores a sid; a model that is not ' +
+          "serialized takes { serialize: 'ignore' }.",
+      );
+    });
+
     type States = Record<string, Record<string, unknown>>;
     const stateSet = createEvent<{
       key: string;
@@ -453,6 +516,19 @@ export function setup<Api extends ModelApi>(
         });
 
         instance.sync = sync;
+
+        // Экземпляр пришёл из `fork({ values })` и впервые меняется: сторы без sid
+        // начинают с начальных значений и затирают то, что прислал сервер.
+        if (unserialized.length > 0) {
+          sample({
+            clock: $state,
+            source: { keys: $keys, counted: $counted },
+            filter: ({ keys, counted }) =>
+              keys.includes(key) && !counted.includes(key),
+            fn: () => key,
+            target: warnFx,
+          });
+        }
       });
     };
 

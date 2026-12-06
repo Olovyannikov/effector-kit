@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.1
+
+### Added
+
+- A warning when state is lost after hydration. An instance that came from
+  `fork({ values })` and changes for the first time, in a model with stores
+  that have no sid, logs `console.warn` once per model, outside production.
+  The warning names the stores of the interface and counts the internal
+  ones. Derived stores, stores with `serialize: 'ignore'` and models with
+  `serialize: 'ignore'` are not checked.
+
+### Fixed
+
+- docs: without sids hydration does not render the defaults. The first
+  render shows the state from the server, and the first change of the
+  instance overwrites it.
+
 ## 0.9.0
 
 ### Added
