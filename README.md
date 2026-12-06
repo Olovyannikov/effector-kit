@@ -207,7 +207,7 @@ pnpm install
 pnpm build       # build the packages
 pnpm typecheck
 pnpm test
-pnpm lint        # oxfmt --check && oxlint
+pnpm lint        # oxfmt --check, oxlint and the rules of eslint-plugin-effector
 pnpm docs:build  # examples, llms.txt and the documentation site
 ```
 

@@ -20,7 +20,7 @@ export function TodoItem({ id }: { id: string }) {
     done,
   } = useModel(Todos, id, {
     subtaskIds: subtasks,
-    done: childrenOf(subtasks, countCompleted),
+    done: completedCount,
   });
   const onSubtaskAdd = useUnit(subtaskAdded);
   // A purely visual draft: it never leaves this component until submit.
@@ -110,3 +110,7 @@ function SubtaskItem({ id }: { id: string }) {
 function countCompleted(children: Subtask[]): number {
   return children.filter(subtask => subtask.completed).length;
 }
+
+// A value over the children, declared once: a new spec on every render would
+// subscribe the component again.
+const completedCount = childrenOf(subtasks, countCompleted);

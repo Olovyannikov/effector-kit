@@ -1,6 +1,6 @@
-import { lens } from '@effector-tools/models';
+import { type CreateParams, lens } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
-import { Subtasks, Todos } from './todos';
+import { type Subtask, Subtasks, type Todo, Todos } from './todos';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -10,6 +10,11 @@ export const draftSubmitted = createEvent();
 export const allToggled = createEvent<boolean>();
 export const completedCleared = createEvent();
 export const subtaskAdded = createEvent<{ todoId: string; title: string }>();
+/** The start of the application: the todos and subtasks to begin with. */
+export const appStarted = createEvent<{
+  todos: CreateParams<Todo>[];
+  subtasks: CreateParams<Subtask>[];
+}>();
 
 export const $filter = createStore<Filter>('all');
 export const $draft = createStore('');
@@ -36,6 +41,12 @@ export const $counters = combine({
   active: active.$count,
 });
 
+sample({ clock: appStarted, fn: ({ todos }) => todos, target: Todos.create });
+sample({
+  clock: appStarted,
+  fn: ({ subtasks }) => subtasks,
+  target: Subtasks.create,
+});
 sample({ clock: filterChanged, target: $filter });
 sample({ clock: draftChanged, target: $draft });
 

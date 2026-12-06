@@ -11,16 +11,20 @@ export function ConfirmDialog() {
 }
 
 function Question({ id }: { id: string }) {
-  const { question, answered } = useUnit(Confirmations.instance(id));
+  const dialog = Confirmations.instance(id);
+  const { question, onAnswer } = useUnit({
+    question: dialog.question,
+    onAnswer: dialog.answered,
+  });
 
   return (
     <div className="dialog" role="alertdialog" aria-label={question}>
       <p>{question}</p>
       <div className="actions">
-        <button type="button" onClick={() => answered(true)}>
+        <button type="button" onClick={() => onAnswer(true)}>
           Yes, delete
         </button>
-        <button type="button" onClick={() => answered(false)}>
+        <button type="button" onClick={() => onAnswer(false)}>
           Keep
         </button>
       </div>

@@ -8,7 +8,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
-    "lint": "oxfmt --check && oxlint",
+    "lint": "oxfmt --check && oxlint && pnpm lint:effector",
+    "lint:effector": "node tools/lint/node_modules/eslint/bin/eslint.js",
     "docs:dev": "vitepress dev docs",
     "docs:build": "pnpm docs:demos && pnpm docs:llms && vitepress build docs",
     "docs:preview": "vitepress preview docs",
@@ -21,7 +22,6 @@
     "oxlint": "^1.96.0"
   },
   "devDependencies": {
-    "@effector/swc-plugin": "^2.0.0",
     "@swc/core": "^1.16.22",
     "tsdown": "^0.23.8",
     "typescript": "^7.0.2",

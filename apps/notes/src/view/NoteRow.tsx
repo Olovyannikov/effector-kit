@@ -7,9 +7,14 @@ interface Props {
 }
 
 export function NoteRow({ id, selected }: Props) {
-  const onSelect = useUnit(noteSelected);
   // The row reads the units of its own note only.
-  const { title, pinned, saved } = useUnit(Notes.instance(id));
+  const note = Notes.instance(id);
+  const { title, pinned, saved, onSelect } = useUnit({
+    title: note.title,
+    pinned: note.pinned,
+    saved: note.saved,
+    onSelect: noteSelected,
+  });
 
   return (
     <li>

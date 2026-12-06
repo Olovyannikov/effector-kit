@@ -12,6 +12,8 @@ What it shows:
   go at once, and a row is subscribed to its own file only
 - `removed` from the context — a file removed on the way aborts its request
   by itself
+- the Effector plugin in `vite.config.ts` — the stores inside the description
+  get sids, and the state of every file is serialized
 - `api` with a list — "Download all" and "Cancel all"
 - `$instances` — the counter of active downloads is a value over the states
   of all the instances

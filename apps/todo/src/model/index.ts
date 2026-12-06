@@ -5,6 +5,7 @@ export {
   $filter,
   $visibleIds,
   allToggled,
+  appStarted,
   completedCleared,
   draftChanged,
   draftSubmitted,

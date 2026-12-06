@@ -67,17 +67,23 @@ export const Note = model(({ key, removed }) => {
     effect: (fail, { pinned, request }: PinAttempt) =>
       requestPinFx({ id, pinned, signal: request.signal, fail }),
   });
+  // A controller of a request is a resource: it is made in an effect, not in a
+  // `sample`, whose functions stay pure.
+  const openPinFx = createEffect((pinned: boolean): PinAttempt => ({
+    pinned,
+    request: new AbortController(),
+  }));
   const abortFx = createEffect((request: AbortController) => request.abort());
 
-  const pinStarted = sample({
+  sample({
     clock: pinToggled,
     source: { pinned: $pinned, request: $pinRequest },
     filter: ({ request }) => request === null,
-    fn: ({ pinned }): PinAttempt => ({
-      pinned: !pinned,
-      request: new AbortController(),
-    }),
+    fn: ({ pinned }) => !pinned,
+    target: openPinFx,
   });
+
+  const pinStarted = openPinFx.doneData;
 
   sample({ clock: pinStarted, target: pinFx });
 

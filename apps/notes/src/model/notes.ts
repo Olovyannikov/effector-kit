@@ -8,6 +8,11 @@ export const notesLoaded =
   createEvent<{ id: string; title: string; text: string }[]>();
 export const noteAdded = createEvent();
 export const noteSelected = createEvent<string>();
+/** The start of the application: the notes from the server and the opened one. */
+export const appStarted = createEvent<{
+  notes: { id: string; title: string; text: string }[];
+  selected: string | null;
+}>();
 export const selectedDeleted = createEvent();
 
 export const $selectedId = createStore<string | null>(null);
@@ -26,6 +31,12 @@ sample({
   target: Notes.api.loaded,
 });
 
+sample({ clock: appStarted, fn: ({ notes }) => notes, target: notesLoaded });
+sample({
+  clock: appStarted,
+  fn: ({ selected }) => selected,
+  target: $selectedId,
+});
 sample({ clock: noteSelected, target: $selectedId });
 
 const draftRequested = sample({
