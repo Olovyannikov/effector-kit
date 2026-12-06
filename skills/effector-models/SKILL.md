@@ -1,16 +1,16 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — keyed models for Effector (model, child, ref, union, aliases, model(() => ...) with an interface) and its React hooks (useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — models for Effector (model(() => ...) with its own units per instance, effects that own an instance; collection with child, ref, union, lenses, aliases) and its React hooks (useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
 ---
 
 # @effector-tools/models
 
-Keyed models for [Effector](https://effector.dev). A model is a collection of
-instances addressed by id. An instance is plain immutable data; an instance
-event is a pure reducer. Only the public Effector API is used: stores, events,
-`sample`. A second, experimental form — `model(() => { ... })` — describes a
-model as a unit with an interface and its own units per instance: see
-[A model with an interface](#a-model-with-an-interface-experimental).
+Models for [Effector](https://effector.dev). A [model](#model) is Effector
+units that belong together by meaning, described once by a function and
+created at run time: every instance gets its own units and lives under an id.
+A [collection](#collection) is an add-on for plain data: immutable values by
+id, instance events as pure reducers, relations, lenses and aliases. Only the
+public Effector API is used.
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
@@ -29,45 +29,87 @@ Use a model when the same logic is needed many times and the instances appear
 and disappear with data: list items, form rows, tabs, chats, tree nodes.
 A single screen-level piece of state is an ordinary store, not a model.
 
-Choose the form by what an instance is. Data with synchronous rules, and
-lists that may grow large — a collection of data (`collection({ name, defaults })`).
-A process with effects of its own, in tens or hundreds of instances —
-a model with an interface (`model(() => { ... })`).
-
-## Rules
-
-The rules below are for a collection of data.
-
-1. **Create models, relations and every Effector unit at module level.** Never
-   inside a component, a hook, an effect handler or a reducer.
-2. **Reducers are pure and synchronous.** They return a new instance, or the
-   same reference when nothing changed. No side effects, no `Date.now()`, no
-   random ids, no reading other stores.
-3. **Side effects live outside the model**: an ordinary effect plus `sample`
-   that writes the result back with `update`, `upsert` or `rename`.
-4. **`name` is unique per model.** The sid of the store is built from it
-   (`effector-models:<name>`), so `serialize` / `fork({ values })` work without
-   a Babel/SWC plugin.
-5. **Never mutate an instance or write to `$state` directly.** Write through `create`,
-   `upsert`, `update`, `delete`, `rename`, `clear` and `events.<name>`.
-6. **Ids are strings and come from the caller.** Generate them outside the
-   reducer (a counter store, `crypto.randomUUID()` in an effect, a server id).
-7. **A link between models is a plain field with an id.** Declare `child` or
-   `ref` so the library keeps such fields consistent; do not clean them up by
-   hand.
-8. **React to facts, not commands**: subscribe to `model.deleted` and
-   `model.renamed` (real ids, fire only when something really happened), not
-   to `model.delete` and `model.rename`.
-9. **In React use `useCollection` for one instance** and render lists by ids, so
-   every item subscribes to its own instance. Do not read `$instances` with
-   `useUnit` in a list item.
-10. **Pass stable selectors** (module-level functions) to `useInstance`,
-    `useChildren` and `childrenOf`.
+Choose the form by what an instance is. Logic or a process of its own, in
+tens or hundreds of instances — a model (`model(() => { ... })`), the default.
+Plain data with synchronous rules, lists that may grow large, nested data
+from a backend — a collection (`collection({ name, defaults })`).
 
 ## Model
 
+A model is Effector units that belong together by meaning. `model` takes a
+function that describes one instance: any units and logic inside — stores,
+effects, `sample` — and outside only what the function returns. This is the
+default form; use it when an instance owns logic or a process: a request, a
+timer, an optimistic write with a rollback.
+
 ```ts
-import { collection, model } from '@effector-tools/models';
+const Upload = model(({ id, deleted, $active }) => {
+  const start = createEvent();
+  const $loaded = createStore(0).reset(deleted);
+  const uploadFx = createEffect(() => {});
+
+  sample({ clock: start, target: uploadFx });
+
+  return { loaded: $loaded, uploading: uploadFx.pending, start };
+});
+
+const upload = Upload.single('upload'); // one instance, plain units
+const Uploads = Upload.keyed('uploads'); // instances by id
+// or at once: const Uploads = model(({ id }) => { ... }, { name: 'uploads' })
+
+Uploads.create('a');
+Uploads.events.start({ id: 'a' }); // a target for `sample`
+Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
+```
+
+A process that needs a state and answers from outside — a confirmation, a
+wizard, an upload with a pause, a transaction with a rollback — is
+`Model.effect(handler)`: every
+call brings up its own instance, `run.api` drives it, `run.once(event)` waits
+for an event of it, and the instance is gone when the effect ends. After an
+`await` call other units through `run.call(() => unit(params))`: a plain call
+there has lost the scope. A transaction that shows no state needs no model:
+write it with `createAsyncAction` from `effector-action`. The effect returned by
+`effect` is an ordinary effect: pass it to `createMutation({ effect })` of
+Farfetched or effector-refetch when the operation needs a status, retries or
+invalidation. When the
+process is an effect of the model itself, call it on an instance that lives
+for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
+
+Rules of a model:
+
+1. **`Model.single(name)` and `Model.keyed(name)` are called at module
+   level** or inside another description. The units of an instance are
+   created by the library; never call `instance(id)` for an id that is not
+   in the model.
+2. **The function is pure**: it only creates units. It is called once per
+   instance and once more to learn the interface.
+3. **Address instances through `events`** (`{ id, payload }` or a list) from
+   the static graph; in a component use `useUnit(Model.instance(id))`.
+4. **A subscription to an event from outside needs `filter: $active`**:
+   the units of an instance are shared between scopes and survive `delete`.
+5. **Stop processes on `deleted`**: abort requests, clear timers. The units
+   of a deleted instance are destroyed afterwards, unless another scope has
+   created the same instance — then `.reset(deleted)` what must not survive.
+6. **Read the request before clearing its store.** `$request.reset(deleted)`
+   next to a `sample` on `deleted` with `source: $request` leaves nothing to
+   abort: derive an event with `sample` first and reset on that event.
+7. **Give stores a `sid`** (or use the Effector plugin) when their state has
+   to be serialized.
+8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
+   instance. For large lists keep the data in a [collection](#collection) and the effects at module level, taking the id. Do not
+   use this form on a server for an unlimited set of keys: units are never
+   freed automatically.
+
+## Collection
+
+For plain data — lists that may grow large, a normalized answer of a
+backend — a collection keeps values of one shape by id, without units per
+instance. An instance is plain immutable data; an instance event is a pure
+reducer.
+
+```ts
+import { collection } from '@effector-tools/models';
 
 interface Todo {
   title: string;
@@ -131,6 +173,34 @@ sample({
   target: Todos.update,
 });
 ```
+
+### Rules of a collection
+
+1. **Create collections, relations and every Effector unit at module level.** Never
+   inside a component, a hook, an effect handler or a reducer.
+2. **Reducers are pure and synchronous.** They return a new instance, or the
+   same reference when nothing changed. No side effects, no `Date.now()`, no
+   random ids, no reading other stores.
+3. **Side effects live outside the collection**: an ordinary effect plus `sample`
+   that writes the result back with `update`, `upsert` or `rename`.
+4. **`name` is unique per collection.** The sid of the store is built from it
+   (`effector-models:<name>`), so `serialize` / `fork({ values })` work without
+   a Babel/SWC plugin.
+5. **Never mutate an instance or write to `$state` directly.** Write through `create`,
+   `upsert`, `update`, `delete`, `rename`, `clear` and `events.<name>`.
+6. **Ids are strings and come from the caller.** Generate them outside the
+   reducer (a counter store, `crypto.randomUUID()` in an effect, a server id).
+7. **A link between collections is a plain field with an id.** Declare `child` or
+   `ref` so the library keeps such fields consistent; do not clean them up by
+   hand.
+8. **React to facts, not commands**: subscribe to `model.deleted` and
+   `model.renamed` (real ids, fire only when something really happened), not
+   to `model.delete` and `model.rename`.
+9. **In React use `useCollection` for one instance** and render lists by ids, so
+   every item subscribes to its own instance. Do not read `$instances` with
+   `useUnit` in a list item.
+10. **Pass stable selectors** (module-level functions) to `useInstance`,
+    `useChildren` and `childrenOf`.
 
 ## Relations
 
@@ -275,7 +345,7 @@ function countCompleted(items: Subtask[]): number {
 }
 ```
 
-`useCollection(model, id, related?)` returns `state`, `exists`, the real `id`,
+`useCollection(collection, id, related?)` returns `state`, `exists`, the real `id`,
 `events`, `update(data)`, `remove()` and your keys from `related`. The keys
 `id`, `exists`, `state`, `events`, `update`, `remove` are reserved, and the
 set of keys must not change between renders.
@@ -297,71 +367,6 @@ Lower-level hooks, for a component that needs one thing only:
 
 Model-level commands that are not tied to one instance (`Todos.create`, your
 own events) are bound with `useUnit` as usual.
-
-## A model with an interface (experimental)
-
-`model` also takes a function. It describes a unit with an interface: any
-units and logic inside — stores, effects, `sample` — and outside only what
-the function returns. Use it when an instance owns a process: a request, a
-timer, an optimistic write with a rollback.
-
-```ts
-const Upload = model(({ id, deleted, $active }) => {
-  const start = createEvent();
-  const $loaded = createStore(0).reset(deleted);
-  const uploadFx = createEffect(() => {});
-
-  sample({ clock: start, target: uploadFx });
-
-  return { loaded: $loaded, uploading: uploadFx.pending, start };
-});
-
-const upload = Upload.single('upload'); // one instance, plain units
-const Uploads = Upload.keyed('uploads'); // a collection by key
-// or at once: const Uploads = model(({ id }) => { ... }, { name: 'uploads' })
-
-Uploads.create('a');
-Uploads.events.start({ id: 'a' }); // a target for `sample`
-Uploads.$instances; // Store<Record<key, { loaded, uploading }>>
-```
-
-A process that needs a state and answers from outside — a confirmation, a
-wizard, an upload with a pause — is `Model.keyed(name).effect(handler)`: every
-call brings up its own instance, `run.api` drives it, `run.once(event)` waits
-for an event of it, and the instance is gone when the effect ends. After an
-`await` call other units through `run.call(() => unit(params))`: a plain call
-there has lost the scope. A transaction that shows no state needs no model:
-write it with `createAsyncAction` from `effector-action`. The effect returned by
-`effect` is an ordinary effect: pass it to `createMutation({ effect })` of
-Farfetched or effector-refetch when the operation needs a status, retries or
-invalidation. When the
-process is an effect of the model itself, call it on an instance that lives
-for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
-
-Rules of this form:
-
-1. **`Model.single(name)` and `Model.keyed(name)` are called at module
-   level** or inside another description. The units of an instance are
-   created by the library; never call `instance(id)` for an id that is not
-   in the collection.
-2. **The function is pure**: it only creates units. It is called once per
-   instance and once more to learn the interface.
-3. **Address instances through `events`** (`{ id, payload }` or a list) from
-   the static graph; in a component use `useUnit(Model.instance(id))`.
-4. **A subscription to an event from outside needs `filter: $active`**:
-   the units of an instance are shared between scopes and survive `delete`.
-5. **Stop processes on `deleted`**: abort requests, clear timers. The units
-   of a deleted instance are destroyed afterwards, unless another scope has
-   created the same instance — then `.reset(deleted)` what must not survive.
-6. **Read the request before clearing its store.** `$request.reset(deleted)`
-   next to a `sample` on `deleted` with `source: $request` leaves nothing to
-   abort: derive an event with `sample` first and reset on that event.
-7. **Give stores a `sid`** (or use the Effector plugin) when their state has
-   to be serialized.
-8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
-   instance. For large lists keep the data in a `collection` and the effects at module level, taking the id. Do not
-   use this form on a server for an unlimited set of keys: units are never
-   freed automatically.
 
 ## Tests and SSR
 
@@ -418,6 +423,6 @@ tests wrap the tree in `<Provider value={scope}>`.
 | `create` to patch an existing instance                                                                              | `update` or `upsert`; `create` replaces it with defaults                                |
 | deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                            |
 | two models with the same `name`                                                                                     | unique names: the sid is built from the name                                            |
-| a collection of data plus a pile of `sample` and effects for a process of one instance                              | `model(() => { ... })`: the process lives inside the description                        |
-| `model(() => { ... })` for a list of thousands of rows                                                              | a collection of data: units per instance cost 50–150 KB each                            |
+| a collection plus a pile of `sample` and effects for a process of one instance                                      | `model(() => { ... })`: the process lives inside the description                        |
+| `model(() => { ... })` for a list of thousands of rows                                                              | a collection: units per instance cost 50–150 KB each                                    |
 | `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                                  |

@@ -1,4 +1,4 @@
-# Учебник: список задач на моделях с ключами
+# Учебник: список задач на коллекциях
 
 Соберём список задач с подзадачами из [примеров](./examples): модели, связь,
 производные данные, React. Готовое приложение —
@@ -267,7 +267,7 @@ sample({
 - [`apps/notes`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/notes)
   — этот сценарий в виде приложения: печатайте, пока заметка сохраняется
 
-- [Модели с ключами](./keyed-models) — полный справочник: `upsert`, `rename`,
+- [Коллекции](./collections) — полный справочник: `upsert`, `rename`,
   `missed`, `ref` и `union`
 - [`apps/food`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/food)
   и

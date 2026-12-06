@@ -1,7 +1,7 @@
 # Forms
 
 `@effector-tools/forms` is a form library on top of
-[keyed models](./keyed-models). A form is a model, the state of a form is one
+[collections](./collections). A form is a collection, the state of a form is one
 immutable object, and every action is a pure reducer. Validation is
 synchronous, so a `sample` in the same tick already sees the errors.
 
@@ -596,7 +596,7 @@ const customer = useField(order, 'customer', cardId);
 ```
 
 An instance appears on the first write and needs no creation. `form.model`
-is an ordinary [model](./keyed-models): its state is serialized and hydrated
+is an ordinary [model](./models): its state is serialized and hydrated
 like any other.
 
 ## Tests

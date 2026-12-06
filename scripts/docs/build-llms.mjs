@@ -1,6 +1,6 @@
 // Builds the files for AI agents into `docs/public`:
 //   llms.txt       — a short index with links (https://llmstxt.org)
-//   llms-full.txt  — the whole documentation of keyed models in one file
+//   llms-full.txt  — the whole documentation of the models in one file
 //   skills/        — the agent skill, so it can be downloaded from the site
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -15,10 +15,18 @@ const repository = 'https://github.com/Olovyannikov/effector-kit';
 
 const pages = [
   {
-    file: 'docs/guide/keyed-models.md',
-    url: `${site}/guide/keyed-models`,
-    title: 'Keyed models',
-    about: 'the overview: model, relations, aliases, React hooks, tests and SSR',
+    file: 'docs/guide/models.md',
+    url: `${site}/guide/models`,
+    title: 'Models',
+    about:
+      'the main form: a model, its instances, effects that own an instance, nesting, limits, tests and SSR',
+  },
+  {
+    file: 'docs/guide/collections.md',
+    url: `${site}/guide/collections`,
+    title: 'Collections',
+    about:
+      'the add-on for plain data: when to use it, reducers, relations, lenses, computed values, aliases, hooks',
   },
   {
     file: 'docs/guide/api.md',
@@ -77,7 +85,7 @@ const pages = [
     file: 'docs/guide/keyed-migration.md',
     url: `${site}/guide/keyed-migration`,
     title: 'Migrating from @effector-kit/models',
-    about: 'how the concepts of the old runtime map to keyed models',
+    about: 'how the concepts of the old runtime map to models and collections',
   },
   {
     file: 'docs/guide/agents.md',
@@ -94,10 +102,11 @@ const pages = [
 ];
 
 const summary =
-  'Keyed models for Effector: a model is a collection of instances addressed by id. ' +
-  'An instance is plain immutable data, an instance event is a pure reducer. ' +
-  'Relations (child, ref, union), aliases and React hooks are included; ' +
-  'only the public Effector API is used.';
+  'Models for Effector: a model is Effector units that belong together by meaning, ' +
+  'described once by a function and created at run time — every instance gets its ' +
+  'own units and lives under an id. Collections are an add-on for plain data: values ' +
+  'without units per instance, with relations (child, ref, union), lenses and aliases. ' +
+  'Only the public Effector API is used.';
 
 // Turns a documentation page into plain Markdown an agent can read on its own.
 function clean(markdown) {

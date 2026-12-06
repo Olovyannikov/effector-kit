@@ -281,9 +281,9 @@ target.$step('paying');
 
 When several transactions run at once and each has a state to show, the
 state belongs to an instance. An
-[effect that owns an instance](./keyed-models#setup-effect) brings it up for
+[effect that owns an instance](./models#setup-effect) brings it up for
 the time of the transaction and removes it at the end
-([how it works](./keyed-models#setup-effect-how)):
+([how it works](./models#setup-effect-how)):
 
 ```ts
 type Step = 'reserving' | 'paying' | 'rolling back';
@@ -390,7 +390,7 @@ candidate than a primitive.
 Often not.
 
 - **The change lives in one instance.** Keep the order of cards in one
-  board instance: a [model](./keyed-models#setup) writes and rolls back
+  board instance: a [model](./models#setup) writes and rolls back
   inside it, as the [notes](./examples#notes-optimistic-creation) example
   does.
 - **The server is the source of truth.** For money, stock or anything where

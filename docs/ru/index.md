@@ -8,7 +8,7 @@ hero:
   actions:
     - theme: brand
       text: Начать
-      link: /ru/guide/keyed-models
+      link: /ru/guide/models
     - theme: alt
       text: Учебник
       link: /ru/guide/keyed-tutorial
@@ -20,19 +20,17 @@ hero:
       link: /ru/guide/examples
 
 features:
-  - title: Обычные данные, чистые редьюсеры
-    details: Экземпляр — иммутабельный объект, событие экземпляра — редьюсер. Для самой логики учить нечего.
+  - title: Модели
+    details: Сторы, события, эффекты и sample, объединённые по смыслу и описанные один раз функцией. У каждого экземпляра свои юниты, и живёт он под своим id.
+    link: /ru/guide/models#setup
+  - title: Процессы и транзакции
+    details: Эффект может владеть экземпляром, пока работает, — временное состояние, вложенные транзакции, откат, — а для остального приложения остаётся обычным эффектом.
+    link: /ru/guide/models#setup-effect
   - title: Только публичный API Effector
-    details: Сторы, события и sample. У модели один стор с sid, поэтому fork, serialize и гидрация работают как с любым другим стором.
-  - title: Связи
-    details: child — для собственных коллекций и деревьев, ref — для полей с id, union — чтобы работать с несколькими моделями как с одной. Целостность поддерживается за вас.
-    link: /ru/guide/keyed-models#связи
-  - title: Алиасы
-    details: Один экземпляр доступен под несколькими id — временным и серверным. Везде, где принимается id, принимается и алиас.
-    link: /ru/guide/keyed-models#алиасы
-  - title: Один хук в React
-    details: useCollection отдаёт состояние, события и нужное из дочерних экземпляров. Каждый компонент подписан на свой экземпляр.
-    link: /ru/guide/keyed-models#react
+    details: Экземпляр — обычные юниты, которые привязываются через useUnit, тестируются через fork и allSettled, сериализуются по sid.
+  - title: Коллекции для простых данных
+    details: Тысячи строк или нормализованный ответ бэкенда — значения без юнитов на экземпляр, с child, ref, union, линзами и алиасами.
+    link: /ru/guide/collections
   - title: Scope с самого начала
     details: Работает с fork, allSettled и Provider, поэтому модели тестируются без UI.
   - title: Формы

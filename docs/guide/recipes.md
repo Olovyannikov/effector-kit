@@ -46,8 +46,8 @@ The same request can be repeated as often as needed:
 - an instance whose values did not change keeps its reference, so its
   component does not rerender
 - only what is really gone is reported in `deleted`, so
-  [`ref`](./keyed-models#ref) keeps the references to the instances that
-  stayed and [`child`](./keyed-models#child) keeps their children
+  [`ref`](./collections#ref) keeps the references to the instances that
+  stayed and [`child`](./collections#child) keeps their children
 
 To add a page to what is already loaded, use `upsert` instead: it does not
 delete anything.
@@ -188,7 +188,7 @@ A change that spans several models is shown in
 ## Create before the server answers
 
 An instance is created under a temporary id and moved to the id of the
-server when it comes — with `rename` and an [alias](./keyed-models#aliases):
+server when it comes — with `rename` and an [alias](./collections#aliases):
 
 ```ts
 // The note appears at once, under a temporary id.

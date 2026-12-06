@@ -18,7 +18,7 @@ What it shows:
   is an instance that lives while the effect waits for the answer
 - `$instances` in tests — the state of a note as the screen sees it
 
-The same scenario on a collection of data, with `rename` and an alias, is a
+The same scenario on a collection, with `rename` and an alias, is a
 recipe in the documentation.
 
 ```bash

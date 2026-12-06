@@ -5,7 +5,7 @@ Complete applications from the
 directory, running right on this page. Each one has model tests and a UI
 test.
 
-All of them are built on [`@effector-tools/models`](./keyed-models); the
+All of them are built on [`@effector-tools/models`](./models); the
 example of a form is on [its own page](./forms-examples).
 
 ## Todo list
@@ -13,11 +13,11 @@ example of a form is on [its own page](./forms-examples).
 A todo list with subtasks.
 
 - a todo is a model instance, an instance event is a pure reducer
-- subtasks are a [`child`](./keyed-models#child) relation: they are
+- subtasks are a [`child`](./collections#child) relation: they are
   deleted together with their todo
 - filters, counters, "mark all" and "clear completed" are
   [lenses](./lenses)
-- every item is one [`useCollection`](./keyed-models#react) and subscribes
+- every item is one [`useCollection`](./collections#react) and subscribes
   to its own instance
 
 <Demo app="todo" title="Todo list · @effector-tools/models" :height="560" />
@@ -30,8 +30,8 @@ it. The interface repeats the
 reference application.
 
 The menu is plain data from a backend, so it is kept in
-[collections](./keyed-models#collection); what has behaviour is a
-[model](./keyed-models#setup).
+[collections](./collections#collection); what has behaviour is a
+[model](./models#setup).
 
 - the menu comes from the backend as one nested document; `normalize` puts
   it into two collections — restaurants and their dishes, a `child` relation
@@ -43,7 +43,7 @@ The menu is plain data from a backend, so it is kept in
   every dish is reserved in parallel, then the payment — a transaction of its
   own — and the confirmation. A failed step undoes what was done before it in
   the reverse order. Both transactions are
-  [effects that own an instance](./keyed-models#setup-effect): their steps are
+  [effects that own an instance](./models#setup-effect): their steps are
   temporary state that is gone when they end. The kitchen of the demo has run
   out of the duck breast, so an order with it shows the rollback
 - an order that is being placed is closed for changes: the transaction is not
@@ -57,9 +57,9 @@ The menu is plain data from a backend, so it is kept in
 A booking with adults and children that have different documents.
 
 - two models handled as one collection with
-  [`union`](./keyed-models#union)
+  [`union`](./collections#union)
 - the booking keeps `{ kind, id }` references in a field kept consistent by
-  [`ref`](./keyed-models#ref): a deleted passenger disappears from it
+  [`ref`](./collections#ref): a deleted passenger disappears from it
   by itself
 - a passenger card is one `useCollection(union, ref)`: `kind` narrows the state
   and the events
@@ -78,7 +78,7 @@ reference application.
   each, for the whole tree at once
 - editing is instance events over a draft kept in the todo
 - the counters of a todo depend on its branch and on the filter: a
-  [computed value](./keyed-models#computed-values) that reads the values of
+  [computed value](./collections#computed-values) that reads the values of
   the subtasks
 - the initial tree is a nested document put into the model with
   `normalize`: the level of subtasks is `recursive`
@@ -90,7 +90,7 @@ reference application.
 A note appears at once and is saved in the background. Create a note and
 start typing before it is saved; pin it and let the server refuse.
 
-- a note is a [model with an interface](./keyed-models#setup): typing,
+- a note is a [model with an interface](./models#setup): typing,
   saving and pinning are inside one function, and the screen reads only what
   it returns
 - the key of an instance is the id the note was created with and never
@@ -100,9 +100,9 @@ start typing before it is saved; pin it and let the server refuse.
   back, and the text typed meanwhile is not touched
 - a note deleted while its request is on the way aborts it by itself
 - deleting asks first: the question is an instance brought up by an
-  [effect that owns it](./keyed-models#setup-effect), and it is gone when
+  [effect that owns it](./models#setup-effect), and it is gone when
   the effect gets its answer
-- the same scenario on a collection of data — `rename` and an alias — is a
+- the same scenario on a collection — `rename` and an alias — is a
   [recipe](./recipes#create-before-the-server-answers)
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
@@ -112,7 +112,7 @@ start typing before it is saved; pin it and let the server refuse.
 Files are downloaded independently, each with its progress. Start all of
 them, cancel one, remove another on the way.
 
-- a file is a [model with an interface](./keyed-models#setup): its state,
+- a file is a [model with an interface](./models#setup): its state,
   its request and its rules are inside one function, and outside there are
   only `start`, `cancel` and what the screen reads
 - every file is an instance with its own units, so several downloads go at
@@ -135,14 +135,14 @@ they are ready. Start a few, cancel one, dismiss a notification.
 
 - an export is a model whose instance lives exactly as long as an effect
   runs: `createEffect(format => Exports.spawn.runFx(format))` brings an
-  instance up for [one call](./keyed-models#setup-spawn), and it is gone
+  instance up for [one call](./models#setup-spawn), and it is gone
   when the call ends
 - the list "In progress" is `Exports.$instances`: the exports that run now,
   each with its state — an effect is no longer a black box with `pending`
 - "Cancel" deletes the instance, and the instance stops its request by
   itself; the outer effect fails like any other
 - a notification is an instance too, brought up by an
-  [effect that owns it](./keyed-models#setup-effect): it stays on the screen
+  [effect that owns it](./models#setup-effect): it stays on the screen
   while the effect waits — for the time to run out or for the button
 - both collections are created with `serialize: 'ignore'`: a process lives
   only while the application runs, so they need neither a name nor a place
