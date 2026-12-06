@@ -1327,6 +1327,86 @@ serialize(scope);
 // { 'effector-models:todos': { ids: ['a'], instances: { a: { ... } }, aliases: {} } }
 ```
 
+### Серверный рендеринг
+
+Сервер создаёт scope на каждый запрос, рендерит и отправляет состояние вместе
+с разметкой; клиент гидрирует по нему ту же разметку:
+
+```tsx
+// сервер
+const scope = fork();
+
+await allSettled(Todos.create, {
+  scope,
+  params: [
+    { id: 'a', data: { title: 'A' } },
+    { id: 'b', data: { title: 'B', completed: true } },
+  ],
+});
+
+const html = renderToString(
+  <Provider value={scope}>
+    <List />
+  </Provider>,
+);
+const state = JSON.stringify(serialize(scope));
+
+// клиент
+const scope = fork({ values: JSON.parse(state) });
+
+hydrateRoot(
+  container,
+  <Provider value={scope}>
+    <List />
+  </Provider>,
+);
+```
+
+[Модель с интерфейсом](#setup) работает так же. Её экземпляры создаются в
+scope запроса, а событие снаружи доходит только до экземпляров этого scope —
+через `$active`:
+
+```tsx
+const appStarted = createEvent();
+const loadFx = createEffect<string, string>();
+
+const Files = model(
+  ({ id, deleted, $active }) => {
+    const loaded = createEvent<string>();
+    const renamed = createEvent<string>();
+    const $title = createStore('', { sid: 'title' })
+      .on(loaded, (_, title) => title)
+      .on(renamed, (_, title) => title);
+    const fetchFx = createEffect(() => loadFx(id ?? ''));
+
+    sample({ clock: fetchFx.doneData, target: loaded });
+    sample({ clock: appStarted, filter: $active, target: fetchFx });
+    $title.reset(deleted);
+
+    return { title: $title, renamed };
+  },
+  { name: 'files' },
+);
+
+// сервер: один запрос
+const scope = fork();
+
+await allSettled(Files.create, { scope, params: ['a', 'b'] });
+await allSettled(appStarted, { scope });
+```
+
+- **Сторам экземпляра нужны sid**, чтобы их состояние дошло до клиента. Здесь
+  sid задан руками; плагин Effector с `factories` даёт его каждому стору
+  описания. Без sid клиент рисует экземпляр из начальных значений.
+- **Параллельные запросы друг друга не видят**: два запроса с `['a', 'b']` и
+  `['b', 'c']` загружают и рисуют только свои экземпляры.
+- **После запроса ничего убирать не нужно**: когда его scope становится
+  мусором, его экземпляры считаются удалёнными, см.
+  [Ограничения](#ограничения).
+
+Код проверяется тестом
+[`ssr.test.tsx`](https://github.com/Olovyannikov/effector-kit/blob/main/packages/effector-models/__tests__/ssr.test.tsx).
+
 ## Примеры
 
 [Примеры](./examples) этого сайта — готовые приложения с тестами модели и

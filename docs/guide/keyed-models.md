@@ -1334,6 +1334,86 @@ serialize(scope);
 // { 'effector-models:todos': { ids: ['a'], instances: { a: { ... } }, aliases: {} } }
 ```
 
+### Server rendering
+
+The server makes a scope per request, renders, and sends the state along
+with the markup; the client hydrates the same markup from it:
+
+```tsx
+// server
+const scope = fork();
+
+await allSettled(Todos.create, {
+  scope,
+  params: [
+    { id: 'a', data: { title: 'A' } },
+    { id: 'b', data: { title: 'B', completed: true } },
+  ],
+});
+
+const html = renderToString(
+  <Provider value={scope}>
+    <List />
+  </Provider>,
+);
+const state = JSON.stringify(serialize(scope));
+
+// client
+const scope = fork({ values: JSON.parse(state) });
+
+hydrateRoot(
+  container,
+  <Provider value={scope}>
+    <List />
+  </Provider>,
+);
+```
+
+A [model with an interface](#setup) works the same way. Its instances are
+created in the scope of the request, and an event from outside reaches only
+the instances of that scope through `$active`:
+
+```tsx
+const appStarted = createEvent();
+const loadFx = createEffect<string, string>();
+
+const Files = model(
+  ({ id, deleted, $active }) => {
+    const loaded = createEvent<string>();
+    const renamed = createEvent<string>();
+    const $title = createStore('', { sid: 'title' })
+      .on(loaded, (_, title) => title)
+      .on(renamed, (_, title) => title);
+    const fetchFx = createEffect(() => loadFx(id ?? ''));
+
+    sample({ clock: fetchFx.doneData, target: loaded });
+    sample({ clock: appStarted, filter: $active, target: fetchFx });
+    $title.reset(deleted);
+
+    return { title: $title, renamed };
+  },
+  { name: 'files' },
+);
+
+// server: one request
+const scope = fork();
+
+await allSettled(Files.create, { scope, params: ['a', 'b'] });
+await allSettled(appStarted, { scope });
+```
+
+- **The stores of an instance need sids** to reach the client. Here the sid
+  is given by hand; the Effector plugin with `factories` gives it to every
+  store of the description. Without a sid the client renders the instance
+  from its defaults.
+- **Parallel requests do not see each other**: two requests with `['a', 'b']`
+  and `['b', 'c']` load and render only their own instances.
+- **Nothing has to be cleaned up after a request**: when its scope becomes
+  garbage, its instances count as deleted, see [Limits](#limits).
+
+The code is checked by
+[`ssr.test.tsx`](https://github.com/Olovyannikov/effector-kit/blob/main/packages/effector-models/__tests__/ssr.test.tsx).
+
 ## Examples
 
 The [examples](./examples) of this site are complete applications with
