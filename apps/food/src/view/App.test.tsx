@@ -3,9 +3,9 @@ import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { restaurants } from '../api/mocks';
-import type { Order } from '../types';
-import { appStarted, loadRestaurantsFx, submitOrderFx } from '../model';
+import { backend } from '../api/backend';
+import type { PlacedOrder } from '../types';
+import { appStarted, confirmOrderFx, reserveFx } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
@@ -15,13 +15,24 @@ const click = (name: string | RegExp) =>
 const open = (text: string) => fireEvent.click(screen.getByText(text));
 
 async function setup(
-  submit: (order: Order) => Order | Promise<Order> = order => order,
+  confirm: (order: PlacedOrder) => PlacedOrder | Promise<PlacedOrder> = order =>
+    order,
 ) {
   const scope = fork({
-    handlers: [
-      [loadRestaurantsFx, () => restaurants],
-      [submitOrderFx, submit],
-    ],
+    handlers: backend(
+      new Map<any, (params: any) => unknown>([
+        [confirmOrderFx, confirm],
+        // The kitchen of the mocks: this dish has run out.
+        [
+          reserveFx,
+          ({ dish }: { dish: string }) => {
+            if (dish === 'Утиная грудка') {
+              throw new Error(`Нет в наличии: ${dish}`);
+            }
+          },
+        ],
+      ]),
+    ),
   });
 
   await allSettled(appStarted, { scope });
@@ -123,6 +134,33 @@ test('пока заказ оформляется, блюдо этого рест
     screen.getByRole('button', { name: 'Заказ оформляется' }),
   ).toHaveProperty('disabled', true);
 
+  // Back to the order: the progress of the transaction is shown there.
+  click('←');
+  click(/Перейти к заказу/);
+  await screen.findByText('Подтверждаем заказ');
+
   answer();
   await screen.findByText('Выберите ресторан');
+});
+
+test('кухня отказала: заказ не оформлен, причина видна, заказ можно поправить', async () => {
+  await setup();
+
+  open('Кафе у дома');
+  open('Утиная грудка');
+  click(/Добавить в заказ/);
+  click(/Перейти к заказу/);
+  click('Оформить заказ');
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Заказ не оформлен: Нет в наличии: Утиная грудка',
+  );
+  expect(screen.getByRole('button', { name: 'Оформить заказ' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+
+  // Without the dish the order is placed.
+  click('Убрать Утиная грудка');
+  expect(screen.queryByRole('alert')).toBeNull();
 });

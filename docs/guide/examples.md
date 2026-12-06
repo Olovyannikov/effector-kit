@@ -29,23 +29,26 @@ it. The interface repeats the
 [food-order](https://github.com/effector/model/tree/main/apps/food-order)
 reference application.
 
+The menu is plain data from a backend, so it is kept in
+[collections](./keyed-models#model); what has behaviour is a
+[model](./keyed-models#setup).
+
 - the menu comes from the backend as one nested document; `normalize` puts
-  it into two models — restaurants and their dishes, a `child` relation
+  it into two collections — restaurants and their dishes, a `child` relation
 - the filter by cuisine is a [lens with a source](./lenses#a-predicate-with-a-source)
-- the additives being chosen are a model with `autoCreate`: an instance
-  appears with the first choice and is deleted when nothing is left
-- one order per restaurant; a placed order is deleted together with its
-  dishes
-- a row of an order is a [computed value](./keyed-models#computed-values):
-  what was chosen joined with the prices from the menu; the total is computed
-  over the rows
-- placing an order is a [task](./keyed-models#tasks) of this order: orders of
-  different restaurants are placed independently
-- an order that is being placed is closed for changes: a dish of its
-  restaurant cannot be added until the answer comes. The request is not
-  aborted on purpose — the server may have accepted the order already, and
-  placing the changed order again would make a second one
-  ([more](./keyed-models#task-abort))
+- an order is a model: one instance per restaurant with its lines, its total,
+  and how it is placed. Its lines join what was chosen with the prices from
+  the menu
+- placing an order is a [long transaction](./transactions#long-transaction):
+  every dish is reserved in parallel, then the payment — a transaction of its
+  own — and the confirmation. A failed step undoes what was done before it in
+  the reverse order. Both transactions are
+  [effects that own an instance](./keyed-models#setup-effect): their steps are
+  temporary state that is gone when they end. The kitchen of the demo has run
+  out of the duck breast, so an order with it shows the rollback
+- an order that is being placed is closed for changes: the transaction is not
+  aborted on purpose — the money may have been taken already, and placing the
+  changed order again would make a second one
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 

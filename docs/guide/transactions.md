@@ -345,6 +345,9 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
 - there is no limit of one call per tick here, so the items are reserved in
   parallel
 
+The [food order](./examples#food-order) example places an order this way,
+with the payment as a nested transaction that has an instance of its own.
+
 Both ways are the saga pattern, not isolation. Other code may change the
 same models while the transaction is on the way, and an undo that fails
 leaves the state half rolled back — handle it in the handler as the task

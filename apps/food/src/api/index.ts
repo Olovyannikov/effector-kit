@@ -1,5 +1,6 @@
 import { createEffect } from 'effector';
-import type { Order, Restaurant } from '../types';
+
+import type { PlacedOrder, Reservation, Restaurant } from '../types';
 import { restaurants } from './mocks';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -14,9 +15,49 @@ export const loadRestaurantsFx = createEffect(
   },
 );
 
-export const submitOrderFx = createEffect(
-  async (order: Order): Promise<Order> => {
-    await wait(2000);
+// The kitchen has run out of this dish: an order with it fails at the first
+// step and is rolled back, so the rollback can be seen without tests.
+const outOfStock = new Set(['Утиная грудка']);
+
+export const reserveFx = createEffect(async ({ dish }: Reservation) => {
+  await wait(300 + Math.random() * 500);
+
+  if (outOfStock.has(dish)) {
+    throw new Error(`Нет в наличии: ${dish}`);
+  }
+});
+
+export const releaseFx = createEffect<Reservation, void>(async () => {
+  await wait(300);
+});
+
+let payments = 0;
+
+/** Holds the money on the card; returns the id of the payment. */
+export const authorizeFx = createEffect<number, string>(async () => {
+  await wait(500);
+
+  return `payment-${(payments += 1)}`;
+});
+
+/** Takes the money that was held. */
+export const captureFx = createEffect<string, void>(async () => {
+  await wait(500);
+});
+
+/** Lets the held money go. */
+export const voidFx = createEffect<string, void>(async () => {
+  await wait(300);
+});
+
+/** Returns the money that was taken. */
+export const refundFx = createEffect<string, void>(async () => {
+  await wait(300);
+});
+
+export const confirmOrderFx = createEffect(
+  async (order: PlacedOrder): Promise<PlacedOrder> => {
+    await wait(400);
 
     return order;
   },
