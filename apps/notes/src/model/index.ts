@@ -3,6 +3,7 @@ export { Confirmations } from './confirm';
 export { $serverFails, Note, serverFailsToggled } from './note';
 export {
   $selectedId,
+  appStarted,
   noteAdded,
   Notes,
   noteSelected,

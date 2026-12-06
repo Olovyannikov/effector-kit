@@ -7,21 +7,33 @@ interface Props {
 }
 
 export function Editor({ id }: Props) {
-  const onDelete = useUnit(selectedDeleted);
-  const note = useUnit(Notes.instance(id));
+  const instance = Notes.instance(id);
+  const note = useUnit({
+    title: instance.title,
+    text: instance.text,
+    serverId: instance.serverId,
+    saved: instance.saved,
+    pinned: instance.pinned,
+    pinning: instance.pinning,
+    pinRefused: instance.pinRefused,
+    onTitleChange: instance.titleChanged,
+    onTextChange: instance.textChanged,
+    onPinToggle: instance.pinToggled,
+    onDelete: selectedDeleted,
+  });
 
   return (
     <section className="editor" aria-label="Editor">
       <input
         aria-label="Title"
         value={note.title}
-        onChange={event => note.titleChanged(event.target.value)}
+        onChange={event => note.onTitleChange(event.target.value)}
       />
       <textarea
         aria-label="Text"
         placeholder="Type while the note is being saved…"
         value={note.text}
-        onChange={event => note.textChanged(event.target.value)}
+        onChange={event => note.onTextChange(event.target.value)}
       />
 
       <dl className="ids">
@@ -53,11 +65,11 @@ export function Editor({ id }: Props) {
           <button
             type="button"
             aria-pressed={note.pinned}
-            onClick={() => note.pinToggled()}
+            onClick={() => note.onPinToggle()}
           >
             {note.pinned ? 'Unpin' : 'Pin'}
           </button>
-          <button type="button" onClick={() => onDelete()}>
+          <button type="button" onClick={() => note.onDelete()}>
             Delete
           </button>
         </div>

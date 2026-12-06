@@ -22,7 +22,7 @@ const input = (label: RegExp) =>
 test('books adults and children with different documents', async () => {
   const scope = fork();
 
-  await allSettled(appStarted, { scope });
+  await allSettled(appStarted, { scope, params: { passengers: [] } });
 
   render(
     <StrictMode>

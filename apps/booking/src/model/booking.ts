@@ -20,9 +20,9 @@ export const Bookings = model({
   name: 'bookings',
   defaults: { route: '', passengers: [] } as Booking,
   events: {
-    passengerAdded: (booking, passenger: PassengerRef) => ({
+    passengersAdded: (booking, added: PassengerRef[]) => ({
       ...booking,
-      passengers: [...booking.passengers, passenger],
+      passengers: [...booking.passengers, ...added],
     }),
   },
 });
@@ -31,8 +31,12 @@ export const Bookings = model({
 // A deleted passenger disappears from the booking by itself.
 ref({ from: Bookings, field: 'passengers', to: passengers });
 
-export const appStarted = createEvent();
-export const passengerAdded = createEvent<PassengerKind>();
+/** The start of the application: the booking with its first passengers. */
+export const appStarted = createEvent<{ passengers: PassengerKind[] }>();
+export const passengersAdded = createEvent<PassengerKind[]>();
+export const passengerAdded = passengersAdded.prepend((kind: PassengerKind) => [
+  kind,
+]);
 export const passengerRemoved = createEvent<PassengerRef>();
 export const documentsCleared = createEvent();
 
@@ -63,26 +67,33 @@ sample({
   target: Bookings.create,
 });
 
-const passengerCreated = sample({
-  clock: passengerAdded,
+sample({
+  clock: appStarted,
+  fn: ({ passengers }) => passengers,
+  target: passengersAdded,
+});
+
+const passengersCreated = sample({
+  clock: passengersAdded,
   source: $lastPassengerId,
-  fn: (lastId, kind): PassengerRef => ({ kind, id: `${kind}-${lastId + 1}` }),
+  fn: (lastId, kinds): PassengerRef[] =>
+    kinds.map((kind, index) => ({ kind, id: `${kind}-${lastId + index + 1}` })),
 });
 
 sample({
-  clock: passengerCreated,
+  clock: passengersCreated,
   source: $lastPassengerId,
-  fn: lastId => lastId + 1,
+  fn: (lastId, created) => lastId + created.length,
   target: $lastPassengerId,
 });
 
-// The union routes the instance to the model of its kind.
-sample({ clock: passengerCreated, target: passengers.create });
+// The union routes every instance to the model of its kind.
+sample({ clock: passengersCreated, target: passengers.create });
 
 sample({
-  clock: passengerCreated,
-  fn: passenger => ({ id: BOOKING_ID, payload: passenger }),
-  target: Bookings.events.passengerAdded,
+  clock: passengersCreated,
+  fn: added => ({ id: BOOKING_ID, payload: added }),
+  target: Bookings.events.passengersAdded,
 });
 
 sample({ clock: passengerRemoved, target: passengers.delete });

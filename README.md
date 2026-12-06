@@ -122,8 +122,8 @@ function TodoList() {
 - **`model(() => { ... })`** (experimental) — a model as a unit with an
   interface: stores, effects and `sample` inside one function, outside only
   what it returns; runs as one instance or as a collection by key
-- **`task`** — an effect per instance: at most one run, `pending` by id, an
-  optimistic write with a rollback
+- **`task`** — an effect per instance of a collection of data: at most one
+  run, `pending` by id
 - **`child`** — owned collections and trees, deleted together with the parent
 - **`ref`** — fields with ids that stay consistent when targets are deleted
   or renamed
@@ -207,7 +207,7 @@ pnpm install
 pnpm build       # build the packages
 pnpm typecheck
 pnpm test
-pnpm lint        # oxfmt --check && oxlint
+pnpm lint        # oxfmt --check, oxlint and the rules of eslint-plugin-effector
 pnpm docs:build  # examples, llms.txt and the documentation site
 ```
 

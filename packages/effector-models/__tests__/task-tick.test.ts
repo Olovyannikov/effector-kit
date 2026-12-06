@@ -46,22 +46,17 @@ test('несколько start в одном такте: каждый экзем
   expect(seen).toEqual(['a', 'b']);
 });
 
-test('несколько завершений и остановок в одном такте не теряются', async () => {
+test('несколько завершений и удалений в одном такте не теряются', async () => {
   const Notes = model({ name: 'task-tick-2', defaults: { title: '' } });
   // Синхронный эффект: все запуски завершаются в том же такте.
   const fx = createEffect((id: string) => id);
   const save = task(Notes, { effect: fx, map: ({ id }) => id });
   const hang = task(Notes, {
-    effect: createEffect(
-      (signal: AbortSignal) =>
-        new Promise<void>((_, reject) => {
-          signal.addEventListener('abort', () => reject(new Error('x')));
-        }),
-    ),
-    map: ({ signal }) => signal,
+    effect: createEffect<string, void>(() => new Promise<void>(() => {})),
+    map: ({ id }) => id,
   });
   const all = createEvent();
-  const stopAll = createEvent();
+  const deleteAll = createEvent();
 
   sample({
     clock: all,
@@ -72,20 +67,18 @@ test('несколько завершений и остановок в одно�
     ],
   });
   sample({
-    clock: stopAll,
+    clock: deleteAll,
     target: [
-      hang.abort.prepend(() => 'a'),
-      hang.abort.prepend(() => 'b'),
+      Notes.delete.prepend(() => 'a'),
+      Notes.delete.prepend(() => 'b'),
       Notes.delete.prepend(() => 'c'),
     ],
   });
 
   const scope = fork();
   const done: string[] = [];
-  const aborted: string[] = [];
 
   createWatch({ unit: save.done, scope, fn: ({ id }) => done.push(id) });
-  createWatch({ unit: hang.aborted, scope, fn: ids => aborted.push(...ids) });
 
   await allSettled(Notes.create, {
     scope,
@@ -102,8 +95,10 @@ test('несколько завершений и остановок в одно�
   }
 
   await new Promise(resolve => setTimeout(resolve, 0));
-  await allSettled(stopAll, { scope });
+  expect(scope.getState(hang.$pending)).toEqual({ a: true, b: true, c: true });
 
-  expect(aborted.sort()).toEqual(['a', 'b', 'c']);
+  void allSettled(deleteAll, { scope });
+  await new Promise(resolve => setTimeout(resolve, 0));
+
   expect(scope.getState(hang.$pending)).toEqual({});
 });

@@ -7,16 +7,16 @@ import {
   appStarted,
   Children,
   documentsCleared,
-  passengerAdded,
   passengerRemoved,
 } from './index';
 
 async function seed() {
   const scope = fork();
 
-  await allSettled(appStarted, { scope });
-  await allSettled(passengerAdded, { scope, params: 'adult' });
-  await allSettled(passengerAdded, { scope, params: 'child' });
+  await allSettled(appStarted, {
+    scope,
+    params: { passengers: ['adult', 'child'] },
+  });
 
   return scope;
 }

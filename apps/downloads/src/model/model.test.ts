@@ -1,4 +1,4 @@
-import { allSettled, type EventCallable, fork } from 'effector';
+import { allSettled, type EventCallable, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $activeCount,
@@ -179,4 +179,30 @@ describe('downloads model', () => {
     await fire(allStarted);
     expect(loadingIds()).toEqual(['b', 'c']);
   });
+});
+
+// The Effector plugin is on in `vite.config.ts`: the stores inside the description of a
+// file get sids, so the state of every file is serialized and comes back.
+test('the state of every file is serialized and hydrated', async () => {
+  const { scope, fire, callOf, tick } = await setup();
+
+  await fire(Files.api.start, { key: 'a' });
+  callOf('a.pdf').onProgress(40);
+  await tick();
+
+  const data = serialize(scope);
+  const ofFileA = Object.keys(data).filter(key =>
+    key.startsWith('effector-models:files:a|'),
+  );
+
+  // name, size and loaded. The status is still `idle` — a store at its initial
+  // value is left out of a snapshot; the request is `serialize: 'ignore'`.
+  expect(ofFileA).toHaveLength(3);
+
+  const hydrated = fork({ values: data });
+  const file = Files.instance('a');
+
+  expect(hydrated.getState(file.name)).toBe('a.pdf');
+  expect(hydrated.getState(file.loaded)).toBe(40);
+  expect(hydrated.getState(Files.$keys)).toEqual(['a', 'b', 'c']);
 });

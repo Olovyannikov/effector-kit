@@ -42,15 +42,20 @@ export const File = model(({ removed }) => {
         onProgress: scopeBind(progressed, { safe: true }),
       }),
   });
+  // A controller of a request is a resource: it is made in an effect, not in a
+  // `sample`, whose functions stay pure.
+  const openRequestFx = createEffect(() => new AbortController());
   const abortFx = createEffect((request: AbortController) => request.abort());
 
   // A file has at most one request, and a downloaded file is not downloaded again.
-  const started = sample({
+  sample({
     clock: start,
     source: { request: $request, status: $status },
     filter: ({ request, status }) => request === null && status !== 'done',
-    fn: () => new AbortController(),
+    target: openRequestFx,
   });
+
+  const started = openRequestFx.doneData;
 
   sample({ clock: started, target: requestFx });
 

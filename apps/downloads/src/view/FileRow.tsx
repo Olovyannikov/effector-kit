@@ -20,16 +20,28 @@ const again: Record<FileStatus, string> = {
 export function FileRow({ id }: { id: string }) {
   // The units of this file only: another file on the way does not make this
   // row busy.
-  const { name, size, loaded, status, loading, start, cancel } = useUnit(
-    Files.instance(id),
-  );
-  const onRemove = useUnit(removeClicked);
+  const file = Files.instance(id);
+  const { name, size, loaded, status, loading, onStart, onCancel, onRemove } =
+    useUnit({
+      name: file.name,
+      size: file.size,
+      loaded: file.loaded,
+      status: file.status,
+      loading: file.loading,
+      onStart: file.start,
+      onCancel: file.cancel,
+      onRemove: removeClicked,
+    });
 
   return (
     <li className="file">
       <span className="file-name">{name}</span>
       {loading ? (
-        <button type="button" className="file-action" onClick={() => cancel()}>
+        <button
+          type="button"
+          className="file-action"
+          onClick={() => onCancel()}
+        >
           Cancel
         </button>
       ) : (
@@ -37,7 +49,7 @@ export function FileRow({ id }: { id: string }) {
           type="button"
           className="file-action"
           disabled={status === 'done'}
-          onClick={() => start()}
+          onClick={() => onStart()}
         >
           {again[status]}
         </button>
