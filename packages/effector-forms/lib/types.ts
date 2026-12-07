@@ -172,7 +172,6 @@ type ListsValues<L extends ListsShape<L>> = {
 };
 
 export interface FormList<Row extends Values> {
-  /** Добавляет строку в конец; значения дополняют `initial` списка. */
   /**
    * Добавляет строку в конец; значения дополняют `initial` списка.
    * `count` — сколько одинаковых строк добавить, по умолчанию одну.
