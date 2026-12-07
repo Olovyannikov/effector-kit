@@ -218,14 +218,12 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-State can also be seeded directly, like any store — `collectionState` from
-`@effector-tools/models` builds it from a dictionary of instances:
+State can also be seeded directly — `seed` of a collection builds an
+initial state from a dictionary of instances:
 
 ```ts
 const scope = fork({
-  values: [
-    [Todos.$state, collectionState({ a: { title: 'A', completed: true } })],
-  ],
+  values: [Todos.seed({ a: { title: 'A', completed: true } })],
 });
 ```
 

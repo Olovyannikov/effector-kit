@@ -57,7 +57,7 @@ const Todos = collection({
 
 | Стор | Тип | Описание |
 | --- | --- | --- |
-| `$state` | `StoreWritable<CollectionState<State>>` | `{ ids, instances, aliases }`: единственный записываемый стор модели, у него есть sid. Засевается через [`collectionState`](#collectionstate) |
+| `$state` | `Store<CollectionState<State>>` | `{ ids, instances, aliases }`: состояние коллекции одним стором с sid. Только для чтения: в него пишут команды. Засевается через `seed` |
 | `$instances` | `Store<Record<string, State>>` | экземпляры по настоящему id |
 | `$ids` | `Store<string[]>` | id в порядке модели: порядок создания, пока его не поменяли `move` или `set`. Обновляется, только когда меняется набор или порядок |
 | `$aliases` | `Store<Record<string, string>>` | алиас → настоящий id |
@@ -116,6 +116,8 @@ const Todos = collection({
 | --- | --- | --- |
 | `name` | `string` | имя из конфигурации |
 | `defaults` | `State` | значения по умолчанию из конфигурации |
+| `seed(instances, aliases?)` | `[store, CollectionState]` | начальное состояние для `fork({ values: [Todos.seed({ a: { ... } })] })`. Порядок id — порядок ключей |
+| `restore` | `EventCallable<CollectionState<State>>` | заменяет состояние целиком, без фактов и проверки связей: для сохранения и отмены по снимку |
 
 ## model {#model}
 
@@ -196,14 +198,16 @@ function collectionState<State>(
 ): CollectionState<State>;
 ```
 
-Собирает значение для `$state` из словаря экземпляров — для
-`fork({ values })` в тестах и для гидрации. Порядок id — порядок ключей.
+Собирает значение для `$state` из словаря экземпляров. Порядок id — порядок
+ключей. Для `fork({ values })` со списком пар короче `Todos.seed(...)`;
+`collectionState` — для значений по sid и для `restore`.
 
 ```ts
+// То же, что `Todos.seed(...)`, для значений по sid.
 const scope = fork({
-  values: [
-    [Todos.$state, collectionState({ a: { title: 'A', completed: false } })],
-  ],
+  values: {
+    [Todos.$state.sid!]: collectionState({ a: { title: 'A', completed: false } }),
+  },
 });
 ```
 

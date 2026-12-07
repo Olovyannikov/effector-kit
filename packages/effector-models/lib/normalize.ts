@@ -1,6 +1,6 @@
 import { createEvent, type EventCallable } from 'effector';
 
-import type { CreateParams } from './model';
+import { internal, type CreateParams } from './model';
 import type { Child, CollectionLike } from './relations';
 
 /** Где находится элемент вложенного документа. */
@@ -175,11 +175,11 @@ export function normalize<Input, State extends object>(
   // У каждой модели своя запись по тому же событию. Дерево — одна модель на всех
   // уровнях: её экземпляры собраны в один список, иначе `set` уровня стёр бы соседний.
   for (const target of models) {
-    target['~link'](set, {
+    target[internal].link(set, {
       to: 'set',
       fn: input => collect(input).get(target)!,
     });
-    target['~link'](upsert, {
+    target[internal].link(upsert, {
       to: 'upsert',
       fn: input => {
         const own = collect(Array.isArray(input) ? input : [input]).get(

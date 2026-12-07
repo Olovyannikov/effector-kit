@@ -11,7 +11,7 @@ import { createMutation, createQuery, invalidate } from 'effector-refetch';
 import { persist } from 'effector-storage';
 import { describe, expect, test } from 'vitest';
 
-import { collection, collectionState, ref } from '../lib';
+import { collection, ref } from '../lib';
 
 // Тесты рецептов из документации (docs/guide/recipes.md): код в них тот же, что на странице.
 
@@ -52,7 +52,7 @@ describe('загрузка списка', () => {
       { id: 'b', title: 'B', completed: false },
     ];
     const scope = fork({
-      values: [[Boards.$state, collectionState({ main: { pinned: 'a' } })]],
+      values: [Boards.seed({ main: { pinned: 'a' } })],
       handlers: [[loadTodosFx, () => response]],
     });
 
@@ -161,12 +161,7 @@ describe('оптимистичное изменение с откатом', () =
 
     let fails = true;
     const scope = fork({
-      values: [
-        [
-          Todos.$state,
-          collectionState({ a: { title: 'A', completed: false } }),
-        ],
-      ],
+      values: [Todos.seed({ a: { title: 'A', completed: false } })],
       handlers: [
         [
           saveTodosFx,
@@ -192,7 +187,8 @@ describe('сохранение между сессиями', () => {
     const storage = new Map<string, unknown>();
     const pickup = createEvent();
     persist({
-      store: Todos.$state,
+      source: Todos.$state,
+      target: Todos.restore,
       key: 'todos',
       pickup,
       adapter: <State>(key: string) => ({

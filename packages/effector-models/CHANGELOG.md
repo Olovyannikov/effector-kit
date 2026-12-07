@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.10.0
+
+### Breaking
+
+- `collection.$state` is typed as `Store`, read-only. A write to it skipped
+  the facts, the relations and `missed`. Seed tests with the new `seed`:
+  `fork({ values: [Todos.seed({ a: { ... } })] })` instead of
+  `[[Todos.$state, collectionState({ ... })]]`. Persist with `source` and
+  `target`: `persist({ source: Todos.$state, target: Todos.restore, key })`.
+- The internal members of a collection (`'~link'`, `'~react'`, `'~track'`,
+  `'~reducers'`) moved behind a symbol: they no longer show up in
+  autocomplete and `keyof`.
+- `'~kind'` of a model is `'model'` instead of `'keyed'`.
+
+### Added
+
+- `collection.seed(instances, aliases?)`: a `[store, state]` pair for
+  `fork({ values })`.
+- `collection.restore`: replaces the whole state without facts and without
+  checking relations — for persistence and undo by a snapshot.
+
 ## 0.9.3
 
 ### Fixed

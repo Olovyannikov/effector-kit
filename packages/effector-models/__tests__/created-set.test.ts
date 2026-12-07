@@ -1,7 +1,7 @@
 import { allSettled, createEvent, createWatch, fork, sample } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, collectionState, ref } from '../lib';
+import { child, collection, ref } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `cs-${name}-${counter++}`;
@@ -57,9 +57,7 @@ describe('created', () => {
   test('upsert сообщает только о созданных', async () => {
     const Todos = todos();
     const scope = fork({
-      values: [
-        [Todos.$state, collectionState({ a: { title: 'A', done: false } })],
-      ],
+      values: [Todos.seed({ a: { title: 'A', done: false } })],
     });
     const facts = watch(Todos, scope);
 
@@ -125,9 +123,7 @@ describe('created', () => {
   test('update, rename и события экземпляра created не дают', async () => {
     const Todos = todos();
     const scope = fork({
-      values: [
-        [Todos.$state, collectionState({ a: { title: 'A', done: false } })],
-      ],
+      values: [Todos.seed({ a: { title: 'A', done: false } })],
     });
     const facts = watch(Todos, scope);
 
@@ -147,13 +143,10 @@ describe('set', () => {
     const Todos = todos();
     const scope = fork({
       values: [
-        [
-          Todos.$state,
-          collectionState({
-            a: { title: 'A', done: true },
-            b: { title: 'B', done: false },
-          }),
-        ],
+        Todos.seed({
+          a: { title: 'A', done: true },
+          b: { title: 'B', done: false },
+        }),
       ],
     });
     const facts = watch(Todos, scope);
@@ -181,13 +174,10 @@ describe('set', () => {
     const Todos = todos();
     const scope = fork({
       values: [
-        [
-          Todos.$state,
-          collectionState({
-            a: { title: 'A', done: false },
-            b: { title: 'B', done: false },
-          }),
-        ],
+        Todos.seed({
+          a: { title: 'A', done: false },
+          b: { title: 'B', done: false },
+        }),
       ],
     });
     const before = scope.getState(Todos.$instances);
@@ -208,9 +198,7 @@ describe('set', () => {
   test('тот же список ничего не меняет: ни сторов, ни фактов', async () => {
     const Todos = todos();
     const scope = fork({
-      values: [
-        [Todos.$state, collectionState({ a: { title: 'A', done: false } })],
-      ],
+      values: [Todos.seed({ a: { title: 'A', done: false } })],
     });
     const facts = watch(Todos, scope);
     const before = scope.getState(Todos.$state);
@@ -227,12 +215,7 @@ describe('set', () => {
   test('пустой список очищает модель; в deleted — id и алиасы', async () => {
     const Todos = todos();
     const scope = fork({
-      values: [
-        [
-          Todos.$state,
-          collectionState({ a: { title: 'A', done: false } }, { draft: 'a' }),
-        ],
-      ],
+      values: [Todos.seed({ a: { title: 'A', done: false } }, { draft: 'a' })],
     });
     const facts = watch(Todos, scope);
 
@@ -250,13 +233,10 @@ describe('set', () => {
     const Todos = todos();
     const scope = fork({
       values: [
-        [
-          Todos.$state,
-          collectionState(
-            { a: { title: 'A', done: false } },
-            { keep: 'a', taken: 'a' },
-          ),
-        ],
+        Todos.seed(
+          { a: { title: 'A', done: false } },
+          { keep: 'a', taken: 'a' },
+        ),
       ],
     });
 
@@ -279,11 +259,8 @@ describe('set', () => {
     ref({ from: Boards, field: 'pinned', to: Counters });
     const scope = fork({
       values: [
-        [Counters.$state, collectionState({ a: { n: 1 }, b: { n: 2 } })],
-        [
-          Boards.$state,
-          collectionState({ main: { selected: ['a', 'b'], pinned: 'a' } }),
-        ],
+        Counters.seed({ a: { n: 1 }, b: { n: 2 } }),
+        Boards.seed({ main: { selected: ['a', 'b'], pinned: 'a' } }),
       ],
     });
 
@@ -307,14 +284,8 @@ describe('set', () => {
     child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
-        [
-          Lists.$state,
-          collectionState({ todo: { title: 'Todo' }, done: { title: 'Done' } }),
-        ],
-        [
-          Cards.$state,
-          collectionState({ c1: { listId: 'todo' }, c2: { listId: 'done' } }),
-        ],
+        Lists.seed({ todo: { title: 'Todo' }, done: { title: 'Done' } }),
+        Cards.seed({ c1: { listId: 'todo' }, c2: { listId: 'done' } }),
       ],
     });
 
@@ -333,7 +304,7 @@ describe('set', () => {
     });
     child({ parent: Nodes, children: Nodes, key: 'parentId' });
     const scope = fork({
-      values: [[Nodes.$state, collectionState({ root: { parentId: null } })]],
+      values: [Nodes.seed({ root: { parentId: null } })],
     });
     const created: string[][] = [];
     createWatch({ unit: Nodes.created, scope, fn: ids => created.push(ids) });

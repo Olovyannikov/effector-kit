@@ -40,7 +40,7 @@ describe('факты и повторная запись того же объек
     const snapshot = scope.getState(P.$state);
     await allSettled(P.update, { scope, params: { id: 'b', data: { n: 1 } } });
 
-    await allSettled(P.$state, { scope, params: snapshot });
+    await allSettled(P.restore, { scope, params: snapshot });
 
     expect(facts).toEqual([{ from: 'a', to: 'b' }]);
   });

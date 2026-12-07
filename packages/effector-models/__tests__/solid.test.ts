@@ -15,15 +15,7 @@ import {
 } from 'solid-js';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import {
-  child,
-  collection,
-  collectionState,
-  computed,
-  model,
-  ref,
-  union,
-} from '../lib';
+import { child, collection, computed, model, ref, union } from '../lib';
 import {
   childrenOf,
   useChildIds,
@@ -88,32 +80,20 @@ const countDone = (items: Subtask[]) => items.filter(item => item.done).length;
 const seed = (): Scope =>
   fork({
     values: [
-      [
-        Todos.$state,
-        collectionState(
-          {
-            a: { title: 'A', completed: false },
-            b: { title: 'Bee', completed: false },
-          },
-          { first: 'a' },
-        ),
-      ],
-      [
-        Subtasks.$state,
-        collectionState({
-          a1: { todoId: 'a', done: true },
-          a2: { todoId: 'a', done: false },
-          b1: { todoId: 'b', done: false },
-        }),
-      ],
-      [
-        Adults.$state,
-        collectionState(
-          { p1: { name: 'Ann', passport: '42' } },
-          { lead: 'p1' },
-        ),
-      ],
-      [Kids.$state, collectionState({ p1: { name: 'Kit', age: 5 } })],
+      Todos.seed(
+        {
+          a: { title: 'A', completed: false },
+          b: { title: 'Bee', completed: false },
+        },
+        { first: 'a' },
+      ),
+      Subtasks.seed({
+        a1: { todoId: 'a', done: true },
+        a2: { todoId: 'a', done: false },
+        b1: { todoId: 'b', done: false },
+      }),
+      Adults.seed({ p1: { name: 'Ann', passport: '42' } }, { lead: 'p1' }),
+      Kids.seed({ p1: { name: 'Kit', age: 5 } }),
     ],
   });
 

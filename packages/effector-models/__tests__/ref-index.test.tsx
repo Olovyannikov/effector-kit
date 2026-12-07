@@ -5,7 +5,7 @@ import { Provider } from 'effector-react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { collection, collectionState, ref, type StateOf, union } from '../lib';
+import { collection, ref, type StateOf, union } from '../lib';
 import { useReferrerIds } from '../lib/react';
 
 afterEach(cleanup);
@@ -23,21 +23,12 @@ function boards() {
   const pinned = ref({ from: Boards, field: 'pinned', to: Counters });
   const scope = fork({
     values: [
-      [
-        Counters.$state,
-        collectionState(
-          { a: { n: 1 }, b: { n: 2 }, c: { n: 3 } },
-          { alias: 'a' },
-        ),
-      ],
-      [
-        Boards.$state,
-        collectionState({
-          x: { selected: ['a', 'b', 'a'], pinned: 'b' },
-          y: { selected: ['alias'], pinned: null },
-          z: { selected: [], pinned: 'b' },
-        }),
-      ],
+      Counters.seed({ a: { n: 1 }, b: { n: 2 }, c: { n: 3 } }, { alias: 'a' }),
+      Boards.seed({
+        x: { selected: ['a', 'b', 'a'], pinned: 'b' },
+        y: { selected: ['alias'], pinned: null },
+        z: { selected: [], pinned: 'b' },
+      }),
     ],
   });
 
@@ -105,20 +96,17 @@ describe('ref.$idsByTarget', () => {
     const booked = ref({ from: Bookings, field: 'passengers', to: passengers });
     const scope = fork({
       values: [
-        [Adults.$state, collectionState({ p1: { name: 'Ann' } })],
-        [Kids.$state, collectionState({ p1: { age: 5 } })],
-        [
-          Bookings.$state,
-          collectionState({
-            b1: {
-              passengers: [
-                { kind: 'adult', id: 'p1' },
-                { kind: 'kid', id: 'p1' },
-              ] as Passenger[],
-            },
-            b2: { passengers: [{ kind: 'kid', id: 'p1' }] as Passenger[] },
-          }),
-        ],
+        Adults.seed({ p1: { name: 'Ann' } }),
+        Kids.seed({ p1: { age: 5 } }),
+        Bookings.seed({
+          b1: {
+            passengers: [
+              { kind: 'adult', id: 'p1' },
+              { kind: 'kid', id: 'p1' },
+            ] as Passenger[],
+          },
+          b2: { passengers: [{ kind: 'kid', id: 'p1' }] as Passenger[] },
+        }),
       ],
     });
 

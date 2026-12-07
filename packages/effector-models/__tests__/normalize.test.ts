@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, collectionState, normalize, ref } from '../lib';
+import { child, collection, normalize, ref } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `normalize-${name}-${counter++}`;
@@ -306,9 +306,7 @@ describe('normalize: дерево', () => {
     await allSettled(outline.set, { scope: built, params: document });
 
     const scope = fork({
-      values: [
-        [Todos.$state, collectionState(built.getState(Todos.$instances))],
-      ],
+      values: [Todos.seed(built.getState(Todos.$instances))],
     });
 
     expect(scope.getState(Todos.$ids)).toHaveLength(6);

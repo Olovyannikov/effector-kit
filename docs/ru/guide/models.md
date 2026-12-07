@@ -727,11 +727,11 @@ const Todos = Todo.keyed('todos');
 ## Тесты и SSR
 
 [Коллекция](./collections) живёт в одном обычном сторе с sid — `$state`, поэтому она
-засевается и сериализуется как любой другой стор. `collectionState` собирает его
-значение из словаря экземпляров:
+засевается и сериализуется как любой другой стор. `seed` собирает начальное
+состояние из словаря экземпляров:
 
 ```ts
-import { collection, collectionState } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
 const TodoList = collection({
   name: 'todos',
@@ -739,7 +739,7 @@ const TodoList = collection({
 });
 
 const scope = fork({
-  values: [[TodoList.$state, collectionState({ a: { title: 'A', completed: false } })]],
+  values: [TodoList.seed({ a: { title: 'A', completed: false } })],
 });
 
 serialize(scope);

@@ -3,6 +3,7 @@ import { combine, createEvent, type EventCallable, type Store } from 'effector';
 import {
   type Instances,
   type Collection,
+  internal,
   resolveAlias,
   setOwn,
   writtenAfter,
@@ -22,9 +23,7 @@ export type CollectionLike<State extends object> = Pick<
   | 'rename'
   | 'renamed'
   | 'update'
-  | '~link'
-  | '~react'
-  | '~track'
+  | typeof internal
 >;
 
 type AnyModel = CollectionLike<any>;
@@ -135,7 +134,7 @@ export function union<Models extends UnionModels>(
 
   // Модели подписаны на события объединения напрямую: вызовы подряд в одном такте не теряются.
   for (const [kind, member] of Object.entries(models)) {
-    member['~link'](create, {
+    member[internal].link(create, {
       to: 'create',
       fn: params => {
         const own = paramsOf(params, kind);
@@ -144,7 +143,7 @@ export function union<Models extends UnionModels>(
       },
     });
 
-    member['~link'](upsert, {
+    member[internal].link(upsert, {
       to: 'upsert',
       fn: params => {
         const own = paramsOf(params, kind);
@@ -153,7 +152,7 @@ export function union<Models extends UnionModels>(
       },
     });
 
-    member['~link'](remove, {
+    member[internal].link(remove, {
       to: 'delete',
       fn: refs => {
         const own = refsOf(refs, kind);
@@ -241,9 +240,9 @@ export function child<Parent extends object, State extends object>(
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
   // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
   // когда удалять нечего, факта нет — каскад останавливается.
-  children['~track'](key);
+  children[internal].track(key);
 
-  children['~react'](parent, 'deleted', {
+  children[internal].react(parent, 'deleted', {
     to: 'deleteWhere',
     fn: ids => state => {
       const parentId = parentOf(state);
@@ -257,7 +256,7 @@ export function child<Parent extends object, State extends object>(
     },
   });
 
-  children['~react'](parent, 'renamed', {
+  children[internal].react(parent, 'renamed', {
     to: 'patch',
     fn: fact => instances => {
       const { from, to } = fact;
@@ -358,7 +357,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
 ): Ref<Target> {
   const { from, field } = config;
   const targets = refTargets(config.to as AnyModel | Union<UnionModels>);
-  from['~track'](field);
+  from[internal].track(field);
 
   const createIndex = () =>
     combine(
@@ -452,7 +451,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
 
   for (const { model: target, read, move } of targets) {
     // В списке и алиасы удалённых экземпляров: ссылка через алиас тоже пропадает.
-    from['~react'](target, 'deleted', {
+    from[internal].react(target, 'deleted', {
       to: 'patch',
       fn: deleted => instances => {
         const isRemoved = (item: unknown) => {
@@ -473,7 +472,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
       },
     });
 
-    from['~react'](target, 'renamed', {
+    from[internal].react(target, 'renamed', {
       to: 'patch',
       fn: fact => instances => {
         const { from: before, to } = fact;

@@ -1,13 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import {
-  child,
-  collection,
-  collectionState,
-  lens,
-  type MoveParams,
-} from '../lib';
+import { child, collection, lens, type MoveParams } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `order-${name}-${counter++}`;
@@ -16,13 +10,10 @@ const letters = () => {
   const Items = collection({ name: uniq('items'), defaults: { n: 0 } });
   const scope = fork({
     values: [
-      [
-        Items.$state,
-        collectionState(
-          { a: { n: 3 }, b: { n: 1 }, c: { n: 2 }, d: { n: 1 } },
-          { first: 'a' },
-        ),
-      ],
+      Items.seed(
+        { a: { n: 3 }, b: { n: 1 }, c: { n: 2 }, d: { n: 1 } },
+        { first: 'a' },
+      ),
     ],
   });
   const move = async (params: MoveParams) => {
@@ -107,16 +98,13 @@ describe('move', () => {
     const cards = child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
-        [Lists.$state, collectionState({ l: { title: '' }, m: { title: '' } })],
-        [
-          Cards.$state,
-          collectionState({
-            c1: { listId: 'l' },
-            x: { listId: 'm' },
-            c2: { listId: 'l' },
-            c3: { listId: 'l' },
-          }),
-        ],
+        Lists.seed({ l: { title: '' }, m: { title: '' } }),
+        Cards.seed({
+          c1: { listId: 'l' },
+          x: { listId: 'm' },
+          c2: { listId: 'l' },
+          c3: { listId: 'l' },
+        }),
       ],
     });
 

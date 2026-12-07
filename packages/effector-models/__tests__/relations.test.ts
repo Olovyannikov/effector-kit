@@ -497,11 +497,8 @@ describe('связи и scope', () => {
     const todos = createTodos('serialize');
     const scope = fork({
       values: [
-        [todos.Todos.$state, collectionState({ a: { title: 'A' } })],
-        [
-          todos.Subtasks.$state,
-          collectionState({ a1: { todoId: 'a', title: 'a1', done: false } }),
-        ],
+        todos.Todos.seed({ a: { title: 'A' } }),
+        todos.Subtasks.seed({ a1: { todoId: 'a', title: 'a1', done: false } }),
       ],
     });
 

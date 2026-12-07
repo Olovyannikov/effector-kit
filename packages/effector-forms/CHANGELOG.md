@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.16
+
+### Changed
+
+- Requires `@effector-tools/models` 0.10. `form.model.$state` is read-only
+  now, as in every collection.
+
 ## 0.3.15
 
 ### Changed

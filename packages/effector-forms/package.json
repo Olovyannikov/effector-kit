@@ -1,6 +1,6 @@
 {
   "name": "@effector-tools/forms",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "private": false,
   "description": "Forms for Effector on top of @effector-tools/models: validation (rules and Standard Schema), field lists, several instances of one form; scope-safe",
   "keywords": [
