@@ -41,10 +41,12 @@ export {
   type ModelOptions,
   type ModelSetup,
   type NamedModel,
+  type EffectConfig,
   type Run,
   type SetupContext,
   type SetupOptions,
   type SpawnApi,
+  type SpawnConfig,
 } from './setup';
 export {
   type NestedContext,

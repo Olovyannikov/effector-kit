@@ -1,6 +1,6 @@
 {
   "name": "@effector-tools/models",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "private": false,
   "description": "Models for Effector: units per instance, created and deleted at run time, plus collections of plain data with relations and lenses; scope-safe",
   "keywords": [

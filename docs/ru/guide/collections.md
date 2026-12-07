@@ -113,6 +113,18 @@ const Lines = collection({
 Lines.add({ title: 'Tea' }); // id выдаёт сама модель
 ```
 
+Когда id нужны сразу — чтобы сослаться на новые экземпляры из другой модели, —
+используйте `addFx`: он делает то же самое и возвращает id. Копия через
+`attach` слышит только свои вызовы, поэтому чужие создания строк не
+примешиваются:
+
+```ts
+const addLinesFx = attach({ effect: Lines.addFx });
+
+sample({ clock: linesRequested, target: addLinesFx });
+sample({ clock: addLinesFx.doneData, target: orderLinesAttached });
+```
+
 | Юнит            | Payload                       | Поведение                                        |
 | --------------- | ----------------------------- | ------------------------------------------------ |
 | `$state` | — | `{ ids, instances, aliases }`: только для чтения, с sid |

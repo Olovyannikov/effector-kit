@@ -72,6 +72,7 @@ alias works in place of an id — except in `create`.
 | --- | --- | --- |
 | `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position — unlike `create` of a [model](#model), which skips it. An alias with this id is removed: a real id always wins |
 | `add` | `data`, an array of them, or nothing | creates instances with ids the model gives itself — see `createId`. The ids are never reused, also after a deletion; `created` reports them |
+| `addFx` | as for `add` | an effect: the same as `add`, and its result is the ids it gave, in the order of the data. A copy made with `attach` gets the ids of its own calls only |
 | `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
 | `set` | an array of `{ id, data? }` | replaces the collection with the list: instances that are not in it are deleted, new ones are created, the rest are replaced by `defaults` and `data`. An instance whose values did not change keeps its reference; the order of the ids becomes the order of the list. Ids are taken as they are, as in `create` |
 | `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
@@ -170,8 +171,8 @@ The model, `Model<Api>`:
 | `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
 | `emitted.<name>` | `Event<{ id: string; payload }>` | an event of the interface — callable or derived — on every firing inside any instance, with the id of that instance. [Events from instances](./models#setup-emitted) |
 | `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
-| `spawn.<name>(params)` | `(params) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect |
+| `effect(handler, config?)` | `(handler: (run, params) => result, { key? }) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `key: params => string` gives the instance [an id of your own](./models#setup-effect-key); a taken one fails the call with `KeyTakenError`. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
+| `spawn.<name>(params, config?)` | `(params, { key? }) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect. `key` is the id of the instance, as for `effect` |
 
 `run`, what the handler of [`effect(handler)`](#model) gets:
 
@@ -707,6 +708,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `ModelSetup<Api>`, `Model<Api>` | a description of a model and a model run by key: see [model](#model) |
 | `SetupContext` | what the function of a description gets: `{ id, deleted, $active }` |
 | `SpawnApi<Api>` | the type of `spawn` of a model |
+| `EffectConfig<Params>`, `SpawnConfig` | the second argument of `effect` and of `spawn.<name>` |
 | `NamedModel<Api>` | the result of `model(create, options?)`: `Model<Api>` with `single` and `keyed` |
 | `ModelView<Api>` | the result of [`useModel`](#usemodel), from `@effector-tools/models/react`, `/solid` and `/vue` |
 | `SetupOptions`, `ModelOptions` | the options of `model(create, options)` and of `keyed(name, options)` |
