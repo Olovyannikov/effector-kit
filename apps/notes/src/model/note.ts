@@ -34,6 +34,8 @@ export const Note = model(({ id: instanceId, deleted }) => {
   /** A new note: it is saved in the background. */
   const created = createEvent();
   const pinToggled = createEvent();
+  /** Tries the failed save again. */
+  const saveRetried = createEvent();
 
   const $title = createStore('New note')
     .on(titleChanged, (_, title) => title)
@@ -47,11 +49,23 @@ export const Note = model(({ id: instanceId, deleted }) => {
   // Saving does not touch the title and the text: whatever is typed while the
   // request is on the way stays where it is.
   const saveFx = attach({
+    source: $serverFails,
     effect: saveNoteFx,
-    mapParams: () => ({ draftId: id }),
+    mapParams: (_: void, fail) => ({ draftId: id, fail }),
   });
+  const $saveFailed = createStore(false)
+    .on(saveFx.fail, () => true)
+    .reset(saveFx);
 
   sample({ clock: created, target: saveFx });
+  // A failed save is not lost: the note offers to try again.
+  sample({
+    clock: saveRetried,
+    source: { failed: $saveFailed, pending: saveFx.pending },
+    filter: ({ failed, pending }) => failed && !pending,
+    fn: () => undefined,
+    target: saveFx,
+  });
   $serverId.on(saveFx.doneData, (_, saved) => saved.id);
 
   // Pinning is optimistic: the pin shows at once, the server is asked
@@ -62,10 +76,11 @@ export const Note = model(({ id: instanceId, deleted }) => {
   });
   const $pinRefused = createStore(false);
 
+  // The server knows the note by its own id: pinning waits until it is saved.
   const pinFx = attach({
-    source: $serverFails,
-    effect: (fail, { pinned, request }: PinAttempt) =>
-      requestPinFx({ id, pinned, signal: request.signal, fail }),
+    source: { fail: $serverFails, serverId: $serverId },
+    effect: ({ fail, serverId }, { pinned, request }: PinAttempt) =>
+      requestPinFx({ id: serverId!, pinned, signal: request.signal, fail }),
   });
   // A controller of a request is a resource: it is made in an effect, not in a
   // `sample`, whose functions stay pure.
@@ -77,8 +92,8 @@ export const Note = model(({ id: instanceId, deleted }) => {
 
   sample({
     clock: pinToggled,
-    source: { pinned: $pinned, request: $pinRequest },
-    filter: ({ request }) => request === null,
+    source: { pinned: $pinned, request: $pinRequest, serverId: $serverId },
+    filter: ({ request, serverId }) => request === null && serverId !== null,
     fn: ({ pinned }) => !pinned,
     target: openPinFx,
   });
@@ -124,12 +139,14 @@ export const Note = model(({ id: instanceId, deleted }) => {
     text: $text,
     serverId: $serverId,
     saved: $serverId.map(serverId => serverId !== null),
+    saveFailed: $saveFailed,
     pinned: $pinned,
     pinning: $pinRequest.map(request => request !== null),
     pinRefused: $pinRefused,
     titleChanged,
     textChanged,
     pinToggled,
+    saveRetried,
     loaded,
     created,
   };

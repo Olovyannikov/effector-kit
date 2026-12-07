@@ -75,4 +75,20 @@ describe('tickets booking model', () => {
     ]);
     expect(scope.getState($total)).toBe(60);
   });
+
+  test('пустое поле возраста не превращает ребёнка в младенца', async () => {
+    const scope = await seed();
+
+    await allSettled(Children.events.ageChanged, {
+      scope,
+      params: { id: 'child-2', payload: 7 },
+    });
+    await allSettled(Children.events.ageChanged, {
+      scope,
+      params: { id: 'child-2', payload: Number.NaN },
+    });
+
+    expect(scope.getState(Children.$instances)['child-2']?.age).toBe(7);
+    expect(scope.getState($total)).toBe(180);
+  });
 });

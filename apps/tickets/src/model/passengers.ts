@@ -109,12 +109,15 @@ export const $passengers = $form.map(state =>
     .passengers.map((passenger, index) => ({ index, ...passenger })),
 );
 
-const amountOf = (amount: number): number =>
-  Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)) : 0;
+const amountOf = (amount: number): number => Math.max(0, Math.trunc(amount));
+
+// An empty field or garbage is not "zero passengers": nothing is removed while
+// the number is being retyped.
+const typed = passengersAmountSet.filter({ fn: Number.isFinite });
 
 // More passengers: new rows at the end, checked at once.
 sample({
-  clock: passengersAmountSet,
+  clock: typed,
   source: $rowIds,
   filter: (ids, amount) => amountOf(amount) > ids.length,
   fn: (ids, amount) => amountOf(amount) - ids.length,
@@ -126,7 +129,7 @@ sample({
 
 // Fewer passengers: the rows from the end go away.
 sample({
-  clock: passengersAmountSet,
+  clock: typed,
   source: $rowIds,
   filter: (ids, amount) => amountOf(amount) < ids.length,
   fn: (ids, amount) => ({ row: ids.slice(amountOf(amount)) }),

@@ -51,12 +51,20 @@ export function Editor({ id }: Props) {
               ? 'Pinning…'
               : note.saved
                 ? 'Saved'
-                : 'Saving…'}
+                : note.saveFailed
+                  ? 'Not saved'
+                  : 'Saving…'}
         </span>
         <div className="actions">
+          {note.saveFailed && (
+            <button type="button" onClick={() => note.saveRetried()}>
+              Retry
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={note.pinned}
+            disabled={!note.saved}
             onClick={() => note.pinToggled()}
           >
             {note.pinned ? 'Unpin' : 'Pin'}

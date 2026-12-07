@@ -2,6 +2,8 @@ import { createEffect } from 'effector';
 
 export interface SaveParams {
   draftId: string;
+  /** The switch in the toolbar: the stand-in for the server answers with an error. */
+  fail: boolean;
 }
 
 export interface SaveResult {
@@ -12,8 +14,12 @@ export interface SaveResult {
 
 // A stand-in for the server: it answers in a second and a half with its own id.
 export const saveNoteFx = createEffect<SaveParams, SaveResult>(
-  async ({ draftId }) => {
+  async ({ draftId, fail }) => {
     await new Promise(resolve => setTimeout(resolve, 1500));
+
+    if (fail) {
+      throw new Error('The server is not available');
+    }
 
     return { draftId, id: `note-${crypto.randomUUID().slice(0, 6)}` };
   },

@@ -286,7 +286,9 @@ const Confirmation = model(() => {
   return { question: $question, asked, answered };
 });
 
-const Confirmations = Confirmation.keyed('confirmations');
+const Confirmations = Confirmation.keyed('confirmations', {
+  serialize: 'ignore',
+});
 
 const confirmFx = Confirmations.effect(async (run, question: string) => {
   run.api.asked(question);

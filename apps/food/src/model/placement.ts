@@ -161,8 +161,14 @@ export const placeOrderFx = Placements.effect(
     } catch (error) {
       run.api.stepChanged('rolling back');
 
+      // Every step is undone even if one of them fails: a failed refund must not
+      // leave the dishes held. The original error is what the user sees.
       for (const step of undo.reverse()) {
-        await step();
+        try {
+          await step();
+        } catch (undoError) {
+          console.error('A step of the rollback failed', undoError);
+        }
       }
 
       throw error;

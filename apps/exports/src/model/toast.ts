@@ -22,5 +22,16 @@ const VISIBLE_FOR = 4000;
 export const notifyFx = Toasts.effect(async (run, text: string) => {
   run.api.shown(text);
 
-  await Promise.race([delayFx(VISIBLE_FOR), run.once('dismissed')]);
+  // Whichever comes first ends the other: a dismissed notification leaves no
+  // timer behind.
+  const stop = new AbortController();
+
+  try {
+    await Promise.race([
+      run.call(() => delayFx({ ms: VISIBLE_FOR, signal: stop.signal })),
+      run.once('dismissed'),
+    ]);
+  } finally {
+    stop.abort();
+  }
 });

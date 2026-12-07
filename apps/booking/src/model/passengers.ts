@@ -34,7 +34,9 @@ export const Children = collection({
       ...child,
       birthCertificate,
     }),
-    ageChanged: (child, age: number) => ({ ...child, age: clampAge(age) }),
+    // An empty field gives NaN: the age stays as it was instead of turning into 0.
+    ageChanged: (child, age: number) =>
+      Number.isFinite(age) ? { ...child, age: clampAge(age) } : child,
   },
 });
 
@@ -49,5 +51,5 @@ function onlyDigits(value: string): string {
 }
 
 function clampAge(value: number): number {
-  return Math.min(Math.max(Math.trunc(value) || 0, 0), 17);
+  return Math.min(Math.max(Math.trunc(value), 0), 17);
 }

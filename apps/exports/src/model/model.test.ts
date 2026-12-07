@@ -2,6 +2,7 @@ import { allSettled, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $files,
+  cancelled,
   delayFx,
   exportCancelled,
   type ExportedFile,
@@ -27,9 +28,7 @@ function setup() {
         (params: RenderParams) =>
           new Promise<ExportedFile>((resolve, reject) => {
             calls.push({ ...params, finish: resolve });
-            params.signal.addEventListener('abort', () =>
-              reject(new Error('aborted')),
-            );
+            params.signal.addEventListener('abort', () => reject(cancelled()));
           }),
       ],
       [
@@ -79,7 +78,9 @@ describe('exports', () => {
     await tick();
 
     expect(running()).toEqual([{ format: 'pdf', progress: 0.5 }]);
-    expect(scope.getState($files)).toEqual([{ name: 'report.csv', size: 84 }]);
+    expect(scope.getState($files)).toEqual([
+      { name: 'report.csv', size: 84, key: 1 },
+    ]);
 
     calls[0]!.finish({ name: 'report.pdf', size: 1240 });
     await tick();
@@ -150,4 +151,55 @@ test('processes are not serialized', async () => {
 
   // An export is on the way, and the snapshot has nothing of it.
   expect(serialize(scope)).toEqual({});
+});
+
+describe('failures and timers', () => {
+  test('a server error is reported as a failure, not as a cancel', async () => {
+    const scope = fork({
+      handlers: [
+        [
+          renderFx,
+          () => Promise.reject(new Error('The server is not available')),
+        ],
+        [delayFx, () => new Promise<void>(() => {})],
+      ],
+    });
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    void allSettled(exportRequested, { scope, params: 'csv' });
+    await tick();
+
+    expect(
+      Object.values(scope.getState(Toasts.$instances)).map(toast => toast.text),
+    ).toEqual(['The CSV export failed']);
+  });
+
+  test('a dismissed notification stops its timer', async () => {
+    const signals: AbortSignal[] = [];
+    const scope = fork({
+      handlers: [
+        [renderFx, () => Promise.resolve({ name: 'report.csv', size: 84 })],
+        [
+          delayFx,
+          ({ signal }: { ms: number; signal: AbortSignal }) =>
+            new Promise<void>(resolve => {
+              signals.push(signal);
+              signal.addEventListener('abort', () => resolve());
+            }),
+        ],
+      ],
+    });
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    void allSettled(exportRequested, { scope, params: 'csv' });
+    await tick();
+
+    const [key] = scope.getState(Toasts.$ids) as [string];
+
+    await allSettled(Toasts.events.dismissed, { scope, params: { id: key } });
+    await allSettled(scope);
+
+    expect(signals[0]!.aborted).toBe(true);
+    expect(scope.getState(Toasts.$ids)).toEqual([]);
+  });
 });

@@ -110,6 +110,15 @@ textarea {
   gap: 16px;
 }
 
+.fields {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   gap: 4px;

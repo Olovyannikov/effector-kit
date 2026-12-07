@@ -16,7 +16,10 @@ export const App = () => {
       <NumberInput
         min={0}
         value={rowIds.length}
-        onChange={value => onAmountChange(+value)}
+        // Mantine gives '' for an empty field: it goes on as NaN and is ignored.
+        onChange={value =>
+          onAmountChange(typeof value === 'number' ? value : Number.NaN)
+        }
         label="Укажите количество пассажиров"
       />
 

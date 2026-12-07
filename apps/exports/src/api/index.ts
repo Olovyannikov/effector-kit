@@ -34,7 +34,7 @@ export const renderFx = createEffect(
 
       const aborted = () => {
         clearInterval(timer);
-        reject(new Error('The export was cancelled'));
+        reject(cancelled());
       };
       const timer = setInterval(() => {
         step += 1;
@@ -55,7 +55,26 @@ export const renderFx = createEffect(
     }),
 );
 
-/** How long a notification stays on the screen. */
+/** An error of a request that was cancelled, not one that failed. */
+export const cancelled = (): Error =>
+  Object.assign(new Error('The export was cancelled'), { name: 'AbortError' });
+
+export const isCancelled = (error: unknown): boolean =>
+  error instanceof Error && error.name === 'AbortError';
+
+/** Waits `ms`; a signal ends the wait early, and the timer is cleared. */
 export const delayFx = createEffect(
-  (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+  ({ ms, signal }: { ms: number; signal: AbortSignal }) =>
+    new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, ms);
+
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    }),
 );

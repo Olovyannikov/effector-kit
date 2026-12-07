@@ -16,6 +16,17 @@ import {
 import type { AdditiveSelect } from '../types';
 import { AddToOrder, Radio, Title } from './components';
 
+const DishNotFound = () => {
+  const onBack = useUnit(menuOpened);
+
+  return (
+    <div className="max-w-md mx-auto bg-white rounded-lg shadow-md overflow-hidden">
+      <Title goBack={onBack} text="Блюдо не найдено" />
+      <p className="p-4 text-gray-500">Этого блюда больше нет в меню.</p>
+    </div>
+  );
+};
+
 const DishHead = () => {
   const { dish, onBack } = useUnit({ dish: $dish, onBack: menuOpened });
 
@@ -159,7 +170,8 @@ const DishAdditives = () => (
 );
 
 export const DishView = () => {
-  const { currentPrice, isInOrder, locked, missing, onSubmit } = useUnit({
+  const { dish, currentPrice, isInOrder, locked, missing, onSubmit } = useUnit({
+    dish: $dish,
     currentPrice: $currentDishTotalPrice,
     isInOrder: $isInOrder,
     locked: $isOrderLocked,
@@ -167,6 +179,11 @@ export const DishView = () => {
     onSubmit: dishAddedToOrder,
   });
   const showAdditives = useStoreMap($dishAdditives, list => list.length > 0);
+
+  // The route may point at a dish that is gone from the menu after a reload.
+  if (dish === null) {
+    return <DishNotFound />;
+  }
 
   return (
     <>

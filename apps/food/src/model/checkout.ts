@@ -1,7 +1,7 @@
 import { combine, createEvent, sample } from 'effector';
 
 import type { AdditiveOrder } from '../types';
-import { $draft, $missingAdditives } from './dish';
+import { $dish, $draft, $missingAdditives } from './dish';
 import { $currentOrder, Orders } from './orders';
 import { $dishName, $restaurantName, menuOpened } from './route';
 
@@ -17,18 +17,20 @@ export const $isOrderLocked = $currentOrder.map(
   order => order?.locked ?? false,
 );
 
-// A dish goes into the order only with every required additive chosen, and not
-// into an order that is being placed.
+// A dish goes into the order only if it is on the menu, with every required
+// additive chosen, and not into an order that is being placed.
 const dishOrdered = sample({
   clock: dishAddedToOrder,
   source: {
     restaurant: $restaurantName,
     dish: $dishName,
+    found: $dish,
     additives: $draft,
     missing: $missingAdditives,
     locked: $isOrderLocked,
   },
-  filter: ({ missing, locked }) => missing.length === 0 && !locked,
+  filter: ({ found, missing, locked }) =>
+    found !== null && missing.length === 0 && !locked,
 });
 
 sample({

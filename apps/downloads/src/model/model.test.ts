@@ -124,6 +124,20 @@ describe('downloads model', () => {
     expect(callOf('a.pdf').signal.aborted).toBe(false);
   });
 
+  test('a late progress of an aborted attempt does not reach the next one', async () => {
+    const { calls, file, start, cancel, tick } = await setup();
+
+    await start('a');
+    await cancel('a');
+    await start('a');
+
+    // The first request calls back after it was aborted.
+    calls[0]!.onProgress(90);
+    await tick();
+
+    expect(file('a')).toMatchObject({ loaded: 0, status: 'idle' });
+  });
+
   test('removing a file on the way aborts its request', async () => {
     const { scope, fire, callOf, loadingIds, start } = await setup();
 
