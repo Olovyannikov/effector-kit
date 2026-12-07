@@ -6,9 +6,9 @@ description: Use when writing, reviewing or refactoring forms built with @effect
 # @effector-tools/forms
 
 Forms for [Effector](https://effector.dev) on top of
-`@effector-tools/models`. A form is a keyed model: the state of a form
-is one immutable object, every action is a pure reducer, validation is
-synchronous.
+`@effector-tools/models`. A form is a collection: the state of a form
+is one immutable object, every action is a pure reducer, ordinary rules are
+synchronous, and server checks go into `validateAsync`.
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
@@ -17,8 +17,10 @@ pnpm add @effector-tools/forms @effector-tools/models effector
 pnpm add effector-react react   # for the React hooks
 ```
 
-Entry points: `@effector-tools/forms` (core) and
-`@effector-tools/forms/react` (hooks).
+Entry points: `@effector-tools/forms` (core),
+`@effector-tools/forms/react` (hooks), and the same hooks from
+`@effector-tools/forms/solid` and `@effector-tools/forms/vue`
+(experimental).
 
 ## Rules
 
@@ -94,7 +96,7 @@ sample({
 | `validate`                                   | —                         | checks the whole form without touching `touched`                                                                              |
 | `reset`                                      | `{ values?, lists? }`     | with arguments — loads new initial values; without — returns to the ones loaded last; `reset({ values: {} })` clears the form |
 | `submit`                                     | —                         | marks everything as touched and checks the form                                                                               |
-| `submitted`                                  | `{ id, values }`          | fact: the form was submitted and is valid                                                                                     |
+| `submitted`                                  | `{ id, values, output }`  | fact: the form was submitted and is valid                                                                                     |
 | `rejected`                                   | `{ id, state }`           | fact: the form was submitted with errors                                                                                      |
 | `lists.<name>.append`                        | `{ values? }`             | adds a row                                                                                                                    |
 | `lists.<name>.remove` / `move`               | `{ row }` / `{ row, to }` |                                                                                                                               |
@@ -225,14 +227,14 @@ function OrderForm() {
 }
 ```
 
-| Hook                                        | Returns                                                                                 | Rerenders when                       |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------ |
-| `useField(form, field, id?)`                | `value`, `error`, `touched`, `dirty`, `change`, `blur`                                  | this field changes                   |
-| `useForm(form, id?)`                        | `isValid`, `isDirty`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes             |
-| `useList(form, list, id?)`                  | `rowIds`, `error`, `append`, `remove`, `move`                                           | the set or the order of rows changes |
-| `useListField(form, list, row, field, id?)` | the same as `useField`                                                                  | this field of this row changes       |
-| `useListRow(form, list, row, id?)`          | `exists`, `values`, `errors`, `touched`, `change` of one row                            | this row changes                     |
-| `useFormValues(form, id?)`                  | all the values                                                                          | any value changes                    |
+| Hook                                        | Returns                                                                                                                 | Rerenders when                       |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `useField(form, field, id?)`                | `value`, `error`, `touched`, `dirty`, `validating`, `change`, `blur`                                                    | this field changes                   |
+| `useForm(form, id?)`                        | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes             |
+| `useList(form, list, id?)`                  | `rowIds`, `error`, `append`, `remove`, `move`                                                                           | the set or the order of rows changes |
+| `useListField(form, list, row, field, id?)` | the same as `useField`                                                                                                  | this field of this row changes       |
+| `useListRow(form, list, row, id?)`          | `exists`, `values`, `errors`, `touched`, `change` of one row                                                            | this row changes                     |
+| `useFormValues(form, id?)`                  | all the values                                                                                                          | any value changes                    |
 
 Put `noValidate` on `<form>`: the browser's own validation would compete with
 the form's.
@@ -283,7 +285,7 @@ test('an invalid form is not sent', async () => {
 | Mistake                                                                                 | Do instead                                                                                                |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `form(...)` inside a component                                                          | declare at module level                                                                                   |
-| a request inside a rule                                                                 | an effect plus `setErrors`                                                                                |
+| a request inside a rule                                                                 | `validateAsync`                                                                                           |
 | `if (isValid) api.send(values)` in a click handler                                      | `submit()` and a `sample` from `submitted` to an effect                                                   |
 | `useFormValues` to render inputs                                                        | `useField` per input                                                                                      |
 | `useState` for a field value                                                            | `useField`                                                                                                |

@@ -25,8 +25,8 @@ Effector.
 | `contract` + `define.store`            | `defaults`                                           |
 | events and `sample`s inside `fn`       | `events` — reducers                                  |
 | derived stores inside `fn`             | `map` / `combine` over `$instances`, or a hook selector |
-| `model.lens...target()`                | an instance event with one id or a list, or `update` |
-| `model.lens.where(...).delete()`       | `sample` from `$instances` to `delete`               |
+| `model.lens...target()`                | [`lens(model).field(...).set`](./lenses), an instance event with a list of ids, or `update` |
+| `model.lens.where(...).delete()`       | [`lens(model).where(...).delete`](./lenses)          |
 | `child(model)` inside `fn`             | `child({ parent, children, key })` — a field with the parent id |
 | `ref(model)` inside `fn`               | a field with ids + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + one `update` per kind                      |
@@ -35,7 +35,7 @@ Effector.
 | `useModel(model, { id, retain })`      | `upsert` on an application event + `useInstance`     |
 | effects and side logic inside `fn`     | outside the model                                    |
 
-The closest to `fn` is the experimental
+The closest to `fn` is the
 [model with an interface](./models#setup) — `model(() => { ... })`:
 stores, events, effects and `sample` inside one function, and its own units
 for every instance. It fits tens and hundreds of instances; for larger
@@ -83,8 +83,9 @@ serialized and seeded like any store.
 
 ## Bulk actions
 
-A lens selected instances declaratively. With a collection an instance event
-accepts a list of ids, and a selection is an ordinary read of `$instances`.
+A lens selected instances declaratively, and a [lens](./lenses) of a
+collection does the same: it names a selection once and gives its stores and
+commands.
 
 ::: code-group
 
@@ -101,21 +102,13 @@ sample({
 ```
 
 ```ts [Collection]
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, payload: completed }),
-  target: Todos.events.completedSet,
-});
+const all = lens(Todos);
+
+sample({ clock: allToggled, target: all.field('completed').set });
 
 sample({
   clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos =>
-    Object.entries(todos)
-      .filter(([, todo]) => todo.completed)
-      .map(([id]) => id),
-  target: Todos.delete,
+  target: all.where(todo => todo.completed).delete,
 });
 ```
 

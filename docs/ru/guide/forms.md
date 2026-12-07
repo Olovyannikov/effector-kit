@@ -2,8 +2,9 @@
 
 `@effector-tools/forms` — библиотека форм поверх
 [коллекций](./collections). Форма — это коллекция, состояние формы —
-один иммутабельный объект, а каждое действие — чистый редьюсер. Валидация
-синхронная, поэтому `sample` на том же такте уже видит ошибки.
+один иммутабельный объект, а каждое действие — чистый редьюсер. Обычные
+правила синхронные, поэтому `sample` на том же такте уже видит ошибки;
+проверки на сервере — в [`validateAsync`](#async).
 
 <Demo app="form" title="Форма заказа · @effector-tools/forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
@@ -178,7 +179,7 @@ sample({
 Асинхронные схемы не поддерживаются: поле (или форма, если это `schema`)
 покажет ошибку с этим сообщением.
 
-### Асинхронные правила
+### Асинхронные правила {#async}
 
 Проверка, которой нужен сервер, — «этот email уже занят» — описывается в
 `validateAsync`. Правило возвращает промис с текстом ошибки или с пустым
@@ -275,7 +276,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | меняется один из флагов |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | меняется набор или порядок строк |
 | `useListField(form, list, row, field)` | то же, что `useField` | меняется это поле этой строки |
-| `useListRow(form, list, row)` | `values`, `errors`, `touched` по путям полей, `change`, `blur` | меняется эта строка |
+| `useListRow(form, list, row)` | `exists`, а также `values`, `errors`, `touched` по путям полей, `change`, `blur` | меняется эта строка |
 | `useFormValues(form)` | все значения | меняется любое значение |
 
 Ввод в одно поле перерисовывает только это поле: ни форму, ни остальные поля.

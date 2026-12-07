@@ -18,8 +18,6 @@ export const appStarted = createEvent<{
 
 export const $filter = createStore<Filter>('all');
 export const $draft = createStore('');
-const $lastTodoId = createStore(0);
-const $lastSubtaskId = createStore(0);
 
 // A lens describes a selection of todos. It gives stores (what is selected
 // now) and events (what to do with the selected) — nothing has to be looped.
@@ -52,23 +50,14 @@ sample({ clock: draftChanged, target: $draft });
 
 sample({
   clock: draftSubmitted,
-  source: { draft: $draft, lastId: $lastTodoId },
-  filter: ({ draft }) => isFilled(draft),
-  fn: ({ draft, lastId }) => ({
-    id: `todo-${lastId + 1}`,
-    data: { title: draft.trim() },
-  }),
-  target: Todos.create,
+  source: $draft,
+  filter: isFilled,
+  fn: draft => ({ title: draft.trim() }),
+  target: Todos.add,
 });
 
-sample({
-  clock: Todos.create,
-  source: $lastTodoId,
-  fn: lastId => lastId + 1,
-  target: $lastTodoId,
-});
-
-sample({ clock: Todos.create, target: $draft.reinit });
+// React to the fact, not the command: the draft is cleared once a todo exists.
+sample({ clock: Todos.created, target: $draft.reinit });
 
 // Set `completed` on every todo: a lens on a field of all instances.
 sample({ clock: allToggled, target: all.field('completed').set });
@@ -78,20 +67,9 @@ sample({ clock: completedCleared, target: completed.delete });
 
 sample({
   clock: subtaskAdded,
-  source: $lastSubtaskId,
-  filter: (_, { title }) => isFilled(title),
-  fn: (lastId, { todoId, title }) => ({
-    id: `subtask-${lastId + 1}`,
-    data: { todoId, title: title.trim() },
-  }),
-  target: Subtasks.create,
-});
-
-sample({
-  clock: Subtasks.create,
-  source: $lastSubtaskId,
-  fn: lastId => lastId + 1,
-  target: $lastSubtaskId,
+  filter: ({ title }) => isFilled(title),
+  fn: ({ todoId, title }) => ({ todoId, title: title.trim() }),
+  target: Subtasks.add,
 });
 
 function isFilled(value: string): boolean {

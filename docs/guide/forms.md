@@ -2,8 +2,9 @@
 
 `@effector-tools/forms` is a form library on top of
 [collections](./collections). A form is a collection, the state of a form is one
-immutable object, and every action is a pure reducer. Validation is
-synchronous, so a `sample` in the same tick already sees the errors.
+immutable object, and every action is a pure reducer. Ordinary rules are
+synchronous, so a `sample` in the same tick already sees the errors; server
+checks go into [`validateAsync`](#async).
 
 <Demo app="form" title="Order form · @effector-tools/forms" :height="640" />
 
@@ -179,7 +180,7 @@ field just checks.
 Asynchronous schemas are not supported: the field (or the form, for
 `schema`) shows an error saying so.
 
-### Asynchronous rules
+### Asynchronous rules {#async}
 
 A check that needs a server — "this email is already taken" — goes into
 `validateAsync`. The rule returns a promise with an error message, or
@@ -276,7 +277,7 @@ function OrderForm() {
 | `useForm(form)` | `isValid`, `isDirty`, `isValidating`, `isSubmitting`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes |
 | `useList(form, list)` | `rowIds`, `error`, `append`, `remove`, `move` | the set or the order of rows changes |
 | `useListField(form, list, row, field)` | the same as `useField` | this field of this row changes |
-| `useListRow(form, list, row)` | `values`, `errors`, `touched` by the paths of the fields, `change`, `blur` | this row changes |
+| `useListRow(form, list, row)` | `exists`, and `values`, `errors`, `touched` by the paths of the fields, `change`, `blur` | this row changes |
 | `useFormValues(form)` | all the values | any value changes |
 
 Typing in one field rerenders that field only: neither the form nor the

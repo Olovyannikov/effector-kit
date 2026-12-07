@@ -4,17 +4,17 @@ Models for [Effector](https://effector.dev): units that belong together by meani
 
 Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by movpushmov, redesigned around one goal: **behave like ordinary Effector units**.
 
-|                                                     | `@effector-kit/models` 0.4                                             | this package                                               |
-| --------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Write through instance event                        | async effect, lands after `sample` of the same tick                    | synchronous, visible in the same tick                      |
-| Instance data                                       | mutated in place, `$instances` keeps its reference                     | immutable; untouched instances keep their reference        |
-| `map` / `combine` / `useStoreMap` over `$instances` | miss writes                                                            | just work                                                  |
-| Runtime                                             | global context, writes into `scope.reg`                                | public Effector API only                                   |
-| `fork({ values })` / `serialize`                    | `$instances` read-only in types, instance stores `serialize: 'ignore'` | one `$state` store with sid `effector-models:<name>`       |
-| Contract defaults on `create`                       | not applied                                                            | applied                                                    |
-| `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                         |
-| Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                          |
-| React `useModel(lens)`                              | re-renders on any instance change, new object every render             | subscribed to its own instance, stable reference, selector |
+|                                                     | `@effector-kit/models` 0.4                                             | this package                                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Write through instance event                        | async effect, lands after `sample` of the same tick                    | synchronous, visible in the same tick                                             |
+| Instance data                                       | mutated in place, `$instances` keeps its reference                     | immutable; untouched instances keep their reference                               |
+| `map` / `combine` / `useStoreMap` over `$instances` | miss writes                                                            | just work                                                                         |
+| Runtime                                             | global context, writes into `scope.reg`                                | public Effector API only                                                          |
+| `fork({ values })` / `serialize`                    | `$instances` read-only in types, instance stores `serialize: 'ignore'` | one `$state` store with sid `effector-models:<name>`                              |
+| Contract defaults on `create`                       | not applied                                                            | applied                                                                           |
+| `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                                                |
+| Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                                                 |
+| React `useModel(lens)`                              | re-renders on any instance change, new object every render             | `useInstance` subscribes to its own instance, stable reference, optional selector |
 
 `fn` with a graph inside an instance is a [model](#model). For plain data, `child`, `ref` and `union` are available as [relations](#relations) between collections, and aliases are built into a collection: see [aliases](#aliases--one-instance-several-ids). In a collection side effects stay outside, as usual in Effector.
 
@@ -106,31 +106,31 @@ A reducer returning the same object means "nothing changed": no store update, no
 
 ### Collection API
 
-| Unit              | Payload                                            | Behaviour                                                                                   |
-| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `$state`          | —                                                  | `{ ids, instances, aliases }`: read-only, has a sid                                         |
-| `seed(instances)` | —                                                  | `[store, state]` for `fork({ values: [Todos.seed({ a: {...} })] })`                         |
-| `restore`         | `CollectionState`                                  | replaces the whole state without facts: persistence, undo                                   |
-| `$instances`      | —                                                  | `Record<id, State>`, derived from `$state`                                                  |
-| `$ids`            | —                                                  | `string[]` in creation order; updates only when the set or the order changes                |
-| `create`          | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                                 |
-| `add`             | `data` or array                                    | creates with an id the model gives itself (`createId`); ids are never reused                |
-| `upsert`          | `{ id, data? }` or array                           | merges into existing or creates with defaults                                               |
-| `set`             | array of `{ id, data? }`                           | replaces the collection: deletes the missing, creates the new, replaces the rest            |
-| `update`          | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                               |
-| `delete`          | `id` or `id[]`                                     |                                                                                             |
-| `rename`          | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                                  |
-| `move`            | `{ id, to }`, `{ id, before }` or `{ id, after }`  | moves an instance in the order of the model                                                 |
-| `clear`           | —                                                  | deletes everything; the ids are reported in `deleted`                                       |
-| `events.<name>`   | `{ id \| id[], payload }`                          | applies reducer synchronously                                                               |
-| `missed`          | `{ action, ids }`                                  | writes addressed to instances that do not exist                                             |
-| `applied`         | `{ action, changes }`                              | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }` |
-| `created`         | `string[]`                                         | fact: ids of the instances that did not exist before the write                              |
-| `deleted`         | `string[]`                                         | fact: real ids of deleted instances, then their aliases                                     |
-| `renamed`         | `{ from, to }`                                     | fact: the instance moved, `from` is the real id                                             |
-| `$aliases`        | —                                                  | `Record<alias, id>`, has a sid; see [aliases](#aliases--one-instance-several-ids)           |
-| `alias`           | `{ alias, id }` or an array                        | adds aliases to existing instances                                                          |
-| `unalias`         | `alias` or `alias[]`                               | removes aliases, instances stay; the aliases go to `deleted`                                |
+| Unit              | Payload                                            | Behaviour                                                                                     |
+| ----------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `$state`          | —                                                  | `{ ids, instances, aliases }`: read-only, has a sid                                           |
+| `seed(instances)` | —                                                  | `[store, state]` for `fork({ values: [Todos.seed({ a: {...} })] })`                           |
+| `restore`         | `CollectionState`                                  | replaces the whole state without facts: persistence, undo                                     |
+| `$instances`      | —                                                  | `Record<id, State>`, derived from `$state`                                                    |
+| `$ids`            | —                                                  | `string[]` in creation order; updates only when the set or the order changes                  |
+| `create`          | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                                   |
+| `add`             | `data` or array                                    | creates with an id the model gives itself (`createId`); ids are never reused                  |
+| `upsert`          | `{ id, data? }` or array                           | merges into existing or creates with defaults                                                 |
+| `set`             | array of `{ id, data? }`                           | replaces the collection: deletes the missing, creates the new, replaces the rest              |
+| `update`          | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                                 |
+| `delete`          | `id` or `id[]`                                     |                                                                                               |
+| `rename`          | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                                    |
+| `move`            | `{ id, to }`, `{ id, before }` or `{ id, after }`  | moves an instance in the order of the model                                                   |
+| `clear`           | —                                                  | deletes everything; the ids are reported in `deleted`                                         |
+| `events.<name>`   | `{ id \| id[], payload }`                          | applies reducer synchronously                                                                 |
+| `missed`          | `{ action, ids }`                                  | writes addressed to instances that do not exist                                               |
+| `applied`         | `{ action, changes }`                              | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }`   |
+| `created`         | `string[]`                                         | fact: ids of the instances that did not exist before the write                                |
+| `deleted`         | `string[]`                                         | fact: real ids of deleted instances, then their aliases                                       |
+| `renamed`         | `{ from, to }`                                     | fact: the instance moved, `from` is the real id                                               |
+| `$aliases`        | —                                                  | `Record<alias, id>`, derived from `$state`; see [aliases](#aliases--one-instance-several-ids) |
+| `alias`           | `{ alias, id }` or an array                        | adds aliases to existing instances                                                            |
+| `unalias`         | `alias` or `alias[]`                               | removes aliases, instances stay; the aliases go to `deleted`                                  |
 
 With `autoCreate: true` an instance is created on the first write: `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. It suits a model with one instance, or one whose instances appear by themselves.
 
@@ -319,7 +319,7 @@ event:
 import { normalize } from '@effector-tools/models';
 
 const menu = normalize(Restaurants, {
-  id: restaurant => restaurant.name,
+  id: (restaurant: RestaurantDto) => restaurant.name,
   nested: {
     dishes: {
       relation: dishes,
