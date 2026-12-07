@@ -318,7 +318,10 @@ import { normalize } from '@effector-tools/models';
 const menu = normalize(Restaurants, {
   id: restaurant => restaurant.name,
   nested: {
-    dishes: { relation: dishes, id: (dish, { parentId }) => `${parentId}/${dish.name}` },
+    dishes: {
+      relation: dishes,
+      id: (dish, { parentId }) => `${parentId}/${dish.name}`,
+    },
   },
 });
 
