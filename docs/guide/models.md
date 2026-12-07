@@ -515,7 +515,7 @@ const Articles = model(
 
 The price is the memory. A query is many units: an instance with a
 Farfetched query takes about 0.8 MB, with a query of effector-refetch about
-1.6 MB — against about 70 KB for an instance with one plain effect. A query
+1.6 MB — against about 50 KB for an instance with one plain effect. A query
 per instance fits a handful of instances: open tabs, panels, a wizard. For a
 list keep one query for the whole list and put its result into a
 [collection](./recipes#load-a-list-from-a-server).
@@ -674,8 +674,9 @@ const Todos = Todo.keyed('todos');
 Every instance gets its own units — this is the "units per instance"
 approach from [How it works](./design), with its price.
 
-- **Memory grows with the data.** A store with an event takes about 12 KB,
-  an effect about 50 KB; the model above is about 150 KB per instance. This fits tens and
+- **Memory grows with the data.** An instance with one store and an event
+  takes about 50 KB, with one effect about the same, and the `Submission` model
+  from the top of this page about 160 KB ([the measurement](https://github.com/Olovyannikov/effector-kit/blob/main/scripts/bench/memory.mjs)). This fits tens and
   hundreds of instances, not thousands — for those keep the data in a
   [collection](./collections) and the effects at module level, taking the id.
 - **The units are shared between scopes; the state is not.** The state of
@@ -736,8 +737,13 @@ dictionary of instances:
 ```ts
 import { collection, collectionState } from '@effector-tools/models';
 
+const TodoList = collection({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+});
+
 const scope = fork({
-  values: [[Todos.$state, collectionState({ a: { title: 'A', completed: false } })]],
+  values: [[TodoList.$state, collectionState({ a: { title: 'A', completed: false } })]],
 });
 
 serialize(scope);
@@ -753,7 +759,7 @@ with the markup; the client hydrates the same markup from it:
 // server
 const scope = fork();
 
-await allSettled(Todos.create, {
+await allSettled(TodoList.create, {
   scope,
   params: [
     { id: 'a', data: { title: 'A' } },

@@ -1,7 +1,7 @@
 # Collections
 
 A [model](./models) gives every instance its own units. That is the default,
-and its price is memory: about 50–150 KB per instance. A **collection** is an
+and its price is memory: about 50–160 KB per instance. A **collection** is an
 add-on for the case where the instances are plain data — thousands of rows, a
 normalized answer of a backend: values of one shape addressed by id, without
 units per instance, with reducers, relations and lenses over them. The whole

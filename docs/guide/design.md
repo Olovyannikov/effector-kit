@@ -29,13 +29,21 @@ solutions.
 The first version of the library (`@effector-kit/models`, which this project
 grew out of) took the first path: an instance was a small graph, and to make
 a graph of instances live with scopes the runtime replaced Effector
-internals. `@effector-tools/models` takes the third path. The rest of
-the page is why, and what follows from it.
+internals. `@effector-tools/models` takes both the first and the third path,
+each for its own job:
 
-The first path came back later as a second, experimental form —
-[`model(() => { ... })`](./models#setup): units per instance, built
-without replacing internals. The price from the table applies to it in
-full, and its [limits](./models#limits) are listed in the guide.
+- a [model](./models#setup) — `model(() => { ... })` — is units per
+  instance, built without replacing internals. It is the main form: an
+  instance with its own effects, timers and requests is easiest to write
+  as a small graph. The price from the table applies to it in full, so it
+  fits tens and hundreds of instances; its [limits](./models#limits) are
+  listed in the guide.
+- a [collection](./collections) is normalized state: plain data per
+  instance, with relations and lenses over it, for thousands of rows and
+  for data that refers to other data.
+
+Most of this page is about the collection, because that is where the
+decisions are less obvious.
 
 ## Normalized state
 
@@ -45,7 +53,7 @@ holding a copy. In client applications it was popularized by Redux; Redux
 Toolkit packages it as `createEntityAdapter` with a state of the form
 `{ ids, entities }`.
 
-The state of a model has the same shape:
+The state of a collection has the same shape:
 
 ```ts
 interface CollectionState<State> {

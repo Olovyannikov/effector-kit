@@ -2,7 +2,7 @@
   "name": "@effector-tools/models",
   "version": "0.9.3",
   "private": false,
-  "description": "Keyed models for Effector: immutable instances, synchronous reducers, scope-safe",
+  "description": "Models for Effector: units per instance, created and deleted at run time, plus collections of plain data with relations and lenses; scope-safe",
   "keywords": [
     "effector",
     "instances",

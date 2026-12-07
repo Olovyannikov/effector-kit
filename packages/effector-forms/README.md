@@ -99,7 +99,8 @@ function OrderForm() {
   rule of a field or a schema of the whole form
 - **`validateOn`**: `'submit'` (default), `'blur'` or `'change'`
 - **Lists** of rows with their own fields and rules
-- **Several instances** of one form, addressed by `id`
+- **Several instances** of one form, addressed by `id`; without an `id` units
+  and hooks work with the instance `DEFAULT_FORM_ID`
 - **React**: `useForm`, `useField`, `useList`, `useListField`,
   `useListRow`, `useFormValues`
 - **Solid**: the same hooks from `@effector-tools/forms/solid` (experimental)
