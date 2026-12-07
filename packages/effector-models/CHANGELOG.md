@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+
+- Model: `effect(handler, { key })` and `spawn.<name>(params, { key })` give
+  the instance of a run an id of your own, so it is read as
+  `$instances[key]` instead of being searched for. A key taken in the scope —
+  by an instance or by another run — fails the call with an error named
+  `KeyTakenError`; two runs in one tick cannot take the same key.
+- Collection: `addFx` — the same as `add`, and its result is the ids it gave.
+  A copy made with `attach` gets the ids of its own calls only.
+- Types `EffectConfig` and `SpawnConfig`.
+
+### Changed
+
+- Model: the registry of running effects lives in the state of the scope.
+  A run whose instance was deleted from outside no longer removes an
+  instance that took the same key after it.
+
 ## 0.10.2
 
 ### Fixed

@@ -113,6 +113,18 @@ const Lines = collection({
 Lines.add({ title: 'Tea' }); // the model gives the id itself
 ```
 
+When the ids are needed right away — to reference the new instances from
+another model — use `addFx`: it does the same and returns the ids. A copy
+made with `attach` hears only its own calls, so nothing else that creates
+lines gets mixed in:
+
+```ts
+const addLinesFx = attach({ effect: Lines.addFx });
+
+sample({ clock: linesRequested, target: addLinesFx });
+sample({ clock: addLinesFx.doneData, target: orderLinesAttached });
+```
+
 | Unit            | Payload                          | Behaviour                                   |
 | --------------- | -------------------------------- | ------------------------------------------- |
 | `$state` | — | `{ ids, instances, aliases }`: read-only, has a sid |

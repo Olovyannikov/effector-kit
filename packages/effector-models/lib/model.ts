@@ -1,6 +1,8 @@
 import {
+  createEffect,
   createEvent,
   createStore,
+  type Effect,
   type Event,
   type EventCallable,
   type Store,
@@ -182,6 +184,12 @@ export interface Collection<
    * Без аргумента — один экземпляр с defaults.
    */
   readonly add: EventCallable<Partial<State> | Partial<State>[] | void>;
+  /**
+   * То же, что `add`, но возвращает выданные id — в порядке данных. Чтобы получить
+   * id именно своих вызовов, берут копию через `attach`: её `doneData` приходит
+   * только на них. Факт `created` срабатывает так же, как у `add`.
+   */
+  readonly addFx: Effect<Partial<State> | Partial<State>[] | void, string[]>;
   /** Дополняет существующий экземпляр или создаёт новый с defaults. */
   readonly upsert: EventCallable<CreateParams<State> | CreateParams<State>[]>;
   /**
@@ -890,11 +898,15 @@ export function collection<
   const add = createEvent<Partial<State> | Partial<State>[] | void>({
     name: `${name}/add`,
   });
-  on(add, (state, params) => {
+  // Выдаёт id и создаёт экземпляры; возвращает состояние и выданные id.
+  const reduceAdd = (
+    state: CollectionState<State>,
+    params: Partial<State> | Partial<State>[] | void,
+  ): [CollectionState<State>, string[]] => {
     const items = params === undefined ? [{}] : toArray(params);
 
     if (items.length === 0) {
-      return state;
+      return [state, []];
     }
 
     let lastId = state.lastId ?? 0;
@@ -918,7 +930,43 @@ export function collection<
     });
     const next = reduceCreate(state, created);
 
-    return commit(next, { lastId }, takeFacts(next));
+    return [
+      commit(next, { lastId }, takeFacts(next)),
+      created.map(({ id }) => id),
+    ];
+  };
+
+  on(add, (state, params) => reduceAdd(state, params)[0]);
+
+  // `addFx` пишет через то же событие-редьюсер: редьюсер идёт сразу при вызове,
+  // поэтому выданные id видны в обработчике следующей строкой, и два вызова одного
+  // такта не получат одни и те же id.
+  interface Adding {
+    params: Partial<State> | Partial<State>[] | void;
+    ids?: string[];
+  }
+  const added = createEvent<Adding>({ name: `${name}/addFx.add` });
+
+  on(added, (state, adding) => {
+    const [next, ids] = reduceAdd(state, adding.params);
+
+    adding.ids = ids;
+
+    return next;
+  });
+
+  const addFx = createEffect<
+    Partial<State> | Partial<State>[] | void,
+    string[]
+  >({
+    name: `${name}/addFx`,
+    handler: params => {
+      const adding: Adding = { params };
+
+      added(adding);
+
+      return adding.ids ?? [];
+    },
   });
 
   const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({
@@ -1335,6 +1383,7 @@ export function collection<
     unalias,
     create,
     add,
+    addFx,
     upsert,
     set,
     created,

@@ -330,6 +330,37 @@ The handler gets `run`:
   with the number of calls; bringing an instance up still takes time and
   memory, so this is for processes, not for a request called in a loop
 
+#### A key of your own {#setup-effect-key}
+
+By default the id of a run is made by the model and says nothing. When a run
+belongs to something — an order of a restaurant, an upload of a file — give
+it that key: the instance lives under it and is found without a search.
+
+```ts
+const placeOrderFx = Placements.effect(
+  async (run, order: Order) => {
+    // ...
+  },
+  { key: order => order.restaurant },
+);
+
+// The progress of the current restaurant, by the key.
+const $progress = combine(
+  Placements.$instances,
+  $restaurant,
+  (placements, restaurant) => placements[restaurant] ?? null,
+);
+```
+
+- `key` gets the params of the call and returns the id of the instance
+- a key that is taken in the scope — by an instance of the model or by
+  another run — fails the effect with an error named `KeyTakenError`; the
+  instance that holds the key is not touched. Two calls for one restaurant
+  at once are an error, not two transactions
+- when the run ends, the key is free again
+- the same key in two scopes is two instances: deleting it in one scope does
+  not stop the run in the other
+
 #### How `effect` works {#setup-effect-how}
 
 `effect` returns an ordinary Effector effect — with `done`, `fail` and
@@ -337,7 +368,7 @@ The handler gets `run`:
 difference is what happens around the handler on every call:
 
 1. **Before the handler.** The model makes an id that is unique for the
-   call, creates an instance with it and binds its units to the scope of the
+   call (or takes the [key](#setup-effect-key) given for it), creates an instance with it and binds its units to the scope of the
    call. From this moment the instance is in `$ids` and `$instances`.
 2. **The handler runs** and gets the instance as `run`. `run.api` writes into
    it without an id, `run.once` waits for an event of it, `run.call` calls
@@ -565,6 +596,8 @@ const loadTodoFx = createEffect((id: string) => Queries.spawn.loadFx(id));
   its state
 - the outer effect stays ordinary: it is mocked in `fork({ handlers })`,
   wrapped in `attach` and used in `sample` as usual
+- a [key of your own](#setup-effect-key) is given at the call:
+  `Queries.spawn.loadFx(id, { key: id })`; a taken key is a `KeyTakenError`
 
 Both forms are shown live by the
 [exports](./examples#exports-a-process-as-a-model) example.

@@ -78,7 +78,10 @@ Farfetched or effector-refetch when the operation needs a status, retries or
 invalidation. When the
 process is an effect of the model itself, call it on an instance that lives
 for one call — `createEffect((id: string) => Queries.spawn.loadFx(id))`, with
-`Queries` declared at module level.
+`Queries` declared at module level. When a run belongs to something — the
+order of a restaurant — key it: `Model.effect(handler, { key: params =>
+params.restaurant })` (or `spawn.loadFx(id, { key })`), and read it as
+`$instances[key]` instead of searching; a taken key fails with `KeyTakenError`.
 
 Rules of a model:
 
@@ -437,6 +440,8 @@ tests wrap the tree in `<Provider value={scope}>`.
 | scanning `$instances` of another model to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                                    |
 | `flatMap` over a nested answer of a backend and a `sample` per model to store it                                    | `normalize(Model, { id, nested: { key: { relation, id } } })` and its `set`             |
 | a counter store and a `sample` to make ids for new instances                                                        | `collection({ createId: index => `todo-${index}` })` and `Model.add(data)`              |
+| reading `created` to learn the ids your own `add` gave                                                              | `attach({ effect: Model.addFx })`: its `doneData` is the ids of its own calls           |
+| scanning `$instances` of a model effect for the run of one restaurant                                               | `Model.effect(handler, { key })` and `$instances[key]`                                  |
 | an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                                 |
 | a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useCollection(Model, id, { value: computedValue })` |
 | `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                                 |

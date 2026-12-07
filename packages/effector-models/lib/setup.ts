@@ -183,9 +183,25 @@ export type SpawnApi<Api> = {
       ? FxName
       : never
   ]: Api[FxName] extends Effect<infer Params, infer Done, any>
-    ? (params: Params) => Promise<Done>
+    ? (params: Params, config?: SpawnConfig) => Promise<Done>
     : never;
 };
+
+/** Настройки эффекта, который владеет экземпляром. */
+export interface EffectConfig<Params> {
+  /**
+   * Ключ экземпляра по параметрам вызова: экземпляр живёт под ним, и его находят
+   * в `$instances` по этому ключу. Если ключ в scope уже занят — экземпляром или
+   * другим запуском, — эффект падает с ошибкой `KeyTakenError`. Без него ключ служебный.
+   */
+  readonly key?: (params: Params) => string;
+}
+
+/** Настройки вызова `spawn`. */
+export interface SpawnConfig {
+  /** Ключ экземпляра; занятый ключ — ошибка `KeyTakenError`. Без него ключ служебный. */
+  readonly key?: string;
+}
 
 /** Модель: экземпляры по id и юниты, которыми ими управляют. */
 export interface Model<Api> {
@@ -240,6 +256,7 @@ export interface Model<Api> {
    */
   readonly effect: <Params = void, Done = void>(
     handler: (run: Run<Api>, params: Params) => Done | Promise<Done>,
+    config?: EffectConfig<Params>,
   ) => Effect<Params, Awaited<Done>>;
   /**
    * Эффекты интерфейса, вызванные на экземпляре, который живёт один вызов:
@@ -533,6 +550,25 @@ export function setup<Api extends ModelApi>(
     // В скольких scope ключ добавлен. Юниты общие, поэтому уничтожать их можно,
     // только когда ключ не нужен больше нигде.
     const owners = new Map<string, number>();
+    // Запуски эффектов, владеющих экземплярами, — в состоянии scope: ключ,
+    // заданный приложением, может быть занят одновременно в разных scope, и
+    // удаление в одном не должно останавливать запуск в другом.
+    interface Live {
+      controller: AbortController;
+      waiters: Map<
+        string,
+        {
+          resolve: (payload: unknown) => void;
+          reject: (error: Error) => void;
+        }[]
+      >;
+      /** Запуск завершился или его экземпляр удалили: ответов он больше не ждёт. */
+      done: boolean;
+    }
+    const $live = createStore<Record<string, Live>>(
+      {},
+      { name: `${name}/$live`, serialize: 'ignore' },
+    );
     // Какие ключи этот scope уже посчитал.
     const $counted = createStore<string[]>([], {
       name: `${name}/$counted`,
@@ -637,9 +673,10 @@ export function setup<Api extends ModelApi>(
         counted: $counted,
         holder: $holder,
         removing: $removing,
+        live: $live,
       },
       effect: (
-        { keys, counted, holder, removing },
+        { keys, counted, holder, removing, live },
         removed: string | readonly string[],
       ): string[] => {
         const gone = [...new Set(toList(removed))].filter(
@@ -649,7 +686,7 @@ export function setup<Api extends ModelApi>(
         for (const key of gone) {
           cache.get(key)?.removed();
           // Эффект, который владеет экземпляром, узнаёт, что его убрали снаружи.
-          stop(key);
+          stop(Object.hasOwn(live, key) ? live[key] : undefined);
 
           if (counted.includes(key)) {
             owners.set(key, (owners.get(key) ?? 1) - 1);
@@ -675,6 +712,14 @@ export function setup<Api extends ModelApi>(
     });
     const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
     const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
+
+    $live.on(removed, (live, gone) =>
+      gone.some(key => Object.hasOwn(live, key))
+        ? Object.fromEntries(
+            Object.entries(live).filter(([key]) => !gone.includes(key)),
+          )
+        : live,
+    );
 
     $removing
       .on(remove, (removing, keys) => [...removing, ...toList(keys)])
@@ -826,20 +871,14 @@ export function setup<Api extends ModelApi>(
       }
     }
 
-    // Запуски эффектов, владеющих экземплярами. Ключ запуска уникален для вызова,
-    // поэтому сведения о нём можно держать вне scope: чужой scope его не увидит.
-    interface Live {
-      controller: AbortController;
-      waiters: Map<
-        string,
-        {
-          resolve: (payload: unknown) => void;
-          reject: (error: Error) => void;
-        }[]
-      >;
-    }
-    const live = new Map<string, Live>();
     let runs = 0;
+    const keyTaken = (model: string, key: string): Error => {
+      const error = new Error(`${model}: key "${key}" is taken`);
+
+      error.name = 'KeyTakenError';
+
+      return error;
+    };
     const gone = (): Error => {
       const error = new Error('The instance was removed');
 
@@ -847,14 +886,12 @@ export function setup<Api extends ModelApi>(
 
       return error;
     };
-    const stop = (key: string): void => {
-      const run = live.get(key);
-
-      if (run === undefined) {
+    const stop = (run: Live | undefined): void => {
+      if (run === undefined || run.done) {
         return;
       }
 
-      live.delete(key);
+      run.done = true;
       run.controller.abort();
 
       for (const list of run.waiters.values()) {
@@ -865,24 +902,81 @@ export function setup<Api extends ModelApi>(
     };
 
     // Ожидание `run.once` разрешается эффектом, подключённым к графу, а не `.watch`.
-    const resolveFx = createEffect(
-      ({
-        field,
-        key,
-        payload,
-      }: {
-        field: string;
-        key: string;
-        payload: unknown;
-      }) => {
-        const list = live.get(key)?.waiters.get(field);
+    const resolveFx = attach({
+      source: $live,
+      effect: (
+        live,
+        {
+          field,
+          key,
+          payload,
+        }: {
+          field: string;
+          key: string;
+          payload: unknown;
+        },
+      ) => {
+        const run = Object.hasOwn(live, key) ? live[key] : undefined;
+        const list = run?.waiters.get(field);
 
-        if (list !== undefined) {
-          live.get(key)!.waiters.delete(field);
+        if (run !== undefined && list !== undefined) {
+          run.waiters.delete(field);
           list.forEach(({ resolve }) => resolve(payload));
         }
       },
-    );
+    });
+
+    // Запуск занимает ключ и освобождает его записями в стор: редьюсер идёт сразу
+    // при вызове, поэтому ответ — занят ли ключ, свой ли это запуск — виден в той
+    // же строке. Проверка и занятие — один редьюсер: редьюсеры двух запусков
+    // одного такта идут подряд, раньше остального кода их обработчиков.
+    interface Claim {
+      key: string;
+      run: Live;
+      /** Ключ занят экземпляром модели. */
+      used?: boolean;
+      /** Запуск занял ключ в реестре. */
+      took?: boolean;
+    }
+    interface Release {
+      key: string;
+      run: Live;
+      mine?: boolean;
+    }
+    const claimed = createEvent<Claim>();
+    const started = createEvent<{ key: string; run: Live }>();
+    const finished = createEvent<Release>();
+
+    $keys.on(claimed, (keys, claim) => {
+      claim.used = keys.includes(claim.key);
+
+      return keys;
+    });
+    $live
+      .on(claimed, (live, claim) => {
+        if (Object.hasOwn(live, claim.key)) {
+          return live;
+        }
+
+        claim.took = true;
+
+        return { ...live, [claim.key]: claim.run };
+      })
+      .on(started, (live, { key, run }) => ({ ...live, [key]: run }))
+      .on(finished, (live, release) => {
+        if (
+          !Object.hasOwn(live, release.key) ||
+          live[release.key] !== release.run
+        ) {
+          return live;
+        }
+
+        release.mine = true;
+
+        const { [release.key]: _, ...rest } = live;
+
+        return rest;
+      });
 
     for (const field of emitting) {
       createNode({
@@ -910,23 +1004,49 @@ export function setup<Api extends ModelApi>(
         run: Run<Api>,
         instance: Instance<Api>,
       ) => Result | Promise<Result>,
+      // Ключ, заданный приложением; без него — служебный.
+      given?: string,
     ): Promise<Result> => {
-      // Служебный id не должен совпасть с id, который уже где-то занят: иначе
-      // запуск забрал бы чужой экземпляр и удалил бы его, завершившись.
-      let key = `${name}#${(runs += 1)}`;
-
-      while (cache.has(key) || owners.has(key)) {
-        key = `${name}#${(runs += 1)}`;
-      }
-
       // Всё, что понадобится после первого `await`, привязывается к scope заранее.
       const removeBound = scopeBind(remove, { safe: true });
       const call = scopeBind(callFx, { safe: true });
-      const instance = materialize(key);
+      const claim = scopeBind(claimed, { safe: true });
+      const start = scopeBind(started, { safe: true });
+      const finish = scopeBind(finished, { safe: true });
       const controller = new AbortController();
-      const state: Live = { controller, waiters: new Map() };
+      const state: Live = { controller, waiters: new Map(), done: false };
+      let key: string;
 
-      live.set(key, state);
+      if (given === undefined) {
+        // Служебный id не должен совпасть с id, который уже где-то занят: иначе
+        // запуск забрал бы чужой экземпляр и удалил бы его, завершившись.
+        key = `${name}#${(runs += 1)}`;
+
+        while (cache.has(key) || owners.has(key)) {
+          key = `${name}#${(runs += 1)}`;
+        }
+
+        start({ key, run: state });
+      } else {
+        key = given;
+
+        // Ключ занят в этом scope — экземпляром или другим запуском: чужой
+        // экземпляр запуск не забирает.
+        const check: Claim = { key, run: state };
+
+        claim(check);
+
+        if (check.used === true || check.took !== true) {
+          if (check.took === true) {
+            finish({ key, run: state });
+          }
+
+          throw keyTaken(name, key);
+        }
+      }
+
+      const instance = materialize(key);
+
       add(key);
 
       const run: Run<Api> = {
@@ -940,7 +1060,7 @@ export function setup<Api extends ModelApi>(
         ) as Run<Api>['api'],
         once: event =>
           new Promise((resolve, reject) => {
-            if (!live.has(key)) {
+            if (state.done) {
               reject(gone());
 
               return;
@@ -962,17 +1082,32 @@ export function setup<Api extends ModelApi>(
       try {
         return await body(run, instance);
       } finally {
-        live.delete(key);
-        removeBound(key);
-        destroy(key);
+        state.done = true;
+
+        const release: Release = { key, run: state };
+
+        finish(release);
+
+        // Экземпляр удаляет только тот запуск, которому он принадлежит: если его
+        // удалили снаружи и ключ уже занял новый запуск, тот остаётся.
+        if (release.mine) {
+          removeBound(key);
+        }
+
+        // Юниты служебного ключа больше никому не нужны. Юниты ключа приложения
+        // общие для всех scope: их уничтожает удаление, когда ключ не нужен нигде.
+        if (given === undefined) {
+          destroy(key);
+        }
       }
     };
 
     const effect = <Params, Done>(
       handler: (run: Run<Api>, params: Params) => Done | Promise<Done>,
+      config?: EffectConfig<Params>,
     ): Effect<Params, Awaited<Done>> =>
       createEffect((params: Params) =>
-        during(run => handler(run, params)),
+        during(run => handler(run, params), config?.key?.(params)),
       ) as unknown as Effect<Params, Awaited<Done>>;
 
     const spawn = Object.fromEntries(
@@ -980,11 +1115,13 @@ export function setup<Api extends ModelApi>(
         .filter(field => is.effect(shape[field]))
         .map(field => [
           field,
-          (params: unknown) =>
-            during(run =>
-              (run.api as Record<string, (params: unknown) => unknown>)[field]!(
-                params,
-              ),
+          (params: unknown, config?: SpawnConfig) =>
+            during(
+              run =>
+                (run.api as Record<string, (params: unknown) => unknown>)[
+                  field
+                ]!(params),
+              config?.key,
             ),
         ]),
     ) as SpawnApi<Api>;

@@ -72,6 +72,7 @@ const Todos = collection({
 | --- | --- | --- |
 | `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте — в отличие от `create` [модели](#model), который его пропускает. Алиас с таким id убирается: настоящий id всегда важнее |
 | `add` | `data`, их массив или ничего | создаёт экземпляры с id, которые модель выдаёт сама, — см. `createId`. Id не повторяются и после удаления; их сообщает `created` |
+| `addFx` | как у `add` | эффект: то же, что `add`, а результат — выданные id в порядке данных. Копия через `attach` получает id только своих вызовов |
 | `upsert` | `{ id, data? }` или массив | дополняет существующий экземпляр полями `data` или создаёт новый из `defaults` и `data` |
 | `set` | массив `{ id, data? }` | заменяет коллекцию списком: экземпляры, которых в нём нет, удаляются, новые создаются, остальные заменяются на `defaults` и `data`. Экземпляр, значения которого не поменялись, сохраняет ссылку; порядок id становится порядком списка. Id берутся как есть, как в `create` |
 | `update` | `{ id, data }` | `data` — патч или функция `(state) => State`. Только существующие экземпляры; отсутствующие id сообщаются в `missed` |
@@ -169,8 +170,8 @@ function model<Api>(
 | `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции. Id, которого нет в модели, игнорируется |
 | `emitted.<имя>` | `Event<{ id: string; payload }>` | событие интерфейса — вызываемое или производное — на каждое срабатывание внутри любого экземпляра, с id этого экземпляра. [События экземпляров](./models#setup-emitted) |
 | `destroy(id)` | `(id: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для модели с `destroyOnDelete: false` |
-| `effect(handler)` | `(handler: (run, params) => result) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./models#setup-effect): экземпляр живёт, пока идёт эффект. `run` — это `{ api, once, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./models#setup-effect-how) |
-| `spawn.<имя>(params)` | `(params) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./models#setup-spawn); вызывают внутри обработчика эффекта |
+| `effect(handler, config?)` | `(handler: (run, params) => result, { key? }) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./models#setup-effect): экземпляр живёт, пока идёт эффект. `key: params => string` даёт экземпляру [свой id](./models#setup-effect-key); занятый роняет вызов с `KeyTakenError`. `run` — это `{ api, once, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./models#setup-effect-how) |
+| `spawn.<имя>(params, config?)` | `(params, { key? }) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./models#setup-spawn); вызывают внутри обработчика эффекта. `key` — id экземпляра, как у `effect` |
 
 `run` — что получает обработчик [`effect(handler)`](#model):
 
@@ -703,6 +704,7 @@ function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> |
 | `ModelSetup<Api>`, `Model<Api>` | описание модели и модель, запущенная по ключу: см. [model](#model) |
 | `SetupContext` | что получает функция описания: `{ id, deleted, $active }` |
 | `SpawnApi<Api>` | тип `spawn` модели |
+| `EffectConfig<Params>`, `SpawnConfig` | второй аргумент `effect` и `spawn.<имя>` |
 | `NamedModel<Api>` | результат `model(create, options?)`: `Model<Api>` с `single` и `keyed` |
 | `ModelView<Api>` | результат [`useModel`](#usemodel), из `@effector-tools/models/react`, `/solid` и `/vue` |
 | `SetupOptions`, `ModelOptions` | параметры `model(create, options)` и `keyed(name, options)` |

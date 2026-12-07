@@ -11,7 +11,7 @@ import {
 } from 'effector';
 import { expect, expectTypeOf, test } from 'vitest';
 
-import { model } from '../lib';
+import { model, type SpawnConfig } from '../lib';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -239,7 +239,10 @@ test('spawn: экземпляр создаётся внутри обычного
   const results: { title: string; attempt: number }[] = [];
 
   expectTypeOf(Queries.spawn.loadFx).toEqualTypeOf<
-    (params: string) => Promise<{ title: string; attempt: number }>
+    (
+      params: string,
+      config?: SpawnConfig,
+    ) => Promise<{ title: string; attempt: number }>
   >();
   createWatch({
     unit: loadTodoFx.doneData,
