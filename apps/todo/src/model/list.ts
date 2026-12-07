@@ -1,6 +1,6 @@
-import { type CreateParams, lens } from '@effector-tools/models';
+import { lens } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
-import { type Subtask, Subtasks, type Todo, Todos } from './todos';
+import { Subtasks, Todos } from './todos';
 
 export type Filter = 'all' | 'active' | 'completed';
 
@@ -10,11 +10,6 @@ export const draftSubmitted = createEvent();
 export const allToggled = createEvent<boolean>();
 export const completedCleared = createEvent();
 export const subtaskAdded = createEvent<{ todoId: string; title: string }>();
-/** The start of the application: the todos and subtasks to begin with. */
-export const appStarted = createEvent<{
-  todos: CreateParams<Todo>[];
-  subtasks: CreateParams<Subtask>[];
-}>();
 
 export const $filter = createStore<Filter>('all');
 export const $draft = createStore('');
@@ -39,25 +34,18 @@ export const $counters = combine({
   active: active.$count,
 });
 
-sample({ clock: appStarted, fn: ({ todos }) => todos, target: Todos.create });
-sample({
-  clock: appStarted,
-  fn: ({ subtasks }) => subtasks,
-  target: Subtasks.create,
-});
 sample({ clock: filterChanged, target: $filter });
 sample({ clock: draftChanged, target: $draft });
 
+// The draft is cleared on the path that used it: `Todos.created` would also
+// clear it for a todo created by anything else.
 sample({
   clock: draftSubmitted,
   source: $draft,
   filter: isFilled,
   fn: draft => ({ title: draft.trim() }),
-  target: Todos.add,
+  target: [Todos.add, $draft.reinit],
 });
-
-// React to the fact, not the command: the draft is cleared once a todo exists.
-sample({ clock: Todos.created, target: $draft.reinit });
 
 // Set `completed` on every todo: a lens on a field of all instances.
 sample({ clock: allToggled, target: all.field('completed').set });

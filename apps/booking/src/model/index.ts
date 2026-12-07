@@ -12,6 +12,8 @@ export {
   Children,
   passengers,
   type PassengerKind,
+  type Adult,
+  type Child,
   type PassengerRef,
 } from './passengers';
-export { calculatePrice } from './price';
+export { priceOf } from './price';

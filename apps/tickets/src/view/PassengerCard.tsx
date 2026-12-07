@@ -7,19 +7,20 @@ import {
   SegmentedControl,
   Select,
   Text,
-  TextInput,
 } from '@mantine/core';
+import { useListField } from '@effector-tools/forms/react';
 import { DateInput } from '@mantine/dates';
 import { useUnit } from 'effector-react';
 import {
   birthdayChanged,
   documents,
   middlenameToggled,
+  order,
   passengerRemoved,
   type Passenger,
 } from '../model';
 import { DocumentBlock } from './DocumentBlock';
-import { usePassenger } from './usePassenger';
+import { PassengerText } from './PassengerField';
 
 interface Props {
   row: string;
@@ -28,23 +29,28 @@ interface Props {
 }
 
 export const PassengerCard = ({ row, number }: Props) => {
-  const passenger = usePassenger(row);
+  // The card reads the fields it decides on; every input reads its own.
+  const isChild = useListField(order, 'passengers', row, 'isChild').value;
+  const hasMiddlename = useListField(
+    order,
+    'passengers',
+    row,
+    'hasMiddlename',
+  ).value;
+  const gender = useListField(order, 'passengers', row, 'gender');
+  const birthday = useListField(order, 'passengers', row, 'birthday');
+  const documentType = useListField(order, 'passengers', row, 'document.type');
   const { onRemove, onMiddlenameToggle, onBirthdayChange } = useUnit({
     onRemove: passengerRemoved,
     onMiddlenameToggle: middlenameToggled,
     onBirthdayChange: birthdayChanged,
   });
-  const { values, errors, change } = passenger;
-
-  if (!passenger.exists) {
-    return null;
-  }
 
   return (
     <Card shadow="sm" padding="md" radius="md" withBorder>
       <Group justify="space-between">
         <Text fw={500}>
-          {number}. {values.isChild ? 'Ребёнок' : 'Взрослый'}
+          {number}. {isChild ? 'Ребёнок' : 'Взрослый'}
         </Text>
 
         <CloseButton
@@ -54,28 +60,17 @@ export const PassengerCard = ({ row, number }: Props) => {
       </Group>
 
       <Flex direction="row" gap="xs" mt="md">
-        <TextInput
-          error={errors.firstname}
-          value={values.firstname}
-          onChange={event => change('firstname', event.currentTarget.value)}
-          placeholder="Имя"
-        />
-        <TextInput
-          error={errors.lastname}
-          value={values.lastname}
-          onChange={event => change('lastname', event.currentTarget.value)}
-          placeholder="Фамилия"
-        />
+        <PassengerText row={row} field="firstname" placeholder="Имя" />
+        <PassengerText row={row} field="lastname" placeholder="Фамилия" />
         <Flex direction="column" gap="xs">
-          <TextInput
-            error={errors.middlename}
-            value={values.middlename ?? ''}
-            onChange={event => change('middlename', event.currentTarget.value)}
-            disabled={!values.hasMiddlename}
+          <PassengerText
+            row={row}
+            field="middlename"
             placeholder="Отчество"
+            disabled={!hasMiddlename}
           />
           <Checkbox
-            checked={!values.hasMiddlename}
+            checked={!hasMiddlename}
             onChange={event =>
               onMiddlenameToggle({
                 row,
@@ -89,14 +84,14 @@ export const PassengerCard = ({ row, number }: Props) => {
 
       <Flex direction="row" gap="xs" align="flex-end">
         <Flex direction="column" gap={4}>
-          <Text size="xs" {...(errors.gender ? { c: 'red' } : {})}>
+          <Text size="xs" {...(gender.error ? { c: 'red' } : {})}>
             Пол
           </Text>
 
           <SegmentedControl
             aria-label="Пол"
-            value={values.gender ?? ''}
-            onChange={gender => change('gender', gender as 'm' | 'f')}
+            value={gender.value ?? ''}
+            onChange={value => gender.change(value as 'm' | 'f')}
             withItemsBorders={false}
             radius="md"
             data={[
@@ -107,10 +102,10 @@ export const PassengerCard = ({ row, number }: Props) => {
         </Flex>
 
         <DateInput
-          error={errors.birthday}
-          value={values.birthday}
-          onChange={birthday =>
-            onBirthdayChange({ row, birthday, now: new Date() })
+          error={birthday.error}
+          value={birthday.value}
+          onChange={value =>
+            onBirthdayChange({ row, birthday: value, now: new Date() })
           }
           placeholder="Дата рождения"
           maxDate={new Date()}
@@ -120,10 +115,9 @@ export const PassengerCard = ({ row, number }: Props) => {
 
       <Flex direction="column" gap="xs" mt="md">
         <Select
-          value={values['document.type']}
+          value={documentType.value}
           onChange={value =>
-            change(
-              'document.type',
+            documentType.change(
               (value as Passenger['document']['type'] | null) ?? 'national-id',
             )
           }
@@ -134,7 +128,7 @@ export const PassengerCard = ({ row, number }: Props) => {
         />
 
         <Flex gap="xs" direction="row">
-          <DocumentBlock row={row} passenger={passenger} />
+          <DocumentBlock row={row} type={documentType.value} />
         </Flex>
       </Flex>
     </Card>

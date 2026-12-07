@@ -1,21 +1,16 @@
-import { collection, union, type UnionRef } from '@effector-tools/models';
+import {
+  collection,
+  type StateOf,
+  union,
+  type UnionRef,
+} from '@effector-tools/models';
 
-export interface Adult {
-  name: string;
-  passport: string;
-}
-
-export interface Child {
-  name: string;
-  birthCertificate: string;
-  age: number;
-}
-
-// Two passenger kinds with different documents and different rules.
+// Two passenger kinds with different documents and different rules. The
+// state of each is inferred from its defaults: no interface, no cast.
 
 export const Adults = collection({
   name: 'adults',
-  defaults: { name: '', passport: '' } as Adult,
+  defaults: { name: '', passport: '' },
   events: {
     nameChanged: (adult, name: string) => ({ ...adult, name }),
     passportChanged: (adult, passport: string) => ({
@@ -27,7 +22,7 @@ export const Adults = collection({
 
 export const Children = collection({
   name: 'children',
-  defaults: { name: '', birthCertificate: '', age: 5 } as Child,
+  defaults: { name: '', birthCertificate: '', age: 5 },
   events: {
     nameChanged: (child, name: string) => ({ ...child, name }),
     birthCertificateChanged: (child, birthCertificate: string) => ({
@@ -39,6 +34,9 @@ export const Children = collection({
       Number.isFinite(age) ? { ...child, age: clampAge(age) } : child,
   },
 });
+
+export type Adult = StateOf<typeof Adults>;
+export type Child = StateOf<typeof Children>;
 
 // Both models as one collection: a passenger is addressed by `{ kind, id }`.
 export const passengers = union({ adult: Adults, child: Children });

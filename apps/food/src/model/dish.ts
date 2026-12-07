@@ -2,7 +2,7 @@ import { combine, createEvent, createStore, sample } from 'effector';
 
 import type { Additive, AdditiveOrder } from '../types';
 import { calculateDishOrderPrice, isAdditiveSimple } from './calculateUtils';
-import { Orders } from './orders';
+import { $currentOrder } from './orders';
 import { Dishes, dishId } from './restaurants';
 import { $dishName, $restaurantName, dishOpened } from './route';
 
@@ -66,11 +66,9 @@ export const $draft = createStore<AdditiveOrder[]>([])
 // Opening a dish that is already in the order continues from what was chosen.
 sample({
   clock: dishOpened,
-  source: { orders: Orders.$instances, restaurant: $restaurantName },
-  fn: ({ orders, restaurant }, dish) =>
-    (Object.hasOwn(orders, restaurant)
-      ? orders[restaurant]!.dishes.find(line => line.dish === dish)?.additives
-      : undefined) ?? [],
+  source: $currentOrder,
+  fn: (order, dish) =>
+    order?.dishes.find(line => line.dish === dish)?.additives ?? [],
   target: $draft,
 });
 

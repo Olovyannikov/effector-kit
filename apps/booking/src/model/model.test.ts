@@ -7,6 +7,7 @@ import {
   appStarted,
   Children,
   documentsCleared,
+  passengerAdded,
   passengerRemoved,
 } from './index';
 
@@ -91,4 +92,20 @@ describe('tickets booking model', () => {
     expect(scope.getState(Children.$instances)['child-2']?.age).toBe(7);
     expect(scope.getState($total)).toBe(180);
   });
+});
+
+test('a passenger id is not given twice, also after a removal', async () => {
+  const scope = await seed();
+
+  await allSettled(passengerRemoved, {
+    scope,
+    params: { kind: 'child', id: 'child-2' },
+  });
+  await allSettled(passengerAdded, { scope, params: 'child' });
+  await allSettled(passengerAdded, { scope, params: 'adult' });
+
+  const ids = scope.getState($booking)!.passengers.map(({ id }) => id);
+
+  expect(ids).toEqual(['adult-1', 'child-3', 'adult-4']);
+  expect(new Set(ids).size).toBe(ids.length);
 });
