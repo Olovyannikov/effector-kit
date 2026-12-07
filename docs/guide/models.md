@@ -161,6 +161,7 @@ and `keyed(name)` still work.
 | `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. After `delete` the units are destroyed, and the next read creates new ones |
 | `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a [collection](./collections#collection): one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the model is ignored |
 | `emitted.<name>` | `Event<{ id, payload }>` | an event of the interface as it fires inside the instances: [events from instances](#setup-emitted) |
+| `at(id)` | `{ $state, events }` | one instance by an id from a store or by a string: [one instance by an id from a store](#setup-at) |
 | `destroy(id)` | `(id) => void` | destroys the units of an instance by hand: with `destroyOnDelete: false` |
 
 The function gets what it knows about its instance:
@@ -184,6 +185,34 @@ const Timer = model(({ id, deleted }) => {
   here; a rollback does not belong here — the event fires on success too
 - `$active` — the instance is in the model in the current scope; it
   limits a subscription to an event from outside, see [Limits](#limits)
+
+### One instance by an id from a store {#setup-at}
+
+A screen often works with one instance whose id lives in a store: the order
+of the restaurant on the route, the selected note. `at` gives that instance
+as units of its own — its state and its events without an id:
+
+```ts
+const currentOrder = Orders.at($restaurant);
+
+currentOrder.$state; // Store<{ dishes, total } | null>
+
+sample({ clock: dishChosen, target: currentOrder.events.dishAdded });
+```
+
+- the id is a store of `string | null` or a constant string:
+  `Bookings.at('current')`
+- `$state` is `null` while the id is `null` or there is no such instance
+- an event goes to the instance whose id is in the store at the moment of
+  the call. With `null` the call is dropped; a collection reports a missing
+  id in `missed`, as for any instance event. Every call arrives, also several
+  in one tick
+- an alias works in place of the id, as in the other commands of a collection
+- call `at` at module level, like `lens`; a composite id is made by the
+  application — `combine($restaurant, $dish, dishId)`
+- in a component the same instance is read with `useModel(Orders, id)`
+
+`at` exists on a model and on a [collection](./collections#collection) alike.
 
 ### Events from instances {#setup-emitted}
 

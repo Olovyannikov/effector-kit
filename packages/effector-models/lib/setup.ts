@@ -1,3 +1,4 @@
+import { type At, type AtId, atOf } from './at';
 import {
   attach,
   clearNode,
@@ -203,6 +204,19 @@ export interface SpawnConfig {
   readonly key?: string;
 }
 
+/** События и эффекты интерфейса для одного экземпляра: payload без `id`. */
+export type AtEvents<Api> = {
+  readonly [
+    K in keyof Api as Api[K] extends EventCallable<any> | Effect<any, any, any>
+      ? K
+      : never
+  ]: Api[K] extends Effect<infer Payload, any, any>
+    ? EventCallable<Payload>
+    : Api[K] extends EventCallable<infer Payload>
+      ? EventCallable<Payload>
+      : never;
+};
+
 /** Модель: экземпляры по id и юниты, которыми ими управляют. */
 export interface Model<Api> {
   readonly name: string;
@@ -269,6 +283,13 @@ export interface Model<Api> {
    * ```
    */
   readonly spawn: SpawnApi<Api>;
+  /**
+   * Один экземпляр по id из стора или по строке: `$state` — его состояние или `null`,
+   * `events` — события и эффекты интерфейса без `id`. Вызов уходит в экземпляр, чей id
+   * в сторе в момент вызова; при `null` или отсутствующем экземпляре он теряется.
+   * Вызывают на уровне модуля.
+   */
+  readonly at: (id: AtId) => At<InstanceState<Api>, AtEvents<Api>>;
   readonly '~kind': 'model';
 }
 
@@ -1139,6 +1160,14 @@ export function setup<Api extends ModelApi>(
       destroy,
       effect,
       spawn,
+      at: id =>
+        atOf<InstanceState<Api>, AtEvents<Api>>(
+          {
+            $instances: $instances as Store<Record<string, InstanceState<Api>>>,
+            events: api as unknown as Record<string, EventCallable<unknown>>,
+          },
+          id,
+        ),
       '~kind': 'model',
     };
   };

@@ -9,6 +9,7 @@ import {
   type StoreWritable,
 } from 'effector';
 
+import { type At, type AtId, atOf } from './at';
 import {
   factorySid,
   type ModelApi,
@@ -229,6 +230,21 @@ export interface Collection<
     >;
   };
   readonly missed: Event<Missed>;
+  /**
+   * Один экземпляр по id из стора или по строке: `$state` — его состояние или `null`,
+   * `events` — его события без `id`. Событие уходит в экземпляр, чей id в сторе в
+   * момент вызова: отсутствующий сообщается в `missed`, при `null` вызов теряется.
+   * Алиас работает вместо id. Вызывают на уровне модуля.
+   */
+  readonly at: (id: AtId) => At<
+    State,
+    {
+      // Событие без payload (`unknown` у редьюсера без аргумента) вызывается без аргумента.
+      readonly [K in keyof Payloads]: EventCallable<
+        unknown extends Payloads[K] ? void : Payloads[K]
+      >;
+    }
+  >;
   /**
    * Факт записи через `update` или событие экземпляра: имя действия и экземпляры до и после.
    * Срабатывает на каждый вызов, изменивший хотя бы один экземпляр, — в отличие от `sample`
@@ -1396,6 +1412,7 @@ export function collection<
     clear,
     events: events as Collection<State, Payloads>['events'],
     missed,
+    at: id => atOf({ $instances, $aliases, events: events as never }, id),
     applied,
     restore,
     seed: (

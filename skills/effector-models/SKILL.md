@@ -442,6 +442,7 @@ tests wrap the tree in `<Provider value={scope}>`.
 | a counter store and a `sample` to make ids for new instances                                                        | `collection({ createId: index => `todo-${index}` })` and `Model.add(data)`              |
 | reading `created` to learn the ids your own `add` gave                                                              | `attach({ effect: Model.addFx })`: its `doneData` is the ids of its own calls           |
 | scanning `$instances` of a model effect for the run of one restaurant                                               | `Model.effect(handler, { key })` and `$instances[key]`                                  |
+| `combine(Model.$instances, $id, ...)` to read one instance, and a `sample` with `{ id: $id }` to send it events     | `Model.at($id)`: `$state` and `events` without an id                                    |
 | an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                                 |
 | a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useCollection(Model, id, { value: computedValue })` |
 | `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                                 |

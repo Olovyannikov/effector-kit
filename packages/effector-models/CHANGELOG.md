@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+
+- Model and collection: `at(id)` — one instance by an id from a store (or by
+  a string): `$state` is its state or `null`, `events` are its events (and
+  the effects of a model) without an id. A call goes to the instance whose id
+  is in the store at that moment; with `null` it is dropped, a missing id of
+  a collection goes to `missed`. Every call arrives, also several in one tick.
+  An alias of a collection works in place of the id.
+- Types `At`, `AtId` and `AtEvents`.
+
 ## 0.11.0
 
 ### Added
