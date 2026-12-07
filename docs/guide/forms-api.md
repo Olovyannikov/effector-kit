@@ -459,7 +459,7 @@ the same as [in React](#react); the differences:
 | `Rules<V, All, Root>` | rules by field: one or a list |
 | `AsyncValidator<Value, All, Root>` | an asynchronous rule |
 | `AsyncRules<V, All, Root>` | asynchronous rules by field |
-| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
+| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined; run?: number }` |
 | `StandardSchema<Input, Output>` | the part of Standard Schema the form uses |
 | `FieldErrors<V>` | `{ [field]?: string }` |
 | `Flags<V>` | `{ [field]?: true }` |

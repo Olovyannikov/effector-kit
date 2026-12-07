@@ -455,7 +455,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `Rules<V, All, Root>` | правила по полям: одно или список |
 | `AsyncValidator<Value, All, Root>` | асинхронное правило |
 | `AsyncRules<V, All, Root>` | асинхронные правила по полям |
-| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined }` |
+| `AsyncCheck<Value>` | `{ value: Value; pending: boolean; error: string \| undefined; run?: number }` |
 | `StandardSchema<Input, Output>` | часть Standard Schema, которой пользуется форма |
 | `FieldErrors<V>` | `{ [поле]?: string }` |
 | `Flags<V>` | `{ [поле]?: true }` |
