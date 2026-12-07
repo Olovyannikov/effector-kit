@@ -22,6 +22,8 @@ export interface Computed<Result> extends ComputedTarget<Result> {
 export type ComputedGet<Result> = (id: string) => Result | undefined;
 
 interface Entry {
+  /** Id, с которым посчитан результат: после `rename` объект экземпляра тот же, а id другой. */
+  id: string;
   source: unknown;
   result: unknown;
   /** Значение зависит от других экземпляров: по одному своему экземпляру его не узнать. */
@@ -139,7 +141,12 @@ export function computed(
       const known = key === null ? undefined : cache.get(key);
 
       // Экземпляр и источник те же, чужие значения не читались — результат прежний.
-      if (known !== undefined && !known.linked && known.source === source) {
+      if (
+        known !== undefined &&
+        !known.linked &&
+        known.source === source &&
+        known.id === id
+      ) {
         Object.defineProperty(results, id, {
           value: known.result,
           enumerable: true,
@@ -172,7 +179,7 @@ export function computed(
           : fresh;
 
       if (key !== null) {
-        cache.set(key, { source, result, linked });
+        cache.set(key, { id, source, result, linked });
       }
 
       Object.defineProperty(results, id, {

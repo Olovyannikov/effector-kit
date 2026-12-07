@@ -7,11 +7,12 @@ import {
   type Store,
 } from 'effector';
 
-import type {
-  InstanceEventParams,
-  Collection,
-  ModelLink,
-  CollectionState,
+import {
+  resolveAlias,
+  type InstanceEventParams,
+  type Collection,
+  type ModelLink,
+  type CollectionState,
 } from './model';
 
 /** Источник для условия линзы: стор или объект со сторами, как в `combine`. */
@@ -281,11 +282,13 @@ function createLens<
         toStore(args[0]),
       );
     },
-    only: allowed => {
-      const set = new Set(allowed);
+    // Алиас годится, как и id: он означает свой настоящий экземпляр.
+    only: allowed =>
+      narrow((ids, state) => {
+        const set = new Set(allowed.map(id => resolveAlias(state.aliases, id)));
 
-      return narrow(ids => ids.filter(id => set.has(id)));
-    },
+        return ids.filter(id => set.has(id));
+      }),
     sortBy: (...args: unknown[]) => {
       if (args.length === 1) {
         const compare = args[0] as (a: State, b: State) => number;

@@ -361,6 +361,20 @@ type Fact =
 // (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
 const factsOf = new WeakMap<object, Fact[]>();
 
+// Две записи подряд в одной команде: факты первой идут перед фактами второй.
+function withFacts<State>(
+  first: CollectionState<State>,
+  second: CollectionState<State>,
+): CollectionState<State> {
+  const facts = [...(factsOf.get(first) ?? []), ...(factsOf.get(second) ?? [])];
+
+  if (facts.length > 0) {
+    factsOf.set(second, facts);
+  }
+
+  return second;
+}
+
 // Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
 // не должно сообщать о них заново.
 function takeFacts(state: object): Fact[] {
@@ -1004,6 +1018,22 @@ export function collection<
       return state;
     }
 
+    // Id занят другим экземпляром: тот удаляется по всем правилам — с фактом
+    // `deleted`, каскадом и ссылками, — и только потом id переходит к этому.
+    if (Object.hasOwn(state.instances, to)) {
+      const cleared = removeFrom(state, [to]);
+
+      return withFacts(cleared, renameIn(cleared, from, to));
+    }
+
+    return renameIn(state, from, to);
+  });
+
+  function renameIn(
+    state: CollectionState<State>,
+    from: string,
+    to: string,
+  ): CollectionState<State> {
     const instances = { ...state.instances };
     setOwn(instances, to, state.instances[from]!);
     delete instances[from];
@@ -1029,7 +1059,7 @@ export function collection<
     return commit(state, { ids, instances, aliases }, [
       { type: 'renamed', payload: { from, to } },
     ]);
-  });
+  }
 
   const move = createEvent<MoveParams>({ name: `${name}/move` });
   on(move, (state, params) => {
