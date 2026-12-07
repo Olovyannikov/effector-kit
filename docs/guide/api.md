@@ -80,6 +80,7 @@ alias works in place of an id — except in `create`.
 | `rename` | `{ from, to }` | moves an instance to the id `to` in one step. It keeps its position, its aliases follow it, an instance that already lives under `to` is deleted first — with `deleted`, its children and the refs to it, as by `delete`. A missing `from` is reported in `missed` |
 | `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the model. `to` is the position counted without the instance itself; outside the list it means the start or the end. `before` and `after` take the id of another instance. A missing instance or anchor is reported in `missed` |
 | `clear` | — | deletes all instances and aliases |
+| `at(id)` | a store of `string \| null` or a string | not a command: returns `{ $state, events }` of one instance — its state or `null`, and its events without an id. [One instance by an id from a store](./models#setup-at) |
 | `alias` | `{ alias, id }` or an array | adds an alias; `id` may be another alias — the real id is stored. Skipped when the target does not exist or when an instance with the id `alias` exists. An existing alias is moved to the new target |
 | `unalias` | `Ids` | removes aliases; instances stay. The removed aliases go to `deleted` |
 | `events.<name>` | `{ id, payload }` | applies the reducer to every listed instance. `payload` is required when the reducer has a required second argument and may be omitted otherwise |
@@ -172,6 +173,7 @@ The model, `Model<Api>`:
 | `emitted.<name>` | `Event<{ id: string; payload }>` | an event of the interface — callable or derived — on every firing inside any instance, with the id of that instance. [Events from instances](./models#setup-emitted) |
 | `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
 | `effect(handler, config?)` | `(handler: (run, params) => result, { key? }) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `key: params => string` gives the instance [an id of your own](./models#setup-effect-key); a taken one fails the call with `KeyTakenError`. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
+| `at(id)` | `(id: string \| Store<string \| null>) => { $state, events }` | [one instance by an id from a store](./models#setup-at): its state or `null`, and its events and effects without an id |
 | `spawn.<name>(params, config?)` | `(params, { key? }) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect. `key` is the id of the instance, as for `effect` |
 
 `run`, what the handler of [`effect(handler)`](#model) gets:
