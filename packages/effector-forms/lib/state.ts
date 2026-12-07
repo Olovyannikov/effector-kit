@@ -40,6 +40,7 @@ export interface Check {
   row?: string;
   field: string;
   value: unknown;
+  run?: number | undefined;
 }
 
 export interface CheckRequest extends Check {
@@ -148,8 +149,12 @@ export const emptyFields = (values: Dict): AnyFields => ({
 
 // Имена полей: из начальных значений и из правил — у необязательного поля
 // ключа в значениях может не быть (в том числе после сериализации в JSON).
-export const namesOf = (initial: Dict, rules: AnyRules): string[] => [
-  ...new Set([...Object.keys(initial), ...Object.keys(rules ?? {})]),
+export const namesOf = (
+  initial: Dict,
+  rules: AnyRules,
+  extra: readonly string[] = [],
+): string[] => [
+  ...new Set([...Object.keys(initial), ...Object.keys(rules ?? {}), ...extra]),
 ];
 
 export const isFieldsDirty = (fields: AnyFields, names: string[]): boolean =>
@@ -267,6 +272,10 @@ export const setTouched = (fields: AnyFields, field: string): AnyFields =>
     ? fields
     : { ...fields, touched: { ...fields.touched, [field]: true } };
 
+/** Ключи патча, которые что-то меняют: `undefined` поле не трогает. */
+export const definedKeys = (values: Record<string, unknown>): string[] =>
+  Object.keys(values).filter(key => values[key] !== undefined);
+
 export const patchErrors = (
   fields: AnyFields,
   names: string[],
@@ -278,6 +287,12 @@ export const patchErrors = (
   for (const [field, error] of Object.entries(patch)) {
     // Ошибку неизвестного поля ничто не снимет — форма осталась бы невалидной навсегда.
     if (!names.includes(field) || isAbsent(fields.values, field, variantList)) {
+      continue;
+    }
+
+    // `null` снимает только ошибку, поставленную вручную: ошибку правил снимает
+    // исправленное значение, а не `setErrors`.
+    if (!error && own(manual, field) !== true) {
       continue;
     }
 

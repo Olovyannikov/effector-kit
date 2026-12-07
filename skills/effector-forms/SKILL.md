@@ -90,7 +90,7 @@ sample({
 | -------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `change`                                     | `{ field, value }`        | sets the value                                                                                                                |
 | `blur`                                       | `{ field }`               | marks the field as touched                                                                                                    |
-| `setErrors`                                  | `{ errors }`              | sets errors, `null` clears one; stays until the field changes or the whole form is checked                                    |
+| `setErrors`                                  | `{ errors }`              | sets errors, `null` clears one set this way; stays until the field changes or the whole form is checked                       |
 | `validate`                                   | —                         | checks the whole form without touching `touched`                                                                              |
 | `reset`                                      | `{ values?, lists? }`     | with arguments — loads new initial values; without — returns to the ones loaded last; `reset({ values: {} })` clears the form |
 | `submit`                                     | —                         | marks everything as touched and checks the form                                                                               |

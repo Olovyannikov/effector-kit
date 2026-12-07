@@ -18,6 +18,8 @@ export interface AsyncCheck<Value> {
   value: Value;
   pending: boolean;
   error: string | undefined;
+  /** Номер запуска: ответ принимается только от того запуска, что идёт сейчас. */
+  run?: number | undefined;
 }
 
 /** Состояние набора полей: самой формы или одной строки списка. */
