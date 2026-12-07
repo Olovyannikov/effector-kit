@@ -109,9 +109,38 @@ const Submissions = model(() => {
 });
 ```
 
-```json
+::: code-group
+
+```json [Babel]
 { "plugins": [["effector/babel-plugin", { "factories": ["@effector-tools/models"] }]] }
 ```
+
+```json [SWC (.swcrc)]
+{
+  "jsc": {
+    "experimental": {
+      "plugins": [["@effector/swc-plugin", { "factories": ["@effector-tools/models"] }]]
+    }
+  }
+}
+```
+
+```js [Next.js]
+// next.config.js
+module.exports = {
+  experimental: {
+    swcPlugins: [['@effector/swc-plugin', { factories: ['@effector-tools/models'] }]],
+  },
+};
+```
+
+:::
+
+Версия `@effector/swc-plugin` зависит от версии `@swc/core`: выберите её по
+[таблице плагина](https://github.com/effector/swc-plugin#installation) и
+закрепите обе. Пакет проверяется с `@swc/core` 1.16 и плагином 2.0, а также
+с Babel-плагином effector 23.
+
 
 Плагин (Babel или SWC) оборачивает каждый вызов `model` и даёт ему
 собственный sid, как любой фабрике; сторы, созданные внутри функции, тоже

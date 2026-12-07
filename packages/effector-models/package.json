@@ -78,9 +78,12 @@
     "prepublishOnly": "pnpm build"
   },
   "devDependencies": {
+    "@babel/core": "7.29.16",
+    "@effector/swc-plugin": "2.0.0",
     "@farfetched/core": "0.15.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
+    "@types/babel__core": "7.20.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "effector": "23.5.2",

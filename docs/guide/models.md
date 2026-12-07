@@ -108,9 +108,38 @@ const Submissions = model(() => {
 });
 ```
 
-```json
+::: code-group
+
+```json [Babel]
 { "plugins": [["effector/babel-plugin", { "factories": ["@effector-tools/models"] }]] }
 ```
+
+```json [SWC (.swcrc)]
+{
+  "jsc": {
+    "experimental": {
+      "plugins": [["@effector/swc-plugin", { "factories": ["@effector-tools/models"] }]]
+    }
+  }
+}
+```
+
+```js [Next.js]
+// next.config.js
+module.exports = {
+  experimental: {
+    swcPlugins: [['@effector/swc-plugin', { factories: ['@effector-tools/models'] }]],
+  },
+};
+```
+
+:::
+
+The version of `@effector/swc-plugin` follows the version of `@swc/core`:
+pick it by the [table of the plugin](https://github.com/effector/swc-plugin#installation)
+and pin both. The package is tested with `@swc/core` 1.16 and the plugin
+2.0, and with the Babel plugin of effector 23.
+
 
 The plugin (Babel or SWC) wraps every call of `model` and gives it a sid of
 its own, as it does for any factory; the stores created inside the function
