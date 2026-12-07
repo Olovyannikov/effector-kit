@@ -18,7 +18,11 @@ export const File = model(({ deleted }) => {
   const described = createEvent<{ name: string; size: number }>();
   const start = createEvent();
   const cancel = createEvent();
-  const progressed = createEvent<number>();
+  /** Progress of a request; the request says which attempt it belongs to. */
+  const progressed = createEvent<{
+    request: AbortController;
+    loaded: number;
+  }>();
 
   const $name = createStore('').on(described, (_, file) => file.name);
   /** Bytes. */
@@ -33,14 +37,17 @@ export const File = model(({ deleted }) => {
 
   const requestFx = attach({
     source: { name: $name, size: $size },
-    effect: ({ name, size }, { signal }: AbortController) =>
-      downloadFx({
+    effect: ({ name, size }, request: AbortController) => {
+      // The request calls back from a timer, outside of effector.
+      const report = scopeBind(progressed, { safe: true });
+
+      return downloadFx({
         name,
         size,
-        signal,
-        // The request calls back from a timer, outside of effector.
-        onProgress: scopeBind(progressed, { safe: true }),
-      }),
+        signal: request.signal,
+        onProgress: loaded => report({ request, loaded }),
+      });
+    },
   });
   // A controller of a request is a resource: it is made in an effect, not in a
   // `sample`, whose functions stay pure.
@@ -84,11 +91,13 @@ export const File = model(({ deleted }) => {
   // A new attempt starts from zero.
   $loaded.on(started, () => 0);
 
+  // Only the request on the way moves the progress: a late callback of an
+  // aborted attempt does not write into the next one.
   sample({
     clock: progressed,
     source: $request,
-    filter: request => request !== null,
-    fn: (_, loaded) => loaded,
+    filter: (current, { request }) => current === request,
+    fn: (_, { loaded }) => loaded,
     target: $loaded,
   });
 

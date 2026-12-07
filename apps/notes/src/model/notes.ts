@@ -16,6 +16,8 @@ export const appStarted = createEvent<{
 export const selectedDeleted = createEvent();
 
 export const $selectedId = createStore<string | null>(null);
+// A model has no `createId`/`add` (a collection has): the draft ids come from a
+// counter here.
 const $lastDraft = createStore(0);
 
 sample({
@@ -69,11 +71,16 @@ const deletionConfirmFx = attach({
     `Delete “${title || 'Untitled'}”?`,
 });
 
+// One question at a time: a second click on Delete does not open another.
 sample({
   clock: selectedDeleted,
-  source: { selectedId: $selectedId, notes: Notes.$instances },
-  filter: ({ selectedId, notes }) =>
-    selectedId !== null && Object.hasOwn(notes, selectedId),
+  source: {
+    selectedId: $selectedId,
+    notes: Notes.$instances,
+    asking: deletionConfirmFx.pending,
+  },
+  filter: ({ selectedId, notes, asking }) =>
+    !asking && selectedId !== null && Object.hasOwn(notes, selectedId),
   fn: ({ selectedId, notes }) => ({
     id: selectedId!,
     title: notes[selectedId!]!.title,

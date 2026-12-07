@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import {
+  cancelled,
   delayFx,
   type ExportedFile,
   renderFx,
@@ -28,9 +29,7 @@ function setup() {
         (params: RenderParams) =>
           new Promise<ExportedFile>((resolve, reject) => {
             calls.push({ ...params, finish: resolve });
-            params.signal.addEventListener('abort', () =>
-              reject(new Error('aborted')),
-            );
+            params.signal.addEventListener('abort', () => reject(cancelled()));
           }),
       ],
       [delayFx, () => new Promise<void>(() => {})],

@@ -14,7 +14,7 @@ export function NoteRow({ id, selected }: Props) {
 
   if (!note) return null;
 
-  const { title, pinned, saved } = note;
+  const { title, pinned, saved, saveFailed } = note;
 
   return (
     <li>
@@ -27,7 +27,9 @@ export function NoteRow({ id, selected }: Props) {
           {pinned && <span aria-label="Pinned">★ </span>}
           {title || 'Untitled'}
         </span>
-        {!saved && <span className="badge">saving…</span>}
+        {!saved && (
+          <span className="badge">{saveFailed ? 'not saved' : 'saving…'}</span>
+        )}
       </button>
     </li>
   );

@@ -15,26 +15,30 @@ export function App() {
       <h1>Order</h1>
 
       <form className="form" noValidate onSubmit={onSubmit}>
-        <TextField field="customer" label="Name" />
-        <TextField field="email" label="Email" type="email" />
-        <TextField field="comment" label="Comment" multiline />
+        {/* The fields are locked while the order is on its way: the reset after
+            it is accepted would erase what was typed meanwhile. */}
+        <fieldset className="fields" disabled={placing}>
+          <TextField field="customer" label="Name" />
+          <TextField field="email" label="Email" type="email" />
+          <TextField field="comment" label="Comment" multiline />
 
-        <div className="rows-header">
-          <span className="rows-title">Items</span>
-          <button type="button" onClick={() => items.append()}>
-            Add item
-          </button>
-        </div>
-        <ul className="rows" aria-label="Items">
-          {items.rowIds.map((row, index) => (
-            <ItemRow
-              key={row}
-              row={row}
-              number={index + 1}
-              onRemove={() => items.remove(row)}
-            />
-          ))}
-        </ul>
+          <div className="rows-header">
+            <span className="rows-title">Items</span>
+            <button type="button" onClick={() => items.append()}>
+              Add item
+            </button>
+          </div>
+          <ul className="rows" aria-label="Items">
+            {items.rowIds.map((row, index) => (
+              <ItemRow
+                key={row}
+                row={row}
+                number={index + 1}
+                onRemove={() => items.remove(row)}
+              />
+            ))}
+          </ul>
+        </fieldset>
 
         <div className="actions">
           <span className="hint">

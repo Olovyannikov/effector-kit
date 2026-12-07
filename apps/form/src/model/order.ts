@@ -64,10 +64,13 @@ export const $placing = placeOrderFx.pending;
 /** The last accepted order, to show what the form has produced. */
 export const $placed = createStore<OrderValues | null>(null);
 
-// `submitted` fires only when the form is valid.
+// `submitted` fires only when the form is valid. An order that is on its way
+// is not sent again — the model guards it, not only the disabled button.
 sample({
   clock: order.submitted,
-  fn: ({ values }) => values,
+  source: $placing,
+  filter: placing => !placing,
+  fn: (_, { values }) => values,
   target: placeOrderFx,
 });
 
@@ -79,16 +82,11 @@ sample({
   target: order.setErrors,
 });
 
-sample({
+const accepted = sample({
   clock: placeOrderFx.done,
   filter: ({ result }) => result.emailError === null,
   fn: ({ params }) => params,
-  target: $placed,
 });
 
-sample({
-  clock: placeOrderFx.done,
-  filter: ({ result }) => result.emailError === null,
-  fn: () => ({}),
-  target: order.reset,
-});
+sample({ clock: accepted, target: $placed });
+sample({ clock: accepted, fn: () => ({}), target: order.reset });

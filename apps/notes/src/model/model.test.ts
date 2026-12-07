@@ -171,6 +171,7 @@ describe('pinning', () => {
       reject: (error: Error) => void;
       signal: AbortSignal;
       fail: boolean;
+      id: string;
     }[] = [];
     const scope = fork({
       handlers: [
@@ -180,9 +181,17 @@ describe('pinning', () => {
         ],
         [
           requestPinFx,
-          ({ signal, fail }: { signal: AbortSignal; fail: boolean }) =>
+          ({
+            id,
+            signal,
+            fail,
+          }: {
+            id: string;
+            signal: AbortSignal;
+            fail: boolean;
+          }) =>
             new Promise<void>((resolve, reject) => {
-              answers.push({ resolve, reject, signal, fail });
+              answers.push({ resolve, reject, signal, fail, id });
               signal.addEventListener('abort', () =>
                 reject(new Error('aborted')),
               );
@@ -249,6 +258,15 @@ describe('pinning', () => {
     expect(note()).toMatchObject({ pinned: true, pinRefused: false });
   });
 
+  test('the server is asked with its own id of the note, not the draft id', async () => {
+    const { scope, answers, toggle } = setup();
+
+    await allSettled(noteAdded, { scope });
+    await toggle();
+
+    expect(answers[0]!.id).toBe('note-a');
+  });
+
   test('the request reads the switch of the server from outside the note', async () => {
     const { scope, answers, toggle } = setup();
 
@@ -268,5 +286,86 @@ describe('pinning', () => {
 
     expect(answers[0]!.signal.aborted).toBe(true);
     expect(scope.getState(Notes.$instances)).toEqual({});
+  });
+});
+
+describe('notes model: saving and deleting', () => {
+  test('a note that is not saved yet is not pinned', async () => {
+    const pinned: string[] = [];
+    const scope = fork({
+      handlers: [
+        [saveNoteFx, () => new Promise<never>(() => {})],
+        [requestPinFx, ({ id }: { id: string }) => void pinned.push(id)],
+      ],
+    });
+
+    void allSettled(noteAdded, { scope });
+    await tick();
+    void allSettled(Notes.events.pinToggled, {
+      scope,
+      params: { id: 'draft-1' },
+    });
+    await tick();
+
+    expect(pinned).toEqual([]);
+    expect(noteOf(scope, 'draft-1')).toMatchObject({ pinned: false });
+  });
+
+  test('a failed save is shown and can be retried', async () => {
+    let fails = true;
+    const scope = fork({
+      handlers: [
+        [
+          saveNoteFx,
+          ({ draftId }: { draftId: string }) => {
+            if (fails) {
+              throw new Error('offline');
+            }
+
+            return { draftId, id: 'note-a' };
+          },
+        ],
+      ],
+    });
+
+    await allSettled(noteAdded, { scope });
+    expect(noteOf(scope, 'draft-1')).toMatchObject({
+      saved: false,
+      saveFailed: true,
+    });
+
+    fails = false;
+    await allSettled(Notes.events.saveRetried, {
+      scope,
+      params: { id: 'draft-1' },
+    });
+    expect(noteOf(scope, 'draft-1')).toMatchObject({
+      saved: true,
+      saveFailed: false,
+      serverId: 'note-a',
+    });
+  });
+
+  test('a second click on Delete does not ask again; "Keep" deletes nothing', async () => {
+    const scope = savedAs('note-a');
+
+    await allSettled(noteAdded, { scope });
+    void allSettled(selectedDeleted, { scope });
+    await tick();
+    void allSettled(selectedDeleted, { scope });
+    await tick();
+
+    expect(scope.getState(Confirmations.$ids)).toHaveLength(1);
+
+    const [key] = scope.getState(Confirmations.$ids) as [string];
+
+    void allSettled(Confirmations.events.answered, {
+      scope,
+      params: { id: key, payload: false },
+    });
+    await tick();
+
+    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
+    expect(scope.getState(Confirmations.$ids)).toEqual([]);
   });
 });

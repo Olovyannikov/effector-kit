@@ -1,5 +1,5 @@
 import { allSettled, type Effect, fork, type Scope } from 'effector';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { backend } from '../api/backend';
 import { restaurants } from '../api/mocks';
@@ -103,6 +103,15 @@ describe('меню с бэкенда', () => {
 
     await allSettled(categorySelected, { scope, params: null });
     expect(scope.getState(visibleRestaurants.$ids)).toHaveLength(3);
+  });
+
+  test('блюдо, которого нет в меню, в заказ не попадает', async () => {
+    const { scope } = await start();
+
+    await open(scope, BELLA, 'Блюдо, которого нет');
+    await allSettled(dishAddedToOrder, { scope });
+
+    expect(orderOf(scope, BELLA)?.dishes ?? []).toEqual([]);
   });
 
   test('повторная загрузка сохраняет заказ; блюдо, пропавшее из меню, уходит из заказа', async () => {
@@ -516,6 +525,33 @@ describe('оформление — транзакция', () => {
       'release:Лимонный сорбет',
     ]);
     expect(orderOf(scope, CAFE)?.error).toBe('Ресторан закрыт');
+  });
+
+  test('сбой возврата денег: блюда всё равно освобождаются, причина — исходная', async () => {
+    const { scope, log, order, submit, calls } = await placing([
+      confirmOrderFx,
+      refundFx,
+    ]);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await order(CAFE, 'Лимонный сорбет');
+    await submit(CAFE);
+
+    calls(confirmOrderFx)[0]!.answer(new Error('Ресторан закрыт'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    calls(refundFx)[0]!.answer(new Error('Банк недоступен'));
+    await allSettled(scope);
+
+    expect(log).toEqual([
+      'reserve:Лимонный сорбет',
+      'capture:payment-1',
+      `confirm:${CAFE}`,
+      'refund:payment-1',
+      'release:Лимонный сорбет',
+    ]);
+    expect(orderOf(scope, CAFE)?.error).toBe('Ресторан закрыт');
+    expect(errors).toHaveBeenCalledOnce();
+    errors.mockRestore();
   });
 
   test('пустой заказ и повторное нажатие не отправляются', async () => {

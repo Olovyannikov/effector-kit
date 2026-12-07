@@ -11,7 +11,10 @@ const Confirmation = model(() => {
   return { question: $question, asked, answered };
 });
 
-export const Confirmations = Confirmation.keyed('confirmations');
+// An open question is not worth sending to the client: it is not serialized.
+export const Confirmations = Confirmation.keyed('confirmations', {
+  serialize: 'ignore',
+});
 
 // An effect that owns its instance: a question appears when the effect
 // starts, the effect waits for the answer, and the question is gone when the

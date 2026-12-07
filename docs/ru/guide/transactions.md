@@ -250,8 +250,13 @@ const checkoutFx = createAsyncAction({
 
       return payment;
     } catch (error) {
+      // Откатывается каждый шаг, даже если какой-то из них упал.
       for (const step of undo.reverse()) {
-        await step();
+        try {
+          await step();
+        } catch (undoError) {
+          console.error(undoError);
+        }
       }
 
       throw error;
@@ -323,8 +328,13 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
   } catch (error) {
     run.api.stepChanged('rolling back');
 
+    // Откатывается каждый шаг, даже если какой-то из них упал.
     for (const step of undo.reverse()) {
-      await step();
+      try {
+        await step();
+      } catch (undoError) {
+        console.error(undoError);
+      }
     }
 
     throw error;

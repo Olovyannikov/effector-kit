@@ -121,3 +121,36 @@ describe('order form model', () => {
     expect(free.sent).toHaveLength(1);
   });
 });
+
+describe('sending twice', () => {
+  test('a second submit while the order is on its way is not sent', async () => {
+    const sent: OrderValues[] = [];
+    let answer!: (result: OrderResult) => void;
+    const scope = fork({
+      handlers: [
+        [checkEmailFx, () => null],
+        [
+          placeOrderFx,
+          (values: OrderValues) =>
+            new Promise<OrderResult>(resolve => {
+              sent.push(values);
+              answer = resolve;
+            }),
+        ],
+      ],
+    });
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    await fill(scope, 'ann@example.com');
+    void allSettled(order.submit, { scope, params: {} });
+    await tick();
+    void allSettled(order.submit, { scope, params: {} });
+    await tick();
+
+    expect(sent).toHaveLength(1);
+
+    answer({ emailError: null });
+    await allSettled(scope);
+    expect(scope.getState($placed)).not.toBeNull();
+  });
+});

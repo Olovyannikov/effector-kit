@@ -55,13 +55,14 @@ describe('количество пассажиров', () => {
     expect(scope.getState($errorsList).map(item => item.index)).toEqual([0, 1]);
   });
 
-  test('мусор вместо числа — ноль пассажиров', async () => {
+  test('пустое поле или мусор не удаляют пассажиров', async () => {
     const scope = fork();
     await setAmount(scope, 2);
 
     await setAmount(scope, Number.NaN);
+    await setAmount(scope, Number.POSITIVE_INFINITY);
 
-    expect(ids(scope)).toEqual([]);
+    expect(ids(scope)).toHaveLength(2);
   });
 });
 

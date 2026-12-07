@@ -1,4 +1,5 @@
 export {
+  cancelled,
   delayFx,
   type ExportedFile,
   type Format,
@@ -6,5 +7,11 @@ export {
   type RenderParams,
 } from '../api';
 export { Exports } from './export';
-export { $files, exportCancelled, exportFx, exportRequested } from './exports';
+export {
+  $files,
+  exportCancelled,
+  exportFx,
+  exportRequested,
+  type ReadyFile,
+} from './exports';
 export { notifyFx, Toasts } from './toast';
