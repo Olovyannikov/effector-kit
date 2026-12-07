@@ -7,7 +7,9 @@
 | Точка входа | Экспорты |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
-| `@effector-tools/models/react` | [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/solid` | те же хуки для [Solid](#solid) и тип `MaybeAccessor` |
+| `@effector-tools/models/vue` | те же хуки для [Vue](#vue) |
 
 Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
@@ -68,7 +70,7 @@ const Todos = collection({
 
 | Команда | Payload | Поведение |
 | --- | --- | --- |
-| `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте. Алиас с таким id убирается: настоящий id всегда важнее |
+| `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте — в отличие от `create` [модели](#model), который его пропускает. Алиас с таким id убирается: настоящий id всегда важнее |
 | `add` | `data`, их массив или ничего | создаёт экземпляры с id, которые модель выдаёт сама, — см. `createId`. Id не повторяются и после удаления; их сообщает `created` |
 | `upsert` | `{ id, data? }` или массив | дополняет существующий экземпляр полями `data` или создаёт новый из `defaults` и `data` |
 | `set` | массив `{ id, data? }` | заменяет коллекцию списком: экземпляры, которых в нём нет, удаляются, новые создаются, остальные заменяются на `defaults` и `data`. Экземпляр, значения которого не поменялись, сохраняет ссылку; порядок id становится порядком списка. Id берутся как есть, как в `create` |
@@ -96,7 +98,7 @@ const Todos = collection({
 
 | Факт | Payload | Когда срабатывает |
 | --- | --- | --- |
-| `created` | `string[]` | экземпляры появились: через `create`, `upsert`, `set` или первую запись при `autoCreate`. Содержит id, которых до записи не было; замена существующего экземпляра сюда не попадает |
+| `created` | `string[]` | экземпляры появились: через `create`, `add`, `upsert`, `set` или первую запись при `autoCreate`. Содержит id, которых до записи не было; замена существующего экземпляра сюда не попадает |
 | `deleted` | `string[]` | экземпляры удалены через `delete`, `set`, `clear`, линзу или каскад. Содержит настоящие id и следом их алиасы — все id, которые перестали вести к экземпляру |
 | `renamed` | `{ from, to }` | `rename` перенёс экземпляр; `from` — настоящий id |
 | `applied` | `{ action, changes }` | `update` или событие экземпляра изменили хотя бы один экземпляр. `action` — `'update'` или имя события, `changes` — список `{ id, prev, next }` |
@@ -124,7 +126,7 @@ function model<Api>(
 ): NamedModel<Api>;
 ```
 
-Экспериментально. Описывает [модель с интерфейсом](./models#setup):
+Описывает [модель с интерфейсом](./models#setup):
 `create` создаёт любые юниты и возвращает интерфейс. Пока описание не
 запустили, ничего не создаётся. Результат — сама модель, `Model<Api>`, а рядом
 `single` и `keyed` описания. 
@@ -133,7 +135,7 @@ function model<Api>(
 | --- | --- | --- |
 | `name` | `string` | уникальное имя: из него строятся sid модели. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
 | `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров |
-| `destroyOnDelete` | `boolean` | уничтожать юниты экземпляра при `remove`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
+| `destroyOnDelete` | `boolean` | уничтожать юниты экземпляра при `delete`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
 
 Без имени, без плагина и с сериализуемыми экземплярами члены модели бросают
 ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnDelete })` принимает те же параметры.
@@ -158,7 +160,7 @@ function model<Api>(
 | `name` | `string` | имя модели |
 | `$ids` | `Store<string[]>` | id в порядке создания экземпляров |
 | `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по id; состояние — значения сторов интерфейса |
-| `create` | `EventCallable<string \| readonly string[]>` | создаёт экземпляры с этими id; существующий пропускается |
+| `create` | `EventCallable<string \| readonly string[]>` | создаёт экземпляры с этими id; существующий пропускается — в отличие от `create` [коллекции](#collection), который его заменяет |
 | `delete` | `EventCallable<string \| readonly string[]>` | удаляет экземпляры; каждый узнаёт об этом по `deleted` из своего контекста |
 | `deleted` | `Event<string[]>` | факт: id, которые были в модели и удалены |
 | `instance(id)` | `(id: string) => Api` | юниты одного экземпляра: их создаёт `create` или первое чтение id из `fork({ values })`, дальше они в кэше. Для id, юниты которого уничтожены, бросает ошибку |
@@ -228,7 +230,7 @@ sample({
 ```ts
 function child<Parent extends object, State extends object>(config: {
   parent: CollectionLike<Parent>;
-  model: CollectionLike<State>;
+  children: CollectionLike<State>;
   key: keyof State; // поле с типом `string` или `string | null`
 }): Child<State>;
 ```
@@ -477,6 +479,16 @@ const stats = computed(
 `Provider` пакета `effector-react`. Везде, где принимается id, подходит и
 алиас; `null` и `undefined` означают «экземпляра нет».
 
+Что хук отдаёт для id, которого нет:
+
+| Хук | Экземпляра нет |
+| --- | --- |
+| `useModel(model, id)` | `null` |
+| `useCollection(collection, id)` | представление с `exists: false` и `state: undefined`; действия ничего не делают |
+| `useCollection(union, ref)`, `useUnionInstance` | `undefined` |
+| `useInstance`, `useComputed` | `undefined` или селектор, вызванный с `undefined` |
+| `useChildIds`, `useChildren`, `useReferrerIds` | пустой список |
+
 ### useModel {#usemodel}
 
 ```ts
@@ -721,7 +733,9 @@ function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> |
 | `Lens<State, Payloads>`, `FieldLens<Value>` | результат `lens` и `lens.field` |
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | результат `computed`, то, над чем оно строится, и тип `get` |
 | `LensSource`, `LensSourceValue<Source>` | источник линзы — стор или объект со сторами — и его значение |
-| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react` |
+| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react`, `/solid` и `/vue` |
+| `ModelSource<Api>` | что `useModel` нужно от модели: `$instances` и `events` |
+| `MaybeAccessor<T>` | `T \| (() => T)`: аргумент хука Solid; из `/solid` |
 
 `StateOf` даёт тип экземпляра, не объявляя его отдельно:
 

@@ -306,6 +306,25 @@ aliases, `model.renamed` carries `{ from, to }` with the real `from`.
 Use `rename` when an instance simply moves to a new id, and aliases when
 both ids must keep working.
 
+### `normalize` — a nested answer into collections
+
+A backend often answers with children inside their parents. `normalize` puts
+such a document into the collections along the `child` relations, with one
+event:
+
+```ts
+import { normalize } from '@effector-tools/models';
+
+const menu = normalize(Restaurants, {
+  id: restaurant => restaurant.name,
+  nested: {
+    dishes: { relation: dishes, id: (dish, { parentId }) => `${parentId}/${dish.name}` },
+  },
+});
+
+sample({ clock: loadRestaurantsFx.doneData, target: menu.set }); // or menu.upsert
+```
+
 ## React
 
 `useModel(Notes, id)` gives one instance of a model: the values of the stores

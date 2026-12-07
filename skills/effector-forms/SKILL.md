@@ -232,6 +232,7 @@ function OrderForm() {
 | `useForm(form, id?)`                        | `isValid`, `isDirty`, `submitCount`, `error`, `submit`, `reset`, `validate`, `onSubmit` | one of the flags changes             |
 | `useList(form, list, id?)`                  | `rowIds`, `error`, `append`, `remove`, `move`                                           | the set or the order of rows changes |
 | `useListField(form, list, row, field, id?)` | the same as `useField`                                                                  | this field of this row changes       |
+| `useListRow(form, list, row, id?)`          | `exists`, `values`, `errors`, `touched`, `change` of one row                            | this row changes                     |
 | `useFormValues(form, id?)`                  | all the values                                                                          | any value changes                    |
 
 Put `noValidate` on `<form>`: the browser's own validation would compete with
@@ -240,7 +241,8 @@ the form's.
 ## Several instances
 
 One description, many independent forms — an edit form per card, a form per
-open dialog. Pass `id` to every unit and hook.
+open dialog. Pass `id` to every unit and hook; without it they work with the
+instance `DEFAULT_FORM_ID`.
 
 ```ts
 order.reset({ id: cardId, values: { customer: card.customer } });

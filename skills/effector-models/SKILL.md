@@ -103,7 +103,7 @@ Rules of a model:
 7. **Give stores a `sid`** (or use the Effector plugin) when their state has
    to be serialized. Without sids the first change of a hydrated instance
    resets its fields to the defaults; the model warns about it in the console.
-8. **Tens and hundreds of instances, not thousands** — about 50–150 KB per
+8. **Tens and hundreds of instances, not thousands** — about 50–160 KB per
    instance. For large lists keep the data in a [collection](#collection) and the effects at module level, taking the id. Do not
    use this form on a server for an unlimited set of keys: units are never
    freed automatically.
@@ -137,7 +137,7 @@ export const Todos = collection({
 | ------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `$state`                       | —                               | `{ ids, instances, aliases }`: the single writable store, has a sid                            |
 | `$instances`                   | —                               | `Record<id, State>`, derived from `$state`                                                     |
-| `$ids`                         | —                               | `string[]` in creation order; updates only when the set or the order changes                   |
+| `$ids`                         | —                               | `string[]` in creation order, changed by `move` and `set`; updates only when the set or order changes |
 | `create`                       | `{ id, data? }` or an array     | creates with defaults, replaces an existing id                                                 |
 | `upsert`                       | `{ id, data? }` or an array     | merges into an existing instance or creates                                                    |
 | `set`                          | an array of `{ id, data? }`     | replaces the collection: deletes the missing, creates the new, replaces the rest               |
@@ -384,6 +384,7 @@ Lower-level hooks, for a component that needs one thing only:
 | `useChildren(relation, parentId, selector?, isEqual?)` | the children or a value selected from them     |
 | `useUnionInstance(union, ref)`                         | `{ kind, id, state }` or `undefined`           |
 | `useReferrerIds(ref, targetId)`                        | who refers to a target of a `ref`              |
+| `useComputed(computed, id)`                            | the value of a `computed` for one instance     |
 | `useResolvedId(model, id)`                             | the real id for an id that may be an alias     |
 
 Model-level commands that are not tied to one instance (`Todos.create`, your
@@ -436,7 +437,7 @@ tests wrap the tree in `<Provider value={scope}>`.
 | an instance event followed by a `delete` of what became empty                                                       | return `null` from the reducer: the instance is deleted                                 |
 | a `combine` over the whole model to derive something for every instance, and a second subscription in the component | `computed(Model, source?, fn)` and `useCollection(Model, id, { value: computedValue })` |
 | `typeof Todos.defaults` or a separately declared interface for the state                                            | `StateOf<typeof Todos>`                                                                 |
-| deleting children in a `sample` on the parent's delete                                                              | `child({ parent, model, key })`                                                         |
+| deleting children in a `sample` on the parent's delete                                                              | `child({ parent, children, key })`                                                         |
 | `useUnit(Todos.$instances)` in every list item                                                                      | `useCollection(Todos, id)`                                                              |
 | an inline arrow as a selector on every render                                                                       | a module-level function                                                                 |
 | `update` to create an instance                                                                                      | `create` or `upsert`; `update` only reports `missed`                                    |
@@ -445,5 +446,5 @@ tests wrap the tree in `<Provider value={scope}>`.
 | deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                            |
 | two models with the same `name`                                                                                     | unique names: the sid is built from the name                                            |
 | a collection plus a pile of `sample` and effects for a process of one instance                                      | `model(() => { ... })`: the process lives inside the description                        |
-| `model(() => { ... })` for a list of thousands of rows                                                              | a collection: units per instance cost 50–150 KB each                                    |
+| `model(() => { ... })` for a list of thousands of rows                                                              | a collection: units per instance cost 50–160 KB each                                    |
 | `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                                  |

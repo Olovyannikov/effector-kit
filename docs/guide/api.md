@@ -7,7 +7,9 @@ parameters, the result and the edge cases. For an introduction read the
 | Entry point | Exports |
 | --- | --- |
 | `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
-| `@effector-tools/models/react` | [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/react` | [`useModel`](#usemodel), [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
+| `@effector-tools/models/solid` | the same hooks for [Solid](#solid), and the type `MaybeAccessor` |
+| `@effector-tools/models/vue` | the same hooks for [Vue](#vue) |
 
 Everything is created at module level, like any Effector unit. Properties
 whose name starts with `~` are internal and are not part of the public API.
@@ -68,7 +70,7 @@ alias works in place of an id — except in `create`.
 
 | Command | Payload | Behaviour |
 | --- | --- | --- |
-| `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position. An alias with this id is removed: a real id always wins |
+| `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position — unlike `create` of a [model](#model), which skips it. An alias with this id is removed: a real id always wins |
 | `add` | `data`, an array of them, or nothing | creates instances with ids the model gives itself — see `createId`. The ids are never reused, also after a deletion; `created` reports them |
 | `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
 | `set` | an array of `{ id, data? }` | replaces the collection with the list: instances that are not in it are deleted, new ones are created, the rest are replaced by `defaults` and `data`. An instance whose values did not change keeps its reference; the order of the ids becomes the order of the list. Ids are taken as they are, as in `create` |
@@ -96,7 +98,7 @@ instead of the commands.
 
 | Fact | Payload | Fires when |
 | --- | --- | --- |
-| `created` | `string[]` | instances appeared: through `create`, `upsert`, `set` or the first write with `autoCreate`. Contains the ids that did not exist before the write; replacing an existing instance is not reported |
+| `created` | `string[]` | instances appeared: through `create`, `add`, `upsert`, `set` or the first write with `autoCreate`. Contains the ids that did not exist before the write; replacing an existing instance is not reported |
 | `deleted` | `string[]` | instances were removed by `delete`, `set`, `clear`, a lens or a cascade. Contains the real ids followed by their aliases — every id that stopped leading to an instance |
 | `renamed` | `{ from, to }` | `rename` moved an instance; `from` is the real id |
 | `applied` | `{ action, changes }` | `update` or an instance event changed at least one instance. `action` is `'update'` or the name of the event, `changes` is a list of `{ id, prev, next }` |
@@ -124,7 +126,7 @@ function model<Api>(
 ): NamedModel<Api>;
 ```
 
-Experimental. Describes a [model with an interface](./models#setup):
+Describes a [model with an interface](./models#setup):
 `create` makes any units and returns the interface. Nothing is created until
 the description is run. The result is the model — `Model<Api>` — with
 `single` and `keyed` of the description next to it. 
@@ -133,7 +135,7 @@ the description is run. The result is the model — `Model<Api>` — with
 | --- | --- | --- |
 | `name` | `string` | a unique name: the sids of the model are built from it. Optional when the Effector plugin has `@effector-tools/models` in its `factories`, or with `serialize: 'ignore'` |
 | `serialize` | `'ignore'` | do not serialize the keys and the states of the instances |
-| `destroyOnDelete` | `boolean` | destroy the units of an instance on `remove`, once no other scope has added the same key. Default: `true`. With `false` the units stay until `destroy(key)` |
+| `destroyOnDelete` | `boolean` | destroy the units of an instance on `delete`, once no other scope has added the same key. Default: `true`. With `false` the units stay until `destroy(key)` |
 
 Without a name, without the plugin and with serialized instances, the
 members of the model throw, and only `single` and `keyed` work.
@@ -159,7 +161,7 @@ The model, `Model<Api>`:
 | `name` | `string` | the name of the model |
 | `$ids` | `Store<string[]>` | the ids, in the order the instances were created |
 | `$instances` | `Store<Record<string, InstanceState<Api>>>` | the states of the instances by id; a state is the values of the stores of the interface |
-| `create` | `EventCallable<string \| readonly string[]>` | creates instances with these ids; an id that exists is skipped |
+| `create` | `EventCallable<string \| readonly string[]>` | creates instances with these ids; an id that exists is skipped — unlike `create` of a [collection](#collection), which replaces it |
 | `delete` | `EventCallable<string \| readonly string[]>` | deletes instances; each learns about it from `deleted` of its context |
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
 | `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
@@ -230,7 +232,7 @@ sample({
 ```ts
 function child<Parent extends object, State extends object>(config: {
   parent: CollectionLike<Parent>;
-  model: CollectionLike<State>;
+  children: CollectionLike<State>;
   key: keyof State; // a field typed `string` or `string | null`
 }): Child<State>;
 ```
@@ -479,6 +481,16 @@ Import from `@effector-tools/models/react`. The hooks work with the scope
 from `Provider` of `effector-react`. Everywhere an id is accepted, an alias
 works too; `null` and `undefined` mean "no instance".
 
+What a hook gives for an id that is not there:
+
+| Hook | No instance |
+| --- | --- |
+| `useModel(model, id)` | `null` |
+| `useCollection(collection, id)` | the view with `exists: false` and `state: undefined`; the actions do nothing |
+| `useCollection(union, ref)`, `useUnionInstance` | `undefined` |
+| `useInstance`, `useComputed` | `undefined`, or the selector called with `undefined` |
+| `useChildIds`, `useChildren`, `useReferrerIds` | an empty list |
+
 ### useModel {#usemodel}
 
 ```ts
@@ -725,7 +737,9 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Lens<State, Payloads>`, `FieldLens<Value>` | the result of `lens` and of `lens.field` |
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | the result of `computed`, what it is built over and the type of `get` |
 | `LensSource`, `LensSourceValue<Source>` | a source of a lens — a store or an object of stores — and its value |
-| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react` |
+| `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react`, `/solid` and `/vue` |
+| `ModelSource<Api>` | what `useModel` needs of a model: `$instances` and `events` |
+| `MaybeAccessor<T>` | `T \| (() => T)`: an argument of a Solid hook; from `/solid` |
 
 `StateOf` gives the type of an instance without declaring it separately:
 

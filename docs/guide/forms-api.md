@@ -8,11 +8,15 @@ parameters, the result and the edge cases. For an introduction read the
 | --- | --- |
 | `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`variants`](#variants), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
 | `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useListRow`](#uselistrow), [`useFormValues`](#useformvalues) |
+| `@effector-tools/forms/solid` | the same hooks for [Solid](#solid), and the type `MaybeAccessor` |
+| `@effector-tools/forms/vue` | the same hooks for [Vue](#vue) |
 
 ## form {#form}
 
 ```ts
-function form<V extends object, L = {}>(config: FormConfig<V, L>): Form<V, L>;
+function form<V extends object, L = {}, Output = FormValues<V, L>>(
+  config: FormConfig<V, L, Output>,
+): Form<V, L, Output>;
 ```
 
 Describes a form: its fields, its lists of rows and its rules. `V` is the
@@ -354,7 +358,7 @@ A list of rows. Rerenders only when the set or the order of rows changes.
 | --- | --- | --- |
 | `rowIds` | `string[]` | the ids of the rows in display order; safe as React keys |
 | `error` | `string \| undefined` | the error of the list itself |
-| `append` | `(values?: Partial<Row>) => void` | adds a row to the end |
+| `append` | `(values?: ResetValues<Row>) => void` | adds a row to the end |
 | `remove` | `(row: string) => void` | removes the row |
 | `move` | `(row: string, to: number) => void` | moves the row to the position `to` |
 
@@ -438,7 +442,7 @@ the same as [in React](#react); the differences:
 | --- | --- |
 | `Form<V, L, Output>` | the result of `form` |
 | `FormConfig<V, L, Output>` | the argument of `form` |
-| `ListConfig<Row, Root>` | the description of one list: `{ initial, validate? }` |
+| `ListConfig<Row, Root>` | the description of one list: `{ initial, validate?, validateAsync? }` |
 | `FormList<Row>` | the units of one list: `form.lists.<name>` |
 | `FormState<V, L>` | the state of one form instance |
 | `FieldsState<V>` | the state of a set of fields: of the form or of one row |
@@ -463,7 +467,7 @@ the same as [in React](#react); the differences:
 | `FieldsOf<V>` | the fields of a form by path: `{ customer: string; 'address.city': string }`. Without groups — `V` itself |
 | `ValuesIn<V>` | the values of the fields, nested: `V` without the marks of groups |
 | `ResetValues<V>` | what `reset` takes as `values`: any part of the values, groups partially too |
-| `FormView`, `FieldView`, `ListView`, `RowView` | the results of the hooks; exported from `/react` |
+| `FormView`, `FieldView`, `ListView`, `RowView` | the results of the hooks; exported from `/react`, `/solid` and `/vue` |
 
 `ValuesOf` gives the type an effect receives from `submitted`:
 

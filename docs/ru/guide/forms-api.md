@@ -8,11 +8,15 @@
 | --- | --- |
 | `@effector-tools/forms` | [`form`](#form), [`group`](#group), [`variants`](#variants), [`required`](#required), [`DEFAULT_FORM_ID`](#default-form-id) |
 | `@effector-tools/forms/react` | [`useForm`](#useform), [`useField`](#usefield), [`useList`](#uselist), [`useListField`](#uselistfield), [`useListRow`](#uselistrow), [`useFormValues`](#useformvalues) |
+| `@effector-tools/forms/solid` | те же хуки для [Solid](#solid) и тип `MaybeAccessor` |
+| `@effector-tools/forms/vue` | те же хуки для [Vue](#vue) |
 
 ## form {#form}
 
 ```ts
-function form<V extends object, L = {}>(config: FormConfig<V, L>): Form<V, L>;
+function form<V extends object, L = {}, Output = FormValues<V, L>>(
+  config: FormConfig<V, L, Output>,
+): Form<V, L, Output>;
 ```
 
 Описывает форму: её поля, списки строк и правила. `V` — тип полей, он
@@ -351,7 +355,7 @@ function useList(form, list, id?): ListView<Row>;
 | --- | --- | --- |
 | `rowIds` | `string[]` | id строк в порядке отображения; годятся как ключи React |
 | `error` | `string \| undefined` | ошибка самого списка |
-| `append` | `(values?: Partial<Row>) => void` | добавляет строку в конец |
+| `append` | `(values?: ResetValues<Row>) => void` | добавляет строку в конец |
 | `remove` | `(row: string) => void` | удаляет строку |
 | `move` | `(row: string, to: number) => void` | переставляет строку на позицию `to` |
 
@@ -434,7 +438,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | --- | --- |
 | `Form<V, L, Output>` | результат `form` |
 | `FormConfig<V, L, Output>` | аргумент `form` |
-| `ListConfig<Row, Root>` | описание одного списка: `{ initial, validate? }` |
+| `ListConfig<Row, Root>` | описание одного списка: `{ initial, validate?, validateAsync? }` |
 | `FormList<Row>` | юниты одного списка: `form.lists.<имя>` |
 | `FormState<V, L>` | состояние одного экземпляра формы |
 | `FieldsState<V>` | состояние набора полей: формы или одной строки |
@@ -459,7 +463,7 @@ function useFormValues(form, id?): FormValues<V, L>;
 | `FieldsOf<V>` | поля формы по путям: `{ customer: string; 'address.city': string }`. Без групп — сам `V` |
 | `ValuesIn<V>` | значения полей, вложенные: `V` без пометок групп |
 | `ResetValues<V>` | то, что `reset` принимает как `values`: любая часть значений, группы — тоже частично |
-| `FormView`, `FieldView`, `ListView`, `RowView` | результаты хуков; экспортируются из `/react` |
+| `FormView`, `FieldView`, `ListView`, `RowView` | результаты хуков; экспортируются из `/react`, `/solid` и `/vue` |
 
 `ValuesOf` даёт тип, который эффект получает из `submitted`:
 

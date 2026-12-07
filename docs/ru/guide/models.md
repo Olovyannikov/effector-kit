@@ -514,7 +514,7 @@ const Articles = model(
 
 Цена — память. Запрос — это много юнитов: экземпляр с запросом Farfetched
 занимает около 0,8 МБ, с запросом effector-refetch — около 1,6 МБ, против
-примерно 70 КБ у экземпляра с одним обычным эффектом. Запрос на экземпляр
+примерно 50 КБ у экземпляра с одним обычным эффектом. Запрос на экземпляр
 подходит для нескольких экземпляров: открытые вкладки, панели, мастер. Для
 списка держите один запрос на весь список и кладите его результат в
 [коллекцию](./recipes#загрузить-список-с-сервера).
@@ -673,8 +673,9 @@ const Todos = Todo.keyed('todos');
 У каждого экземпляра свои юниты — это подход «юниты на экземпляр» из раздела
 [Как это устроено](./design), со своей ценой.
 
-- **Память растёт вместе с данными.** Стор с событием занимает около 12 КБ,
-  эффект — около 50 КБ; модель выше — около 150 КБ на экземпляр. Это подходит
+- **Память растёт вместе с данными.** Экземпляр с одним стором и событием
+  занимает около 50 КБ, с одним эффектом — примерно столько же, модель
+  `Submission` из начала страницы — около 160 КБ ([замер](https://github.com/Olovyannikov/effector-kit/blob/main/scripts/bench/memory.mjs)). Это подходит
   для десятков и сотен экземпляров, не для тысяч: для них держите данные в
   [коллекции](./collections), а эффекты — на уровне модуля, с id в параметре.
 - **Юниты общие для всех scope, состояние — нет.** Состояние экземпляра и
@@ -732,8 +733,13 @@ const Todos = Todo.keyed('todos');
 ```ts
 import { collection, collectionState } from '@effector-tools/models';
 
+const TodoList = collection({
+  name: 'todos',
+  defaults: { title: '', completed: false },
+});
+
 const scope = fork({
-  values: [[Todos.$state, collectionState({ a: { title: 'A', completed: false } })]],
+  values: [[TodoList.$state, collectionState({ a: { title: 'A', completed: false } })]],
 });
 
 serialize(scope);
@@ -749,7 +755,7 @@ serialize(scope);
 // сервер
 const scope = fork();
 
-await allSettled(Todos.create, {
+await allSettled(TodoList.create, {
   scope,
   params: [
     { id: 'a', data: { title: 'A' } },
