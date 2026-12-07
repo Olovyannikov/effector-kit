@@ -103,7 +103,7 @@ Rules of a model:
 7. **Give stores a `sid`** (or use the Effector plugin) when their state has
    to be serialized. Without sids the first change of a hydrated instance
    resets its fields to the defaults; the model warns about it in the console.
-8. **Tens and hundreds of instances, not thousands** — about 50–160 KB per
+8. **Tens and hundreds of instances, not thousands** — about 25–140 KB per
    instance. For large lists keep the data in a [collection](#collection) and the effects at module level, taking the id. Do not
    use this form on a server for an unlimited set of keys: units are never
    freed automatically.
@@ -446,5 +446,5 @@ tests wrap the tree in `<Provider value={scope}>`.
 | deleting and creating to change an id                                                                               | `rename`, plus `alias` if the old id is still held somewhere                            |
 | two models with the same `name`                                                                                     | unique names: the sid is built from the name                                            |
 | a collection plus a pile of `sample` and effects for a process of one instance                                      | `model(() => { ... })`: the process lives inside the description                        |
-| `model(() => { ... })` for a list of thousands of rows                                                              | a collection: units per instance cost 50–160 KB each                                    |
+| `model(() => { ... })` for a list of thousands of rows                                                              | a collection: units per instance cost 25–140 KB each                                    |
 | `sample({ clock: outsideEvent, target })` inside a description                                                      | add `filter: $active`, or call instances through `api`                                  |

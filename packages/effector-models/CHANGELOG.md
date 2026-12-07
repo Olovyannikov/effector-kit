@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1
+
+### Changed
+
+- An instance of a model takes about 20 KB less memory: an instance with a
+  store and an event went from about 47 KB to 26 KB, the `Submission` model
+  from 163 KB to 142 KB. The state of an instance is no longer gathered with
+  a `combine` per instance, and the check of ownership after
+  `fork({ values })` is one per model instead of one per instance.
+
 ## 0.10.0
 
 ### Breaking

@@ -675,8 +675,9 @@ Every instance gets its own units — this is the "units per instance"
 approach from [How it works](./design), with its price.
 
 - **Memory grows with the data.** An instance with one store and an event
-  takes about 50 KB, with one effect about the same, and the `Submission` model
-  from the top of this page about 160 KB ([the measurement](https://github.com/Olovyannikov/effector-kit/blob/main/scripts/bench/memory.mjs)). This fits tens and
+  takes about 25 KB, with one effect about 50 KB (an effect is the heaviest
+  unit of effector on its own), and the `Submission` model from the top of
+  this page about 140 KB ([the measurement](https://github.com/Olovyannikov/effector-kit/blob/main/scripts/bench/memory.mjs)). This fits tens and
   hundreds of instances, not thousands — for those keep the data in a
   [collection](./collections) and the effects at module level, taking the id.
 - **The units are shared between scopes; the state is not.** The state of
