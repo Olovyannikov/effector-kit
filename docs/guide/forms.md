@@ -588,16 +588,17 @@ order.change({ id: cardId, field: 'customer', value: 'Ann' });
 order.submit({ id: cardId });
 
 order.submitted; // Event<{ id: string; values }>
-order.model.delete(cardId); // forget the instance
+order.delete(cardId); // forget the instance
 ```
 
 ```tsx
 const customer = useField(order, 'customer', cardId);
 ```
 
-An instance appears on the first write and needs no creation. `form.model`
-is an ordinary [model](./models): its state is serialized and hydrated
-like any other.
+An instance appears on the first write and needs no creation; `order.$ids`
+lists the instances that exist. Their state lives in `form.model`, an
+ordinary [collection](./collections): it is serialized and hydrated like any
+other.
 
 ## Tests
 

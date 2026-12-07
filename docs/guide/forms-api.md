@@ -111,7 +111,9 @@ const $values = $order.map(order.getValues);
 | Property | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
-| `model` | `Collection<FormState<V, L>, {}>` | the model with the instances of the form. `model.delete(id)` forgets an instance. Do not write into it directly: such a write bypasses validation |
+| `$ids` | `Store<string[]>` | the ids of the instances that were written to, in the order they appeared |
+| `delete` | `EventCallable<string \| string[]>` | forgets instances: their state is gone, and the next write starts from `initialState` |
+| `model` | `Collection<FormState<V, L>, {}>` | low-level access to the collection with the instances: read `$instances`, `serialize`, `fork`. Do not write into it: such a write bypasses validation |
 | `initialState` | `FormState<V, L>` | the state of an instance nobody wrote to yet |
 | `getValues` | `(state) => FormValues<V, L>` | all the values: the fields and the rows of the lists as arrays |
 | `isValid` | `(state) => boolean` | no errors: of fields, of rows, of lists and of the form |

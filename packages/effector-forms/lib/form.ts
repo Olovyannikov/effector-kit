@@ -1146,6 +1146,8 @@ export function form<
   return {
     name: config.name,
     model: forms,
+    $ids: forms.$ids,
+    delete: forms.delete,
     initialState,
     change,
     patch,

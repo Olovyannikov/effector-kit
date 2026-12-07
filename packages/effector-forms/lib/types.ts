@@ -1,5 +1,5 @@
 import type { Collection } from '@effector-tools/models';
-import type { Event, EventCallable } from 'effector';
+import type { Event, EventCallable, Store } from 'effector';
 
 import type { FieldsOf, ResetValues, ValuesIn } from './group';
 import type {
@@ -209,11 +209,15 @@ export interface Form<
 > {
   readonly name: string;
   /**
-   * Модель, в которой живут экземпляры формы: `model.delete(id)` убирает экземпляр,
-   * `serialize` и `fork` работают как с любой моделью. Писать в неё напрямую не стоит:
-   * такая запись идёт в обход проверки.
+   * Коллекция, в которой живут экземпляры формы, — низкоуровневый доступ: чтение
+   * `$instances`, `serialize` и `fork`. Писать в неё напрямую не стоит: такая запись
+   * идёт в обход проверки. Экземпляр убирают через `delete` формы.
    */
   readonly model: Collection<FormState<V, L>, Record<never, unknown>>;
+  /** Id экземпляров, в которые уже писали, в порядке появления. */
+  readonly $ids: Store<string[]>;
+  /** Забывает экземпляры: их состояние уходит, следующая запись начнёт с начального. */
+  readonly delete: EventCallable<string | readonly string[]>;
   /** Состояние экземпляра, в который ещё ничего не записали. */
   readonly initialState: FormState<V, L>;
 

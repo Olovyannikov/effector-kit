@@ -41,8 +41,7 @@ Entry points: `@effector-tools/forms` (core) and
 7. **Do not copy form values into `useState` or another store.** The form is
    the source of truth; derive from `form.model.$instances` if needed.
 8. **Do not write to `form.model` directly** (`update`, `create`): such a
-   write bypasses validation. `form.model.delete(id)` to forget an instance
-   is fine.
+   write bypasses validation. Forget an instance with `form.delete(id)`.
 9. **A list name must differ from the field names**: `form(...)` throws
    otherwise.
 10. **Row ids come from the form** (`r1`, `r2`, …). Use them as React keys;
@@ -247,7 +246,7 @@ instance `DEFAULT_FORM_ID`.
 ```ts
 order.reset({ id: cardId, values: { customer: card.customer } });
 order.submit({ id: cardId });
-order.model.delete(cardId); // forget the instance
+order.delete(cardId); // forget the instance; order.$ids lists the instances
 ```
 
 ```tsx
