@@ -110,6 +110,24 @@ describe('документ', () => {
     expect(passenger(scope)).toBe(before);
   });
 
+  test('поля военного документа в превью идут в порядке эталона', async () => {
+    const scope = fork();
+    await setAmount(scope, 1);
+    await change(scope, {
+      row: 'r1',
+      field: 'document.type',
+      value: 'military-ticket',
+    });
+
+    expect(Object.keys(passenger(scope).document)).toEqual([
+      'type',
+      'documentNumber',
+      'notServed',
+      'startDate',
+      'category',
+    ]);
+  });
+
   test('«нет отметки о службе» сбрасывает дату начала службы', async () => {
     const scope = fork();
     await setAmount(scope, 1);

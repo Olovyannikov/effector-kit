@@ -7,17 +7,20 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // A stand-in for the backend: the list of restaurants with their menus comes
 // as one nested document, the way a real API would return it.
+// The mocks are local, so the answer is immediate, as in the reference app:
+// the first frame already has the restaurants.
 export const loadRestaurantsFx = createEffect(
-  async (): Promise<Restaurant[]> => {
-    await wait(400);
-
-    return restaurants;
-  },
+  async (): Promise<Restaurant[]> => restaurants,
 );
 
-// The kitchen has run out of this dish: an order with it fails at the first
-// step and is rolled back, so the rollback can be seen without tests.
-const outOfStock = new Set(['Утиная грудка']);
+// To see the rollback by hand, open the app with `?fail=reserve`: the kitchen
+// has run out of this dish, and an order with it fails at the first step.
+const outOfStock = new Set(
+  typeof location !== 'undefined' &&
+    new URLSearchParams(location.search).get('fail') === 'reserve'
+    ? ['Утиная грудка']
+    : [],
+);
 
 export const reserveFx = createEffect(async ({ dish }: Reservation) => {
   await wait(300 + Math.random() * 500);

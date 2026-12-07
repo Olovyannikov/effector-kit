@@ -22,25 +22,13 @@ export {
 export {
   $currentOrder,
   $placementProgress,
-  orderLineRemoved,
   orderPlaced,
   Orders,
   orderSubmitted,
   type OrderLine,
 } from './orders';
 export { Payments, payFx, Placements, placeOrderFx } from './placement';
-export {
-  $categories,
-  $category,
-  $loading,
-  appStarted,
-  categorySelected,
-  Dishes,
-  dishes,
-  dishId,
-  Restaurants,
-  visibleRestaurants,
-} from './restaurants';
+export { appStarted, Dishes, dishes, dishId, Restaurants } from './restaurants';
 export {
   $dishName,
   $restaurantName,

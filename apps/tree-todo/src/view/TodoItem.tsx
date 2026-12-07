@@ -80,7 +80,6 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
           <button
             type="button"
             aria-label={`Add a subtask to ${todo.title}`}
-            title="Add a subtask: the text from the field above, or an empty one to type in"
             onClick={() => onSubtaskAdd(id)}
             data-item-button="+"
           />

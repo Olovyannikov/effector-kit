@@ -80,8 +80,6 @@ export const Orders = model(
   ({ id }) => {
     const restaurant = id ?? '';
     const dishAdded = createEvent<DishOrder>();
-    /** The name of the dish whose line goes away. */
-    const dishRemoved = createEvent<string>();
     const submitted = createEvent();
 
     const $dishes = createStore<DishOrder[]>([]);
@@ -109,21 +107,13 @@ export const Orders = model(
     // Why the last placing failed; the order stays and can be placed again.
     const $error = createStore<string | null>(null)
       .on(submitFx.failData, (_, error) => error.message)
-      .reset(submitFx, dishAdded, dishRemoved);
+      .reset(submitFx, dishAdded);
 
     sample({
       clock: dishAdded,
       source: { dishes: $dishes, locked: $locked },
       filter: ({ locked }) => !locked,
       fn: ({ dishes }, line) => withLine(dishes, line),
-      target: $dishes,
-    });
-
-    sample({
-      clock: dishRemoved,
-      source: { dishes: $dishes, locked: $locked },
-      filter: ({ locked }) => !locked,
-      fn: ({ dishes }, dish) => dishes.filter(line => line.dish !== dish),
       target: $dishes,
     });
 
@@ -142,7 +132,6 @@ export const Orders = model(
       locked: $locked,
       error: $error,
       dishAdded,
-      dishRemoved,
       submitted,
     };
   },
@@ -150,7 +139,6 @@ export const Orders = model(
 );
 
 export const orderSubmitted = createEvent();
-export const orderLineRemoved = createEvent<string>();
 
 // The order appears with the first visit and lives while the user browses
 // other restaurants.
@@ -169,13 +157,6 @@ sample({
   source: $restaurantName,
   fn: id => ({ id }),
   target: Orders.events.submitted,
-});
-
-sample({
-  clock: orderLineRemoved,
-  source: $restaurantName,
-  fn: (id, dish) => ({ id, payload: dish }),
-  target: Orders.events.dishRemoved,
 });
 
 // The transaction is an ordinary effect, so the rest of the application learns

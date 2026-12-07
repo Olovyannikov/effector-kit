@@ -4,35 +4,16 @@ import {
   $currentOrder,
   $placementProgress,
   menuOpened,
-  orderLineRemoved,
   type OrderLine,
   orderSubmitted,
 } from '../model';
 import { AddToOrder, Title } from './components';
 
-const OrderRow = ({
-  line,
-  locked,
-  onRemove,
-}: {
-  line: OrderLine;
-  locked: boolean;
-  onRemove: (dish: string) => void;
-}) => (
+const OrderRow = ({ line }: { line: OrderLine }) => (
   <div className="mb-4">
     <div className="flex justify-between items-center">
       <p className="text-lg font-bold">{line.dish}</p>
-      <div className="flex items-center gap-x-3">
-        <p className="text-lg text-teal-500">{line.totalPrice}₸</p>
-        <button
-          aria-label={`Убрать ${line.dish}`}
-          disabled={locked}
-          onClick={() => onRemove(line.dish)}
-          className="text-gray-400 hover:text-red-500 disabled:opacity-30"
-        >
-          ×
-        </button>
-      </div>
+      <p className="text-lg text-teal-500">{line.totalPrice}₸</p>
     </div>
     <div className="ml-4">
       {line.additives.map(additive => (
@@ -51,12 +32,11 @@ const OrderRow = ({
 );
 
 export const OrderView = () => {
-  const { order, progress, onBack, onSubmit, onLineRemove } = useUnit({
+  const { order, progress, onBack, onSubmit } = useUnit({
     order: $currentOrder,
     progress: $placementProgress,
     onBack: menuOpened,
     onSubmit: orderSubmitted,
-    onLineRemove: orderLineRemoved,
   });
   const lines = order?.lines ?? [];
   // Every order is placed on its own: another restaurant's order on the way
@@ -71,12 +51,7 @@ export const OrderView = () => {
           <h2 className="text-xl font-bold mb-4">Ваш заказ:</h2>
 
           {lines.map(line => (
-            <OrderRow
-              key={line.dish}
-              line={line}
-              locked={locked}
-              onRemove={onLineRemove}
-            />
+            <OrderRow key={line.dish} line={line} />
           ))}
 
           <div className="flex justify-between items-center border-t border-gray-200 pt-4">

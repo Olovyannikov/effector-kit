@@ -1,11 +1,10 @@
 import {
   child,
   collection,
-  lens,
   normalize,
   type StateOf,
 } from '@effector-tools/models';
-import { createEvent, createStore, sample } from 'effector';
+import { createEvent, sample } from 'effector';
 import { loadRestaurantsFx } from '../api';
 import type { Additive, Restaurant } from '../types';
 
@@ -40,10 +39,6 @@ export const dishId = (restaurant: string, dish: string): string =>
   `${restaurant}/${dish}`;
 
 export const appStarted = createEvent();
-export const categorySelected = createEvent<string | null>();
-
-export const $loading = loadRestaurantsFx.pending;
-export const $category = createStore<string | null>(null);
 
 sample({ clock: appStarted, target: loadRestaurantsFx });
 
@@ -62,17 +57,3 @@ const menu = normalize(Restaurants, {
 });
 
 sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
-
-sample({ clock: categorySelected, target: $category });
-
-/** Every category the loaded restaurants have, in the order they appear. */
-export const $categories = lens(Restaurants)
-  .field('category')
-  .$values.map(lists => [...new Set(lists.flat())]);
-
-// A lens with a source: the selection follows both the model and the filter.
-export const visibleRestaurants = lens(Restaurants).where(
-  $category,
-  (restaurant, category) =>
-    category === null || restaurant.category.includes(category),
-);

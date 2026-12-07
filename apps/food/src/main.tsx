@@ -8,8 +8,9 @@ import './index.css';
 
 const scope = fork();
 
-// The data comes from the backend when the application starts.
-void allSettled(appStarted, { scope });
+// The data comes from the backend when the application starts; the first
+// frame already has it.
+await allSettled(appStarted, { scope });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
