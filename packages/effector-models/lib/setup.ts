@@ -490,45 +490,40 @@ export function setup<Api extends ModelApi>(
     });
 
     type States = Record<string, Record<string, unknown>>;
-    const stateSet = createEvent<{
-      key: string;
-      state: Record<string, unknown>;
-    }>({ name: `${name}/stateSet` });
+    type FieldState = { key: string; field: string; value: unknown };
+    // Поле экземпляра изменилось в scope.
+    const fieldChanged = createEvent<FieldState>({
+      name: `${name}/fieldChanged`,
+    });
+    // Поле экземпляра переписано в сводный стор при подключении экземпляра.
+    const fieldSynced = createEvent<FieldState>({
+      name: `${name}/fieldSynced`,
+    });
 
+    // Каждое поле сообщает о себе само: `sample` от стора стоит ~2 KB, а `combine`
+    // из сторов экземпляра и проверка владения на каждом экземпляре — ~20 KB.
+    // Здесь нужно последнее значение такта, а не каждое — это и делает `sample`.
     const track = (key: string, instance: Instance<Api>): void => {
       withRegion(instance.region, () => {
         const sync = createEvent<void>();
-        const $state = combine(
-          Object.fromEntries(
-            stateful.map(field => [
-              field,
-              instance.api[field] as Store<unknown>,
-            ]),
-          ),
-        );
 
-        // Здесь нужно последнее состояние такта, а не каждый вызов — это и делает `sample`.
-        sample({
-          clock: [sync, $state],
-          source: $state,
-          fn: state => ({ key, state }),
-          target: stateSet,
-        });
+        for (const field of stateful) {
+          const $field = instance.api[field] as Store<unknown>;
+
+          sample({
+            clock: $field,
+            fn: value => ({ key, field, value }),
+            target: fieldChanged,
+          });
+          sample({
+            clock: sync,
+            source: $field,
+            fn: value => ({ key, field, value }),
+            target: fieldSynced,
+          });
+        }
 
         instance.sync = sync;
-
-        // Экземпляр пришёл из `fork({ values })` и впервые меняется в этом scope:
-        // scope становится его владельцем. Сторы без sid при этом начинают
-        // с начальных значений и затирают то, что прислал сервер, — об этом
-        // предупреждение.
-        sample({
-          clock: $state,
-          source: { keys: $keys, counted: $counted },
-          filter: ({ keys, counted }) =>
-            keys.includes(key) && !counted.includes(key),
-          fn: () => key,
-          target: [touched, warnFx],
-        });
       });
     };
 
@@ -676,6 +671,19 @@ export function setup<Api extends ModelApi>(
     const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
     const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
 
+    // Экземпляр пришёл из `fork({ values })` и впервые меняется в этом scope:
+    // scope становится его владельцем. Сторы без sid при этом начинают
+    // с начальных значений и затирают то, что прислал сервер, — об этом
+    // предупреждение. Одна проверка на модель, а не на каждый экземпляр.
+    sample({
+      clock: fieldChanged,
+      source: { keys: $keys, counted: $counted },
+      filter: ({ keys, counted }, { key }) =>
+        keys.includes(key) && !counted.includes(key),
+      fn: (_, { key }) => key,
+      target: [touched, warnFx],
+    });
+
     // Всё, что сообщили экземпляры, — в том числе убранные из модели.
     const $reported = createStore<States>(
       {},
@@ -685,7 +693,13 @@ export function setup<Api extends ModelApi>(
         ...serialize,
       },
     )
-      .on(stateSet, (states, { key, state }) => ({ ...states, [key]: state }))
+      .on([fieldChanged, fieldSynced], (states, { key, field, value }) => {
+        const known = states[key];
+
+        return known !== undefined && Object.is(known[field], value)
+          ? states
+          : { ...states, [key]: { ...initialState, ...known, [field]: value } };
+      })
       .on(removed, (states, gone) => {
         const next = { ...states };
 

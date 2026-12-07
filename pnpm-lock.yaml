@@ -537,9 +537,6 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
-      patronum:
-        specifier: 2.3.0
-        version: 2.3.0(effector@23.5.2)
       react:
         specifier: ^19.3.1
         version: 19.3.1
