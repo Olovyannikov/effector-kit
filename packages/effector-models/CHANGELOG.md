@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.3
+
+### Fixed
+
+- A run of `effect` or `spawn` took over an instance whose id matched its
+  service id (`<name>#<n>`) and deleted it when it ended. The service id now
+  skips ids that are in use.
+- Two `create` calls in one launch read a stale owner mark of the scope.
+  With different ids, the garbage collector could destroy the units of live
+  instances; with the same id twice, `delete` no longer destroyed the units
+  (a leak). The mark now exists before any effect reads it.
+- `events.<name>` with the same id twice in one call (`{ id: ['a', 'a'] }`)
+  wrote twice. It writes once now, as a collection does.
+- `collection.rename` onto an id in use replaced that instance silently: no
+  `deleted`, and its children and refs moved to the renamed one. The
+  instance under `to` is now deleted first, by the rules of `delete`, and
+  then the id moves.
+- `computed` whose function reads `id` kept the result of the old id after
+  `rename`.
+- `lens(...).only(ids)` ignored aliases.
+
 ## 0.9.2
 
 ### Fixed

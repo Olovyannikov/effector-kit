@@ -527,7 +527,7 @@ export function setup<Api extends ModelApi>(
           filter: ({ keys, counted }) =>
             keys.includes(key) && !counted.includes(key),
           fn: () => key,
-          target: [ownFx, warnFx],
+          target: [touched, warnFx],
         });
       });
     };
@@ -581,19 +581,31 @@ export function setup<Api extends ModelApi>(
       fresh: string[];
       holder: Holder;
     }
+    const newHolder = (): Holder => {
+      const holder = { keys: new Set<string>() };
+
+      released.register(holder, holder.keys);
+
+      return holder;
+    };
+    // Метка появляется до того, как её прочтут эффекты: записи в стор идут раньше
+    // эффектов. Иначе два `create` одного запуска прочли бы `null` и завели бы
+    // две метки — тогда сборщик мусора забрал бы одну вместе с живыми ключами.
+    const touched = createEvent<string | readonly string[]>();
+
+    $holder.on([add, touched], holder => holder ?? newHolder());
+
     const own = (
       counted: string[],
       known: Holder | null,
       keys: readonly string[],
     ): Owned => {
-      const holder = known ?? { keys: new Set<string>() };
+      const holder = known ?? newHolder();
+      // Метка общая для всех эффектов scope и меняется сразу: ключ, посчитанный
+      // в этом же запуске, второй раз не считается.
       const fresh = [...new Set(keys)].filter(
         key => !counted.includes(key) && !holder.keys.has(key),
       );
-
-      if (known === null) {
-        released.register(holder, holder.keys);
-      }
 
       for (const key of fresh) {
         owners.set(key, (owners.get(key) ?? 0) + 1);
@@ -621,6 +633,8 @@ export function setup<Api extends ModelApi>(
           toList(touched).filter(key => keys.includes(key)),
         ),
     });
+
+    createNode({ parent: [touched], child: [ownFx] });
 
     const removeFx = attach({
       source: { keys: $keys, counted: $counted, holder: $holder },
@@ -720,9 +734,6 @@ export function setup<Api extends ModelApi>(
     });
 
     createNode({ parent: [add], child: [materializeFx] });
-    $holder
-      .on(materializeFx.doneData, (_, { holder }) => holder)
-      .on(ownFx.doneData, (_, { holder }) => holder);
     $counted
       .on([materializeFx.doneData, ownFx.doneData], (counted, { fresh }) =>
         fresh.length === 0 ? counted : [...counted, ...fresh],
@@ -741,7 +752,8 @@ export function setup<Api extends ModelApi>(
               : [calls as Call];
 
             for (const { id, payload } of list) {
-              for (const key of toList(id)) {
+              // Повтор id в одном вызове — одна запись, как в коллекции.
+              for (const key of new Set(toList(id))) {
                 if (keys.includes(key)) {
                   void (
                     materialize(key).api[field] as (payload: unknown) => unknown
@@ -757,7 +769,7 @@ export function setup<Api extends ModelApi>(
         createNode({
           parent: [call],
           child: [
-            ownFx.prepend((calls: Call | readonly Call[]) =>
+            touched.prepend((calls: Call | readonly Call[]) =>
               (Array.isArray(calls) ? calls : [calls]).flatMap(({ id }: Call) =>
                 toList(id),
               ),
@@ -871,7 +883,14 @@ export function setup<Api extends ModelApi>(
         instance: Instance<Api>,
       ) => Result | Promise<Result>,
     ): Promise<Result> => {
-      const key = `${name}#${(runs += 1)}`;
+      // Служебный id не должен совпасть с id, который уже где-то занят: иначе
+      // запуск забрал бы чужой экземпляр и удалил бы его, завершившись.
+      let key = `${name}#${(runs += 1)}`;
+
+      while (cache.has(key) || owners.has(key)) {
+        key = `${name}#${(runs += 1)}`;
+      }
+
       // Всё, что понадобится после первого `await`, привязывается к scope заранее.
       const removeBound = scopeBind(remove, { safe: true });
       const call = scopeBind(callFx, { safe: true });
