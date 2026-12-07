@@ -80,10 +80,14 @@ describe('model', () => {
     const scope = fork();
 
     await allSettled(trigger, { scope });
+
+    const before = Counters.instance('a');
+
     await allSettled(Counters.delete, { scope, params: 'a' });
     await tick();
 
-    expect(() => Counters.instance('a')).toThrow(/destroyed/);
+    // Юниты уничтожены: чтение создаёт новые.
+    expect(Counters.instance('a')).not.toBe(before);
   });
 
   test('повтор id в одном вызове events — одна запись', async () => {

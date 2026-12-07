@@ -146,11 +146,13 @@ export interface Collection<
   readonly $state: Store<CollectionState<State>>;
   /**
    * Начальное состояние для `fork({ values })`: `fork({ values: [Todos.seed({ a: { ... } })] })`.
-   * Экземпляры идут в порядке ключей словаря.
+   * Экземпляры идут в порядке ключей словаря. `lastId` — с какого номера продолжит
+   * `add`: без него номера после засеянных и удалённых id могут повториться.
    */
   readonly seed: (
     instances: Instances<State>,
     aliases?: Record<string, string>,
+    lastId?: number,
   ) => [StoreWritable<CollectionState<State>>, CollectionState<State>];
   /**
    * Заменяет состояние целиком, без фактов и проверки связей: для сохранения
@@ -371,8 +373,13 @@ const sameFields = (a: object, b: object): boolean => {
 export function collectionState<State>(
   instances: Instances<State>,
   aliases: Record<string, string> = {},
+  lastId?: number,
 ): CollectionState<State> {
-  return { ids: Object.keys(instances), instances, aliases };
+  const ids = Object.keys(instances);
+
+  return lastId === undefined
+    ? { ids, instances, aliases }
+    : { ids, instances, aliases, lastId };
 }
 
 type Fact =
@@ -1177,11 +1184,23 @@ export function collection<
 
   const unalias = createEvent<Ids>({ name: `${name}/unalias` });
   on(unalias, (state, ids) => {
-    const removed = toList(ids);
+    const removed = toList(ids).filter(item =>
+      Object.hasOwn(state.aliases, item),
+    );
 
-    return commit(state, {
-      aliases: withoutAliases(state.aliases, item => removed.includes(item)),
-    });
+    if (removed.length === 0) {
+      return state;
+    }
+
+    // Снятый алиас больше не ведёт к экземпляру: связи узнают об этом из `deleted`,
+    // как об удалённом id.
+    return commit(
+      state,
+      {
+        aliases: withoutAliases(state.aliases, item => removed.includes(item)),
+      },
+      [{ type: 'deleted', payload: removed }],
+    );
   });
 
   const applyLink = <Payload>(
@@ -1333,7 +1352,8 @@ export function collection<
     seed: (
       instances: Instances<State>,
       aliases: Record<string, string> = {},
-    ) => [$state, collectionState(instances, aliases)],
+      lastId?: number,
+    ) => [$state, collectionState(instances, aliases, lastId)],
     [internal]: {
       link,
       react,

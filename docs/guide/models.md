@@ -158,7 +158,7 @@ and `keyed(name)` still work.
 | `create` | `EventCallable<string \| string[]>` | creates instances with these ids; an id that exists is skipped |
 | `delete` | `EventCallable<string \| string[]>` | deletes instances from the model; each of them learns about it from `deleted` of its description, and then its units are destroyed |
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
-| `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
+| `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. After `delete` the units are destroyed, and the next read creates new ones |
 | `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a [collection](./collections#collection): one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the model is ignored |
 | `emitted.<name>` | `Event<{ id, payload }>` | an event of the interface as it fires inside the instances: [events from instances](#setup-emitted) |
 | `destroy(id)` | `(id) => void` | destroys the units of an instance by hand: with `destroyOnDelete: false` |
@@ -262,8 +262,8 @@ read `Files.instance(id)`, and bind its units with `useUnit` when a component
 needs a narrower subscription. `instance(id)` only reads the units `create`
 made for the id, so render creates nothing. The units of an id that came
 from `fork({ values })` are created on its first read — once per process,
-then cached. For an id whose units were destroyed `instance` throws: create
-the instance again first.
+then cached. After `delete` the units are destroyed; a read of the id
+creates new ones, so a component that still holds the id does not throw.
 
 Every instance runs on its own: two instances may wait for their effects at
 the same time, each with its own `$pending`.
@@ -722,10 +722,13 @@ approach from [How it works](./design), with its price.
 - **An id that came from `fork({ values })` becomes the scope's own at its
   first touch** — a call through `events` or a change of the instance. Until
   then, if another scope in the same process creates and deletes the same id,
-  its units are destroyed, and `instance(id)` throws in the hydrated scope
-  too. With one scope — a browser — this never happens. With several (tests,
-  Storybook, micro-frontends) and only reads, call `create` with the ids
-  after `fork`: an existing id keeps its state, and the scope holds it.
+  its units are destroyed; the hydrated scope reads the id again and gets new
+  units with its own state. To hold the units from the start, call `create`
+  with the ids after `fork`: an existing id keeps its state.
+- **The state of an instance goes into `serialize` twice**: in the stores of
+  the instance by their sids and in the summary store of the model, which
+  `$instances` reads on the client before the instances are connected. The
+  payload of a model is about twice its data.
 - **The function must be pure.** It is called once per instance and once
   more to learn the shape of the interface.
 

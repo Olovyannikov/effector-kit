@@ -80,7 +80,7 @@ alias works in place of an id — except in `create`.
 | `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the model. `to` is the position counted without the instance itself; outside the list it means the start or the end. `before` and `after` take the id of another instance. A missing instance or anchor is reported in `missed` |
 | `clear` | — | deletes all instances and aliases |
 | `alias` | `{ alias, id }` or an array | adds an alias; `id` may be another alias — the real id is stored. Skipped when the target does not exist or when an instance with the id `alias` exists. An existing alias is moved to the new target |
-| `unalias` | `Ids` | removes aliases; instances stay |
+| `unalias` | `Ids` | removes aliases; instances stay. The removed aliases go to `deleted` |
 | `events.<name>` | `{ id, payload }` | applies the reducer to every listed instance. `payload` is required when the reducer has a required second argument and may be omitted otherwise |
 
 A patch in `update` always produces a new instance object, also when the
@@ -116,7 +116,7 @@ inside the same model is a single `deleted`.
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
 | `defaults` | `State` | the defaults from the config |
-| `seed(instances, aliases?)` | `[store, CollectionState]` | an initial state for `fork({ values: [Todos.seed({ a: { ... } })] })`. The order of the ids is the order of the keys |
+| `seed(instances, aliases?, lastId?)` | `[store, CollectionState]` | an initial state for `fork({ values: [Todos.seed({ a: { ... } })] })`. The order of the ids is the order of the keys; `lastId` is the number `add` goes on from |
 | `restore` | `EventCallable<CollectionState<State>>` | replaces the whole state without facts and without checking relations: for persistence and undo by a snapshot |
 
 ## model {#model}
@@ -166,7 +166,7 @@ The model, `Model<Api>`:
 | `create` | `EventCallable<string \| readonly string[]>` | creates instances with these ids; an id that exists is skipped — unlike `create` of a [collection](#collection), which replaces it |
 | `delete` | `EventCallable<string \| readonly string[]>` | deletes instances; each learns about it from `deleted` of its context |
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
-| `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. Throws for an id whose units are destroyed |
+| `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. After `delete` the units are destroyed, and the next read creates new ones |
 | `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
 | `emitted.<name>` | `Event<{ id: string; payload }>` | an event of the interface — callable or derived — on every firing inside any instance, with the id of that instance. [Events from instances](./models#setup-emitted) |
 | `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
@@ -196,6 +196,7 @@ The model, `Model<Api>`:
 function collectionState<State>(
   instances: Record<string, State>,
   aliases?: Record<string, string>,
+  lastId?: number,
 ): CollectionState<State>;
 ```
 

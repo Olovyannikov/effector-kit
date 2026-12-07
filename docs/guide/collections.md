@@ -137,7 +137,7 @@ Lines.add({ title: 'Tea' }); // the model gives the id itself
 | `renamed` | `{ from, to }` | fact: the instance moved, `from` is the real id |
 | `$aliases` | — | `Record<alias, id>`; see [aliases](#aliases) |
 | `alias` | `{ alias, id }` or an array | adds aliases to existing instances |
-| `unalias` | `alias` or `alias[]` | removes aliases, instances stay |
+| `unalias` | `alias` or `alias[]` | removes aliases, instances stay; the aliases go to `deleted` |
 
 Writes are synchronous: a `sample` in the same tick already sees the result. Every
 write is a reducer of `$state`, so commands launched one after another in the
@@ -400,9 +400,10 @@ const messageIds = useChildIds(messages, routeId);
   created
 - relations see through aliases: a child or a reference may store an alias
   of its target and is still cascaded and cleaned up
-- `unalias` does not touch references that store the alias — keep real ids
-  in data when you can; `useResolvedId(model, id)` and
-  `resolveAlias(aliases, id)` give the real id
+- `unalias` reports the removed aliases in `deleted`: a reference that
+  stores the alias is cleared, and children that store it are deleted, as
+  for a deleted id. Keep real ids in data when you can;
+  `useResolvedId(model, id)` and `resolveAlias(aliases, id)` give the real id
 
 To react to changes, subscribe to the facts instead of the commands:
 `model.deleted` carries the real ids of deleted instances followed by their

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.10.2
+
+### Fixed
+
+- Model: `delete` and then `create` of the same id in one tick lost the
+  instance. The order of the calls wins now: the instance stays.
+- Model: `instance(id)` no longer throws for an id whose units were
+  destroyed — it creates new ones. The ban was shared by all scopes, so a
+  delete in one scope broke an id hydrated into another (SSR, tests), and the
+  set of destroyed ids grew without limit on a server.
+- Collection: `unalias` reports the removed aliases in `deleted`, so
+  references and children that store an alias are cleaned up.
+- Lens: `$ids`, `$items` and `field().$values` no longer update in a scope
+  when another scope writes the same model and the selection stays the same.
+
+### Added
+
+- `seed(instances, aliases?, lastId?)` and `collectionState(..., lastId?)`:
+  the number `add` goes on from, so its ids do not repeat after seeded ids are
+  deleted.
+
 ## 0.10.1
 
 ### Changed

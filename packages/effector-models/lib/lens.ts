@@ -143,16 +143,33 @@ const sameItems = (next: readonly unknown[], prev: readonly unknown[]) =>
   next.length === prev.length &&
   next.every((item, index) => Object.is(item, prev[index]));
 
-// Возвращает прежний массив, если новый равен ему по содержимому: производный стор
-// не обновляется, пока выборка по сути та же.
-function stable<Item>(compute: () => Item[], last: { value: Item[] }): Item[] {
-  const next = compute();
+// Сколько последних результатов помнит стор линзы. Юниты общие для всех scope,
+// а effector не отдаёт `map` прежнее значение стора: прежний массив каждого scope
+// ищется среди последних результатов.
+const RECENT = 16;
 
-  if (sameItems(next, last.value)) {
-    return last.value;
+// Возвращает прежний массив, если новый равен ему по содержимому: производный стор
+// не обновляется, пока выборка по сути та же — и когда рядом пишут другие scope.
+function stable<Item>(compute: () => Item[], recent: Item[][]): Item[] {
+  const next = compute();
+  const index = recent.findIndex(known => sameItems(next, known));
+
+  if (index !== -1) {
+    const known = recent[index]!;
+
+    if (index > 0) {
+      recent.splice(index, 1);
+      recent.unshift(known);
+    }
+
+    return known;
   }
 
-  last.value = next;
+  recent.unshift(next);
+
+  if (recent.length > RECENT) {
+    recent.pop();
+  }
 
   return next;
 }
@@ -330,7 +347,7 @@ function createLens<
           : { ...instance, [key]: value };
 
       lazy(focus, '$values', () => {
-        const last = { value: [] as State[typeof key][] };
+        const last: State[typeof key][][] = [];
 
         return derive((state, context) =>
           stable(
@@ -357,14 +374,14 @@ function createLens<
   } as Lens<State, Payloads>;
 
   lazy(lens, '$ids', () => {
-    const last = { value: [] as string[] };
+    const last: string[][] = [];
 
     return derive((state, context) =>
       stable(() => select(state, context), last),
     );
   });
   lazy(lens, '$items', () => {
-    const last = { value: [] as State[] };
+    const last: State[][] = [];
 
     return derive((state, context) =>
       stable(
