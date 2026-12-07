@@ -24,29 +24,19 @@ export type PaymentStep = 'authorizing' | 'capturing' | 'voiding';
 // requests and its own undo.
 export const Payments = model(
   () => {
-    const started = createEvent<string>();
     const stepChanged = createEvent<PaymentStep>();
-    const $restaurant = createStore('').on(
-      started,
-      (_, restaurant) => restaurant,
-    );
     const $step = createStore<PaymentStep>('authorizing').on(
       stepChanged,
       (_, step) => step,
     );
 
-    return { restaurant: $restaurant, step: $step, started, stepChanged };
+    return { step: $step, stepChanged };
   },
   { serialize: 'ignore' },
 );
 
 export const payFx = Payments.effect(
-  async (
-    run,
-    { restaurant, amount }: { restaurant: string; amount: number },
-  ) => {
-    run.api.started(restaurant);
-
+  async (run, { amount }: { restaurant: string; amount: number }) => {
     const payment = await run.call(() => authorizeFx(amount));
 
     try {
@@ -62,6 +52,8 @@ export const payFx = Payments.effect(
       throw error;
     }
   },
+  // The payment of a restaurant is found by the restaurant.
+  { key: ({ restaurant }) => restaurant },
 );
 
 export type PlacementStep =
@@ -72,15 +64,11 @@ export type PlacementStep =
 
 export const Placements = model(
   () => {
-    const started = createEvent<{ restaurant: string; dishes: number }>();
+    const started = createEvent<{ dishes: number }>();
     const stepChanged = createEvent<PlacementStep>();
     const dishReserved = createEvent();
     const dishReleased = createEvent();
 
-    const $restaurant = createStore('').on(
-      started,
-      (_, { restaurant }) => restaurant,
-    );
     const $dishes = createStore(0).on(started, (_, { dishes }) => dishes);
     // Dishes the kitchen holds right now: grows while reserving, shrinks while
     // rolling back.
@@ -93,7 +81,6 @@ export const Placements = model(
     );
 
     return {
-      restaurant: $restaurant,
       dishes: $dishes,
       reserved: $reserved,
       step: $step,
@@ -113,10 +100,7 @@ export interface Placing {
 
 export const placeOrderFx = Placements.effect(
   async (run, { order, total }: Placing): Promise<PlacedOrder> => {
-    run.api.started({
-      restaurant: order.restaurant,
-      dishes: order.dishes.length,
-    });
+    run.api.started({ dishes: order.dishes.length });
 
     // What to undo if a later step fails.
     const undo: (() => Promise<unknown>)[] = [];
@@ -174,4 +158,6 @@ export const placeOrderFx = Placements.effect(
       throw error;
     }
   },
+  // One placement per restaurant: a second one at the same time is an error.
+  { key: ({ order }) => order.restaurant },
 );

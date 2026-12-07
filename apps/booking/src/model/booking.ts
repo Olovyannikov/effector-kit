@@ -1,4 +1,4 @@
-import { combine, createEvent, createStore, sample } from 'effector';
+import { combine, createEffect, createEvent, sample } from 'effector';
 import { collection, ref } from '@effector-tools/models';
 import {
   Adults,
@@ -40,12 +40,6 @@ export const passengerAdded = passengersAdded.prepend((kind: PassengerKind) => [
 export const passengerRemoved = createEvent<PassengerRef>();
 export const documentsCleared = createEvent();
 
-// The ids are made here, not by `add`: the booking references a passenger in
-// the same step it is created, and `add` reports its ids only through
-// `created` — a fact that fires for any creation, also one that has nothing
-// to do with the booking.
-const $lastPassengerId = createStore(0);
-
 export const $booking = Bookings.$instances.map(
   bookings => bookings[BOOKING_ID] ?? null,
 );
@@ -78,22 +72,31 @@ sample({
   target: passengersAdded,
 });
 
-const passengersCreated = sample({
-  clock: passengersAdded,
-  source: $lastPassengerId,
-  fn: (lastId, kinds): PassengerRef[] =>
-    kinds.map((kind, index) => ({ kind, id: `${kind}-${lastId + index + 1}` })),
-});
+// Every kind gives the ids itself: `addFx` returns the ids of this call, so the
+// booking references exactly the passengers it created — not an adult created
+// somewhere else at the same moment. Both calls start before the first
+// `await`, while the handler is still in its scope.
+const createPassengersFx = createEffect(
+  async (kinds: PassengerKind[]): Promise<PassengerRef[]> => {
+    const count = (kind: PassengerKind) =>
+      kinds.filter(item => item === kind).map(() => ({}));
+    const [adults, children] = await Promise.all([
+      Adults.addFx(count('adult')),
+      Children.addFx(count('child')),
+    ]);
+    const next = { adult: 0, child: 0 };
 
-sample({
-  clock: passengersCreated,
-  source: $lastPassengerId,
-  fn: (lastId, created) => lastId + created.length,
-  target: $lastPassengerId,
-});
+    // Back in the order the kinds were asked in.
+    return kinds.map(kind => ({
+      kind,
+      id: (kind === 'adult' ? adults : children)[next[kind]++]!,
+    }));
+  },
+);
 
-// The union routes every instance to the model of its kind.
-sample({ clock: passengersCreated, target: passengers.create });
+sample({ clock: passengersAdded, target: createPassengersFx });
+
+const passengersCreated = createPassengersFx.doneData;
 
 sample({
   clock: passengersCreated,
