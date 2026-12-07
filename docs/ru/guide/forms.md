@@ -583,16 +583,17 @@ order.change({ id: cardId, field: 'customer', value: 'Ann' });
 order.submit({ id: cardId });
 
 order.submitted; // Event<{ id: string; values }>
-order.model.delete(cardId); // забыть экземпляр
+order.delete(cardId); // забыть экземпляр
 ```
 
 ```tsx
 const customer = useField(order, 'customer', cardId);
 ```
 
-Экземпляр появляется при первой записи, создавать его не нужно. `form.model`
-— обычная [модель](./models): её состояние сериализуется и
-гидрируется как любое другое.
+Экземпляр появляется при первой записи, создавать его не нужно; `order.$ids`
+перечисляет существующие экземпляры. Их состояние живёт в `form.model` —
+обычной [коллекции](./collections): оно сериализуется и гидрируется как любое
+другое.
 
 ## Тесты
 

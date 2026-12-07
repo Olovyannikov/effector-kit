@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- `form.delete(id | ids)`: forgets instances of a form. Before, the only way
+  was `form.model.delete`, which went through the collection.
+- `form.$ids`: the ids of the instances that were written to.
+
+### Changed
+
+- `form.model` is documented as low-level access for reading, `serialize` and
+  `fork`; writing into it bypasses validation.
+
 ## 0.3.16
 
 ### Changed
