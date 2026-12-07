@@ -211,14 +211,6 @@ function describePlacement(
   }
 }
 
-// The instances of a model effect get keys of their own, and the handler does
-// not see them: the transaction of a restaurant is found by its field. Only
-// orders that are being placed right now are in the list, so it is short.
-const ofRestaurant = <State extends { restaurant: string }>(
-  instances: Record<string, State>,
-  restaurant: string,
-) => Object.values(instances).find(state => state.restaurant === restaurant);
-
 /**
  * How placing the current order goes, from the instances of the transaction
  * and of the payment nested in it; `null` — it is not being placed.
@@ -228,11 +220,15 @@ export const $placementProgress = combine(
   Payments.$instances,
   $restaurantName,
   (placements, payments, restaurant) => {
-    const placement = ofRestaurant(placements, restaurant);
+    // The transaction and its payment live under the key of the restaurant.
+    const placement = Object.hasOwn(placements, restaurant)
+      ? placements[restaurant]!
+      : undefined;
+    const payment = Object.hasOwn(payments, restaurant)
+      ? payments[restaurant]
+      : undefined;
 
-    return placement
-      ? describePlacement(placement, ofRestaurant(payments, restaurant))
-      : null;
+    return placement ? describePlacement(placement, payment) : null;
   },
 );
 

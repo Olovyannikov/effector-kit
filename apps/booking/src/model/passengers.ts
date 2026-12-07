@@ -10,6 +10,7 @@ import {
 
 export const Adults = collection({
   name: 'adults',
+  createId: index => `adult-${index}`,
   defaults: { name: '', passport: '' },
   events: {
     nameChanged: (adult, name: string) => ({ ...adult, name }),
@@ -22,6 +23,7 @@ export const Adults = collection({
 
 export const Children = collection({
   name: 'children',
+  createId: index => `child-${index}`,
   defaults: { name: '', birthCertificate: '', age: 5 },
   events: {
     nameChanged: (child, name: string) => ({ ...child, name }),

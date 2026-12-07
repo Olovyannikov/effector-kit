@@ -29,6 +29,7 @@ import {
   orderSubmitted,
   Payments,
   Placements,
+  placeOrderFx,
   refundFx,
   releaseFx,
   reserveFx,
@@ -424,9 +425,11 @@ describe('оформление — транзакция', () => {
 
     // The nested payment has its own instance while it runs.
     expect(scope.getState($placementProgress)).toBe('Оплата: списываем');
-    expect(Object.values(scope.getState(Payments.$instances))).toEqual([
-      { restaurant: BELLA, step: 'capturing' },
-    ]);
+    // Under the key of the restaurant.
+    expect(scope.getState(Payments.$instances)).toEqual({
+      [BELLA]: { step: 'capturing' },
+    });
+    expect(scope.getState(Placements.$ids)).toEqual([BELLA]);
 
     calls(captureFx)[0]!.answer();
     await allSettled(scope);
@@ -552,6 +555,25 @@ describe('оформление — транзакция', () => {
     expect(orderOf(scope, CAFE)?.error).toBe('Ресторан закрыт');
     expect(errors).toHaveBeenCalledOnce();
     errors.mockRestore();
+  });
+
+  test('второе оформление того же ресторана в то же время — ошибка KeyTakenError', async () => {
+    const { scope, calls, tick } = await placing([reserveFx]);
+    const order = {
+      restaurant: BELLA,
+      dishes: [{ dish: 'Панна Котта', additives: [] }],
+    };
+    const failures: string[] = [];
+
+    placeOrderFx.fail.watch(({ error }) => failures.push(error.name));
+    void allSettled(placeOrderFx, { scope, params: { order, total: 1 } });
+    await tick();
+    void allSettled(placeOrderFx, { scope, params: { order, total: 1 } });
+    await tick();
+
+    expect(failures).toEqual(['KeyTakenError']);
+    expect(scope.getState(Placements.$ids)).toEqual([BELLA]);
+    expect(calls(reserveFx)).toHaveLength(1);
   });
 
   test('пустой заказ и повторное нажатие не отправляются', async () => {
