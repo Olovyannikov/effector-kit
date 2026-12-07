@@ -24,25 +24,18 @@ export const Todos = collection({
     toggled: todo => ({ ...todo, completed: !todo.completed }),
     // Editing starts from the current title and works on a draft.
     editStarted: todo => ({ ...todo, editing: true, titleDraft: todo.title }),
-    // A todo that never got a title was only a place to type: it goes away.
     editCancelled: todo =>
-      !todo.editing
-        ? todo
-        : todo.title === ''
-          ? null
-          : { ...todo, editing: false, titleDraft: todo.title },
+      todo.editing ? { ...todo, editing: false, titleDraft: todo.title } : todo,
     draftChanged: (todo, titleDraft: string) => ({ ...todo, titleDraft }),
-    // An empty title is not saved: the todo keeps the one it had, and a todo
-    // without a title is deleted — `null` from a reducer.
-    draftSaved: todo => {
-      if (!todo.editing) {
-        return todo;
-      }
-
-      const title = todo.titleDraft.trim() || todo.title;
-
-      return title === '' ? null : { ...todo, editing: false, title };
-    },
+    // An empty title is not saved: the todo keeps the one it had.
+    draftSaved: todo =>
+      todo.editing
+        ? {
+            ...todo,
+            editing: false,
+            title: todo.titleDraft.trim() || todo.title,
+          }
+        : todo,
   },
 });
 
@@ -90,16 +83,6 @@ const added = sample({
   fn: (draft, parentId) => ({ parentId, title: draft.trim() }),
 });
 
-// "+" with nothing typed above: the subtask opens for editing in its place.
-// Left without a title, it is deleted when the editing ends.
-sample({
-  clock: subtaskAdded,
-  source: $todoDraft,
-  filter: draft => draft.trim().length === 0,
-  fn: (_, parentId) => ({ parentId, editing: true }),
-  target: Todos.add,
-});
-
 sample({ clock: added, target: Todos.add });
 sample({ clock: added, target: $todoDraft.reinit });
 
@@ -124,10 +107,8 @@ export interface TodoStats {
   subtasksVisible: number;
 }
 
-// A todo being edited stays on the screen whatever the filter is: a subtask
-// that has just been added must not disappear from under the cursor.
 const isVisible = (todo: Todo, mode: FilterMode): boolean =>
-  mode === 'all' || todo.editing || (mode === 'completed') === todo.completed;
+  mode === 'all' || (mode === 'completed') === todo.completed;
 
 // Numbers of a todo depend on its whole branch and on the filter: a computed
 // value reads the values of the subtasks through `get`, from the leaves up.

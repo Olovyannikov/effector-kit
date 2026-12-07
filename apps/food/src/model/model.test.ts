@@ -5,7 +5,6 @@ import { backend } from '../api/backend';
 import { restaurants } from '../api/mocks';
 import type { Reservation, Restaurant } from '../types';
 import {
-  $categories,
   $currentDishTotalPrice,
   $draft,
   $isInOrder,
@@ -17,14 +16,12 @@ import {
   additiveRemoved,
   appStarted,
   captureFx,
-  categorySelected,
   confirmOrderFx,
   dishAddedToOrder,
   dishes,
   Dishes,
   dishOpened,
   loadRestaurantsFx,
-  orderLineRemoved,
   Orders,
   orderSubmitted,
   Payments,
@@ -35,7 +32,6 @@ import {
   reserveFx,
   restaurantOpened,
   Restaurants,
-  visibleRestaurants,
   voidFx,
 } from './index';
 
@@ -87,23 +83,6 @@ describe('меню с бэкенда', () => {
       `${CAFE}/Утиная грудка`,
     ]);
     expect(scope.getState(Dishes.$instances)[`${CAFE}/Латте`]?.price).toBe(900);
-  });
-
-  test('фильтр по категории', async () => {
-    const { scope } = await start();
-
-    expect(scope.getState($categories)).toEqual([
-      'european',
-      'italian',
-      'healthy',
-      'vegetarian',
-    ]);
-
-    await allSettled(categorySelected, { scope, params: 'vegetarian' });
-    expect(scope.getState(visibleRestaurants.$ids)).toEqual(['Green & Fit']);
-
-    await allSettled(categorySelected, { scope, params: null });
-    expect(scope.getState(visibleRestaurants.$ids)).toHaveLength(3);
   });
 
   test('блюдо, которого нет в меню, в заказ не попадает', async () => {
@@ -473,16 +452,10 @@ describe('оформление — транзакция', () => {
     expect(scope.getState(Placements.$ids)).toEqual([]);
     expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: BELLA });
 
-    // Without the dish that has run out, the order is placed.
-    void allSettled(orderLineRemoved, { scope, params: 'Салат Цезарь' });
-    await tick();
-    expect(orderOf(scope, BELLA)).toMatchObject({
-      error: null,
-      dishes: [{ dish: 'Панна Котта', additives: [] }],
-    });
-
+    // The order stays: the kitchen has the dish again, and a retry is placed.
     await submit(BELLA);
     calls(reserveFx)[2]!.answer();
+    calls(reserveFx)[3]!.answer();
     await allSettled(scope);
 
     expect(scope.getState(Orders.$ids)).toEqual([]);

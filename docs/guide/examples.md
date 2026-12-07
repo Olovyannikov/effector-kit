@@ -35,7 +35,6 @@ The menu is plain data from a backend, so it is kept in
 
 - the menu comes from the backend as one nested document; `normalize` puts
   it into two collections — restaurants and their dishes, a `child` relation
-- the filter by cuisine is a [lens with a source](./lenses#a-predicate-with-a-source)
 - an order is a model: one instance per restaurant with its lines, its total,
   and how it is placed. Its lines join what was chosen with the prices from
   the menu
@@ -44,8 +43,9 @@ The menu is plain data from a backend, so it is kept in
   own — and the confirmation. A failed step undoes what was done before it in
   the reverse order. Both transactions are
   [effects that own an instance](./models#setup-effect): their steps are
-  temporary state that is gone when they end. The kitchen of the demo has run
-  out of the duck breast, so an order with it shows the rollback
+  temporary state that is gone when they end. Open the app with `?fail=reserve`,
+  and the kitchen has run out of the duck breast: an order with it shows the
+  rollback
 - an order that is being placed is closed for changes: the transaction is not
   aborted on purpose — the money may have been taken already, and placing the
   changed order again would make a second one

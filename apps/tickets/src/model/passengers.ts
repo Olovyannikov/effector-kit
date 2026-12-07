@@ -10,11 +10,13 @@ import type { ForeignId, MilitaryTicket, PersonError } from '../types';
 
 const need = (field: string) => required(`${field} is a required field`);
 
+// The order of the fields is the order of the keys in the preview, as in the
+// reference app.
 const military = {
   documentNumber: '',
-  category: null as MilitaryTicket['category'],
-  startDate: null as Date | null,
   notServed: false,
+  startDate: null as Date | null,
+  category: null as MilitaryTicket['category'],
 };
 
 // The passengers of an order are rows of a form. A document is a group whose
