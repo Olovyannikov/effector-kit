@@ -108,7 +108,6 @@ describe('useModel', () => {
 
     await allSettled(Notes.create, { scope, params: 'gone' });
     await allSettled(Notes.delete, { scope, params: 'gone' });
-    expect(() => Notes.instance('gone')).toThrow(/destroyed/);
 
     const { result } = renderHook(() => useModel(Notes, 'gone'), {
       wrapper: wrapperFor(scope),

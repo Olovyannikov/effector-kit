@@ -222,44 +222,38 @@ test('keyed: destroyOnDelete: false оставляет юниты до destroy',
   expect(Submissions.instance('a')).toBe(before);
 
   Submissions.destroy('a');
-  // Уничтоженный экземпляр сам не возвращается: ключ сначала добавляют снова.
-  expect(() => Submissions.instance('a')).toThrowError(/destroyed/);
+  // Юниты уничтожены: чтение создаёт новые.
+  expect(Submissions.instance('a')).not.toBe(before);
 
   await allSettled(Submissions.create, { scope, params: 'a' });
   expect(Submissions.instance('a')).not.toBe(before);
 });
 
-test('keyed: instance(key) не воскрешает экземпляр, юниты которого уничтожены', async () => {
+test('keyed: после удаления instance(key) создаёт юниты заново, и это не мешает другим scope', async () => {
   const Counters = model(() => {
     const inc = createEvent();
-    const $count = createStore(0).on(inc, n => n + 1);
+    const $count = createStore(0, { sid: 'count' }).on(inc, n => n + 1);
 
     return { count: $count, inc };
   }).keyed('setup-no-resurrection');
-  const scope = fork();
+  const server = fork();
 
-  await allSettled(Counters.create, { scope, params: 'a' });
+  await allSettled(Counters.create, { scope: server, params: 'a' });
+  await allSettled(Counters.instance('a').inc, { scope: server });
 
+  const values = serialize(server);
   const before = Counters.instance('a');
 
-  await allSettled(Counters.delete, { scope, params: 'a' });
+  // Тот же id удаляют в другом scope того же процесса: юниты уничтожаются.
+  await allSettled(Counters.delete, { scope: server, params: 'a' });
   await tick();
 
-  // Компонент, который ещё держит ключ, получает ошибку, а не тихую утечку юнитов.
-  expect(() => Counters.instance('a')).toThrowError(
-    /the units of the instance "a" are destroyed/,
-  );
+  // Scope, куда id пришёл из `fork({ values })`, читает его как раньше.
+  const client = fork({ values });
 
-  await allSettled(Counters.create, { scope, params: 'a' });
+  expect(client.getState(Counters.$ids)).toEqual(['a']);
   expect(Counters.instance('a')).not.toBe(before);
-
-  // Ключ, которого не было вовсе, по-прежнему даёт юниты: так читается экземпляр,
-  // пришедший из `fork({ values })`.
-  const hydrated = fork({
-    values: { 'effector-models:setup-no-resurrection:ids': ['z'] },
-  });
-
-  expect(hydrated.getState(Counters.instance('z').count)).toBe(0);
+  expect(client.getState(Counters.instance('a').count)).toBe(1);
 });
 
 test('событие снаружи: без $active доходит до юнитов в любом scope, с $active — только где экземпляр есть', async () => {

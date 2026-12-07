@@ -533,9 +533,6 @@ export function setup<Api extends ModelApi>(
     // В скольких scope ключ добавлен. Юниты общие, поэтому уничтожать их можно,
     // только когда ключ не нужен больше нигде.
     const owners = new Map<string, number>();
-    // Ключи, юниты которых уничтожены и которые с тех пор не добавляли:
-    // `instance(key)` для них не создаёт юниты заново.
-    const destroyed = new Set<string>();
     // Какие ключи этот scope уже посчитал.
     const $counted = createStore<string[]>([], {
       name: `${name}/$counted`,
@@ -564,7 +561,7 @@ export function setup<Api extends ModelApi>(
           if (destroyOnDelete) {
             // Scope ушёл, а не удалил экземпляр: id можно прочитать снова,
             // например в scope, пришедшем из `fork({ values })`.
-            destroyUnits(key, false);
+            destroy(key);
           }
         }
       }
@@ -607,10 +604,6 @@ export function setup<Api extends ModelApi>(
         holder.keys.add(key);
       }
 
-      for (const key of keys) {
-        destroyed.delete(key);
-      }
-
       return { fresh, holder };
     };
     // Id пришёл из `fork({ values })`: `create` для него не вызывали, и владельцем
@@ -631,14 +624,26 @@ export function setup<Api extends ModelApi>(
 
     createNode({ parent: [touched], child: [ownFx] });
 
+    // Ключи, удаление которых запрошено в этом такте и не отменено добавлением.
+    // Редьюсеры идут в порядке вызовов, а эффект удаления — позже: `delete` и
+    // следом `create` того же id в одном такте оставляют экземпляр.
+    const $removing = createStore<string[]>([], {
+      name: `${name}/$removing`,
+      serialize: 'ignore',
+    });
     const removeFx = attach({
-      source: { keys: $keys, counted: $counted, holder: $holder },
+      source: {
+        keys: $keys,
+        counted: $counted,
+        holder: $holder,
+        removing: $removing,
+      },
       effect: (
-        { keys, counted, holder },
+        { keys, counted, holder, removing },
         removed: string | readonly string[],
       ): string[] => {
-        const gone = [...new Set(toList(removed))].filter(key =>
-          keys.includes(key),
+        const gone = [...new Set(toList(removed))].filter(
+          key => keys.includes(key) && removing.includes(key),
         );
 
         for (const key of gone) {
@@ -670,6 +675,21 @@ export function setup<Api extends ModelApi>(
     });
     const remove = removeFx.prepend<string | readonly string[]>(keys => keys);
     const removed = removeFx.doneData.filter({ fn: gone => gone.length > 0 });
+
+    $removing
+      .on(remove, (removing, keys) => [...removing, ...toList(keys)])
+      .on(add, (removing, keys) => {
+        const added = toList(keys);
+
+        return removing.some(key => added.includes(key))
+          ? removing.filter(key => !added.includes(key))
+          : removing;
+      })
+      .on(removeFx.finally, (removing, { params }) => {
+        const done = toList(params);
+
+        return removing.filter(key => !done.includes(key));
+      });
 
     // Экземпляр пришёл из `fork({ values })` и впервые меняется в этом scope:
     // scope становится его владельцем. Сторы без sid при этом начинают
@@ -795,22 +815,16 @@ export function setup<Api extends ModelApi>(
       }),
     );
 
-    // `remember` — id удалили: `instance(id)` для него бросает ошибку, пока экземпляр
-    // не создадут снова.
-    function destroyUnits(key: string, remember: boolean): void {
+    // Юниты уничтоженного экземпляра `instance(id)` создаёт заново: id мог прийти
+    // в другой scope из `fork({ values })`, а общий запрет сломал бы его там.
+    function destroy(key: string): void {
       const known = cache.get(key);
 
       if (known !== undefined) {
         clearNode(known.region, { deep: true });
         cache.delete(key);
-
-        if (remember && (owners.get(key) ?? 0) <= 0) {
-          destroyed.add(key);
-        }
       }
     }
-
-    const destroy = (key: string): void => destroyUnits(key, true);
 
     // Запуски эффектов, владеющих экземплярами. Ключ запуска уникален для вызова,
     // поэтому сведения о нём можно держать вне scope: чужой scope его не увидит.
@@ -951,8 +965,6 @@ export function setup<Api extends ModelApi>(
         live.delete(key);
         removeBound(key);
         destroy(key);
-        // Ключ запуска больше не встретится: помнить его незачем.
-        destroyed.delete(key);
       }
     };
 
@@ -984,16 +996,7 @@ export function setup<Api extends ModelApi>(
       create: add,
       delete: remove,
       deleted: removed,
-      instance: key => {
-        if (destroyed.has(key)) {
-          throw new Error(
-            `${name}: the units of the instance "${key}" are destroyed. ` +
-              'Create the instance again before reading it.',
-          );
-        }
-
-        return materialize(key).api;
-      },
+      instance: key => materialize(key).api,
       events: api as ModelEvents<Api>,
       emitted,
       destroy,

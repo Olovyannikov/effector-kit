@@ -96,9 +96,12 @@ describe('id из fork({ values }) и другие scope', () => {
       params: [{ id: 'a' }, { id: 'a' }],
     });
     await allSettled(Counters.create, { scope: client, params: 'a' });
+
+    const before = Counters.instance('a');
+
     await allSettled(Counters.delete, { scope: client, params: 'a' });
     await tick();
 
-    expect(() => Counters.instance('a')).toThrow(/destroyed/);
+    expect(Counters.instance('a')).not.toBe(before);
   });
 });

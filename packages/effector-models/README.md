@@ -130,7 +130,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `renamed`         | `{ from, to }`                                     | fact: the instance moved, `from` is the real id                                             |
 | `$aliases`        | —                                                  | `Record<alias, id>`, has a sid; see [aliases](#aliases--one-instance-several-ids)           |
 | `alias`           | `{ alias, id }` or an array                        | adds aliases to existing instances                                                          |
-| `unalias`         | `alias` or `alias[]`                               | removes aliases, instances stay                                                             |
+| `unalias`         | `alias` or `alias[]`                               | removes aliases, instances stay; the aliases go to `deleted`                                |
 
 With `autoCreate: true` an instance is created on the first write: `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. It suits a model with one instance, or one whose instances appear by themselves.
 
@@ -297,9 +297,10 @@ const messageIds = useChildIds(messages, routeId);
   created
 - relations see through aliases: a child or a reference may store an alias
   of its target and is still cascaded and cleaned up
-- `unalias` does not touch references that store the alias — keep real ids
-  in data when you can; `useResolvedId(model, id)` and
-  `resolveAlias(aliases, id)` give the real id
+- `unalias` reports the removed aliases in `deleted`: a reference that
+  stores the alias is cleared, and children that store it are deleted, as
+  for a deleted id. Keep real ids in data when you can;
+  `useResolvedId(model, id)` and `resolveAlias(aliases, id)` give the real id
 
 To react to changes, subscribe to the facts instead of the commands:
 `model.deleted` carries the real ids of deleted instances followed by their
