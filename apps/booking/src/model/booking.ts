@@ -7,7 +7,7 @@ import {
   type PassengerKind,
   type PassengerRef,
 } from './passengers';
-import { calculateTotal } from './price';
+import { calculateTotal, type PricedPassenger } from './price';
 
 export const BOOKING_ID = 'current';
 
@@ -40,6 +40,10 @@ export const passengerAdded = passengersAdded.prepend((kind: PassengerKind) => [
 export const passengerRemoved = createEvent<PassengerRef>();
 export const documentsCleared = createEvent();
 
+// The ids are made here, not by `add`: the booking references a passenger in
+// the same step it is created, and `add` reports its ids only through
+// `created` — a fact that fires for any creation, also one that has nothing
+// to do with the booking.
 const $lastPassengerId = createStore(0);
 
 export const $booking = Bookings.$instances.map(
@@ -50,14 +54,15 @@ export const $total = combine(
   passengers.$instances,
   (booking, instances) =>
     calculateTotal(
-      (booking?.passengers ?? []).map(passenger =>
-        passenger.kind === 'adult'
-          ? { variant: 'adult' as const }
-          : {
-              variant: 'child' as const,
-              age: instances.child[passenger.id]?.age ?? 0,
-            },
-      ),
+      (booking?.passengers ?? []).flatMap((passenger): PricedPassenger[] => {
+        if (passenger.kind === 'adult') {
+          return [{ kind: 'adult' }];
+        }
+
+        const state = instances.child[passenger.id];
+
+        return state ? [{ kind: 'child', state }] : [];
+      }),
     ),
 );
 

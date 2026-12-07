@@ -31,6 +31,9 @@ export const releaseFx = createEffect<Reservation, void>(async () => {
   await wait(300);
 });
 
+// The stand-in for the server keeps its counter in the module, as a server
+// keeps it in its database. Application state never lives like this: it
+// belongs to stores, so that every scope has its own.
 let payments = 0;
 
 /** Holds the money on the card; returns the id of the payment. */

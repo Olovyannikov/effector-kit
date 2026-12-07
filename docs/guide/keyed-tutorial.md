@@ -80,12 +80,15 @@ sample({
   source: $draft,
   filter: draft => draft.trim().length > 0,
   fn: draft => ({ title: draft.trim() }),
-  target: Todos.add,
+  // The draft is cleared on the path that used it.
+  target: [Todos.add, $draft.reinit],
 });
-
-// React to the fact, not the command: the draft is cleared once a todo exists.
-sample({ clock: Todos.created, target: $draft.reinit });
 ```
+
+The draft is cleared together with the command, not on `Todos.created`: that
+fact fires for every new todo — also one that came from a server while the
+user was typing. Facts are for reactions to whatever changed the collection;
+step 7 has one.
 
 Fields that are not passed are taken from `defaults`. When the id comes from
 outside — a server, a route — use `create` with `{ id, data }`.

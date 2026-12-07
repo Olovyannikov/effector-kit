@@ -1,8 +1,8 @@
 import { useUnit } from 'effector-react';
 import { useCollection, type UnionView } from '@effector-tools/models/react';
 import {
-  calculatePrice,
   passengerRemoved,
+  priceOf,
   passengers,
   type PassengerRef,
 } from '../model';
@@ -18,10 +18,7 @@ export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
     return null;
   }
 
-  const price =
-    view.kind === 'adult'
-      ? calculatePrice({ variant: 'adult' })
-      : calculatePrice({ variant: 'child', age: view.state.age });
+  const price = priceOf(view);
 
   return (
     <li>

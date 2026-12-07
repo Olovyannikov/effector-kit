@@ -211,6 +211,9 @@ function describePlacement(
   }
 }
 
+// The instances of a model effect get keys of their own, and the handler does
+// not see them: the transaction of a restaurant is found by its field. Only
+// orders that are being placed right now are in the list, so it is short.
 const ofRestaurant = <State extends { restaurant: string }>(
   instances: Record<string, State>,
   restaurant: string,
