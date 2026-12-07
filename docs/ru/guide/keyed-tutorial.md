@@ -29,6 +29,7 @@ export interface Subtask {
 export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
+  createId: index => `todo-${index}`,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
   },
@@ -58,8 +59,9 @@ export const subtasks = child({
 
 ## 3. Создание экземпляров
 
-`create` — обычное событие. Id берутся из стора-счётчика, поэтому логика
-остаётся чистой и работает в любом scope.
+`add` принимает данные новой задачи и делает её id через `createId` из
+конфигурации. Счётчик живёт в состоянии коллекции, поэтому id работают в любом
+scope и не повторяются после удаления.
 
 ```ts
 // model/list.ts
@@ -69,32 +71,23 @@ export const draftChanged = createEvent<string>();
 export const draftSubmitted = createEvent();
 
 export const $draft = createStore('');
-const $lastTodoId = createStore(0);
 
 sample({ clock: draftChanged, target: $draft });
 
 sample({
   clock: draftSubmitted,
-  source: { draft: $draft, lastId: $lastTodoId },
-  filter: ({ draft }) => draft.trim().length > 0,
-  fn: ({ draft, lastId }) => ({
-    id: `todo-${lastId + 1}`,
-    data: { title: draft.trim() },
-  }),
-  target: Todos.create,
+  source: $draft,
+  filter: draft => draft.trim().length > 0,
+  fn: draft => ({ title: draft.trim() }),
+  target: Todos.add,
 });
 
-sample({
-  clock: Todos.create,
-  source: $lastTodoId,
-  fn: lastId => lastId + 1,
-  target: $lastTodoId,
-});
-
-sample({ clock: Todos.create, target: $draft.reinit });
+// Реагируем на факт, а не на команду: черновик очищается, когда задача создана.
+sample({ clock: Todos.created, target: $draft.reinit });
 ```
 
-Поля, не переданные в `data`, берутся из `defaults`.
+Поля, которые не передали, берутся из `defaults`. Если id приходит снаружи —
+с сервера, из маршрута, — используйте `create` с `{ id, data }`.
 
 ## 4. Производные данные и массовые действия
 

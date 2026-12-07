@@ -155,8 +155,8 @@ and `keyed(name)` still work.
 | --- | --- | --- |
 | `$ids` | `Store<string[]>` | the ids, in the order the instances were created |
 | `$instances` | `Store<Record<id, state>>` | the states of all the instances by id, where a state is the values of the stores of the interface. For lists, filters and totals. An instance that did not change keeps its reference. |
-| `create` | `EventCallable<string \| string[]>` | creates instances with these ids; an id that exists is skipped |
-| `delete` | `EventCallable<string \| string[]>` | deletes instances from the model; each of them learns about it from `deleted` of its description, and then its units are destroyed |
+| `create` | `EventCallable<string \| readonly string[]>` | creates instances with these ids; an id that exists is skipped |
+| `delete` | `EventCallable<string \| readonly string[]>` | deletes instances from the model; each of them learns about it from `deleted` of its description, and then its units are destroyed |
 | `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
 | `instance(id)` | the interface | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. After `delete` the units are destroyed, and the next read creates new ones |
 | `events.<name>` | `EventCallable<{ id, payload }>` | an event or an effect of the interface, addressed like an instance event of a [collection](./collections#collection): one id or several. A list of calls, each with its own payload, is accepted too. An id that is not in the model is ignored |

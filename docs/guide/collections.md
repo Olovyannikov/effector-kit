@@ -121,7 +121,6 @@ Lines.add({ title: 'Tea' }); // the model gives the id itself
 | `$instances` | — | `Record<id, State>`, derived from `$state` |
 | `$ids` | — | `string[]` in the order of the model; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |
-| `create` | `EventCallable<string \| string[]>` | creates instances with these ids; an id that exists is skipped |
 | `upsert`        | `{ id, data? }` or an array      | merges into an existing instance or creates |
 | `set` | an array of `{ id, data? }` | replaces the collection: deletes the missing, creates the new, replaces the rest |
 | `update`        | `{ id, data }`                   | existing instances only                     |

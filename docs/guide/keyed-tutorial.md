@@ -30,6 +30,7 @@ export interface Subtask {
 export const Todos = collection({
   name: 'todos',
   defaults: { title: '', completed: false } as Todo,
+  createId: index => `todo-${index}`,
   events: {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
   },
@@ -59,8 +60,9 @@ export const subtasks = child({
 
 ## 3. Creating instances
 
-`create` is an ordinary event. Ids come from a counter store, so the logic
-stays pure and works in any scope.
+`add` takes the data of a new todo and makes its id with `createId` from the
+config. The counter lives in the state of the collection, so ids work in any
+scope and do not repeat after a delete.
 
 ```ts
 // model/list.ts
@@ -70,32 +72,23 @@ export const draftChanged = createEvent<string>();
 export const draftSubmitted = createEvent();
 
 export const $draft = createStore('');
-const $lastTodoId = createStore(0);
 
 sample({ clock: draftChanged, target: $draft });
 
 sample({
   clock: draftSubmitted,
-  source: { draft: $draft, lastId: $lastTodoId },
-  filter: ({ draft }) => draft.trim().length > 0,
-  fn: ({ draft, lastId }) => ({
-    id: `todo-${lastId + 1}`,
-    data: { title: draft.trim() },
-  }),
-  target: Todos.create,
+  source: $draft,
+  filter: draft => draft.trim().length > 0,
+  fn: draft => ({ title: draft.trim() }),
+  target: Todos.add,
 });
 
-sample({
-  clock: Todos.create,
-  source: $lastTodoId,
-  fn: lastId => lastId + 1,
-  target: $lastTodoId,
-});
-
-sample({ clock: Todos.create, target: $draft.reinit });
+// React to the fact, not the command: the draft is cleared once a todo exists.
+sample({ clock: Todos.created, target: $draft.reinit });
 ```
 
-Fields that are not passed in `data` are taken from `defaults`.
+Fields that are not passed are taken from `defaults`. When the id comes from
+outside — a server, a route — use `create` with `{ id, data }`.
 
 ## 4. Derived data and bulk actions
 

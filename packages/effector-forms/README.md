@@ -2,8 +2,9 @@
 
 Forms for [Effector](https://effector.dev) on top of
 [`@effector-tools/models`](https://www.npmjs.com/package/@effector-tools/models).
-A form is a keyed model: its state is one immutable object, every action is a
-pure reducer, validation is synchronous.
+A form is a collection: its state is one immutable object, every action is a
+pure reducer, ordinary rules are synchronous, and server checks go into
+`validateAsync`.
 
 Documentation: <https://olovyannikov.github.io/effector-kit/guide/forms>
 

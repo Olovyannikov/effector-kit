@@ -112,7 +112,7 @@ const $values = $order.map(order.getValues);
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
 | `$ids` | `Store<string[]>` | the ids of the instances that were written to, in the order they appeared |
-| `delete` | `EventCallable<string \| string[]>` | forgets instances: their state is gone, and the next write starts from `initialState` |
+| `delete` | `EventCallable<string \| readonly string[]>` | forgets instances: their state is gone, and the next write starts from `initialState` |
 | `model` | `Collection<FormState<V, L>, {}>` | low-level access to the collection with the instances: read `$instances`, `serialize`, `fork`. Do not write into it: such a write bypasses validation |
 | `initialState` | `FormState<V, L>` | the state of an instance nobody wrote to yet |
 | `getValues` | `(state) => FormValues<V, L>` | all the values: the fields and the rows of the lists as arrays |

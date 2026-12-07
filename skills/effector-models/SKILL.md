@@ -19,8 +19,10 @@ pnpm add @effector-tools/models effector
 pnpm add effector-react react   # for the React hooks
 ```
 
-Entry points: `@effector-tools/models` (core) and
-`@effector-tools/models/react` (hooks). Requires `effector` 23.4.4+
+Entry points: `@effector-tools/models` (core),
+`@effector-tools/models/react` (hooks), and the same hooks from
+`@effector-tools/models/solid` and `@effector-tools/models/vue`
+(experimental). Requires `effector` 23.4.4+
 (23.x), React 18+.
 
 ## When to use it
@@ -75,7 +77,8 @@ write it with `createAsyncAction` from `effector-action`. The effect returned by
 Farfetched or effector-refetch when the operation needs a status, retries or
 invalidation. When the
 process is an effect of the model itself, call it on an instance that lives
-for one call — `createEffect(id => Model.keyed(name).spawn.loadFx(id))`.
+for one call — `createEffect((id: string) => Queries.spawn.loadFx(id))`, with
+`Queries` declared at module level.
 
 Rules of a model:
 

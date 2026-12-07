@@ -25,8 +25,8 @@
 | `contract` + `define.store`            | `defaults`                                           |
 | события и `sample` внутри `fn`       | `events` — редьюсеры                                  |
 | производные сторы внутри `fn`             | `map` / `combine` по `$instances` или селектор хука |
-| `model.lens...target()`                | событие экземпляра с одним id или списком, либо `update` |
-| `model.lens.where(...).delete()`       | `sample` из `$instances` в `delete`               |
+| `model.lens...target()`                | [`lens(model).field(...).set`](./lenses), событие экземпляра со списком id или `update` |
+| `model.lens.where(...).delete()`       | [`lens(model).where(...).delete`](./lenses)          |
 | `child(model)` внутри `fn`             | `child({ parent, children, key })` — поле с id родителя |
 | `ref(model)` внутри `fn`               | поле с id + `ref({ from, field, to })`        |
 | `union` + `lens.match`                 | `union` + по одному `update` на вид                      |
@@ -35,7 +35,7 @@
 | `useModel(model, { id, retain })`      | `upsert` по событию приложения + `useInstance`     |
 | эффекты и побочная логика внутри `fn`     | вне модели                                    |
 
-Ближе всего к `fn` экспериментальная
+Ближе всего к `fn`
 [модель с интерфейсом](./models#setup) — `model(() => { ... })`: сторы,
 события, эффекты и `sample` в одной функции и свои юниты у каждого
 экземпляра. Она подходит для десятков и сотен экземпляров; для больших
@@ -83,8 +83,8 @@ const Todos = collection({
 
 ## Массовые действия
 
-Линза декларативно выбирала экземпляры. В коллекции событие
-экземпляра принимает список id, а выборка — это обычное чтение `$instances`.
+Линза декларативно выбирала экземпляры, и [линза](./lenses) коллекции
+делает то же: даёт выборке имя один раз и отдаёт её сторы и команды.
 
 ::: code-group
 
@@ -101,21 +101,13 @@ sample({
 ```
 
 ```ts [Коллекция]
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, payload: completed }),
-  target: Todos.events.completedSet,
-});
+const all = lens(Todos);
+
+sample({ clock: allToggled, target: all.field('completed').set });
 
 sample({
   clock: completedCleared,
-  source: Todos.$instances,
-  fn: todos =>
-    Object.entries(todos)
-      .filter(([, todo]) => todo.completed)
-      .map(([id]) => id),
-  target: Todos.delete,
+  target: all.where(todo => todo.completed).delete,
 });
 ```
 

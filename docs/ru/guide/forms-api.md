@@ -112,7 +112,7 @@ const $values = $order.map(order.getValues);
 | --- | --- | --- |
 | `name` | `string` | имя из конфигурации |
 | `$ids` | `Store<string[]>` | id экземпляров, в которые уже писали, в порядке появления |
-| `delete` | `EventCallable<string \| string[]>` | забывает экземпляры: их состояние уходит, следующая запись начнёт с `initialState` |
+| `delete` | `EventCallable<string \| readonly string[]>` | забывает экземпляры: их состояние уходит, следующая запись начнёт с `initialState` |
 | `model` | `Collection<FormState<V, L>, {}>` | низкоуровневый доступ к коллекции с экземплярами: чтение `$instances`, `serialize`, `fork`. Писать в неё не стоит: такая запись идёт в обход проверки |
 | `initialState` | `FormState<V, L>` | состояние экземпляра, в который ещё ничего не записали |
 | `getValues` | `(state) => FormValues<V, L>` | все значения: поля и строки списков в виде массивов |
