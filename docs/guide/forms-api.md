@@ -63,7 +63,7 @@ instance appears on the first write and needs no creation.
 | `change` | `{ field, value, id? }` | sets the value of a field. A manual error of this field is dropped |
 | `patch` | `{ values, id? }` | sets several fields in one write: `values` is an object by the paths of the fields, `undefined` leaves a field as it is. The rules see all the new values at once; the switch of a [`variants`](#variants) group is written first, so the fields of the new variant can come in the same write |
 | `blur` | `{ field, id? }` | marks the field as touched |
-| `setErrors` | `{ errors, id? }` | sets errors by field; `null` clears one. Such an error stays until the value of the field changes or the whole form is checked |
+| `setErrors` | `{ errors, id? }` | sets errors by field; `null` clears an error set this way, not one found by the rules. Such an error stays until the value of the field changes or the whole form is checked |
 | `validate` | `{ id? }` or nothing | checks the whole form; does not change `touched` or `submitCount` |
 | `reset` | `{ values?, lists?, id? }` or nothing | with `values` or `lists` — loads new initial values, the form stays pristine. Without them — returns to the values loaded last. `reset({ values: {} })` returns to `initial` from the config. Errors, `touched` and `submitCount` are cleared |
 | `submit` | `{ id? }` or nothing | marks everything as touched, checks the whole form and increments `submitCount`; then `submitted` or `rejected` fires — at once, or after the asynchronous checks the form waits for |

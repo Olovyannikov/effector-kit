@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- Fields that exist only in a variant other than the initial one are fields
+  of the form now: `isDirty`, `setErrors`, schema errors on the field and
+  `submit` see them.
+- An answer of an asynchronous check is taken only from the run that is
+  going on: after `delete` or `reset` and a new instance with the same value,
+  the old answer is dropped and the fresh one is taken.
+- `patch` and `lists.x.patch` in `validateOn: 'change'` no longer check fields
+  passed as `undefined`.
+- `setErrors({ field: null })` clears only an error set by `setErrors`, not
+  one found by the rules.
+
 ## 0.4.0
 
 ### Added

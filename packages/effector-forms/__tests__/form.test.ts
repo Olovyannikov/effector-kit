@@ -166,7 +166,8 @@ describe('form', () => {
       scope,
       params: { errors: { password: null } },
     });
-    expect(stateOf(scope, login).errors).toEqual({});
+    // `null` снимает только ручную ошибку: ошибку правил снимает исправленное значение.
+    expect(stateOf(scope, login).errors).toEqual({ password: 'Too short' });
   });
 
   test('reset возвращает начальное состояние; values задают новые начальные значения', async () => {

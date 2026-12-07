@@ -374,3 +374,7 @@ export function nest(
 
   return values;
 }
+
+/** Переключатели и поля всех вариантов: всё, что может оказаться полем формы. */
+export const variantFields = (groups: readonly VariantGroup[]): string[] =>
+  groups.flatMap(group => [group.discriminator, ...group.fields]);

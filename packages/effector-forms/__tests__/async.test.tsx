@@ -97,7 +97,7 @@ describe('асинхронное правило поля', () => {
     await change('taken@example.com');
 
     expect(pending.map(item => item.value)).toEqual(['taken@example.com']);
-    expect(stateOf().async.email).toEqual({
+    expect(stateOf().async.email).toMatchObject({
       value: 'taken@example.com',
       pending: true,
       error: undefined,
@@ -138,7 +138,7 @@ describe('асинхронное правило поля', () => {
     await answer('Already taken', 0);
 
     expect(stateOf().errors).toEqual({});
-    expect(stateOf().async.email).toEqual({
+    expect(stateOf().async.email).toMatchObject({
       value: 'second@example.com',
       pending: false,
       error: undefined,

@@ -74,7 +74,7 @@ sample({
 | `change` | `{ field, value }` | sets the value; validates according to `validateOn` |
 | `patch` | `{ values }` | sets several fields in one write — for fields that change together |
 | `blur` | `{ field }` | marks the field as touched |
-| `setErrors` | `{ errors }` | sets errors, `null` clears one; such an error stays until the field changes or the whole form is checked |
+| `setErrors` | `{ errors }` | sets errors, `null` clears one set this way; such an error stays until the field changes or the whole form is checked |
 | `validate` | — | checks the whole form without touching `touched` |
 | `reset` | `{ values?, lists? }` | with arguments — loads new initial values; without — returns to the ones loaded last |
 | `submit` | — | marks everything as touched and checks the form |
@@ -204,8 +204,14 @@ const signup = form({
 - An asynchronous rule starts when the field has passed the ordinary rules
   and the schema, at the moment `validateOn` names — there is no request for
   a value that is wrong anyway.
-- A result belongs to the value it was requested for. When the field
-  changes, the previous result is dropped, and a late answer is ignored.
+- A result belongs to the value of the field it was requested for, and to
+  that run of the check. When the field changes, the previous result is
+  dropped, and a late answer is ignored — also after `reset` or `delete` of
+  the instance, with the same value.
+- The result does not depend on the other fields: the rule gets `values`, but
+  a change of another field does not run it again. When a check depends on
+  another field, clear the result with `reset`, or check on the server at
+  submit.
 - A value that was already checked is not checked again.
 - A rejected promise becomes the error of the field.
 - Rows of a list have their own `validateAsync`, with the same arguments as

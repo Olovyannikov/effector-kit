@@ -10,6 +10,7 @@ import {
   type Shape,
   shapeOf,
   type VariantGroup,
+  variantFields,
   variantGroups,
 } from './group';
 import {
@@ -37,6 +38,7 @@ import {
   mergeDefined,
   namesOf,
   own,
+  definedKeys,
   patchErrors,
   type Report,
   type RowsInput,
@@ -75,10 +77,12 @@ export function form<
   const flatInitial = flatten(config.initial as Dict, shape);
   // Группы с вариантами: какие поля есть сейчас, решает значение переключателя.
   const formVariants = variantGroups(config.initial as Dict);
-  const fieldNames = namesOf(flatInitial, {
-    ...rules,
-    ...asyncRules,
-  });
+  // Поля всех вариантов — тоже поля формы, даже если начальный вариант другой.
+  const fieldNames = namesOf(
+    flatInitial,
+    { ...rules, ...asyncRules },
+    variantFields(formVariants),
+  );
   const listConfigs = (config.lists ?? {}) as Record<
     string,
     {
@@ -115,10 +119,14 @@ export function form<
     rowPaths[list] = pathsOf(rowShape[list]);
     rowInitial[list] = flatten(listConfigs[list]!.initial, rowShape[list]);
     rowVariants[list] = variantGroups(listConfigs[list]!.initial);
-    rowNames[list] = namesOf(rowInitial[list], {
-      ...listConfigs[list]!.validate,
-      ...listConfigs[list]!.validateAsync,
-    });
+    rowNames[list] = namesOf(
+      rowInitial[list],
+      {
+        ...listConfigs[list]!.validate,
+        ...listConfigs[list]!.validateAsync,
+      },
+      variantFields(rowVariants[list]),
+    );
   }
 
   // Строки списка; счётчик id продолжается с прежнего — id строк не повторяются.
@@ -572,6 +580,17 @@ export function form<
       ? withFields(state, change)
       : withRow(state, list, row, change);
 
+  const placeOf = (
+    state: AnyForm,
+    { list, row }: { list?: string; row?: string },
+  ): AnyFields | undefined =>
+    list === undefined || row === undefined
+      ? state
+      : state.lists[list]?.rows[row];
+
+  // Счётчик запусков асинхронных проверок, общий для формы.
+  let runs = 0;
+
   // Отправка ждёт, пока форма без ошибок, но проверены ещё не все поля.
   const settle = (state: AnyForm): AnyForm => {
     const awaiting =
@@ -602,7 +621,7 @@ export function form<
           withFields(state, fields =>
             setValues(fields, fieldNames, values, formVariants),
           ),
-          mode === 'change' ? { fields: Object.keys(values) } : undefined,
+          mode === 'change' ? { fields: definedKeys(values) } : undefined,
         ),
 
       blurred: (state, { field }: { field: string }) =>
@@ -631,6 +650,9 @@ export function form<
                   value: check.value,
                   pending: true,
                   error: undefined,
+                  // Номер уникален для всей формы: после `delete` или `reset` ответ
+                  // прежнего запуска не совпадёт с новым, даже при том же значении.
+                  run: (runs += 1),
                 },
               },
             })),
@@ -641,9 +663,11 @@ export function form<
         const next = withPlace(state, check, fields => {
           const record = own(fields.async, check.field);
 
-          // Результат опоздал: поле уже изменили или форму сбросили.
+          // Результат опоздал: поле уже изменили, форму сбросили или экземпляр
+          // удалили и создали снова.
           return record === undefined ||
             !record.pending ||
+            record.run !== check.run ||
             !Object.is(record.value, check.value)
             ? fields
             : {
@@ -882,7 +906,7 @@ export function form<
             ),
           ),
           mode === 'change'
-            ? { list, row, fields: Object.keys(values) }
+            ? { list, row, fields: definedKeys(values) }
             : undefined,
         ),
 
@@ -1041,11 +1065,12 @@ export function form<
     sample({
       clock: forms.applied.filterMap(({ action, changes }) =>
         action === 'asyncStarted'
-          ? changes.flatMap(({ id, prev }) => {
+          ? changes.flatMap(({ id, prev, next }) => {
               const all = getValues(prev);
 
               return missingChecks(prev).map(check => ({
                 ...check,
+                run: placeOf(next, check)?.async[check.field]?.run,
                 id,
                 values:
                   check.list === undefined || check.row === undefined
@@ -1064,12 +1089,13 @@ export function form<
 
     sample({
       clock: checkFx.done,
-      fn: ({ params: { id, list, row, field, value }, result }) => ({
+      fn: ({ params: { id, list, row, field, value, run }, result }) => ({
         id,
         payload: {
           ...(list === undefined || row === undefined ? {} : { list, row }),
           field,
           value,
+          run,
           error: result,
         },
       }),
