@@ -731,11 +731,11 @@ approach from [How it works](./design), with its price.
 ## Tests and SSR
 
 A [collection](./collections) lives in one ordinary store with a sid, `$state`, so it is
-seeded and serialized like any other. `collectionState` builds its value from a
+seeded and serialized like any other. `seed` builds an initial state from a
 dictionary of instances:
 
 ```ts
-import { collection, collectionState } from '@effector-tools/models';
+import { collection } from '@effector-tools/models';
 
 const TodoList = collection({
   name: 'todos',
@@ -743,7 +743,7 @@ const TodoList = collection({
 });
 
 const scope = fork({
-  values: [[TodoList.$state, collectionState({ a: { title: 'A', completed: false } })]],
+  values: [TodoList.seed({ a: { title: 'A', completed: false } })],
 });
 
 serialize(scope);

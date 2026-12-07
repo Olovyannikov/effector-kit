@@ -252,7 +252,7 @@ export interface Model<Api> {
    * ```
    */
   readonly spawn: SpawnApi<Api>;
-  readonly '~kind': 'keyed';
+  readonly '~kind': 'model';
 }
 
 /**
@@ -985,7 +985,7 @@ export function setup<Api extends ModelApi>(
       destroy,
       effect,
       spawn,
-      '~kind': 'keyed',
+      '~kind': 'model',
     };
   };
 

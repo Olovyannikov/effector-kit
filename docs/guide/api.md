@@ -57,7 +57,7 @@ that no instance is created.
 
 | Store | Type | Description |
 | --- | --- | --- |
-| `$state` | `StoreWritable<CollectionState<State>>` | `{ ids, instances, aliases }`: the only writable store of the model, has a sid. Seed it with [`collectionState`](#collectionstate) |
+| `$state` | `Store<CollectionState<State>>` | `{ ids, instances, aliases }`: the state of the collection in one store with a sid. Read-only: the commands write it. Seed it with `seed` |
 | `$instances` | `Store<Record<string, State>>` | instances by real id |
 | `$ids` | `Store<string[]>` | ids in the order of the model: creation order until `move` or `set` changes it. Updates only when the set or the order changes |
 | `$aliases` | `Store<Record<string, string>>` | alias → real id |
@@ -116,6 +116,8 @@ inside the same model is a single `deleted`.
 | --- | --- | --- |
 | `name` | `string` | the name from the config |
 | `defaults` | `State` | the defaults from the config |
+| `seed(instances, aliases?)` | `[store, CollectionState]` | an initial state for `fork({ values: [Todos.seed({ a: { ... } })] })`. The order of the ids is the order of the keys |
+| `restore` | `EventCallable<CollectionState<State>>` | replaces the whole state without facts and without checking relations: for persistence and undo by a snapshot |
 
 ## model {#model}
 
@@ -197,15 +199,17 @@ function collectionState<State>(
 ): CollectionState<State>;
 ```
 
-Builds a value for `$state` from a dictionary of instances — for
-`fork({ values })` in tests and for hydration. The order of the ids is the
-order of the keys.
+Builds a value for `$state` from a dictionary of instances. The order of the
+ids is the order of the keys. For `fork({ values })` with a list of pairs
+`Todos.seed(...)` is shorter; `collectionState` is for values by sid and for
+`restore`.
 
 ```ts
+// The same as `Todos.seed(...)`, for the form of values by sid.
 const scope = fork({
-  values: [
-    [Todos.$state, collectionState({ a: { title: 'A', completed: false } })],
-  ],
+  values: {
+    [Todos.$state.sid!]: collectionState({ a: { title: 'A', completed: false } }),
+  },
 });
 ```
 

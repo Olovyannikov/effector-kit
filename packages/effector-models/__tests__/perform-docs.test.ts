@@ -1,7 +1,7 @@
 import { allSettled, createEffect, fork, perform } from 'effector';
 import { expect, test } from 'vitest';
 
-import { collection, collectionState } from '../lib';
+import { collection } from '../lib';
 
 // Код из рассуждения о транзакциях (docs/guide/transactions.md, «Через perform»):
 // тот же, что на странице.
@@ -82,21 +82,15 @@ const setup = (name: string) => {
   const scopeWith = (handler: () => Promise<void>) =>
     fork({
       values: [
-        [
-          Columns.$state,
-          collectionState({
-            todo: { title: 'To do', cardIds: ['a', 'b', 'c'] },
-            done: { title: 'Done', cardIds: [] },
-          }),
-        ],
-        [
-          Cards.$state,
-          collectionState({
-            a: { title: 'A', columnId: 'todo' },
-            b: { title: 'B', columnId: 'todo' },
-            c: { title: 'C', columnId: 'todo' },
-          }),
-        ],
+        Columns.seed({
+          todo: { title: 'To do', cardIds: ['a', 'b', 'c'] },
+          done: { title: 'Done', cardIds: [] },
+        }),
+        Cards.seed({
+          a: { title: 'A', columnId: 'todo' },
+          b: { title: 'B', columnId: 'todo' },
+          c: { title: 'C', columnId: 'todo' },
+        }),
       ],
       handlers: [[moveCardFx, handler]],
     });

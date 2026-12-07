@@ -75,6 +75,9 @@ export interface AliasParams {
   id: string;
 }
 
+/** Ключ служебной части коллекции. Не экспортируется из пакета. */
+export const internal: unique symbol = Symbol('effector-tools/models');
+
 /** Настоящий id по алиасу; id без алиаса возвращается как есть. */
 export function resolveAlias(
   aliases: Record<string, string>,
@@ -137,10 +140,23 @@ export interface Collection<
   readonly name: string;
   readonly defaults: State;
   /**
-   * Состояние модели одним стором с sid: экземпляры и алиасы. В него пишут все события модели;
-   * им же засевают тесты: `fork({ values: [[Collection.$state, collectionState({ a: { ... } })]] })`.
+   * Состояние коллекции одним стором с sid: экземпляры и алиасы. Только для чтения: в него
+   * пишут команды коллекции, а запись мимо них обошла бы факты, связи и `missed`.
    */
-  readonly $state: StoreWritable<CollectionState<State>>;
+  readonly $state: Store<CollectionState<State>>;
+  /**
+   * Начальное состояние для `fork({ values })`: `fork({ values: [Todos.seed({ a: { ... } })] })`.
+   * Экземпляры идут в порядке ключей словаря.
+   */
+  readonly seed: (
+    instances: Instances<State>,
+    aliases?: Record<string, string>,
+  ) => [StoreWritable<CollectionState<State>>, CollectionState<State>];
+  /**
+   * Заменяет состояние целиком, без фактов и проверки связей: для сохранения
+   * (`persist({ source: Todos.$state, target: Todos.restore })`) и отмены по снимку.
+   */
+  readonly restore: EventCallable<CollectionState<State>>;
   readonly $instances: Store<Instances<State>>;
   /**
    * Id экземпляров в порядке модели: порядок создания, пока его не поменяли `move` или `set`.
@@ -209,11 +225,20 @@ export interface Collection<
    * с `source`, который за такт помнит только последний вызов.
    */
   readonly applied: Event<Applied<State>>;
+  /** Служебное для связей, линз и `normalize`; не часть публичного API. */
+  readonly [internal]: CollectionInternals<State, Payloads>;
+}
+
+/** Служебная часть коллекции: связи, линзы и `normalize` пишут в неё через это. */
+export interface CollectionInternals<
+  State,
+  Payloads extends Record<string, unknown>,
+> {
   /**
    * Для связей: запись в модель по чужому событию, минуя `sample`.
    * `sample` за такт срабатывает один раз и запомнил бы только последний из нескольких вызовов.
    */
-  readonly '~link': <Payload>(
+  readonly link: <Payload>(
     clock: Event<Payload>,
     link: ModelLink<State, Payload>,
     /** Событие создано специально для этой записи и больше нигде в модели не используется. */
@@ -224,10 +249,10 @@ export interface Collection<
    * реакция выполняется внутри той же записи — команды того же такта не вклиниваются между ними.
    */
   /** Для связей: запоминать момент записи поля, на которое опирается связь. */
-  readonly '~track': (field: string) => void;
+  readonly track: (field: string) => void;
   /** Для линз: редьюсеры событий экземпляра. */
-  readonly '~reducers': Partial<Reducers<State, Payloads>>;
-  readonly '~react': <Type extends 'deleted' | 'renamed'>(
+  readonly reducers: Partial<Reducers<State, Payloads>>;
+  readonly react: <Type extends 'deleted' | 'renamed'>(
     source: { readonly [K in Type]: Event<FactPayload[K]> },
     fact: Type,
     link: ModelLink<State, FactPayload[Type]>,
@@ -687,6 +712,12 @@ export function collection<
     { ids: [], instances: {}, aliases: {} },
     { sid: `effector-models:${name}`, name: `${name}/$state` },
   );
+  const restore = createEvent<CollectionState<State>>({
+    name: `${name}/restore`,
+  });
+
+  $state.on(restore, (_, state) => state);
+
   const $instances = $state.map(state => state.instances);
   const $aliases = $state.map(state => state.aliases);
   const $ids = $state.map(state => state.ids);
@@ -1298,11 +1329,18 @@ export function collection<
     events: events as Collection<State, Payloads>['events'],
     missed,
     applied,
-    '~link': link,
-    '~react': react,
-    '~reducers': reducers,
-    '~track': (field: string) => {
-      tracked.add(field);
+    restore,
+    seed: (
+      instances: Instances<State>,
+      aliases: Record<string, string> = {},
+    ) => [$state, collectionState(instances, aliases)],
+    [internal]: {
+      link,
+      react,
+      reducers,
+      track: (field: string) => {
+        tracked.add(field);
+      },
     },
   };
 }

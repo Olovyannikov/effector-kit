@@ -10,7 +10,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { collection, collectionState } from '../lib';
+import { collection } from '../lib';
 
 interface Document {
   title: string;
@@ -309,10 +309,7 @@ describe('scope', () => {
     const Documents = createDocuments('serialized-documents');
     const scope = fork({
       values: [
-        [
-          Documents.$state,
-          collectionState({ a: { title: 'A', pending: null, failed: false } }),
-        ],
+        Documents.seed({ a: { title: 'A', pending: null, failed: false } }),
       ],
     });
 

@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, collectionState, lens } from '../lib';
+import { child, collection, lens } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `an-${name}-${counter++}`;
@@ -19,13 +19,10 @@ describe('редьюсер возвращает null — экземпляр уд
     });
     const scope = fork({
       values: [
-        [
-          Lines.$state,
-          collectionState(
-            { a: { title: 'A', amount: 2 }, b: { title: 'B', amount: 1 } },
-            { first: 'a' },
-          ),
-        ],
+        Lines.seed(
+          { a: { title: 'A', amount: 2 }, b: { title: 'B', amount: 1 } },
+          { first: 'a' },
+        ),
       ],
     });
     const facts: [string, unknown][] = [];
@@ -101,14 +98,8 @@ describe('редьюсер возвращает null — экземпляр уд
     child({ parent: Lists, children: Cards, key: 'listId' });
     const scope = fork({
       values: [
-        [
-          Lists.$state,
-          collectionState({ l: { title: 'L' }, m: { title: 'M' } }),
-        ],
-        [
-          Cards.$state,
-          collectionState({ c1: { listId: 'l' }, c2: { listId: 'm' } }),
-        ],
+        Lists.seed({ l: { title: 'L' }, m: { title: 'M' } }),
+        Cards.seed({ c1: { listId: 'l' }, c2: { listId: 'm' } }),
       ],
     });
 
@@ -193,13 +184,10 @@ describe('add: модель сама выдаёт id', () => {
     const Todos = todos();
     const scope = fork({
       values: [
-        [
-          Todos.$state,
-          collectionState(
-            { 'todo-1': { title: 'Mine', done: false } },
-            { 'todo-2': 'todo-1' },
-          ),
-        ],
+        Todos.seed(
+          { 'todo-1': { title: 'Mine', done: false } },
+          { 'todo-2': 'todo-1' },
+        ),
       ],
     });
 

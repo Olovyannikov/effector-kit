@@ -216,13 +216,13 @@ test('subtasks are deleted with their todo', async () => {
 });
 ```
 
-Состояние можно и засеять напрямую, как любой стор, — `collectionState` из
-`@effector-tools/models` собирает его из словаря экземпляров:
+Состояние можно и засеять напрямую — `seed` коллекции собирает начальное
+состояние из словаря экземпляров:
 
 ```ts
 const scope = fork({
   values: [
-    [Todos.$state, collectionState({ a: { title: 'A', completed: true } })],
+    Todos.seed({ a: { title: 'A', completed: true } }),
   ],
 });
 ```

@@ -5,7 +5,7 @@ import { allSettled, createEvent, createStore, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, collectionState, computed } from '../lib';
+import { child, collection, computed } from '../lib';
 import { useComputed, useCollection } from '../lib/react';
 
 afterEach(cleanup);
@@ -28,17 +28,11 @@ function shop() {
   });
   const scope = fork({
     values: [
-      [
-        Dishes.$state,
-        collectionState({ tea: { price: 5 }, pie: { price: 20 } }),
-      ],
-      [
-        Lines.$state,
-        collectionState(
-          { l1: { dish: 'tea', amount: 2 }, l2: { dish: 'pie', amount: 1 } },
-          { first: 'l1' },
-        ),
-      ],
+      Dishes.seed({ tea: { price: 5 }, pie: { price: 20 } }),
+      Lines.seed(
+        { l1: { dish: 'tea', amount: 2 }, l2: { dish: 'pie', amount: 1 } },
+        { first: 'l1' },
+      ),
     ],
   });
 
@@ -105,7 +99,7 @@ describe('computed', () => {
     });
     const lengths = computed(Todos, todo => todo.title.length);
     const scope = fork({
-      values: [[Todos.$state, collectionState({ a: { title: 'abc' } })]],
+      values: [Todos.seed({ a: { title: 'abc' } })],
     });
 
     expect(scope.getState(lengths.$instances)).toEqual({ a: 3 });
@@ -192,15 +186,12 @@ describe('computed: значения по ветке дерева через get
     //      └ b
     const scope = fork({
       values: [
-        [
-          Nodes.$state,
-          collectionState({
-            root: { parentId: null, done: false },
-            a: { parentId: 'root', done: false },
-            a1: { parentId: 'a', done: true },
-            b: { parentId: 'root', done: false },
-          }),
-        ],
+        Nodes.seed({
+          root: { parentId: null, done: false },
+          a: { parentId: 'root', done: false },
+          a1: { parentId: 'a', done: true },
+          b: { parentId: 'root', done: false },
+        }),
       ],
     });
 
@@ -250,12 +241,7 @@ describe('computed: значения по ветке дерева через get
 
     expect(() =>
       fork({
-        values: [
-          [
-            Loop.$state,
-            collectionState({ a: { next: 'b' }, b: { next: 'a' } }),
-          ],
-        ],
+        values: [Loop.seed({ a: { next: 'b' }, b: { next: 'a' } })],
       }).getState(broken.$instances),
     ).toThrow(/depends on itself/);
   });

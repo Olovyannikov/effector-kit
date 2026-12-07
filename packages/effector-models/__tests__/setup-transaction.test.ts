@@ -12,7 +12,7 @@ import {
 import { createAsyncAction } from 'effector-action';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { collection, collectionState, model } from '../lib';
+import { collection, model } from '../lib';
 
 // Примеры из руководства («Долгая транзакция»): код тот же, что на странице.
 
@@ -194,14 +194,11 @@ function setup(refuse: Partial<Record<string, string>> = {}) {
     };
   const scope = fork({
     values: [
-      [
-        Stock.$state,
-        collectionState({
-          tea: { left: 5, reserved: 0 },
-          cup: { left: 2, reserved: 0 },
-          rare: { left: 0, reserved: 0 },
-        }),
-      ],
+      Stock.seed({
+        tea: { left: 5, reserved: 0 },
+        cup: { left: 2, reserved: 0 },
+        rare: { left: 0, reserved: 0 },
+      }),
     ],
     handlers: [
       [reserveFx, server('reserve', () => undefined)],

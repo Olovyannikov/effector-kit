@@ -8,7 +8,7 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, collectionState, lens } from '../lib';
+import { child, collection, lens } from '../lib';
 
 let counter = 0;
 
@@ -270,12 +270,7 @@ describe('lens', () => {
     const server = await seed(Todos);
     const client = fork({ values: serialize(server) });
     const seeded = fork({
-      values: [
-        [
-          Todos.$state,
-          collectionState({ x: { title: 'X', completed: true, priority: 0 } }),
-        ],
-      ],
+      values: [Todos.seed({ x: { title: 'X', completed: true, priority: 0 } })],
     });
 
     expect(client.getState(completed.$ids)).toEqual(['a', 'c']);

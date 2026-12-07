@@ -115,7 +115,9 @@ Lines.add({ title: 'Tea' }); // the model gives the id itself
 
 | Unit            | Payload                          | Behaviour                                   |
 | --------------- | -------------------------------- | ------------------------------------------- |
-| `$state` | — | `{ ids, instances, aliases }`: the single writable store, has a sid |
+| `$state` | — | `{ ids, instances, aliases }`: read-only, has a sid |
+| `seed(instances)` | — | `[store, state]` for `fork({ values: [Todos.seed({ a: {...} })] })` |
+| `restore` | `CollectionState` | replaces the whole state without facts: persistence, undo |
 | `$instances` | — | `Record<id, State>`, derived from `$state` |
 | `$ids` | — | `string[]` in the order of the model; updates only when the set or the order changes |
 | `create`        | `{ id, data? }` or an array      | creates with defaults, replaces an existing id |

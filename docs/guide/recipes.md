@@ -227,7 +227,7 @@ like any other:
 ```ts
 import { persist } from 'effector-storage/local';
 
-persist({ store: Todos.$state, key: 'todos' });
+persist({ source: Todos.$state, target: Todos.restore, key: 'todos' });
 ```
 
 Instances, their order and aliases are restored together. Two things to

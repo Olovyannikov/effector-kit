@@ -8,6 +8,7 @@ import {
 } from 'effector';
 
 import {
+  internal,
   resolveAlias,
   type InstanceEventParams,
   type Collection,
@@ -225,7 +226,7 @@ function createLens<
     const event = createEvent<Payload>();
 
     if (deps.length === 0) {
-      model['~link'](
+      model[internal].link(
         event,
         {
           to,
@@ -245,7 +246,11 @@ function createLens<
       fn: (context, payload) => ({ payload, context }),
       target: called,
     });
-    model['~link'](called, { to, fn } as ModelLink<State, Call<Payload>>, true);
+    model[internal].link(
+      called,
+      { to, fn } as ModelLink<State, Call<Payload>>,
+      true,
+    );
 
     return event;
   };
@@ -390,7 +395,7 @@ function createLens<
   lazy(lens, 'events', () => {
     const events: Record<string, EventCallable<unknown>> = {};
 
-    for (const [action, reducer] of Object.entries(model['~reducers'])) {
+    for (const [action, reducer] of Object.entries(model[internal].reducers)) {
       events[action] = applies<unknown>(
         action,
         payload => instance =>

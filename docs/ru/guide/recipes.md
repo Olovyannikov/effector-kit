@@ -228,7 +228,7 @@ sample({
 ```ts
 import { persist } from 'effector-storage/local';
 
-persist({ store: Todos.$state, key: 'todos' });
+persist({ source: Todos.$state, target: Todos.restore, key: 'todos' });
 ```
 
 Экземпляры, их порядок и алиасы восстанавливаются вместе. Две вещи, о

@@ -8,7 +8,7 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, collectionState, lens } from '../lib';
+import { child, collection, lens } from '../lib';
 
 let counter = 0;
 const uniq = (name: string) => `ls-${name}-${counter++}`;
@@ -40,22 +40,16 @@ function setup() {
   );
   const scope = fork({
     values: [
-      [
-        Todos.$state,
-        collectionState({
-          a: { title: 'A', done: false },
-          b: { title: 'B', done: true },
-          c: { title: 'C', done: false },
-        }),
-      ],
-      [
-        Subtasks.$state,
-        collectionState({
-          s1: { todoId: 'a', done: true },
-          s2: { todoId: 'a', done: true },
-          s3: { todoId: 'c', done: false },
-        }),
-      ],
+      Todos.seed({
+        a: { title: 'A', done: false },
+        b: { title: 'B', done: true },
+        c: { title: 'C', done: false },
+      }),
+      Subtasks.seed({
+        s1: { todoId: 'a', done: true },
+        s2: { todoId: 'a', done: true },
+        s3: { todoId: 'c', done: false },
+      }),
     ],
   });
 
