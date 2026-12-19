@@ -15,9 +15,11 @@ const props = withDefaults(
 );
 
 const src = computed(() => withBase(`/demos/${props.app}/`));
+// Link to the exact sources used for this deployment.
+const revision = import.meta.env.VITE_DOCS_COMMIT || 'main';
 const source = computed(
   () =>
-    `https://github.com/Olovyannikov/effector-kit/tree/main/apps/${props.app}`,
+    `https://github.com/Olovyannikov/effector-kit/tree/${revision}/apps/${props.app}`,
 );
 </script>
 
@@ -27,7 +29,7 @@ const source = computed(
       <span class="demo-title">{{ title }}</span>
       <span class="demo-links">
         <a :href="src" target="_blank" rel="noreferrer">{{ openLabel }} ↗</a>
-        <a :href="source" target="_blank" rel="noreferrer">{{ sourceLabel }}</a>
+        <a :href="source" target="_blank" rel="noreferrer">{{ sourceLabel }} (GitHub)</a>
       </span>
     </figcaption>
     <!-- Loaded only on the client and only when scrolled into view. -->

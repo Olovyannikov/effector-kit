@@ -1,0 +1,78 @@
+# Переход с 0.12 на 0.13
+
+Это руководство для `@effector-tools/models`. В 0.13 функция [`model`](./api#model) сразу возвращает готовую модель. Команды доступны по именам из описания, управление экземплярами собрано в `instances`. API [коллекций](./collections) остался прежним.
+
+## Чем заменить `single` {#single}
+
+Если вам нужен один постоянный набор юнитов Effector, вынесите их в функцию и вызовите её один раз на уровне модуля. Так сохранится прямой доступ к сторам и эффектам.
+
+```ts
+import { createEvent, createStore } from 'effector'
+import { model } from '@effector-tools/models'
+
+function describeEditor() {
+  const edit = createEvent<string>()
+  const $text = createStore('').on(edit, (_, text) => text)
+  return { text: $text, edit, edited: edit.map(text => text) }
+}
+
+const editor = describeEditor()
+editor.edit('Draft')
+```
+
+Если нужно удалять редактор или читать его через [`useModel`](./api#usemodel), используйте один фиксированный id. Привязку объявите один раз. Экземпляр создавайте при открытии редактора в нужном scope.
+
+```ts
+const Editors = model(describeEditor, { name: 'editors' })
+const main = Editors.instances.at('main')
+
+Editors.instances.create({ id: 'main' })
+main.edit('Draft')
+Editors.instances.delete('main')
+```
+
+## Чем заменить `keyed` {#keyed}
+
+Вместо `Editor.keyed('editors')` используйте объявление `Editors` выше. Если нужна ещё одна независимая модель, передайте ту же функцию описания в `model` с другим именем. Для SSR каждому корню нужно своё имя.
+
+| 0.12 | 0.13 |
+| --- | --- |
+| `Editors.create(['a', 'b'])` | `Editors.instances.create([{ id: 'a' }, { id: 'b' }])` |
+| `Editors.delete('a')` | `Editors.instances.delete('a')` |
+| `Editors.instance(id).edit` | `Editors.instances.at(id).edit` |
+| `Editors.$ids` | `Editors.instances.$ids` |
+| `Editors.$instances` | `Editors.instances.$state` |
+| `Editors.events.edit` | `Editors.edit` |
+| `Editors.at($id).events.edit` | `Editors.instances.at($id).edit` |
+| `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
+| `Editors.emitted.edited` | `Editors.edited` |
+| `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
+| `Confirmations.effect(handler)` | `spawn(Confirmations, handler)` |
+| `run.api.edit`, `run.once` | `run.edit`, `run.instance.once` |
+| `run.call`, `run.signal` | `run.instance.call`, `run.instance.signal` |
+
+## Проверьте подписки {#events}
+
+Подписка на `Editors.edit` видит попытку отправки команды, даже если id неизвестен. Чтобы сохранить поведение `Editors.emitted.edit`, верните из описания `edited: edit.map(text => text)`, как в примере выше, и подпишитесь на `Editors.edited`. Оно сообщит о каждом локальном событии и передаст id. Подробнее о [командах и событиях](./models#commands).
+
+Теперь `Editors.instances.deleted` передаёт по одному `{ id, state }` для каждого удалённого активного экземпляра. Раньше в `Editors.deleted` приходил массив id. Уберите `destroyOnDelete` и вызовы `destroy`. Рантайм освобождает юниты при удалении экземпляра.
+
+Замените `SetupContext` на [`Context<T>`](./api#model). Читайте начальные данные из `created`, передавайте их через `instances.create({ id, payload })`. Для отмены используйте `$signal`. Разделение по scope происходит автоматически. Уберите фильтры `$active`, если они служили только для этого. Временные экземпляры запускайте через [`spawn`](./api#spawn).
+
+## Обновите SSR и сохранённые данные {#ssr}
+
+Формат снимков 0.12 несовместим с новым. Обновляйте клиент и сервер вместе. Разделите кеш по версиям или сбросьте старые снимки. Теперь каждый корень сохраняет своё дерево под одним SID. После `fork({ values })` и до гидратации интерфейса [активируйте сохранённые экземпляры](./models#ssr).
+
+## Как временно сохранить ядро 0.12 {#legacy}
+
+Если коду нужно читать прежние снимки, явно поменяйте импорт.
+
+```ts
+import { model as legacyModel } from '@effector-tools/models/legacy'
+
+const OldEditors = legacyModel(describeEditor, { name: 'old-editors' })
+OldEditors.create('a')
+OldEditors.events.edit({ id: 'a', payload: 'Draft' })
+```
+
+Чтобы прочитать старый снимок, сохраните исходное имя модели или SID фабрики. Этот вход экспортирует прежнюю модель и её типы. Если SID назначает плагин, добавьте `@effector-tools/models/legacy` в `factories`. Адаптеры интерфейса 0.13 ожидают новую модель. Переводите компоненты вместе с моделями, которые они читают. Автоматической конвертации снимков нет.

@@ -5,7 +5,7 @@ A lens is a way to say **which** instances you mean without listing them.
 every todo" — each of these is a lens. This page shows what lenses give and
 when they are worth using.
 
-The model for the examples:
+The examples use this collection.
 
 ```ts
 import { collection } from '@effector-tools/models';
@@ -73,7 +73,7 @@ export const $counters = combine({
 });
 ```
 
-They are derived from the state of the model, so they need no sid and survive
+They are derived from the state of the collection, so they need no sid and survive
 hydration. A store updates only when its selection really changes: a write to
 a todo outside the selection does not touch `completed.$ids`.
 
@@ -143,7 +143,7 @@ those that match", `first().where(...)` is "the first one, if it matches".
 
 | Step | What it selects |
 | --- | --- |
-| `lens(Model)` | all instances, in the order of the model |
+| `lens(Todos)` | all instances, in the order of the collection |
 | `.where(predicate)` | those for which the predicate is true |
 | `.where(source, predicate)` | the same, the predicate also sees the stores of the source |
 | `.only(ids)` | those with the given ids |
@@ -153,8 +153,8 @@ those that match", `first().where(...)` is "the first one, if it matches".
 
 ## A predicate with a source
 
-A predicate sees its own model. To filter by something else — a filter from
-the interface, the instances of another model — pass a store as a source.
+A predicate sees its own collection. To filter by something else — a filter from
+the interface, the instances of another collection — pass a store as a source.
 Its value comes as the second argument:
 
 ```ts
@@ -166,11 +166,11 @@ const visible = lens(Todos).where(
     filter === 'all' || todo.completed === (filter === 'completed'),
 );
 
-visible.$ids; // follows both the model and the filter
+visible.$ids; // follows both the collection and the filter
 ```
 
 A source can be an object of stores, as in `combine`. This is how a lens
-looks into another model — here, the todos whose subtasks are all done:
+looks into another collection — here, the todos whose subtasks are all done:
 
 ```ts
 const finished = lens(Todos).where(
@@ -195,7 +195,7 @@ without a source do not have this limit.
 
 ## Several writes in a row
 
-Every event of a lens is a reducer of the model, like its own commands. Writes
+Every event of a lens is a reducer of the collection, like its own commands. Writes
 launched from one `sample` are applied one after another, and each sees the
 result of the previous:
 
@@ -269,11 +269,11 @@ Three limits to keep in mind:
 
 - **A lens is declared at module level**, like any unit: its stores and
   events are created on first access.
-- **A lens selects instances of one model.** A predicate can look into
+- **A lens selects instances of one collection.** A predicate can look into
   other stores through a [source](#a-predicate-with-a-source), but
   "subtasks of completed todos" is a lens over the subtasks, not over the
   todos.
-- **`where` runs over the selection on every write to the model.** For
+- **`where` runs over the selection on every write to the collection.** For
   hundreds of instances this is unnoticeable; for tens of thousands, prefer
   an index you maintain yourself.
 
@@ -284,7 +284,7 @@ for nested immutable data: how to name a part of a whole so that it can be
 both read and replaced. A lens on one part, a prism on a part that may be
 absent, a traversal over many parts — all of them are called optics.
 
-`lens(Model)` is a traversal over the instances, `where` filters it, `first`
+`lens(Todos)` is a traversal over the instances, `where` filters it, `first`
 narrows it to at most one, `field` composes it with a lens on a field. The
 theory, the laws and the story of how lenses looked in the first version of
 this library are in [How it works](./design#lenses).

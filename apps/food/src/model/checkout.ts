@@ -39,7 +39,7 @@ sample({
     id: restaurant,
     payload: { dish, additives },
   }),
-  target: Orders.events.dishAdded,
+  target: Orders.dishAdded,
 });
 
 sample({

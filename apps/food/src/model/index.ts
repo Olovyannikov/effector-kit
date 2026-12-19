@@ -27,7 +27,7 @@ export {
   orderSubmitted,
   type OrderLine,
 } from './orders';
-export { Payments, payFx, Placements, placeOrderFx } from './placement';
+export { Placements, placeOrderFx } from './placement';
 export { appStarted, Dishes, dishes, dishId, Restaurants } from './restaurants';
 export {
   $dishName,

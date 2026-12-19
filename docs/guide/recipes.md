@@ -5,7 +5,7 @@ covered by a
 [test](https://github.com/Olovyannikov/effector-kit/blob/main/packages/effector-models/__tests__/recipes.test.ts)
 with the same code.
 
-The examples share one model:
+The examples use the same [collection](./collections).
 
 ```ts
 import { collection } from '@effector-tools/models';
@@ -32,7 +32,7 @@ const toItems = (list: TodoDto[]) =>
 ## Load a list from a server
 
 Put the response into [`set`](./api#collection). It compares the list with what
-is in the model: missing instances are deleted, new ones are created, the
+is in the collection: missing instances are deleted, new ones are created, the
 rest are replaced.
 
 ```ts
@@ -75,15 +75,15 @@ sample({
 });
 ```
 
-Keep the list in the model and read it from there. `todosQuery.$data` holds
-the same response, but writes through the model do not reach it.
+Keep the list in the collection and read it from there. `todosQuery.$data` holds
+the same response, but writes through the collection do not reach it.
 
 ### With effector-refetch
 
 [effector-refetch](https://olovyannikov.github.io/effector-refetch/) wraps
 your own effect; the result comes in `finished.done`. `invalidate` repeats
 the query after a mutation, and `set` turns the fresh response into the
-minimal change of the model:
+minimal change of the collection:
 
 ```ts
 import { createMutation, createQuery, invalidate } from 'effector-refetch';
@@ -101,14 +101,14 @@ sample({
 invalidate({ on: addTodo, refetch: todosQuery });
 ```
 
-After `addTodo.mutate('Buy milk')` the model gets one `created` fact with
+After `addTodo.mutate('Buy milk')` the collection gets one `created` fact with
 the new id; the todos that were already there keep their references.
 
 ### A nested answer
 
 A backend often returns children inside their parents: restaurants with
 their menus, todos with subtasks. `normalize` describes once how such a
-document maps to models, and gives `set` and `upsert` for the whole of it:
+document maps to collections, and gives `set` and `upsert` for the whole of it:
 
 ```ts
 import { child, collection, normalize } from '@effector-tools/models';
@@ -128,7 +128,7 @@ const menu = normalize(Restaurants, {
 sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
 ```
 
-The field of the relation is filled by itself, and both models are written
+The field of the relation is filled by itself, and both collections are written
 by one event. For a tree, the level of children is `recursive: true`. See
 the [API reference](./api#normalize).
 
@@ -218,9 +218,9 @@ sample({
 `renamed` is a fact: it does not fire if the draft was deleted before the
 answer came, so nothing is brought back.
 
-## Keep a model between sessions
+## Keep a collection between sessions {#keep-a-model-between-sessions}
 
-The whole model is one store with a sid, `$state`, so
+The whole collection is one store with a sid, `$state`, so
 [effector-storage](https://github.com/yumauri/effector-storage) saves it
 like any other:
 
@@ -236,7 +236,7 @@ keep in mind:
 - restoring writes the state as a whole, not through commands, so no facts
   are reported: `created` does not fire for the restored instances
 - relations are not checked at this moment — save and restore the related
-  models together, or load the dependent one again
+  collections together, or load the dependent one again
 
 ## Reorder with drag and drop
 
@@ -254,7 +254,7 @@ sample({
 ```
 
 For an order that is computed and not chosen by hand, sort a lens instead:
-`lens(Todos).sortBy(compare)`. The model stays as it is.
+`lens(Todos).sortBy(compare)`. The collection stays as it is.
 
 ## Filter by a store
 

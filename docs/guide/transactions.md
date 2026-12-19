@@ -1,17 +1,12 @@
 # Several models in one action
 
-::: tip In short
-There is no `transaction` in `@effector-tools/models`, and none is planned:
-[`perform`](https://effector.dev/en/api/effector/perform/) from the
-Effector core already gives what it would give for one synchronous action,
-and a transaction that takes time is written with
-[`createAsyncAction`](#long-transaction). This page shows the problem, both solutions,
-and why a separate primitive was considered and dropped.
+::: tip Choose an action
+Use [`perform`](#with-perform) for a synchronous update across collections in Effector 23.5+. For a sequence of requests see [`createAsyncAction`](#long-transaction). When each run needs its own visible state, use [`spawn`](./models#setup-effect) to create a temporary model instance.
 :::
 
 ## The problem
 
-One action of a user often changes several models at once and is then
+One action of a user often changes several collections at once and is then
 confirmed by a server. A card of a board is dragged to another column: the
 card gets a new column, the old column loses the card, the new one gains
 it. The interface should change at once and return to what it was if the
@@ -35,7 +30,7 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// The write: three changes in two models.
+// The write: three changes in two collections.
 sample({
   clock: cardMoved,
   fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
@@ -291,6 +286,8 @@ the time of the transaction and removes it at the end
 ([how it works](./models#setup-effect-how)):
 
 ```ts
+import { model, spawn } from '@effector-tools/models'
+
 type Step = 'reserving' | 'paying' | 'rolling back';
 
 const Checkouts = model(
@@ -309,15 +306,15 @@ const Checkouts = model(
 
 // The effect owns the instance: it brings it up for the time of the
 // transaction and removes it at the end.
-const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
+const visibleCheckoutFx = spawn(Checkouts, async (run, cart: Cart) => {
   const undo: (() => Promise<unknown>)[] = [];
 
   try {
     // Here the items may be reserved in parallel.
     const reservations = await Promise.allSettled(
       cart.items.map(async item => {
-        await run.call(() => reserveFx(item));
-        undo.push(() => run.call(() => releaseFx(item)));
+        await run.instance.call(() => reserveFx(item));
+        undo.push(() => run.instance.call(() => releaseFx(item)));
       }),
     );
 
@@ -325,11 +322,11 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
       throw new Error('Reservation failed');
     }
 
-    run.api.stepChanged('paying');
+    run.stepChanged('paying');
 
-    return await run.call(() => payFx(cart.total));
+    return await run.instance.call(() => payFx(cart.total));
   } catch (error) {
-    run.api.stepChanged('rolling back');
+    run.stepChanged('rolling back');
 
     // Every step is undone even if one of them fails.
     for (const step of undo.reverse()) {
@@ -345,11 +342,11 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
 });
 ```
 
-- `Checkouts.$instances` is the list of the transactions that run now, each
+- `Checkouts.instances.$state` is the list of the transactions that run now, each
   with its step; when a transaction ends, its instance and its units are
   gone, and with `serialize: 'ignore'` nothing of it gets into a snapshot
-- `run.api` is the units of the instance; everything else is called through
-  `run.call`, which keeps the scope after `await`
+- `run.stepChanged` changes the local step. Call external effects through
+  `run.instance.call`, which keeps the scope after `await`
 - the nested `payFx` is the same effect as above: the two ways combine
 - there is no limit of one call per tick here, so the items are reserved in
   parallel

@@ -10,8 +10,9 @@ import {
 } from 'effector';
 import { describe, expect, test, vi } from 'vitest';
 
+import * as legacy from '../lib/legacy';
 import * as library from '../lib';
-import type { NamedModel } from '../lib';
+import type { NamedModel } from '../lib/legacy';
 
 // Описание на JS, без имени и без sid: их должен дать плагин Effector
 // с `factories`.
@@ -29,7 +30,11 @@ export const Notes = model(() => {
 });
 `;
 
-const factories = ['@effector-tools/models'];
+const legacySource = source.replace(
+  '@effector-tools/models',
+  '@effector-tools/models/legacy',
+);
+const factories = ['@effector-tools/models', '@effector-tools/models/legacy'];
 
 const compilers = {
   babel: (code: string) =>
@@ -52,21 +57,26 @@ const compilers = {
     }).code,
 };
 
-type Notes = NamedModel<{
+type Fields = {
   title: Store<string>;
   edits: Store<number>;
   titled: EventCallable<string>;
-}>;
+};
+type Notes = NamedModel<Fields>;
 
 // Выполняет скомпилированный модуль: его импорты берутся из уже загруженных
 // effector и исходников пакета. Каждый запуск — свои юниты, как в отдельном
 // процессе, а effector общий, как у сервера и клиента одного приложения.
-const run = (compiler: keyof typeof compilers): Notes => {
+const run = <T = Notes>(
+  compiler: keyof typeof compilers,
+  input = legacySource,
+): T => {
   const modules: Record<string, unknown> = {
     effector,
     '@effector-tools/models': library,
+    '@effector-tools/models/legacy': legacy,
   };
-  const body = compilers[compiler](source)
+  const body = compilers[compiler](input)
     .replace(
       /import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];?/g,
       (_, names: string, from: string) =>
@@ -74,7 +84,7 @@ const run = (compiler: keyof typeof compilers): Notes => {
     )
     .replace(/export const Notes\s*=/, 'const Notes =');
 
-  return new Function('modules', `${body}\nreturn Notes;`)(modules) as Notes;
+  return new Function('modules', `${body}\nreturn Notes;`)(modules) as T;
 };
 
 describe.each(Object.keys(compilers) as (keyof typeof compilers)[])(
@@ -87,7 +97,41 @@ describe.each(Object.keys(compilers) as (keyof typeof compilers)[])(
       expect(code).toMatch(/createStore\(''\s*,\s*\{[^}]*sid:/);
     });
 
-    test('модель без имени: состояние экземпляра проходит serialize → fork({ values })', async () => {
+    test('model uses a single factory SID and an explicit name takes precedence', async () => {
+      type Model = library.Model<void, Fields>;
+      for (const named of [false, true]) {
+        const input = named
+          ? source.replace('});\n', "}, {name: 'notes'});\n")
+          : source;
+        const serverModel = run<Model>(compiler, input);
+        const clientModel = run<Model>(compiler, input);
+        const server = fork();
+        await allSettled(serverModel.instances.create, {
+          scope: server,
+          params: { id: 'a' },
+        });
+        await allSettled(serverModel.titled, {
+          scope: server,
+          params: { id: 'a', payload: 'First' },
+        });
+        const values = serialize(server);
+        const keys = Object.keys(values);
+        expect(keys).toHaveLength(1);
+        if (named) expect(keys).toEqual(['notes']);
+        else expect(keys[0]).not.toContain('|');
+        const client = fork({ values });
+        await allSettled(clientModel.titled, {
+          scope: client,
+          params: { id: 'a', payload: 'Second' },
+        });
+        expect(client.getState(clientModel.instances.$state).a).toEqual({
+          title: 'Second',
+          edits: 2,
+        });
+      }
+    });
+
+    test('legacy, модель без имени: состояние экземпляра проходит serialize → fork({ values })', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const OnServer = run(compiler);
       const OnClient = run(compiler);

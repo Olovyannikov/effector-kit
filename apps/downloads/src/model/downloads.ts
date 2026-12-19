@@ -1,8 +1,5 @@
 import { createEvent, sample } from 'effector';
-import { File } from './file';
-
-// Every file is an instance of the same model, with its own request.
-export const Files = File.keyed('files');
+import { Files } from './file';
 
 export const filesLoaded =
   createEvent<{ id: string; name: string; size: number }[]>();
@@ -12,36 +9,30 @@ export const allCancelled = createEvent();
 
 sample({
   clock: filesLoaded,
-  fn: files => files.map(file => file.id),
-  target: Files.create,
-});
-
-sample({
-  clock: filesLoaded,
   fn: files =>
     files.map(({ id, name, size }) => ({ id, payload: { name, size } })),
-  target: Files.events.described,
+  target: Files.instances.create,
 });
 
 // A file decides by itself whether it can be started or cancelled.
 sample({
   clock: allStarted,
-  source: Files.$ids,
+  source: Files.instances.$ids,
   fn: ids => ({ id: ids }),
-  target: Files.events.start,
+  target: Files.start,
 });
 
 sample({
   clock: allCancelled,
-  source: Files.$ids,
+  source: Files.instances.$ids,
   fn: ids => ({ id: ids }),
-  target: Files.events.cancel,
+  target: Files.cancel,
 });
 
 // A deleted file learns about it and aborts its request by itself.
-sample({ clock: removeClicked, target: Files.delete });
+sample({ clock: removeClicked, target: Files.instances.delete });
 
 // A value over all the files: the states of the instances by id.
-export const $activeCount = Files.$instances.map(
+export const $activeCount = Files.instances.$state.map(
   files => Object.values(files).filter(file => file.loading).length,
 );

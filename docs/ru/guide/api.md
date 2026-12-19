@@ -6,13 +6,27 @@
 
 | Точка входа | Экспорты |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
+| `@effector-tools/models` | [`model`](#model), [`spawn`](#spawn), [`KeyTakenError`](#keytakenerror), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
+| `@effector-tools/models/legacy` | [`model` 0.12](./migration-0-13#legacy) |
 | `@effector-tools/models/react` | [`useModel`](#usemodel), [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 | `@effector-tools/models/solid` | те же хуки для [Solid](#solid) и тип `MaybeAccessor` |
 | `@effector-tools/models/vue` | те же хуки для [Vue](#vue) |
 
-Всё создаётся на уровне модуля, как любые юниты Effector. Свойства, имя
+Корневые модели объявляйте на уровне модуля. Дочерние модели создавайте внутри описания родителя. Свойства, имя
 которых начинается с `~`, — внутренние и в публичный API не входят.
+
+## Модель или коллекция? {#comparison}
+
+| Задача | [Модель](#model) | [Коллекция](#collection) |
+| --- | --- | --- |
+| Создать | `Notes.instances.create({ id, payload })` | `Todos.create({ id, data })` |
+| Повторно создать активный id | Сохраняет экземпляр | Заменяет значениями из `defaults` и `data` |
+| Прочитать все строки | `Notes.instances.$state` | `Todos.$instances` |
+| Выбрать id | `const note = Notes.instances.at(id)` | `const todo = Todos.at(id)` |
+| Прочитать выбранную строку | `note.instance.$state` | `todo.$state` |
+| Отправить команду | `note.edit(text)` | `todo.events.renamed(text)` |
+| Узнать об удалении | `Notes.instances.deleted` передаёт `{ id, state }` | `Todos.deleted` передаёт `string[]` |
+| Прочитать в React | [`useModel(Notes, id)`](#usemodel) | [`useCollection(Todos, id)`](#usecollection) |
 
 ## collection {#collection}
 
@@ -59,7 +73,7 @@ const Todos = collection({
 | --- | --- | --- |
 | `$state` | `Store<CollectionState<State>>` | `{ ids, instances, aliases }`: состояние коллекции одним стором с sid. Только для чтения: в него пишут команды. Засевается через `seed` |
 | `$instances` | `Store<Record<string, State>>` | экземпляры по настоящему id |
-| `$ids` | `Store<string[]>` | id в порядке модели: порядок создания, пока его не поменяли `move` или `set`. Обновляется, только когда меняется набор или порядок |
+| `$ids` | `Store<string[]>` | id в порядке коллекции: порядок создания, пока его не поменяли `move` или `set`. Обновляется, только когда меняется набор или порядок |
 | `$aliases` | `Store<Record<string, string>>` | алиас → настоящий id |
 
 ### Команды
@@ -70,17 +84,17 @@ const Todos = collection({
 
 | Команда | Payload | Поведение |
 | --- | --- | --- |
-| `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте — в отличие от `create` [модели](#model), который его пропускает. Алиас с таким id убирается: настоящий id всегда важнее |
-| `add` | `data`, их массив или ничего | создаёт экземпляры с id, которые модель выдаёт сама, — см. `createId`. Id не повторяются и после удаления; их сообщает `created` |
+| `create` | `{ id, data? }` или массив | создаёт экземпляр из `defaults` и `data`. Существующий id заменяется целиком и остаётся на своём месте. У [модели](#model) вызов `instances.create` пропускает активные id. Алиас с таким id убирается: настоящий id всегда важнее |
+| `add` | `data`, их массив или ничего | создаёт экземпляры с id, которые коллекция выдаёт сама, — см. `createId`. Id не повторяются и после удаления; их сообщает `created` |
 | `addFx` | как у `add` | эффект: то же, что `add`, а результат — выданные id в порядке данных. Копия через `attach` получает id только своих вызовов |
 | `upsert` | `{ id, data? }` или массив | дополняет существующий экземпляр полями `data` или создаёт новый из `defaults` и `data` |
 | `set` | массив `{ id, data? }` | заменяет коллекцию списком: экземпляры, которых в нём нет, удаляются, новые создаются, остальные заменяются на `defaults` и `data`. Экземпляр, значения которого не поменялись, сохраняет ссылку; порядок id становится порядком списка. Id берутся как есть, как в `create` |
 | `update` | `{ id, data }` | `data` — патч или функция `(state) => State`. Только существующие экземпляры; отсутствующие id сообщаются в `missed` |
 | `delete` | `Ids` | удаляет экземпляры и их алиасы. Отсутствующие id пропускаются |
 | `rename` | `{ from, to }` | переносит экземпляр на id `to` одним шагом. Он остаётся на своём месте, алиасы переезжают следом, экземпляр, который уже живёт под `to`, сначала удаляется — с фактом `deleted`, своими детьми и ссылками на него, как при `delete`. Отсутствующий `from` сообщается в `missed` |
-| `move` | `{ id, to }`, `{ id, before }` или `{ id, after }` | переставляет экземпляр в порядке модели. `to` — позиция, считая без самого экземпляра; за пределами списка — начало или конец. `before` и `after` принимают id другого экземпляра. Отсутствующий экземпляр или ориентир сообщается в `missed` |
+| `move` | `{ id, to }`, `{ id, before }` или `{ id, after }` | переставляет экземпляр в порядке коллекции. `to` — позиция, считая без самого экземпляра; за пределами списка — начало или конец. `before` и `after` принимают id другого экземпляра. Отсутствующий экземпляр или ориентир сообщается в `missed` |
 | `clear` | — | удаляет все экземпляры и алиасы |
-| `at(id)` | стор `string \| null` или строка | не команда: возвращает `{ $state, events }` одного экземпляра — его состояние или `null` и его события без id. [Один экземпляр по id из стора](./models#setup-at) |
+| `at(id)` | `AtId` | Возвращает `At<State, Events>` с полями `$state` и `events`. См. [привязку коллекции](./collections#at). |
 | `alias` | `{ alias, id }` или массив | добавляет алиас; `id` может быть другим алиасом — хранится настоящий id. Пропускается, если цели нет или если существует экземпляр с id `alias`. Существующий алиас переносится на новую цель |
 | `unalias` | `Ids` | убирает алиасы; экземпляры остаются. Снятые алиасы уходят в `deleted` |
 | `events.<имя>` | `{ id, payload }` | применяет редьюсер к каждому перечисленному экземпляру. `payload` обязателен, когда у редьюсера обязательный второй аргумент, иначе его можно не передавать |
@@ -110,7 +124,7 @@ const Todos = collection({
 `set` фактов не даёт. `applied` срабатывает на каждый вызов — в
 отличие от `sample` с `source`, который видит только последний вызов за
 такт. Одна запись даёт не больше одного факта каждого вида: удаление вместе
-с каскадом внутри той же модели — это один `deleted`.
+с каскадом внутри той же коллекции — это один `deleted`.
 
 ### Остальные свойства
 
@@ -123,74 +137,47 @@ const Todos = collection({
 
 ## model {#model}
 
+См. [описание модели](./models#setup) и [команды и события](./models#commands).
+
 ```ts
-function model<Api>(
-  create: (context: SetupContext) => Api,
-  options?: { name?: string; serialize?: 'ignore'; destroyOnDelete?: boolean },
-): NamedModel<Api>;
+function model<A, C = void>(
+  describe: (context: Context<C>) => A,
+  options?: { name?: string; serialize?: 'ignore' },
+): Model<C, A>
 ```
 
-Описывает [модель с интерфейсом](./models#setup):
-`create` создаёт любые юниты и возвращает интерфейс. Пока описание не
-запустили, ничего не создаётся. Результат — сама модель, `Model<Api>`, а рядом
-`single` и `keyed` описания. 
+`C` — данные при создании. В `A` возвращайте локальные сторы, события, эффекты и вложенные модели. Зарезервированы `instances`, `instance`, `then`, `toJSON` и `@@unitShape`. В контексте есть `id: string`, `created: Event<C>`, `restored` и `deleted` (оба `Event<void>`), `$signal: Store<AbortSignal>`. См. [сохранение и активацию](./models#ssr).
 
-| Параметр | Тип | Описание |
-| --- | --- | --- |
-| `name` | `string` | уникальное имя: из него строятся sid модели. Необязательно, если у плагина Effector в `factories` указан `@effector-tools/models`, или при `serialize: 'ignore'` |
-| `serialize` | `'ignore'` | не сериализовать ключи и состояния экземпляров |
-| `destroyOnDelete` | `boolean` | уничтожать юниты экземпляра при `delete`, когда тот же ключ не добавлен больше ни в одном scope. По умолчанию `true`. При `false` юниты остаются до `destroy(key)` |
+| Поле | Поведение |
+| --- | --- |
+| `instances.create` | Принимает `{ id, payload }` или массив таких записей. Для `void` можно опустить `payload`. |
+| `instances.delete` | Принимает строковый id или массив id. |
+| `instances.$ids` | Активные id по порядку. |
+| `instances.$state` | Стор со значением `Record<string, Row<A>>`. |
+| `instances.created` | `Event<{ id: string; payload: C }>` |
+| `instances.activate` | Восстанавливает оставшиеся сохранённые id в этом scope. |
+| `instances.restored`, `instances.deleted` | Оба передают `{ id, state }`. |
+| `instances.createFailed`, `instances.restoreFailed` | Оба передают `{ id, error, path }`. У каждого элемента пути есть `model` и `id`. |
+| `instances.at(id)` | Привязка по строке или `Store<string \| null>`. См. [выбор экземпляра](./models#setup-at). |
 
-Без имени, без плагина и с сериализуемыми экземплярами члены модели бросают
-ошибку, работают только `single` и `keyed`. `keyed(name, { serialize, destroyOnDelete })` принимает те же параметры.
+Вызываемые события и эффекты становятся командами модели. Передайте `{ id, payload }`, массив записей или общий payload с массивом id. Производные события передают `{ id, payload }`. На привязке у обоих остаётся только payload. У привязки также есть дочерние модели и поле `instance` со сторами `$id`, `$state` и событиями `created` (данные создания), `restored` и `deleted` (состояние строки).
 
-| Член `ModelSetup` | Тип | Поведение |
-| --- | --- | --- |
-| `single(name)` | `(name: string) => Api` | один экземпляр: юниты создаются на месте вызова |
-| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnDelete?: boolean }) => Model<Api>` | модель, запущенная по ключу с этим именем |
+## spawn {#spawn}
 
-`create` получает контекст:
+В примерах используются [Exports и Confirmations](./models#setup-effect).
 
-| Поле | Тип | Описание |
-| --- | --- | --- |
-| `id` | `string \| null` | id экземпляра; у единственного экземпляра `null` |
-| `deleted` | `Event<void>` | экземпляр удаляют из модели — командой `delete` или потому, что завершился эффект, который им владеет; у единственного экземпляра не срабатывает |
-| `$active` | `Store<boolean>` | экземпляр есть в модели в текущем scope; у единственного экземпляра всегда `true` |
+```ts
+const runFx = spawn(Exports.runFx)
+const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
+  dialog.instance.once('answered'),
+)
+```
 
-Коллекция, `Model<Api>`:
+Обе формы возвращают `Effect<P, D, unknown>`, который владеет временным экземпляром. В последнем аргументе можно передать `key: (params: P) => string` и `payload: (params: P) => C`. Укажите `payload`, если для создания нужен `C`, а `P` ему не соответствует. Занятый ключ даёт ошибку `KeyTakenError`. В обработчик приходят привязанные к scope команды и `instance` с `id`, `signal`, `once(eventName)` и `call(fn)`. См. [завершение и отмену](./models#setup-effect-how).
 
-| Свойство | Тип | Поведение |
-| --- | --- | --- |
-| `name` | `string` | имя модели |
-| `$ids` | `Store<string[]>` | id в порядке создания экземпляров |
-| `$instances` | `Store<Record<string, InstanceState<Api>>>` | состояния экземпляров по id; состояние — значения сторов интерфейса |
-| `create` | `EventCallable<string \| readonly string[]>` | создаёт экземпляры с этими id; существующий пропускается — в отличие от `create` [коллекции](#collection), который его заменяет |
-| `delete` | `EventCallable<string \| readonly string[]>` | удаляет экземпляры; каждый узнаёт об этом по `deleted` из своего контекста |
-| `deleted` | `Event<string[]>` | факт: id, которые были в модели и удалены |
-| `instance(id)` | `(id: string) => Api` | юниты одного экземпляра: их создаёт `create` или первое чтение id из `fork({ values })`, дальше они в кэше. После `delete` юниты уничтожаются, и следующее чтение создаёт новые |
-| `events.<имя>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | вызываемое событие или эффект интерфейса; `id` — один id или несколько, как у события экземпляра в коллекции. Id, которого нет в модели, игнорируется |
-| `emitted.<имя>` | `Event<{ id: string; payload }>` | событие интерфейса — вызываемое или производное — на каждое срабатывание внутри любого экземпляра, с id этого экземпляра. [События экземпляров](./models#setup-emitted) |
-| `destroy(id)` | `(id: string) => void` | уничтожает юниты экземпляра и его вложенных экземпляров вручную — для модели с `destroyOnDelete: false` |
-| `effect(handler, config?)` | `(handler: (run, params) => result, { key? }) => Effect<Params, Result>` | [эффект, который владеет экземпляром](./models#setup-effect): экземпляр живёт, пока идёт эффект. `key: params => string` даёт экземпляру [свой id](./models#setup-effect-key); занятый роняет вызов с `KeyTakenError`. `run` — это `{ api, once, signal, call }`. Что происходит при каждом вызове, описано в разделе [Как работает `effect`](./models#setup-effect-how) |
-| `at(id)` | `(id: string \| Store<string \| null>) => { $state, events }` | [один экземпляр по id из стора](./models#setup-at): его состояние или `null`, его события и эффекты без id |
-| `spawn.<имя>(params, config?)` | `(params, { key? }) => Promise<Done>` | эффект интерфейса, вызванный на [экземпляре, который живёт один вызов](./models#setup-spawn); вызывают внутри обработчика эффекта. `key` — id экземпляра, как у `effect` |
+### KeyTakenError {#keytakenerror}
 
-`run` — что получает обработчик [`effect(handler)`](#model):
-
-| Поле | Тип | Поведение |
-| --- | --- | --- |
-| `api.<имя>` | `(payload) => void \| Promise<Done>` | вызываемые события и эффекты экземпляра, привязанные к scope запуска: их вызывают и после `await` |
-| `once(имя)` | `Promise<payload>` | следующее срабатывание события экземпляра; завершается ошибкой с именем `AbortError`, если экземпляр удалили раньше |
-| `signal` | `AbortSignal` | отменяется, когда экземпляр удаляют раньше, чем эффект завершился |
-| `call(fn)` | `Promise<result>` | выполняет функцию в scope вызова в любой момент, в том числе после `await` |
-
-- Sid ключей — `effector-models:<name>:ids`, состояний —
-  `effector-models:<name>:instances`. Стор экземпляра сериализуется, когда у
-  него есть sid; перед ним добавляется `effector-models:<name>:<key>|`.
-- `create` должна быть чистой: она вызывается по разу на экземпляр и ещё раз,
-  чтобы узнать форму интерфейса.
-- Юниты экземпляра общие для всех scope, состояние — нет.
-  [Ограничения](./models#ограничения) перечислены в руководстве.
+[`spawn`](#spawn) отклоняет вызов с `KeyTakenError`, если запрошенный ключ занят активным или сохранённым экземпляром. Состояние существующего экземпляра сохраняется. См. [выбор ключа](./models#setup-effect-key).
 
 ## collectionState {#collectionstate}
 
@@ -255,7 +242,7 @@ function child<Parent extends object, State extends object>(config: {
 | --- | --- | --- |
 | `children` | `CollectionLike<State>` | коллекция детей |
 | `key` | `string` | поле ребёнка с id его родителя |
-| `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке модели детей |
+| `$idsByParent` | `Store<Record<string, string[]>>` | id детей по настоящему id родителя, в порядке коллекции детей |
 | `parent.$aliases` | `Store<Record<string, string>>` | алиасы родителя; ими пользуются хуки |
 
 Поведение:
@@ -272,7 +259,7 @@ function normalize(collection, spec): { set; upsert };
 ```
 
 Раскладывает вложенный документ — ответ бэкенда, где дети лежат внутри
-родителей, — по моделям одним событием.
+родителей, — по коллекциям одним событием.
 
 ```ts
 const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
@@ -301,19 +288,19 @@ sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
 
 | Параметр | Описание |
 | --- | --- |
-| `relation` | связь: экземпляры уходят в её модель, а её ключ — поле с id родителя — заполняется сам |
+| `relation` | связь: экземпляры уходят в её коллекция, а её ключ — поле с id родителя — заполняется сам |
 | `id`, `data`, `nested` | как выше; `parentId` здесь всегда строка |
 | `recursive` | `true` вместо `id`, `data` и `nested`: дети устроены так же, как этот уровень. Это дерево любой глубины |
 
 | Результат | Тип | Описание |
 | --- | --- | --- |
-| `set` | `EventCallable<Input[]>` | заменяет содержимое всех моделей, которые затрагивает документ, как `model.set`: пропавшее удаляется, новое создаётся, неизменённое сохраняет ссылку |
-| `upsert` | `EventCallable<Input \| Input[]>` | дополняет модели документом, как `model.upsert`; ничего не удаляет |
+| `set` | `EventCallable<Input[]>` | заменяет содержимое всех коллекций, которые затрагивает документ, как `collection.set`: пропавшее удаляется, новое создаётся, неизменённое сохраняет ссылку |
+| `upsert` | `EventCallable<Input \| Input[]>` | дополняет коллекции документом, как `collection.upsert`; ничего не удаляет |
 
 - Экземпляры появляются в порядке обхода документа: родитель, затем его
   дети.
-- Каждая модель получает свою запись по тому же событию. Дерево — одна
-  модель на всех уровнях: её экземпляры собираются в один список.
+- Каждая коллекция получает свою запись по тому же событию. Дерево — одна
+  коллекция на всех уровнях: её экземпляры собираются в один список.
 - Тип элемента берётся из аннотации первого аргумента `id`; элементы
   вложенных списков выводятся из него.
 
@@ -323,7 +310,7 @@ sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
 function ref<State extends object, Target>(config: {
   from: CollectionLike<State>;
   field: keyof State; // поле с типом `Item | null` или `Item[]`
-  to: Target; // модель или объединение
+  to: Target; // коллекция или объединение
 }): Ref<Target>;
 ```
 
@@ -332,9 +319,9 @@ function ref<State extends object, Target>(config: {
 
 | Параметр | Описание |
 | --- | --- |
-| `from` | модель, в которой лежат ссылки |
+| `from` | коллекция, в которой лежат ссылки |
 | `field` | поле: одна ссылка (`Item \| null`) или список (`Item[]`). Одиночная ссылка обязана допускать `null` |
-| `to` | цель: модель (`Item` — это `string`) или [объединение](#union) (`Item` — это `{ kind, id }`) |
+| `to` | цель: коллекция (`Item` — это `string`) или [объединение](#union) (`Item` — это `{ kind, id }`) |
 
 | Результат | Тип | Описание |
 | --- | --- | --- |
@@ -358,20 +345,20 @@ function union<Models extends Record<string, CollectionLike<any>>>(
 ): Union<Models>;
 ```
 
-Несколько моделей как одна коллекция: экземпляр адресуется парой
+Несколько коллекций с общим интерфейсом: экземпляр адресуется парой
 `{ kind, id }`, где `kind` — ключ в `models`.
 
 | Свойство | Тип | Описание |
 | --- | --- | --- |
-| `models` | `Models` | модели в том виде, как их передали |
-| `$instances` | `Store<{ [kind]: Record<string, State> }>` | экземпляры каждой модели |
-| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | алиасы каждой модели |
-| `create` | `EventCallable<{ kind, id, data? } \| Array>` | уходит в `create` модели этого вида |
+| `models` | `Models` | коллекции в том виде, как их передали |
+| `$instances` | `Store<{ [kind]: Record<string, State> }>` | экземпляры каждой коллекции |
+| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | алиасы каждой коллекции |
+| `create` | `EventCallable<{ kind, id, data? } \| Array>` | уходит в `create` коллекции этого вида |
 | `upsert` | `EventCallable<{ kind, id, data? } \| Array>` | уходит в `upsert` |
 | `delete` | `EventCallable<{ kind, id } \| Array>` | уходит в `delete` |
 
 Собственного состояния у объединения нет. Чтобы обновить экземпляр или
-вызвать его событие, используйте модель его вида или
+вызвать его событие, используйте коллекцию его вида или
 [`useCollection`](#usecollection) в компоненте. Объединение можно передать в
 [`ref`](#ref) как цель.
 
@@ -379,11 +366,11 @@ function union<Models extends Record<string, CollectionLike<any>>>(
 
 ```ts
 function lens<State extends object, Payloads>(
-  model: Collection<State, Payloads>,
+  collection: Collection<State, Payloads>,
 ): Lens<State, Payloads>;
 ```
 
-Линза описывает выборку экземпляров. `lens(Model)` выбирает все; методы
+Линза описывает выборку экземпляров. `lens(Todos)` выбирает все; методы
 ниже сужают выборку и возвращают новую линзу. Подробнее — в
 [учебнике](./lenses).
 
@@ -391,8 +378,8 @@ function lens<State extends object, Payloads>(
 | --- | --- |
 | `where((state, id) => boolean)` | экземпляры, для которых условие истинно |
 | `where(source, (state, source, id) => boolean)` | то же, со значением источника: стора или объекта со сторами, как в `combine` |
-| `only(ids)` | экземпляры с перечисленными id, в порядке модели |
-| `sortBy((a, b) => number)` | те же экземпляры в порядке функции сравнения, как в `Array.prototype.sort`; равные остаются в порядке модели. Сама модель не меняется. Тоже принимает источник: `sortBy(source, (a, b, source) => number)` |
+| `only(ids)` | экземпляры с перечисленными id, в порядке коллекции |
+| `sortBy((a, b) => number)` | те же экземпляры в порядке функции сравнения, как в `Array.prototype.sort`; равные остаются в порядке коллекции. Сама коллекция не меняется. Тоже принимает источник: `sortBy(source, (a, b, source) => number)` |
 | `first()` | первый из выбранных |
 | `last()` | последний из выбранных |
 
@@ -430,7 +417,7 @@ function computed(collection, fn): Computed<Result>;
 function computed(collection, source, fn): Computed<Result>;
 ```
 
-Значение, вычисленное для каждого экземпляра модели: цена строки заказа,
+Значение, вычисленное для каждого экземпляра коллекции: цена строки заказа,
 ошибки пассажира, счётчики задачи.
 
 ```ts
@@ -445,14 +432,14 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
 | Аргумент | Описание |
 | --- | --- |
 | `collection` | коллекция или другое вычисляемое значение — всё, у чего есть `$instances`, `$ids` и `$aliases` |
-| `source` | необязательный стор или объект со сторами, как в `combine`. Так значение видит другие модели |
+| `source` | необязательный стор или объект со сторами, как в `combine`. Так значение видит другие коллекции |
 | `fn` | `(state, id, get) => Result`, а с источником — `(state, source, id, get) => Result` |
 
 | Результат | Тип | Описание |
 | --- | --- | --- |
 | `$instances` | `Store<Record<string, Result>>` | значения по id экземпляра |
-| `$ids` | `Store<string[]>` | id модели |
-| `$aliases` | `Store<Record<string, string>>` | алиасы модели |
+| `$ids` | `Store<string[]>` | id коллекции |
+| `$aliases` | `Store<Record<string, string>>` | алиасы коллекции |
 
 - Функция вызывается заново только для изменившихся экземпляров. Смена
   источника вызывает её для всех.
@@ -500,22 +487,10 @@ const stats = computed(
 ### useModel {#usemodel}
 
 ```ts
-function useModel(model, id): ModelView<Api> | null;
+function useModel<C, A>(model: Model<C, A>, id: string | null | undefined): ModelView<A> | null
 ```
 
-Один экземпляр [модели](#model): значения сторов его интерфейса и его события
-и эффекты под теми же именами. `null`, когда id равен `null`, `undefined` или
-его нет в модели, — тогда рендер не читает и не создаёт юниты экземпляра.
-Алиасов у модели нет.
-
-| Поле | Тип | Описание |
-| --- | --- | --- |
-| стор интерфейса | его значение | из `$instances` модели |
-| событие или эффект интерфейса | `(payload) => void` | попадает в этот экземпляр через `events` модели; вызов эффекта ничего не возвращает |
-
-Компонент подписан только на свой экземпляр. Производных событий и других
-значений интерфейса здесь нет: их читают из `model.instance(id)`. См.
-[В компоненте](./models#setup-component).
+В представлении доступны значения сторов и привязанные команды с результатом `void`. Для отсутствующего или неактивного id хук возвращает `null`. Подписывайтесь на производные события через `model.instances.at(id)`. См. [пример компонента](./models#setup-component).
 
 ### useCollection {#usecollection}
 
@@ -538,7 +513,7 @@ function useCollection(union, ref): UnionView | undefined;
 | `exists` | `boolean` | существует ли экземпляр |
 | `state` | `State \| undefined` | экземпляр |
 | `events.<имя>` | `(payload) => void` | события экземпляра, привязанные к id и scope |
-| `update` | `(data) => void` | патч или функция, как в `model.update` |
+| `update` | `(data) => void` | патч или функция, как в `collection.update` |
 | `remove` | `() => void` | удаляет экземпляр |
 | ваши ключи | `string[]` или выбранное значение | то, что запрошено в `related` |
 
@@ -577,8 +552,8 @@ function useInstance(source, id, selector, isEqual?): Selected;
 function useInstanceIds(source): string[];
 ```
 
-Id экземпляров модели. Перерисовывает, только когда меняется их набор или
-порядок. Принимает всё, у чего есть `$ids`, — модель или [линзу](#lens).
+Id экземпляров коллекции. Перерисовывает, только когда меняется их набор или
+порядок. Принимает всё, у чего есть `$ids`, — коллекцию или [линзу](#lens).
 
 ### useChildIds {#usechildids}
 
@@ -632,8 +607,8 @@ function useUnionInstance(union, ref): { kind, id, state } | undefined;
 ### useResolvedId {#useresolvedid}
 
 ```ts
-function useResolvedId(model, id: string): string;
-function useResolvedId(model, id: string | null | undefined): string | null;
+function useResolvedId(collection, id: string): string;
+function useResolvedId(collection, id: string | null | undefined): string | null;
 ```
 
 Настоящий id по id, который может быть алиасом. Принимает всё, у чего есть
@@ -656,7 +631,7 @@ type MaybeAccessor<T> = T | (() => T);
 function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
 function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
-function useModel(model, id: MaybeAccessor<Id>): () => ModelView<Api> | null;
+function useModel<C, A>(model: Model<C, A>, id: MaybeAccessor<Id>): () => ModelView<A> | null;
 ```
 
 | | React | Solid |
@@ -685,7 +660,7 @@ function useModel(model, id: MaybeAccessor<Id>): () => ModelView<Api> | null;
 function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
 function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
-function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> | null>;
+function useModel<C, A>(model: Model<C, A>, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<A> | null>;
 ```
 
 | | React | Vue |
@@ -703,18 +678,15 @@ function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> |
 | Тип | Описание |
 | --- | --- |
 | `Collection<State, Payloads>` | результат `collection` |
-| `ModelSetup<Api>`, `Model<Api>` | описание модели и модель, запущенная по ключу: см. [model](#model) |
-| `SetupContext` | что получает функция описания: `{ id, deleted, $active }` |
-| `SpawnApi<Api>` | тип `spawn` модели |
-| `EffectConfig<Params>`, `SpawnConfig` | второй аргумент `effect` и `spawn.<имя>` |
-| `NamedModel<Api>` | результат `model(create, options?)`: `Model<Api>` с `single` и `keyed` |
-| `ModelView<Api>` | результат [`useModel`](#usemodel), из `@effector-tools/models/react`, `/solid` и `/vue` |
-| `SetupOptions`, `ModelOptions` | параметры `model(create, options)` и `keyed(name, options)` |
-| `Run<Api>` | экземпляр, поднятый на время эффекта, — каким его видит обработчик |
-| `InstanceState<Api>` | состояние экземпляра: значения сторов его интерфейса под теми же именами |
-| `ModelEvents<Api>` | тип `events` модели |
-| `ModelEmitted<Api>` | тип `emitted` модели |
-| `ModelApi` | ограничение на интерфейс: объект любых юнитов |
+| `Model<C, A>` | Результат [model](#model) |
+| `ModelOptions` | `name` и `serialize` |
+| `Context<C>` | Аргумент описания |
+| `AtId` | `string \| Store<string \| null>` |
+| `At<State, Events>` | Результат [`collection.at`](./collections#at) |
+| `ModelAt<C, A>` | Результат `instances.at` |
+| `Row<A>` | Значения возвращённых сторов |
+| `Run<A>` | Первый аргумент обработчика `spawn` |
+| `ModelView<A>` | Представление из адаптеров React, Solid и Vue |
 | `CollectionConfig<State, Payloads>` | аргумент `collection` |
 | `CollectionLike<State>` | часть коллекции, нужная связям: подходит коллекция с любыми событиями экземпляра |
 | `CollectionState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — номер последнего id, выданного через `add`, — появляется с первым `add` |
@@ -734,7 +706,7 @@ function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> |
 | `Normalizer<Input>`, `NormalizeSpec`, `NestedSpec`, `NormalizeContext`, `NestedContext` | результат `normalize`, его описание уровня и вложенного списка и второй аргумент `id` и `data` |
 | `Ref<Target>`, `RefConfig<State, Target>` | результат и аргумент `ref` |
 | `Referrers` | `Record<string, string[]>`: id ссылающихся по id цели |
-| `StateOf<M>` | тип экземпляра модели: `StateOf<typeof Todos>` |
+| `StateOf<M>` | тип экземпляра коллекции: `StateOf<typeof Todos>` |
 | `Union<Models>`, `UnionModels` | результат и аргумент `union` |
 | `UnionRef<Models>` | `{ kind, id }` для каждого ключа объединения |
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` для каждого ключа объединения |
@@ -743,7 +715,6 @@ function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> |
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | результат `computed`, то, над чем оно строится, и тип `get` |
 | `LensSource`, `LensSourceValue<Source>` | источник линзы — стор или объект со сторами — и его значение |
 | `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | результаты хуков; экспортируются из `/react`, `/solid` и `/vue` |
-| `ModelSource<Api>` | что `useModel` нужно от модели: `$instances` и `events` |
 | `MaybeAccessor<T>` | `T \| (() => T)`: аргумент хука Solid; из `/solid` |
 
 `StateOf` даёт тип экземпляра, не объявляя его отдельно:

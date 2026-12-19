@@ -4,6 +4,7 @@ import swc from 'unplugin-swc';
 const config: UserConfig = defineConfig({
   entry: {
     index: './lib/index.ts',
+    legacy: './lib/legacy.ts',
     react: './lib/react.ts',
     solid: './lib/solid.ts',
     vue: './lib/vue.ts',

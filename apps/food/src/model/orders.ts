@@ -14,7 +14,7 @@ import {
   calculateDishOrderPrice,
   getOrderedPerItemType,
 } from './calculateUtils';
-import { Payments, Placements, placeOrderFx } from './placement';
+import { Placements, placeOrderFx } from './placement';
 import { type DishState, Dishes, dishId } from './restaurants';
 import { $restaurantName, restaurantOpened, restaurantsOpened } from './route';
 
@@ -77,8 +77,7 @@ const totalOf = (lines: OrderLine[]) =>
 // restaurant. Everything about an order is here: its lines, its total and how
 // it is placed. It lives in the browser only, so it is not serialized.
 export const Orders = model(
-  ({ id }) => {
-    const restaurant = id ?? '';
+  ({ id: restaurant }) => {
     const dishAdded = createEvent<DishOrder>();
     const submitted = createEvent();
 
@@ -106,7 +105,9 @@ export const Orders = model(
     const $locked = submitFx.pending;
     // Why the last placing failed; the order stays and can be placed again.
     const $error = createStore<string | null>(null)
-      .on(submitFx.failData, (_, error) => error.message)
+      .on(submitFx.failData, (_, error) =>
+        error instanceof Error ? error.message : String(error),
+      )
       .reset(submitFx, dishAdded);
 
     sample({
@@ -142,22 +143,16 @@ export const orderSubmitted = createEvent();
 
 // The order appears with the first visit and lives while the user browses
 // other restaurants.
-sample({ clock: restaurantOpened, target: Orders.create });
-
-/** The order of the restaurant on the current route. */
-export const $currentOrder = combine(
-  Orders.$instances,
-  $restaurantName,
-  (orders, restaurant) =>
-    Object.hasOwn(orders, restaurant) ? orders[restaurant]! : null,
-);
-
 sample({
-  clock: orderSubmitted,
-  source: $restaurantName,
+  clock: restaurantOpened,
   fn: id => ({ id }),
-  target: Orders.events.submitted,
+  target: Orders.instances.create,
 });
+
+const currentOrder = Orders.instances.at($restaurantName);
+export const $currentOrder = currentOrder.instance.$state;
+
+sample({ clock: orderSubmitted, target: currentOrder.submitted });
 
 // The transaction is an ordinary effect, so the rest of the application learns
 // that an order was placed from it.
@@ -165,10 +160,12 @@ export const orderPlaced = placeOrderFx.done.map(
   ({ params }) => params.order.restaurant,
 );
 
-sample({ clock: orderPlaced, target: Orders.delete });
+sample({ clock: orderPlaced, target: Orders.instances.delete });
 
-type PlacementState = StoreValue<typeof Placements.$instances>[string];
-type PaymentState = StoreValue<typeof Payments.$instances>[string];
+const placement = Placements.instances.at($restaurantName);
+const payment = placement.Payments.instances.at($restaurantName);
+type PlacementState = StoreValue<typeof Placements.instances.$state>[string];
+type PaymentState = NonNullable<StoreValue<typeof payment.instance.$state>>;
 
 const paymentSteps: Record<PaymentState['step'], string> = {
   authorizing: 'Оплата: держим деньги на карте',
@@ -197,20 +194,10 @@ function describePlacement(
  * and of the payment nested in it; `null` — it is not being placed.
  */
 export const $placementProgress = combine(
-  Placements.$instances,
-  Payments.$instances,
-  $restaurantName,
-  (placements, payments, restaurant) => {
-    // The transaction and its payment live under the key of the restaurant.
-    const placement = Object.hasOwn(placements, restaurant)
-      ? placements[restaurant]!
-      : undefined;
-    const payment = Object.hasOwn(payments, restaurant)
-      ? payments[restaurant]
-      : undefined;
-
-    return placement ? describePlacement(placement, payment) : null;
-  },
+  placement.instance.$state,
+  payment.instance.$state,
+  (current, step) =>
+    current ? describePlacement(current, step ?? undefined) : null,
 );
 
 // The user goes back to the restaurants only from the order that was placed:

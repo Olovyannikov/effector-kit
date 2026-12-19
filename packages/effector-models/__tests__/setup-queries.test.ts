@@ -18,9 +18,9 @@ const fetchDetailsFx = createEffect<string, Details>();
 const Products = model(
   ({ id }) => {
     const detailsQuery = createFarfetchedQuery({
-      // Имя даёт сторам запроса sid; ключ экземпляра к ним добавит коллекция.
+      // Имя даёт приватным сторам запроса стабильные sid для снимка.
       name: 'details',
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
     });
 
     return {
@@ -37,7 +37,7 @@ const Products = model(
 const Articles = model(
   ({ id }) => {
     const detailsQuery = createQuery({
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => id ?? '' }),
+      effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
     });
 
     return {
@@ -80,15 +80,18 @@ describe('запрос внутри описания модели', () => {
   test('Farfetched: у каждого экземпляра свой запрос', async () => {
     const { scope, log, gates, tick } = setup();
 
-    await allSettled(Products.create, { scope, params: ['a', 'b', 'broken'] });
-    void allSettled(Products.events.load, {
+    await allSettled(Products.instances.create, {
+      scope,
+      params: ['a', 'b', 'broken'].map(id => ({ id })),
+    });
+    void allSettled(Products.load, {
       scope,
       params: [{ id: 'a' }, { id: 'b' }, { id: 'broken' }],
     });
     await tick();
 
     expect(log).toEqual(['a', 'b', 'broken']);
-    expect(scope.getState(Products.$instances)).toEqual({
+    expect(scope.getState(Products.instances.$state)).toEqual({
       a: { details: null, loading: true, failed: false },
       b: { details: null, loading: true, failed: false },
       broken: { details: null, loading: true, failed: false },
@@ -99,7 +102,7 @@ describe('запрос внутри описания модели', () => {
     gates['broken']!();
     await tick();
 
-    expect(scope.getState(Products.$instances)).toEqual({
+    expect(scope.getState(Products.instances.$state)).toEqual({
       a: { details: null, loading: true, failed: false },
       b: {
         details: { id: 'b', title: 'Title of b' },
@@ -112,26 +115,29 @@ describe('запрос внутри описания модели', () => {
     gates['a']!();
     await allSettled(scope);
 
-    expect(scope.getState(Products.instance('a').details)).toEqual({
+    expect(scope.getState(Products.instances.$state).a?.details).toEqual({
       id: 'a',
       title: 'Title of a',
     });
 
     // Экземпляр убран — его запрос уничтожен вместе с ним.
-    await allSettled(Products.delete, { scope, params: 'a' });
+    await allSettled(Products.instances.delete, { scope, params: 'a' });
     await tick();
-    await allSettled(Products.events.load, { scope, params: { id: 'a' } });
+    await allSettled(Products.load, { scope, params: { id: 'a' } });
     expect(log).toEqual(['a', 'b', 'broken']);
   });
 
   test('effector-refetch: то же самое', async () => {
     const { scope, gates, tick } = setup();
 
-    await allSettled(Articles.create, { scope, params: ['x', 'y'] });
-    void allSettled(Articles.events.load, { scope, params: { id: 'x' } });
+    await allSettled(Articles.instances.create, {
+      scope,
+      params: [{ id: 'x' }, { id: 'y' }],
+    });
+    void allSettled(Articles.load, { scope, params: { id: 'x' } });
     await tick();
 
-    expect(scope.getState(Articles.$instances)).toMatchObject({
+    expect(scope.getState(Articles.instances.$state)).toMatchObject({
       x: { loading: true },
       y: { loading: false },
     });
@@ -139,7 +145,7 @@ describe('запрос внутри описания модели', () => {
     gates['x']!();
     await allSettled(scope);
 
-    expect(scope.getState(Articles.$instances)).toMatchObject({
+    expect(scope.getState(Articles.instances.$state)).toMatchObject({
       x: { details: { id: 'x', title: 'Title of x' }, loading: false },
       y: { loading: false },
     });
@@ -148,32 +154,20 @@ describe('запрос внутри описания модели', () => {
   test('что попадает в снимок', async () => {
     const { scope, gates, tick } = setup();
 
-    await allSettled(Products.create, { scope, params: 'a' });
-    void allSettled(Products.events.load, { scope, params: { id: 'a' } });
+    await allSettled(Products.instances.create, { scope, params: { id: 'a' } });
+    void allSettled(Products.load, { scope, params: { id: 'a' } });
     await tick();
     gates['a']!();
     await allSettled(scope);
 
     const data = serialize(scope);
 
-    // Farfetched даёт своим сторам sid, а коллекция добавляет к ним ключ экземпляра:
-    // состояние запроса каждого экземпляра сериализуется само.
-    expect(Object.keys(data).sort()).toEqual([
-      'effector-models:queries-products:a|ff.details.$data',
-      'effector-models:queries-products:a|ff.details.$stale',
-      'effector-models:queries-products:a|ff.details.$status',
-      'effector-models:queries-products:ids',
-      'effector-models:queries-products:instances',
-    ]);
-
-    // И гидрируется: данные на месте, запроса на сервер нет.
-    const hydrated = fork({ values: data });
-    const { details, loading } = Products.instance('a');
-
-    expect(hydrated.getState(details)).toEqual({
-      id: 'a',
-      title: 'Title of a',
+    expect(Object.keys(data)).toEqual(['queries-products']);
+    const hydrated = fork({ values: JSON.parse(JSON.stringify(data)) });
+    await allSettled(Products.instances.activate, { scope: hydrated });
+    expect(hydrated.getState(Products.instances.$state).a).toMatchObject({
+      details: { id: 'a', title: 'Title of a' },
+      loading: false,
     });
-    expect(hydrated.getState(loading)).toBe(false);
   });
 });

@@ -6,13 +6,27 @@ parameters, the result and the edge cases. For an introduction read the
 
 | Entry point | Exports |
 | --- | --- |
-| `@effector-tools/models` | [`model`](#model), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
+| `@effector-tools/models` | [`model`](#model), [`spawn`](#spawn), [`KeyTakenError`](#keytakenerror), [`collection`](#collection), [`collectionState`](#collectionstate), [`resolveAlias`](#resolvealias), [`child`](#child), [`normalize`](#normalize), [`ref`](#ref), [`union`](#union), [`lens`](#lens), [`computed`](#computed) |
+| `@effector-tools/models/legacy` | [`model` 0.12](./migration-0-13#legacy) |
 | `@effector-tools/models/react` | [`useModel`](#usemodel), [`useCollection`](#usecollection), [`childrenOf`](#childrenof), [`useInstance`](#useinstance), [`useInstanceIds`](#useinstanceids), [`useChildIds`](#usechildids), [`useChildren`](#usechildren), [`useComputed`](#usecomputed), [`useReferrerIds`](#usereferrerids), [`useUnionInstance`](#useunioninstance), [`useResolvedId`](#useresolvedid) |
 | `@effector-tools/models/solid` | the same hooks for [Solid](#solid), and the type `MaybeAccessor` |
 | `@effector-tools/models/vue` | the same hooks for [Vue](#vue) |
 
-Everything is created at module level, like any Effector unit. Properties
+Declare roots at module scope. Declare child models inside the parent description. Properties
 whose name starts with `~` are internal and are not part of the public API.
+
+## Model or collection? {#comparison}
+
+| Task | [Model](#model) | [Collection](#collection) |
+| --- | --- | --- |
+| Create | `Notes.instances.create({ id, payload })` | `Todos.create({ id, data })` |
+| Create an existing active id | Keeps the instance | Replaces it with defaults and data |
+| Read all rows | `Notes.instances.$state` | `Todos.$instances` |
+| Bind one id | `const note = Notes.instances.at(id)` | `const todo = Todos.at(id)` |
+| Read the selected row | `note.instance.$state` | `todo.$state` |
+| Send a command | `note.edit(text)` | `todo.events.renamed(text)` |
+| Observe deletion | `Notes.instances.deleted` emits `{ id, state }` | `Todos.deleted` emits `string[]` |
+| Read in React | [`useModel(Notes, id)`](#usemodel) | [`useCollection(Todos, id)`](#usecollection) |
 
 ## collection {#collection}
 
@@ -59,7 +73,7 @@ that no instance is created.
 | --- | --- | --- |
 | `$state` | `Store<CollectionState<State>>` | `{ ids, instances, aliases }`: the state of the collection in one store with a sid. Read-only: the commands write it. Seed it with `seed` |
 | `$instances` | `Store<Record<string, State>>` | instances by real id |
-| `$ids` | `Store<string[]>` | ids in the order of the model: creation order until `move` or `set` changes it. Updates only when the set or the order changes |
+| `$ids` | `Store<string[]>` | ids in the order of the collection: creation order until `move` or `set` changes it. Updates only when the set or the order changes |
 | `$aliases` | `Store<Record<string, string>>` | alias → real id |
 
 ### Commands
@@ -70,17 +84,17 @@ alias works in place of an id — except in `create`.
 
 | Command | Payload | Behaviour |
 | --- | --- | --- |
-| `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position — unlike `create` of a [model](#model), which skips it. An alias with this id is removed: a real id always wins |
-| `add` | `data`, an array of them, or nothing | creates instances with ids the model gives itself — see `createId`. The ids are never reused, also after a deletion; `created` reports them |
+| `create` | `{ id, data? }` or an array | creates an instance from `defaults` and `data`. An existing id is replaced as a whole and keeps its position. A [model](#model) skips active ids in `instances.create`. An alias with this id is removed: a real id always wins |
+| `add` | `data`, an array of them, or nothing | creates instances with ids the collection gives itself — see `createId`. The ids are never reused, also after a deletion; `created` reports them |
 | `addFx` | as for `add` | an effect: the same as `add`, and its result is the ids it gave, in the order of the data. A copy made with `attach` gets the ids of its own calls only |
 | `upsert` | `{ id, data? }` or an array | merges `data` into an existing instance, or creates one from `defaults` and `data` |
 | `set` | an array of `{ id, data? }` | replaces the collection with the list: instances that are not in it are deleted, new ones are created, the rest are replaced by `defaults` and `data`. An instance whose values did not change keeps its reference; the order of the ids becomes the order of the list. Ids are taken as they are, as in `create` |
 | `update` | `{ id, data }` | `data` is a patch or a function `(state) => State`. Existing instances only; missing ids are reported in `missed` |
 | `delete` | `Ids` | deletes the instances and their aliases. Missing ids are ignored |
 | `rename` | `{ from, to }` | moves an instance to the id `to` in one step. It keeps its position, its aliases follow it, an instance that already lives under `to` is deleted first — with `deleted`, its children and the refs to it, as by `delete`. A missing `from` is reported in `missed` |
-| `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the model. `to` is the position counted without the instance itself; outside the list it means the start or the end. `before` and `after` take the id of another instance. A missing instance or anchor is reported in `missed` |
+| `move` | `{ id, to }`, `{ id, before }` or `{ id, after }` | moves an instance in the order of the collection. `to` is the position counted without the instance itself; outside the list it means the start or the end. `before` and `after` take the id of another instance. A missing instance or anchor is reported in `missed` |
 | `clear` | — | deletes all instances and aliases |
-| `at(id)` | a store of `string \| null` or a string | not a command: returns `{ $state, events }` of one instance — its state or `null`, and its events without an id. [One instance by an id from a store](./models#setup-at) |
+| `at(id)` | `AtId` | Returns `At<State, Events>` with `$state` and `events`. See [collection binding](./collections#at). |
 | `alias` | `{ alias, id }` or an array | adds an alias; `id` may be another alias — the real id is stored. Skipped when the target does not exist or when an instance with the id `alias` exists. An existing alias is moved to the new target |
 | `unalias` | `Ids` | removes aliases; instances stay. The removed aliases go to `deleted` |
 | `events.<name>` | `{ id, payload }` | applies the reducer to every listed instance. `payload` is required when the reducer has a required second argument and may be omitted otherwise |
@@ -110,7 +124,7 @@ Replacing or merging into an existing instance with `create`, `upsert` or
 `set` reports no fact. `applied` fires for every call — unlike
 a `sample` with `source`, which sees only the last call of a tick. One write
 gives at most one fact of each kind: a deletion together with its cascade
-inside the same model is a single `deleted`.
+inside the same collection is a single `deleted`.
 
 ### Other properties
 
@@ -123,75 +137,47 @@ inside the same model is a single `deleted`.
 
 ## model {#model}
 
+See [describing a model](./models#setup) and [commands and events](./models#commands).
+
 ```ts
-function model<Api>(
-  create: (context: SetupContext) => Api,
-  options?: { name?: string; serialize?: 'ignore'; destroyOnDelete?: boolean },
-): NamedModel<Api>;
+function model<A, C = void>(
+  describe: (context: Context<C>) => A,
+  options?: { name?: string; serialize?: 'ignore' },
+): Model<C, A>
 ```
 
-Describes a [model with an interface](./models#setup):
-`create` makes any units and returns the interface. Nothing is created until
-the description is run. The result is the model — `Model<Api>` — with
-`single` and `keyed` of the description next to it. 
+`C` is the creation payload. Return local stores, events, effects and nested models in `A`. Reserve `instances`, `instance`, `then`, `toJSON` and `@@unitShape`. The context has `id: string`, `created: Event<C>`, `restored` and `deleted` (both `Event<void>`), and `$signal: Store<AbortSignal>`. See [persistence and activation](./models#ssr).
 
-| Option | Type | Description |
-| --- | --- | --- |
-| `name` | `string` | a unique name: the sids of the model are built from it. Optional when the Effector plugin has `@effector-tools/models` in its `factories`, or with `serialize: 'ignore'` |
-| `serialize` | `'ignore'` | do not serialize the keys and the states of the instances |
-| `destroyOnDelete` | `boolean` | destroy the units of an instance on `delete`, once no other scope has added the same key. Default: `true`. With `false` the units stay until `destroy(key)` |
+| Member | Behaviour |
+| --- | --- |
+| `instances.create` | Accepts `{ id, payload }` or an array of entries. Omit `payload` for `void`. |
+| `instances.delete` | Accepts a string id or an array of ids. |
+| `instances.$ids` | Ordered active ids. |
+| `instances.$state` | A store of `Record<string, Row<A>>`. |
+| `instances.created` | `Event<{ id: string; payload: C }>` |
+| `instances.activate` | Restores remaining saved ids in this scope. |
+| `instances.restored`, `instances.deleted` | Each carries `{ id, state }`. |
+| `instances.createFailed`, `instances.restoreFailed` | Each carries `{ id, error, path }`. Each path segment has `model` and `id`. |
+| `instances.at(id)` | Binds a string or `Store<string \| null>`. See [selection](./models#setup-at). |
 
-Without a name, without the plugin and with serialized instances, the
-members of the model throw, and only `single` and `keyed` work.
-`keyed(name, { serialize, destroyOnDelete })` takes the same options.
+Callable events and effects are commands on the model. Pass `{ id, payload }`, an array of entries or one payload with an array of ids. Derived events carry `{ id, payload }`. On a binding both use just the payload. A binding also exposes child models and `instance` with `$id`, `$state`, `created` (creation payload), `restored` and `deleted` (row state).
 
-| Member of `ModelSetup` | Type | Behaviour |
-| --- | --- | --- |
-| `single(name)` | `(name: string) => Api` | one instance: the units are created at the place of the call |
-| `keyed(name, options?)` | `(name: string, options?: { serialize?: 'ignore'; destroyOnDelete?: boolean }) => Model<Api>` | the model run by key with this name |
+## spawn {#spawn}
 
-`create` gets a context:
+The examples use [Exports and Confirmations](./models#setup-effect).
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `id` | `string \| null` | the id of the instance; `null` for a single one |
-| `deleted` | `Event<void>` | the instance is deleted from the model — by `delete`, or because the effect that owns it ended; never fires for a single one |
-| `$active` | `Store<boolean>` | the instance is in the model in the current scope; always `true` for a single one |
+```ts
+const runFx = spawn(Exports.runFx)
+const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
+  dialog.instance.once('answered'),
+)
+```
 
-The model, `Model<Api>`:
+Both forms return an `Effect<P, D, unknown>` that owns a temporary instance. The optional final argument accepts `key: (params: P) => string` and `payload: (params: P) => C`. Supply the latter when `P` cannot initialize the instance and `C` is required. A busy key fails with `KeyTakenError`. The handler gets scope-bound commands and `instance` with `id`, `signal`, `once(eventName)` and `call(fn)`. See [lifetime and cancellation](./models#setup-effect-how).
 
-| Property | Type | Behaviour |
-| --- | --- | --- |
-| `name` | `string` | the name of the model |
-| `$ids` | `Store<string[]>` | the ids, in the order the instances were created |
-| `$instances` | `Store<Record<string, InstanceState<Api>>>` | the states of the instances by id; a state is the values of the stores of the interface |
-| `create` | `EventCallable<string \| readonly string[]>` | creates instances with these ids; an id that exists is skipped — unlike `create` of a [collection](#collection), which replaces it |
-| `delete` | `EventCallable<string \| readonly string[]>` | deletes instances; each learns about it from `deleted` of its context |
-| `deleted` | `Event<string[]>` | a fact: the ids that were in the model and are deleted |
-| `instance(id)` | `(id: string) => Api` | the units of one instance: created by `create`, or on the first read for an id from `fork({ values })`, then cached. After `delete` the units are destroyed, and the next read creates new ones |
-| `events.<name>` | `EventCallable<{ id, payload } \| { id, payload }[]>` | a callable event or an effect of the interface; `id` is one id or several, as for an instance event of a collection. An id that is not in the model is ignored |
-| `emitted.<name>` | `Event<{ id: string; payload }>` | an event of the interface — callable or derived — on every firing inside any instance, with the id of that instance. [Events from instances](./models#setup-emitted) |
-| `destroy(id)` | `(id: string) => void` | destroys the units of an instance and of its nested instances by hand — for a model with `destroyOnDelete: false` |
-| `effect(handler, config?)` | `(handler: (run, params) => result, { key? }) => Effect<Params, Result>` | an [effect that owns an instance](./models#setup-effect): the instance lives while the effect runs. `key: params => string` gives the instance [an id of your own](./models#setup-effect-key); a taken one fails the call with `KeyTakenError`. `run` is `{ api, once, signal, call }`. What happens on every call is described in [How `effect` works](./models#setup-effect-how) |
-| `at(id)` | `(id: string \| Store<string \| null>) => { $state, events }` | [one instance by an id from a store](./models#setup-at): its state or `null`, and its events and effects without an id |
-| `spawn.<name>(params, config?)` | `(params, { key? }) => Promise<Done>` | an effect of the interface called on an [instance that lives for one call](./models#setup-spawn); call it inside the handler of an effect. `key` is the id of the instance, as for `effect` |
+### KeyTakenError {#keytakenerror}
 
-`run`, what the handler of [`effect(handler)`](#model) gets:
-
-| Field | Type | Behaviour |
-| --- | --- | --- |
-| `api.<name>` | `(payload) => void \| Promise<Done>` | the callable events and effects of the instance, bound to the scope of the call: they work after `await` too |
-| `once(name)` | `Promise<payload>` | the next firing of an event of the instance; rejects with an error named `AbortError` if the instance is deleted first |
-| `signal` | `AbortSignal` | aborted when the instance is deleted before the effect ends |
-| `call(fn)` | `Promise<result>` | runs a function in the scope of the call at any moment, also after `await` |
-
-- The sid of the keys is `effector-models:<name>:ids`, of the states —
-  `effector-models:<name>:instances`. A store of an instance is serialized
-  when it has a sid; `effector-models:<name>:<key>|` is added in front of it.
-- `create` must be pure: it is called once per instance and once more to
-  learn the shape of the interface.
-- The units of an instance are shared between scopes, and the state is not.
-  The [limits](./models#limits) are listed in the guide.
+[`spawn`](#spawn) rejects a call with `KeyTakenError` if the requested key belongs to a running instance or an inactive saved instance. The existing instance keeps its state. See [choosing a key](./models#setup-effect-key).
 
 ## collectionState {#collectionstate}
 
@@ -257,7 +243,7 @@ Declares that the instances of `children` belong to the instances of `parent`.
 | --- | --- | --- |
 | `children` | `CollectionLike<State>` | the collection of the children |
 | `key` | `string` | the field of a child with the id of its parent |
-| `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in the order of the model of the children |
+| `$idsByParent` | `Store<Record<string, string[]>>` | ids of the children by the real id of the parent, in the order of the collection of the children |
 | `parent.$aliases` | `Store<Record<string, string>>` | the aliases of the parent; the hooks use them |
 
 Behaviour:
@@ -275,7 +261,7 @@ function normalize(collection, spec): { set; upsert };
 ```
 
 Puts a nested document — an answer of a backend where children lie inside
-their parents — into models with one event.
+their parents — into collections with one event.
 
 ```ts
 const dishes = child({ parent: Restaurants, children: Dishes, key: 'restaurant' });
@@ -305,18 +291,18 @@ options:
 
 | Option | Description |
 | --- | --- |
-| `relation` | the relation: the instances go to its model, and its key — the field with the id of the parent — is filled by itself |
+| `relation` | the relation: the instances go to its collection, and its key — the field with the id of the parent — is filled by itself |
 | `id`, `data`, `nested` | as above; `parentId` is always a string here |
 | `recursive` | `true` instead of `id`, `data` and `nested`: the children are arranged like this level. This is a tree of any depth |
 
 | Result | Type | Description |
 | --- | --- | --- |
-| `set` | `EventCallable<Input[]>` | replaces the content of every model the document touches, as `model.set`: what is gone is deleted, what is new is created, what did not change keeps its reference |
-| `upsert` | `EventCallable<Input \| Input[]>` | merges the document into the models, as `model.upsert`; deletes nothing |
+| `set` | `EventCallable<Input[]>` | replaces the content of every collection the document touches, as `collection.set`: what is gone is deleted, what is new is created, what did not change keeps its reference |
+| `upsert` | `EventCallable<Input \| Input[]>` | merges the document into the collections, as `collection.upsert`; deletes nothing |
 
 - Instances appear in the order the document is walked: a parent, then its
   children.
-- Every model gets its own write from the same event. A tree is one model
+- Every collection gets its own write from the same event. A tree is one collection
   on every level: its instances are gathered into one list.
 - The type of an item is taken from the annotation of the first argument of
   `id`; the items of nested lists are inferred from it.
@@ -327,7 +313,7 @@ options:
 function ref<State extends object, Target>(config: {
   from: CollectionLike<State>;
   field: keyof State; // a field typed `Item | null` or `Item[]`
-  to: Target; // a model or a union
+  to: Target; // a collection or a union
 }): Ref<Target>;
 ```
 
@@ -336,9 +322,9 @@ the result gives the reverse lookup.
 
 | Option | Description |
 | --- | --- |
-| `from` | the model that stores the references |
+| `from` | the collection that stores the references |
 | `field` | the field: one reference (`Item \| null`) or a list (`Item[]`). A single reference must allow `null` |
-| `to` | the target: a model (`Item` is `string`) or a [union](#union) (`Item` is `{ kind, id }`) |
+| `to` | the target: a collection (`Item` is `string`) or a [union](#union) (`Item` is `{ kind, id }`) |
 
 | Result | Type | Description |
 | --- | --- | --- |
@@ -362,31 +348,31 @@ function union<Models extends Record<string, CollectionLike<any>>>(
 ): Union<Models>;
 ```
 
-Several models as one collection: an instance is addressed by
+Several collections under one interface: an instance is addressed by
 `{ kind, id }`, where `kind` is a key of `models`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `models` | `Models` | the models as passed |
-| `$instances` | `Store<{ [kind]: Record<string, State> }>` | the instances of every model |
-| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | the aliases of every model |
-| `create` | `EventCallable<{ kind, id, data? } \| Array>` | routed to `create` of the model of that kind |
+| `models` | `Models` | the collections as passed |
+| `$instances` | `Store<{ [kind]: Record<string, State> }>` | the instances of every collection |
+| `$aliases` | `Store<{ [kind]: Record<string, string> }>` | the aliases of every collection |
+| `create` | `EventCallable<{ kind, id, data? } \| Array>` | routed to `create` of the collection of that kind |
 | `upsert` | `EventCallable<{ kind, id, data? } \| Array>` | routed to `upsert` |
 | `delete` | `EventCallable<{ kind, id } \| Array>` | routed to `delete` |
 
 A union has no state of its own. To update an instance or to call its
-events, use the model of its kind, or [`useCollection`](#usecollection) in a
+events, use the collection of its kind, or [`useCollection`](#usecollection) in a
 component. A union is accepted by [`ref`](#ref) as a target.
 
 ## lens {#lens}
 
 ```ts
 function lens<State extends object, Payloads>(
-  model: Collection<State, Payloads>,
+  collection: Collection<State, Payloads>,
 ): Lens<State, Payloads>;
 ```
 
-A lens describes a selection of instances. `lens(Model)` selects all of
+A lens describes a selection of instances. `lens(Todos)` selects all of
 them; the methods below narrow the selection and return a new lens. See the
 [tutorial](./lenses).
 
@@ -394,8 +380,8 @@ them; the methods below narrow the selection and return a new lens. See the
 | --- | --- |
 | `where((state, id) => boolean)` | the instances for which the predicate is true |
 | `where(source, (state, source, id) => boolean)` | the same, with the value of a source: a store or an object of stores, as in `combine` |
-| `only(ids)` | the instances with the given ids, in the order of the model |
-| `sortBy((a, b) => number)` | the same instances in the order of the comparator, as in `Array.prototype.sort`; equal ones stay in the order of the model. The model itself is not changed. Takes a source too: `sortBy(source, (a, b, source) => number)` |
+| `only(ids)` | the instances with the given ids, in the order of the collection |
+| `sortBy((a, b) => number)` | the same instances in the order of the comparator, as in `Array.prototype.sort`; equal ones stay in the order of the collection. The collection itself is not changed. Takes a source too: `sortBy(source, (a, b, source) => number)` |
 | `first()` | the first of the selected |
 | `last()` | the last of the selected |
 
@@ -432,7 +418,7 @@ function computed(collection, fn): Computed<Result>;
 function computed(collection, source, fn): Computed<Result>;
 ```
 
-A value computed for every instance of a model: the price of an order line,
+A value computed for every instance of a collection: the price of an order line,
 the errors of a passenger, the counters of a todo.
 
 ```ts
@@ -447,14 +433,14 @@ rows.$instances; // Store<Record<id, { id: string; total: number }>>
 | Argument | Description |
 | --- | --- |
 | `collection` | a collection, or another computed value — anything with `$instances`, `$ids` and `$aliases` |
-| `source` | optional: a store or an object of stores, as in `combine`. This is how a value sees other models |
+| `source` | optional: a store or an object of stores, as in `combine`. This is how a value sees other collections |
 | `fn` | `(state, id, get) => Result`, or `(state, source, id, get) => Result` with a source |
 
 | Result | Type | Description |
 | --- | --- | --- |
 | `$instances` | `Store<Record<string, Result>>` | the values by the id of the instance |
-| `$ids` | `Store<string[]>` | the ids of the model |
-| `$aliases` | `Store<Record<string, string>>` | the aliases of the model |
+| `$ids` | `Store<string[]>` | the ids of the collection |
+| `$aliases` | `Store<Record<string, string>>` | the aliases of the collection |
 
 - The function runs again only for the instances that changed. A change of
   the source runs it for all of them.
@@ -502,22 +488,10 @@ What a hook gives for an id that is not there:
 ### useModel {#usemodel}
 
 ```ts
-function useModel(model, id): ModelView<Api> | null;
+function useModel<C, A>(model: Model<C, A>, id: string | null | undefined): ModelView<A> | null
 ```
 
-One instance of a [model](#model): the values of the stores of its interface
-and its events and effects under the same names. `null` when the id is
-`null`, `undefined` or not in the model — render then neither reads nor
-creates the units of the instance. A model has no aliases.
-
-| Field | Type | Description |
-| --- | --- | --- |
-| a store of the interface | its value | from `$instances` of the model |
-| an event or an effect of the interface | `(payload) => void` | goes to this instance through `events` of the model; a call of an effect returns nothing |
-
-The component is subscribed to its own instance only. Derived events and
-other values of the interface are not there: read them from
-`model.instance(id)`. See [In a component](./models#setup-component).
+The view contains store values and bound commands returning `void`. Missing or inactive ids give `null`. Subscribe to derived events through `model.instances.at(id)`. See [component example](./models#setup-component).
 
 ### useCollection {#usecollection}
 
@@ -540,7 +514,7 @@ Everything about one instance in one hook.
 | `exists` | `boolean` | whether the instance exists |
 | `state` | `State \| undefined` | the instance |
 | `events.<name>` | `(payload) => void` | instance events bound to the id and the scope |
-| `update` | `(data) => void` | a patch or a function, as in `model.update` |
+| `update` | `(data) => void` | a patch or a function, as in `collection.update` |
 | `remove` | `() => void` | deletes the instance |
 | your keys | `string[]`, the selected value or the computed value | the values requested in `related` |
 
@@ -579,8 +553,8 @@ does not exist; `isEqual` defaults to `Object.is`.
 function useInstanceIds(source): string[];
 ```
 
-The ids of the model. Rerenders only when their set or order changes.
-Accepts anything with `$ids` — a model or a [lens](#lens).
+The ids of the collection. Rerenders only when their set or order changes.
+Accepts anything with `$ids` — a collection or a [lens](#lens).
 
 ### useChildIds {#usechildids}
 
@@ -635,8 +609,8 @@ id. The type of `state` is narrowed by `kind`.
 ### useResolvedId {#useresolvedid}
 
 ```ts
-function useResolvedId(model, id: string): string;
-function useResolvedId(model, id: string | null | undefined): string | null;
+function useResolvedId(collection, id: string): string;
+function useResolvedId(collection, id: string | null | undefined): string | null;
 ```
 
 The real id for an id that may be an alias. Accepts anything with
@@ -659,7 +633,7 @@ type MaybeAccessor<T> = T | (() => T);
 function useCollection(collection, id: MaybeAccessor<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeAccessor<Ref>): () => UnionView | undefined;
 function useInstance(source, id: MaybeAccessor<Id>, selector?, isEqual?): () => Selected;
-function useModel(model, id: MaybeAccessor<Id>): () => ModelView<Api> | null;
+function useModel<C, A>(model: Model<C, A>, id: MaybeAccessor<Id>): () => ModelView<A> | null;
 ```
 
 | | React | Solid |
@@ -689,7 +663,7 @@ later). The set of hooks and their arguments are the same as
 function useCollection(collection, id: MaybeRefOrGetter<Id>, related?): CollectionView & RelatedValues;
 function useCollection(union, ref: MaybeRefOrGetter<Ref>): ComputedRef<UnionView | undefined>;
 function useInstance(source, id: MaybeRefOrGetter<Id>, selector?, isEqual?): ComputedRef<Selected>;
-function useModel(model, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<Api> | null>;
+function useModel<C, A>(model: Model<C, A>, id: MaybeRefOrGetter<Id>): ComputedRef<ModelView<A> | null>;
 ```
 
 | | React | Vue |
@@ -707,18 +681,15 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | Type | Description |
 | --- | --- |
 | `Collection<State, Payloads>` | the result of `collection` |
-| `ModelSetup<Api>`, `Model<Api>` | a description of a model and a model run by key: see [model](#model) |
-| `SetupContext` | what the function of a description gets: `{ id, deleted, $active }` |
-| `SpawnApi<Api>` | the type of `spawn` of a model |
-| `EffectConfig<Params>`, `SpawnConfig` | the second argument of `effect` and of `spawn.<name>` |
-| `NamedModel<Api>` | the result of `model(create, options?)`: `Model<Api>` with `single` and `keyed` |
-| `ModelView<Api>` | the result of [`useModel`](#usemodel), from `@effector-tools/models/react`, `/solid` and `/vue` |
-| `SetupOptions`, `ModelOptions` | the options of `model(create, options)` and of `keyed(name, options)` |
-| `Run<Api>` | an instance brought up for the time of an effect, as its handler sees it |
-| `InstanceState<Api>` | the state of an instance: the values of the stores of its interface under the same names |
-| `ModelEvents<Api>` | the type of `events` of a model |
-| `ModelEmitted<Api>` | the type of `emitted` of a model |
-| `ModelApi` | the constraint on an interface: an object of any units |
+| `Model<C, A>` | Result of [model](#model) |
+| `ModelOptions` | `name` and `serialize` |
+| `Context<C>` | Description argument |
+| `AtId` | `string \| Store<string \| null>` |
+| `At<State, Events>` | Result of [`collection.at`](./collections#at) |
+| `ModelAt<C, A>` | Result of `instances.at` |
+| `Row<A>` | Values of returned stores |
+| `Run<A>` | First argument of the `spawn` handler |
+| `ModelView<A>` | UI view exported by the three adapters |
 | `CollectionConfig<State, Payloads>` | the argument of `collection` |
 | `CollectionLike<State>` | the part of a collection the relations need: a collection with any instance events fits |
 | `CollectionState<State>` | `{ ids: string[]; instances: Record<string, State>; aliases: Record<string, string>; lastId?: number }`. `lastId` — the number of the last id given by `add` — appears with the first `add` |
@@ -738,7 +709,7 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Normalizer<Input>`, `NormalizeSpec`, `NestedSpec`, `NormalizeContext`, `NestedContext` | the result of `normalize`, its description of a level and of a nested list, and the second argument of `id` and `data` |
 | `Ref<Target>`, `RefConfig<State, Target>` | the result and the argument of `ref` |
 | `Referrers` | `Record<string, string[]>`: referring ids by the id of the target |
-| `StateOf<M>` | the type of an instance of a model: `StateOf<typeof Todos>` |
+| `StateOf<M>` | the type of a collection row: `StateOf<typeof Todos>` |
 | `Union<Models>`, `UnionModels` | the result and the argument of `union` |
 | `UnionRef<Models>` | `{ kind, id }` for every key of the union |
 | `UnionCreateParams<Models>` | `{ kind, id, data? }` for every key of the union |
@@ -747,7 +718,6 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `Computed<Result>`, `ComputedTarget<State>`, `ComputedGet<Result>` | the result of `computed`, what it is built over and the type of `get` |
 | `LensSource`, `LensSourceValue<Source>` | a source of a lens — a store or an object of stores — and its value |
 | `CollectionView`, `UnionView`, `UnionInstance`, `ChildrenSpec` | the results of the hooks; exported from `/react`, `/solid` and `/vue` |
-| `ModelSource<Api>` | what `useModel` needs of a model: `$instances` and `events` |
 | `MaybeAccessor<T>` | `T \| (() => T)`: an argument of a Solid hook; from `/solid` |
 
 `StateOf` gives the type of an instance without declaring it separately:

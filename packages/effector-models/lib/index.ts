@@ -1,3 +1,14 @@
+export {
+  model,
+  spawn,
+  KeyTakenError,
+  type Context,
+  type Model,
+  type At as ModelAt,
+  type Row,
+  type Run,
+  type ModelOptions,
+} from './runtime';
 export { type At, type AtId } from './at';
 export {
   computed,
@@ -25,7 +36,6 @@ export {
   type CollectionState,
   collectionState,
   type Missed,
-  model,
   type MoveParams,
   type Reducer,
   type Reducers,
@@ -33,23 +43,6 @@ export {
   resolveAlias,
   type UpdateParams,
 } from './model';
-export {
-  type InstanceState,
-  type Model,
-  type ModelApi,
-  type ModelEmitted,
-  type ModelEvents,
-  type ModelOptions,
-  type ModelSetup,
-  type NamedModel,
-  type AtEvents,
-  type EffectConfig,
-  type Run,
-  type SetupContext,
-  type SetupOptions,
-  type SpawnApi,
-  type SpawnConfig,
-} from './setup';
 export {
   type NestedContext,
   type NestedSpec,

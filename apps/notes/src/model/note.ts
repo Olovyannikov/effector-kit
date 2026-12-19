@@ -1,4 +1,4 @@
-import { model } from '@effector-tools/models';
+import { model, type Context } from '@effector-tools/models';
 import {
   attach,
   createEffect,
@@ -24,15 +24,13 @@ interface PinAttempt {
 // One note with everything that happens to it: typing, saving in the
 // background and pinning. The id of an instance is the id the note was
 // created with, and it never changes: the id given by the server is a field.
-export const Note = model(({ id: instanceId, deleted }) => {
-  const id = instanceId ?? '';
+type InitialNote = { title: string; text: string } | null;
 
+function describeNote({ id, created, deleted }: Context<InitialNote>) {
   const titleChanged = createEvent<string>();
   const textChanged = createEvent<string>();
   /** A note that already lives on the server. */
-  const loaded = createEvent<{ title: string; text: string }>();
-  /** A new note: it is saved in the background. */
-  const created = createEvent();
+  const loaded = created.filterMap(note => note ?? undefined);
   const pinToggled = createEvent();
   /** Tries the failed save again. */
   const saveRetried = createEvent();
@@ -57,7 +55,12 @@ export const Note = model(({ id: instanceId, deleted }) => {
     .on(saveFx.fail, () => true)
     .reset(saveFx);
 
-  sample({ clock: created, target: saveFx });
+  sample({
+    clock: created,
+    filter: note => note === null,
+    fn: () => undefined,
+    target: saveFx,
+  });
   // A failed save is not lost: the note offers to try again.
   sample({
     clock: saveRetried,
@@ -147,7 +150,7 @@ export const Note = model(({ id: instanceId, deleted }) => {
     textChanged,
     pinToggled,
     saveRetried,
-    loaded,
-    created,
   };
-});
+}
+
+export const Notes = model(describeNote, { name: 'notes' });

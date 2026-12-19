@@ -1,10 +1,9 @@
 import { useUnit } from 'effector-solid';
-import { type Accessor, createMemo, untrack } from 'solid-js';
+import { createMemo, untrack } from 'solid-js';
 
 import type { EventCallable, Store } from 'effector';
 
 import type { Computed } from './computed';
-import type { InstanceState } from './setup';
 import {
   type Ids,
   type Instances,
@@ -28,9 +27,6 @@ import {
   isChildrenSpec,
   isComputed,
   type CollectionView,
-  type ModelSource,
-  modelView,
-  type ModelView,
   noIds,
   readMember,
   type RelatedSpec,
@@ -47,8 +43,6 @@ export {
   childrenOf,
   type ChildrenSpec,
   type CollectionView,
-  type ModelSource,
-  type ModelView,
   type UnionInstance,
   type UnionView,
 } from './view';
@@ -58,6 +52,9 @@ export {
  * со временем: `() => props.id`.
  */
 export type MaybeAccessor<T> = T | Accessor<T>;
+
+// Keep Solid's ESM-only type import out of Node16 CommonJS declarations.
+type Accessor<T> = () => T;
 
 const read = <T>(value: MaybeAccessor<T>): T =>
   typeof value === 'function' ? (value as Accessor<T>)() : value;
@@ -513,23 +510,5 @@ function useSingleModel(
   return view;
 }
 
-/**
- * Один экземпляр модели, описанной функцией: значения сторов его интерфейса и
- * его события и эффекты под теми же именами. Подписан только на свой экземпляр.
- * Для id, которого нет в модели, — `null`: рендер не создаёт и не читает юниты
- * экземпляра, которого нет.
- */
-export function useModel<Api>(
-  model: ModelSource<Api>,
-  id: MaybeAccessor<string | null | undefined>,
-): Accessor<ModelView<Api> | null> {
-  const state = useInstance(
-    model as InstancesSource<InstanceState<Api> & object>,
-    id,
-  );
-  const bound = useUnit(
-    model.events as Record<string, EventCallable<any>>,
-  ) as Record<string, (call: { id: string; payload: unknown }) => void>;
-
-  return createMemo(() => modelView<Api>(read(id), state(), bound));
-}
+export { useModel } from './runtime/solid';
+export type { View as ModelView } from './runtime/view';

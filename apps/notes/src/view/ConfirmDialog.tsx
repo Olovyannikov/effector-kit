@@ -5,7 +5,7 @@ import { Confirmations } from '../model';
 // The questions that are open now. Each of them belongs to a running effect:
 // when it gets its answer, the effect goes on and the question disappears.
 export function ConfirmDialog() {
-  const ids = useUnit(Confirmations.$ids);
+  const ids = useUnit(Confirmations.instances.$ids);
   const id = ids[0];
 
   return id === undefined ? null : <Question key={id} id={id} />;

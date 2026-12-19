@@ -4,6 +4,7 @@
 // under both `node16` and `bundler` module resolution.
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -52,6 +53,7 @@ try {
     'effector-react',
     'effector-solid',
     'react',
+    'react-dom',
     'solid-js@1',
     'effector-vue',
     'vue',
@@ -60,6 +62,41 @@ try {
   ]);
 
   const scenario = `
+{
+  const Jobs = model(({ created }) => {
+    const edit = createEvent();
+    const runFx = createEffect(n => n * 2);
+    const value = createStore(0).on([created, edit], (_, n) => n);
+    return { value, edit, edited: edit.map(n => n), runFx };
+  }, { name: 'smoke-jobs' });
+  const job = Jobs.instances.at('j');
+  const scope = fork();
+  let edited;
+  createWatch({ unit: Jobs.edited, scope, fn: data => (edited = data) });
+  await allSettled(Jobs.instances.create, { scope, params: { id: 'j', payload: 1 } });
+  await allSettled(job.edit, { scope, params: 2 });
+  if (edited?.id !== 'j' || edited.payload !== 2) throw new Error('edit failed');
+  const client = fork({ values: JSON.parse(JSON.stringify(serialize(scope))) });
+  await allSettled(Jobs.instances.activate, { scope: client });
+  if (client.getState(job.instance.$state)?.value !== 2) throw new Error('restore failed');
+  function Job() {
+    const row = react.useModel(Jobs, 'j');
+    if (typeof row?.edit !== 'function') throw new Error('missing job command');
+    return String(row.value);
+  }
+  const html = renderToString(createElement(Provider, { value: client }, createElement(Job)));
+  if (html !== '2') throw new Error('React read the wrong row');
+  const result = await allSettled(spawn(Jobs.runFx), { scope, params: 3 });
+  if (result.status !== 'done' || result.value !== 6 || scope.getState(Jobs.instances.$ids).length !== 1)
+    throw new Error('spawn failed');
+
+  const Pings = legacyModel(() => ({ ping: createEvent() }), { name: 'smoke-pings' });
+  let pinged;
+  createWatch({ unit: Pings.emitted.ping, scope, fn: call => (pinged = call.id) });
+  await allSettled(Pings.create, { scope, params: 'p' });
+  await allSettled(Pings.events.ping, { scope, params: { id: 'p' } });
+  if (pinged !== 'p') throw new Error('legacy entry is broken');
+}
 const Todos = collection({
   name: 'smoke-todos',
   defaults: { title: '', done: false },
@@ -118,9 +155,13 @@ if (submitted?.values.items[0].title !== 'Tea') {
 
   writeFileSync(
     join(dir, 'esm.mjs'),
-    `import { allSettled, createEvent, createWatch, fork } from 'effector';
-import { child, collection, model, ref, union } from '@effector-tools/models';
+    `import { allSettled, createEffect, createEvent, createStore, createWatch, fork, serialize } from 'effector';
+import { child, collection, model, ref, spawn, union } from '@effector-tools/models';
+import { model as legacyModel } from '@effector-tools/models/legacy';
 import * as react from '@effector-tools/models/react';
+import { createElement } from 'react';
+import { Provider } from 'effector-react';
+import { renderToString } from 'react-dom/server';
 import * as solid from '@effector-tools/models/solid';
 import { form, required } from '@effector-tools/forms';
 import * as formsReact from '@effector-tools/forms/react';
@@ -157,28 +198,19 @@ if (
 ) {
   throw new Error('useModel is not exported');
 }
-{
-  const Pings = model(() => ({ ping: createEvent() }), { name: 'smoke-pings' });
-  const pingScope = fork();
-  let pinged;
-
-  createWatch({ unit: Pings.emitted.ping, scope: pingScope, fn: call => (pinged = call.id) });
-  await allSettled(Pings.create, { scope: pingScope, params: 'p' });
-  await allSettled(Pings.events.ping, { scope: pingScope, params: { id: 'p' } });
-
-  if (pinged !== 'p') {
-    throw new Error('emitted did not fire');
-  }
-}
 ${scenario}
 console.log('esm ok');
 `,
   );
   writeFileSync(
     join(dir, 'cjs.cjs'),
-    `const { allSettled, createWatch, fork } = require('effector');
-const { child, collection } = require('@effector-tools/models');
+    `const { allSettled, createEffect, createEvent, createStore, createWatch, fork, serialize } = require('effector');
+const { child, collection, model, spawn } = require('@effector-tools/models');
+const { model: legacyModel } = require('@effector-tools/models/legacy');
 const react = require('@effector-tools/models/react');
+const { createElement } = require('react');
+const { Provider } = require('effector-react');
+const { renderToString } = require('react-dom/server');
 const { form, required } = require('@effector-tools/forms');
 const formsReact = require('@effector-tools/forms/react');
 
@@ -218,10 +250,38 @@ if (typeof require('@effector-tools/models/solid').useCollection !== 'function')
   child,
   collection,
   union,
+  model, spawn, type Context,
   type UnionRef,
 } from '@effector-tools/models';
 import { form, required } from '@effector-tools/forms';
 import { useField, useListField } from '@effector-tools/forms/react';
+
+import { createEffect, createEvent, createStore, type Effect } from 'effector';
+import { model as legacyModel } from '@effector-tools/models/legacy';
+import { useModel } from '@effector-tools/models/react';
+import { useModel as useSolidModel } from '@effector-tools/models/solid';
+import { useModel as useVueModel } from '@effector-tools/models/vue';
+
+const Jobs = model(({ created }: Context<number>) => ({
+  value: createStore(0).on(created, (_, n) => n),
+  edit: createEvent<number>(),
+  runFx: createEffect((n: number) => String(n)),
+}));
+Jobs.instances.create({ id: 'a', payload: 1 });
+Jobs.instances.at('a').edit(2);
+// @ts-expect-error a numeric payload is required
+Jobs.edit({ id: 'a', payload: '2' });
+const runFx: Effect<number, string, unknown> = spawn(Jobs.runFx);
+const runAgainFx: Effect<number, string, unknown> = spawn(Jobs, (row, n: number) => row.runFx(n));
+legacyModel(() => ({ done: createEvent() }), { name: 'old' }).create('a');
+export function useJobChecks() {
+  const values: (number | undefined)[] = [
+    useModel(Jobs, 'a')?.value,
+    useSolidModel(Jobs, 'a')()?.value,
+    useVueModel(Jobs, 'a').value?.value,
+  ];
+  return values;
+}
 
 const order = form({
   name: 't-order',
@@ -315,6 +375,7 @@ export function solidChecks() {
 `,
   );
 
+  copyFileSync(join(dir, 'types.ts'), join(dir, 'types.cts'));
   for (const [name, options] of [
     ['bundler', { module: 'esnext', moduleResolution: 'bundler' }],
     ['node16', { module: 'node16', moduleResolution: 'node16' }],
@@ -331,7 +392,7 @@ export function solidChecks() {
             skipLibCheck: false,
             types: [],
           },
-          files: ['types.ts'],
+          files: name === 'node16' ? ['types.ts', 'types.cts'] : ['types.ts'],
         },
         null,
         2,

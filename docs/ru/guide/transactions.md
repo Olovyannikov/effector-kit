@@ -1,18 +1,12 @@
 # Несколько моделей в одном действии
 
-::: tip Коротко
-В `@effector-tools/models` нет `transaction`, и она не планируется:
-[`perform`](https://effector.dev/ru/api/effector/perform/) из ядра Effector
-уже даёт то, что дала бы она для одного синхронного действия, а транзакция,
-которая идёт во времени, пишется на
-[`createAsyncAction`](#long-transaction). На
-странице — задача, оба решения и почему отдельный примитив рассмотрели и
-отбросили.
+::: tip Как выбрать действие
+Для синхронного изменения нескольких коллекций в Effector 23.5+ подходит [`perform`](#через-perform). Для цепочки запросов см. [`createAsyncAction`](#long-transaction). Если у каждого запуска должно быть своё состояние на экране, создайте временный экземпляр модели через [`spawn`](./models#setup-effect).
 :::
 
 ## Задача
 
-Одно действие пользователя часто меняет сразу несколько моделей, а потом
+Одно действие пользователя часто меняет сразу несколько коллекций, а потом
 подтверждается сервером. Карточку доски перетащили в другую колонку: у
 карточки новая колонка, старая колонка потеряла карточку, новая её получила.
 Интерфейс должен поменяться сразу и вернуться к прежнему, если сервер
@@ -36,7 +30,7 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// Запись: три изменения в двух моделях.
+// Запись: три изменения в двух коллекциях.
 sample({
   clock: cardMoved,
   fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
@@ -83,7 +77,7 @@ sample({
 - **Семь `sample` на одно действие**, а запись и откат приходится держать
   согласованными вручную.
 
-## Через `perform`
+## Через `perform` {#через-perform}
 
 `perform` (Effector 23.5.0 и новее) описывает одно синхронное действие
 функцией: она читает `source`, принимает решение и вызывает юниты из
@@ -289,6 +283,8 @@ target.$step('paying');
 ([как это работает](./models#setup-effect-how)):
 
 ```ts
+import { model, spawn } from '@effector-tools/models'
+
 type Step = 'reserving' | 'paying' | 'rolling back';
 
 const Checkouts = model(
@@ -306,15 +302,15 @@ const Checkouts = model(
 );
 
 // Эффект владеет экземпляром: поднимает его на время транзакции и убирает в конце.
-const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
+const visibleCheckoutFx = spawn(Checkouts, async (run, cart: Cart) => {
   const undo: (() => Promise<unknown>)[] = [];
 
   try {
     // Здесь товары можно резервировать параллельно.
     const reservations = await Promise.allSettled(
       cart.items.map(async item => {
-        await run.call(() => reserveFx(item));
-        undo.push(() => run.call(() => releaseFx(item)));
+        await run.instance.call(() => reserveFx(item));
+        undo.push(() => run.instance.call(() => releaseFx(item)));
       }),
     );
 
@@ -322,11 +318,11 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
       throw new Error('Reservation failed');
     }
 
-    run.api.stepChanged('paying');
+    run.stepChanged('paying');
 
-    return await run.call(() => payFx(cart.total));
+    return await run.instance.call(() => payFx(cart.total));
   } catch (error) {
-    run.api.stepChanged('rolling back');
+    run.stepChanged('rolling back');
 
     // Откатывается каждый шаг, даже если какой-то из них упал.
     for (const step of undo.reverse()) {
@@ -342,10 +338,10 @@ const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
 });
 ```
 
-- `Checkouts.$instances` — список транзакций, которые идут сейчас, каждая со
+- `Checkouts.instances.$state` — список транзакций, которые идут сейчас, каждая со
   своим шагом; когда транзакция закончилась, её экземпляра и юнитов нет, а с
   `serialize: 'ignore'` в снимок от неё ничего не попадает
-- `run.api` — юниты экземпляра; всё остальное вызывают через `run.call`,
+- `run.stepChanged` меняет шаг. Внешние эффекты вызывают через `run.instance.call`,
   который сохраняет scope после `await`
 - вложенный `payFx` — тот же эффект, что выше: два способа сочетаются
 - ограничения «один вызов за такт» здесь нет, поэтому товары резервируются

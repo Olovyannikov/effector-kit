@@ -58,9 +58,9 @@ describe('публичная поверхность коллекции', () => {
     expect(write).toBeTypeOf('function');
   });
 
-  test("у модели ~kind — 'model'", () => {
+  test('у модели управление экземплярами отделено от команд', () => {
     const Counters = model(() => ({}), { serialize: 'ignore' });
 
-    expect(Counters['~kind']).toBe('model');
+    expect(Object.keys(Counters)).toEqual(['instances']);
   });
 });

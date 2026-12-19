@@ -41,7 +41,7 @@ export const Todos = collection({
 
 export type Todo = StateOf<typeof Todos>;
 
-// A model can be a child of itself: that is a tree of any depth.
+// A collection can be its own child in a tree of any depth.
 // Deleting a todo deletes its whole branch.
 export const todos = child({ parent: Todos, children: Todos, key: 'parentId' });
 
@@ -75,7 +75,7 @@ export const $allCompleted = combine(
   (total, done) => total > 0 && total === done,
 );
 
-// The model gives a new todo its id itself: `add` takes only the data.
+// The collection assigns an id when `add` receives the todo data.
 const added = sample({
   clock: [todoAdded.map(() => null), subtaskAdded],
   source: $todoDraft,

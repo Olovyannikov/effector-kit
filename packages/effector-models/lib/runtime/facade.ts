@@ -1,0 +1,351 @@
+import {
+  combine,
+  createEvent,
+  createNode,
+  createStore,
+  sample,
+  withRegion,
+  type EventCallable,
+  type Store,
+} from 'effector';
+import { route, port, setKind, type Port, type Schema } from './graph';
+import type { Failure } from './types';
+
+export type Entry = { id: string; payload?: unknown };
+export type State = Record<string, unknown>;
+export type Snapshot = {
+  ids: string[];
+  state: Record<string, State>;
+  children: Record<string, Record<string, Snapshot>>;
+};
+export const empty: Snapshot = { ids: [], state: {}, children: {} };
+export type Destination = Entry | { id: readonly string[]; payload?: unknown };
+export type Action =
+  | { type: 'create'; params: Entry | readonly Entry[] }
+  | { type: 'delete'; params: string | readonly string[] }
+  | { type: 'activate' }
+  | { type: 'command'; key: string; params: Destination | readonly Entry[] };
+type Result = { id: string; state: State };
+export type Message =
+  | { type: 'created'; value: Entry }
+  | { type: 'deleted' | 'restored'; value: Result }
+  | { type: 'createFailed' | 'restoreFailed'; value: Failure }
+  | { type: 'output'; key: string; value: Entry };
+type Path = Failure['path'];
+export type Packet = { path: Path; message: Message };
+export type Operation = { path: Path; action: Action };
+export type Selector = { model: string; $id: Store<string | null> };
+type Register = (ref: object, path: Selector[], key?: string) => void;
+
+export type Layout = {
+  schema?: Schema;
+  early: Map<string, WeakRef<Port>[]>;
+  children: Map<string, Layout>;
+};
+export function layout(): Layout {
+  return { early: new Map(), children: new Map() };
+}
+export function branch(parent: Layout, key: string): Layout {
+  let child = parent.children.get(key);
+  if (!child) {
+    child = layout();
+    parent.children.set(key, child);
+  }
+  return child;
+}
+export function learn(layout: Layout, schema: Schema): void {
+  if (layout.schema) return;
+  layout.schema = schema;
+  for (const [key, refs] of layout.early) {
+    for (const ref of refs) {
+      const handle = ref.deref();
+      if (handle) setKind(handle, schema.get(key));
+    }
+  }
+  layout.early.clear();
+}
+
+type Boundary = {
+  beginDelete: EventCallable<void>;
+  endDelete: EventCallable<void>;
+};
+type View = Boundary & {
+  api: object;
+  dispatch: EventCallable<Operation>;
+  deliver: EventCallable<Packet>;
+  commit: EventCallable<Snapshot>;
+};
+const interfaces = new WeakMap<object, Layout>();
+export function commandNames(model: object): string[] {
+  const schema = interfaces.get(Reflect.get(model, 'instances'))?.schema;
+  return schema
+    ? [...schema]
+        .filter(([, kind]) => kind === 'command' || kind === 'effect')
+        .map(([key]) => key)
+    : [];
+}
+
+function lazy(home: object, lookup: (key: string) => object, shape: Layout) {
+  return new Proxy(home, {
+    get(target, key) {
+      if (typeof key !== 'string' || Object.hasOwn(target, key))
+        return Reflect.get(target, key);
+      if (['then', 'toJSON', '@@unitShape'].includes(key)) return undefined;
+      const kind = shape.schema?.get(key);
+      if (shape.schema && (!kind || kind === 'store')) return undefined;
+      return lookup(key);
+    },
+    ownKeys(target) {
+      const keys = Reflect.ownKeys(target);
+      for (const [name, kind] of shape.schema ?? [])
+        if (kind !== 'store' && kind !== 'model') keys.push(name);
+      return keys;
+    },
+    getOwnPropertyDescriptor(target, key) {
+      return (
+        Reflect.getOwnPropertyDescriptor(target, key) ??
+        (typeof key === 'string' && shape.schema?.has(key)
+          ? { configurable: true, enumerable: true }
+          : undefined)
+      );
+    },
+  });
+}
+
+export function facade(
+  register: Register,
+  shape: Layout,
+  path: Selector[] = [],
+  projection?: Store<Snapshot>,
+  boundary: Boundary = { beginDelete: createEvent(), endDelete: createEvent() },
+): View {
+  const { beginDelete, endDelete } = boundary;
+  const dispatch = createEvent<Operation>();
+  const deliver = createEvent<Packet>();
+  const create = createEvent<Entry | readonly Entry[]>();
+  const remove = createEvent<string | readonly string[]>();
+  const activate = createEvent();
+  const created = createEvent<Entry>();
+  const restored = createEvent<Result>();
+  const deleted = createEvent<Result>();
+  const createFailed = createEvent<Failure>();
+  const restoreFailed = createEvent<Failure>();
+  const commit = createEvent<Snapshot>();
+  const $snapshot =
+    projection ??
+    createStore(empty, { serialize: 'ignore' }).on(commit, (_, next) => next);
+  const $ids = $snapshot.map(s => s.ids);
+  const $state = $snapshot.map(s => s.state);
+  const home = createNode({ regional: true });
+  const roots = new Map<string, Port>();
+
+  route(create, dispatch, params => ({
+    path: [],
+    action: { type: 'create' as const, params },
+  }));
+  route(remove, dispatch, params => ({
+    path: [],
+    action: { type: 'delete' as const, params },
+  }));
+  route(activate, dispatch, () => ({
+    path: [],
+    action: { type: 'activate' as const },
+  }));
+  function forward<T>(type: Message['type'], target: EventCallable<T>) {
+    route(deliver, target, packet => packet.message.value as T, {
+      filter: packet => !packet.path.length && packet.message.type === type,
+    });
+  }
+  forward('created', created);
+  forward('restored', restored);
+  forward('deleted', deleted);
+  forward('createFailed', createFailed);
+  forward('restoreFailed', restoreFailed);
+
+  function make(key: string) {
+    const handle = port(key);
+    if (shape.schema) setKind(handle, shape.schema.get(key));
+    else {
+      const refs = shape.early.get(key) ?? [];
+      refs.push(new WeakRef(handle));
+      shape.early.set(key, refs);
+    }
+    return handle;
+  }
+  function root(key: string) {
+    const existing = roots.get(key);
+    if (existing) return existing;
+    return withRegion(home, () => {
+      const handle = make(key);
+      roots.set(key, handle);
+      register(handle.event, path, key);
+      route(
+        handle.event,
+        dispatch,
+        params => ({
+          path: [],
+          action: { type: 'command' as const, key, params },
+        }),
+        { filter: () => handle.kind !== 'output' },
+      );
+      route(deliver, handle.source, packet => packet.message.value, {
+        filter: ({ path, message }) =>
+          path.length === 0 && message.type === 'output' && message.key === key,
+      });
+      return handle;
+    });
+  }
+
+  function at(id: string | Store<string | null>) {
+    const region = createNode({ regional: true });
+    const $id =
+      typeof id === 'string'
+        ? createStore<string | null>(id, { serialize: 'ignore' }).map(
+            value => value,
+          )
+        : id;
+    const $row = combine($id, $state, (key, state) =>
+      key !== null && Object.hasOwn(state, key) ? state[key]! : null,
+    );
+    const $before = createStore<{ id: string | null } | null>(null, {
+      serialize: 'ignore',
+    })
+      .on(sample({ clock: beginDelete, source: $id }), (_, id) => ({ id }))
+      .reset(endDelete);
+    const $selected = combine($before, $id, (before, id) =>
+      before ? before.id : id,
+    );
+    const opened = createEvent<unknown>();
+    const resumed = createEvent<State>();
+    const closed = createEvent<State>();
+    route(created, opened, v => v.payload, {
+      selector: $id,
+      filter: (v, id) => v.id === id,
+    });
+    route(restored, resumed, v => v.state, {
+      selector: $id,
+      filter: (v, id) => v.id === id,
+    });
+    route(deleted, closed, v => v.state, {
+      selector: $selected,
+      filter: (v, id) => v.id === id,
+    });
+    const instance = {
+      $id,
+      $state: $row,
+      created: opened.map(v => v),
+      restored: resumed.map(v => v),
+      deleted: closed.map(v => v),
+    };
+    const members = new Map<string, object>();
+
+    function project(key: string, selectors: Selector[]) {
+      const $tree = combine($id, $snapshot, (id, tree) =>
+        id === null ? empty : (tree.children[id]?.[key] ?? empty),
+      );
+      const child = facade(
+        register,
+        branch(shape, key),
+        selectors,
+        $tree,
+        boundary,
+      );
+      route(
+        child.dispatch,
+        dispatch,
+        (op, id) => ({
+          action: op.action,
+          path: [{ id: id!, model: key }, ...op.path],
+        }),
+        {
+          selector: $id,
+          filter: (_, id) => id !== null,
+        },
+      );
+      route(
+        deliver,
+        child.deliver,
+        packet => ({ path: packet.path.slice(1), message: packet.message }),
+        {
+          selector: $selected,
+          filter: ({ path }, id) => path[0]?.id === id && path[0].model === key,
+        },
+      );
+      return child.api;
+    }
+
+    return lazy(
+      { instance },
+      key => {
+        const existing = members.get(key);
+        if (existing) return existing;
+        const selectors = [...path, { model: key, $id }];
+        return withRegion(region, () => {
+          if (shape.schema?.get(key) === 'model') {
+            const child = project(key, selectors);
+            members.set(key, child);
+            return child;
+          }
+          const global = root(key);
+          const local = make(key);
+          if (global.kind !== 'output') {
+            route(
+              local.event,
+              global.event,
+              (payload, id) => ({ id, payload }),
+              {
+                selector: $id,
+                filter: (_, id) => id !== null && local.kind !== 'output',
+              },
+            );
+          }
+          route(global.source, local.source, v => v.payload, {
+            selector: $selected,
+            filter: (v, id) => id === v.id,
+          });
+          // Before the first creation this member can be an event or a child.
+          // Discover the child lazily without running a user description.
+          let nested: object | undefined;
+          const member = local.kind
+            ? local.event
+            : new Proxy(local.event, {
+                get(target, prop) {
+                  if (
+                    local.kind !== 'model' &&
+                    (local.kind ||
+                      typeof prop !== 'string' ||
+                      prop in target ||
+                      prop === 'then')
+                  )
+                    return Reflect.get(target, prop);
+                  nested ??= withRegion(region, () => project(key, selectors));
+                  return Reflect.get(nested, prop);
+                },
+              });
+          if (member !== local.event) register(member, selectors);
+          members.set(key, member);
+          return member;
+        });
+      },
+      shape,
+    );
+  }
+
+  const instances = {
+    create,
+    delete: remove,
+    activate,
+    $ids,
+    $state,
+    at,
+    created: created.map(v => v),
+    deleted: deleted.map(v => v),
+    restored: restored.map(v => v),
+    createFailed: createFailed.map(v => v),
+    restoreFailed: restoreFailed.map(v => v),
+  };
+  interfaces.set(instances, shape);
+  const api = lazy({ instances }, key => root(key).event, shape);
+  register(api, path);
+  return { api, dispatch, deliver, commit, beginDelete, endDelete };
+}

@@ -15,8 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Check the oldest supported Effector as well as the one from the
-        # lockfile.
+        # The documentation examples using perform require Effector 23.5+.
         effector: [lockfile, 23.5.0]
     name: check (effector ${{ matrix.effector }})
     steps:
@@ -34,3 +33,19 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm docs:build
+
+  minimum-effector:
+    runs-on: ubuntu-latest
+    name: models (effector 23.4.4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @effector-tools/models update effector@23.4.4
+      - run: pnpm --filter @effector-tools/models exec node -e "require('node:assert').equal(require('effector').version, '23.4.4')"
+      # perform was introduced in 23.5. Both matrix jobs above run these examples.
+      - run: pnpm --filter @effector-tools/models exec vitest run --exclude '**/perform-docs.test.ts'

@@ -1,0 +1,240 @@
+import type { EventCallable, Scope, Node } from 'effector';
+import {
+  branch,
+  empty,
+  type facade,
+  type Layout,
+  type Message,
+  type Packet,
+  type Snapshot,
+} from './facade';
+import { dispose, type Schema } from './graph';
+import { read, type Instance, type Notice } from './instance';
+import { record, type Book, type Saved, type Persistence } from './snapshot';
+import type { Context, Failure, Shape } from './types';
+
+// A definition is shared by forks. An environment holds the instances of
+// one definition in one fork. Children share the root's queues and regions.
+type Job = () => void;
+export type Slot = Instance & {
+  children: Map<string, Environment>;
+  owned: Environment[];
+  started: boolean;
+  temporary: boolean;
+  pending: Map<Layout, Schema>;
+  failure?: Failure;
+};
+export type Owner = {
+  env: Environment;
+  slot: Slot;
+  key: string | undefined;
+  name: string | undefined;
+};
+export type Environment = {
+  definition: Definition;
+  scope: Scope | undefined;
+  owner: Owner | undefined;
+  layouts: Layout[];
+  persistent: boolean;
+  regions: Set<Node>;
+  jobs: Job[];
+  notices: Job[];
+  slots: Map<string, Slot>;
+  cold: Map<string, Saved>;
+  order: string[];
+  snapshot: Snapshot;
+  nextId: number;
+};
+export type Definition = {
+  describe: (ctx: Context<unknown>) => Shape;
+  view: ReturnType<typeof facade>;
+  shape: Layout;
+  notify: EventCallable<Notice>;
+  name: string | undefined;
+  ignore: boolean;
+  storage: Persistence | undefined;
+  forks: WeakMap<Scope, Environment>;
+  global?: Environment;
+};
+const abandoned = new FinalizationRegistry<Set<Node>>(regions => {
+  for (const region of regions) dispose(region);
+});
+
+export function attachScope(
+  definition: Definition,
+  scope: Scope | undefined,
+  owner?: Owner,
+  book?: Book,
+): Environment {
+  const parent = owner?.env;
+  const regions = parent?.regions ?? new Set<Node>();
+  if (!parent && scope) abandoned.register(scope, regions);
+  const layouts = [definition.shape];
+  if (owner?.key)
+    for (const shape of owner.env.layouts)
+      layouts.push(branch(shape, owner.key));
+  const order = book ? [...new Set(book.ids)] : [];
+  const env: Environment = {
+    definition,
+    scope,
+    owner,
+    layouts,
+    regions,
+    persistent: parent
+      ? !!(
+          parent.persistent &&
+          owner?.name &&
+          !definition.ignore &&
+          !owner.slot.temporary
+        )
+      : !!definition.storage,
+    jobs: parent?.jobs ?? [],
+    notices: parent?.notices ?? [],
+    order,
+    cold: new Map(order.map(id => [id, book!.instances[id]!])),
+    slots: new Map(),
+    snapshot: empty,
+    nextId: 0,
+  };
+  if (scope) definition.forks.set(scope, env);
+  else definition.global = env;
+  return env;
+}
+
+export function active(
+  definition: Definition,
+  scope: Scope | undefined,
+): Environment {
+  const current = scope ? definition.forks.get(scope) : definition.global;
+  return (
+    current ??
+    attachScope(
+      definition,
+      scope,
+      undefined,
+      scope && definition.storage?.load(scope),
+    )
+  );
+}
+
+// Nested Effector launches can deliver siblings before the caller returns.
+// Append work to the running loop to preserve the original event order.
+export function enqueue(queue: Job[], job: Job): void {
+  if (queue.push(job) > 1) return;
+  try {
+    for (const next of queue) next();
+  } finally {
+    queue.length = 0;
+  }
+}
+function bookFor(env: Environment): Book {
+  const ids = env.order.filter(id => !env.slots.get(id)?.temporary);
+  const instances = Object.fromEntries(
+    ids.map(id => {
+      const slot = env.slots.get(id);
+      if (!slot?.published) return [id, env.cold.get(id)!];
+      const children = Object.fromEntries(
+        slot.owned
+          .filter(child => child.persistent)
+          .map(child => [child.owner!.name!, bookFor(child)]),
+      );
+      return [id, record(env.scope!, slot.inputs, children)];
+    }),
+  );
+  return { ids, instances };
+}
+export function save(env: Environment): void {
+  if (!env.persistent || !env.scope) return;
+  if (env.owner) {
+    if (env.owner.slot.published) save(env.owner.env);
+  } else env.definition.storage!.commit(bookFor(env));
+}
+
+export function subtree(slot: Slot): Record<string, Snapshot> {
+  return Object.fromEntries(
+    [...slot.children].map(([key, child]) => [key, child.snapshot]),
+  );
+}
+export function publish(
+  env: Environment,
+  next: Snapshot,
+  persist: boolean = true,
+): void {
+  env.snapshot = next;
+  env.definition.view.commit(next);
+  const owner = env.owner;
+  if (owner?.key && owner.slot.published) {
+    refresh(owner.env, owner.slot, persist && env.persistent);
+  } else if (persist) save(env);
+}
+
+// A child commit can also change stores derived by its parent. Read both
+// projections at the same boundary, whichever notification arrives first.
+function refresh(env: Environment, slot: Slot, persist: boolean) {
+  const { id } = slot;
+  const { state, children } = env.snapshot;
+  const row = read(slot, env.scope, state[id]);
+  const changed = [...slot.children].some(
+    ([key, child]) => children[id]?.[key] !== child.snapshot,
+  );
+  if (state[id] === row && !changed) return;
+  publish(
+    env,
+    {
+      ids: env.snapshot.ids,
+      state: state[id] === row ? state : { ...state, [id]: row },
+      children: changed ? { ...children, [id]: subtree(slot) } : children,
+    },
+    persist && !slot.temporary,
+  );
+}
+
+function deliver(env: Environment, packet: Packet) {
+  env.definition.view.deliver(packet);
+  const parent = env.owner;
+  if (!parent?.key) return;
+  const next = {
+    path: [{ model: parent.key, id: parent.slot.id }, ...packet.path],
+    message: packet.message,
+  };
+  if (parent.slot.buffer) parent.slot.buffer.push(next);
+  else deliver(parent.env, next);
+}
+export function emit(env: Environment, message: Message): void {
+  deliver(env, { path: [], message });
+}
+export function flush(env: Environment, slot: Slot): void {
+  const pending = slot.buffer!;
+  slot.buffer = null;
+  for (const packet of pending) deliver(env, packet);
+}
+
+export function report(
+  env: Environment,
+  { id, token, key, value }: Notice,
+): void {
+  const slot = env.slots.get(id);
+  if (!slot || slot.token !== token) return;
+  if (key === null) {
+    if (slot.published && !slot.temporary) save(env);
+    return;
+  }
+  const waiters = slot.waiters.get(key);
+  if (waiters) {
+    slot.waiters.delete(key);
+    for (const waiter of waiters) waiter.resolve(value);
+  }
+  const kind = slot.schema.get(key);
+  const output: Message = {
+    type: 'output',
+    key,
+    value: { id, payload: value },
+  };
+  if (kind === 'output' && slot.buffer) {
+    slot.buffer.push({ path: [], message: output });
+    return;
+  }
+  if (!slot.published || kind === 'command') return;
+  refresh(env, slot, true);
+  if (kind === 'output') emit(env, output);
+}

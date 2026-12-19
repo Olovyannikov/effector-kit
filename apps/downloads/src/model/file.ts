@@ -6,7 +6,7 @@ import {
   sample,
   scopeBind,
 } from 'effector';
-import { model } from '@effector-tools/models';
+import { model, type Context } from '@effector-tools/models';
 import { downloadFx } from '../api';
 
 /** How the last download ended; `idle` — it has not ended yet. */
@@ -14,8 +14,10 @@ export type FileStatus = 'idle' | 'done' | 'cancelled' | 'failed';
 
 // One file with its own download. Everything it needs is inside: the state,
 // the request and the rules. Outside there is only what the function returns.
-export const File = model(({ deleted }) => {
-  const described = createEvent<{ name: string; size: number }>();
+function describeFile({
+  created,
+  deleted,
+}: Context<{ name: string; size: number }>) {
   const start = createEvent();
   const cancel = createEvent();
   /** Progress of a request; the request says which attempt it belongs to. */
@@ -24,9 +26,9 @@ export const File = model(({ deleted }) => {
     loaded: number;
   }>();
 
-  const $name = createStore('').on(described, (_, file) => file.name);
+  const $name = createStore('').on(created, (_, file) => file.name);
   /** Bytes. */
-  const $size = createStore(0).on(described, (_, file) => file.size);
+  const $size = createStore(0).on(created, (_, file) => file.size);
   /** Bytes received so far. */
   const $loaded = createStore(0);
   const $status = createStore<FileStatus>('idle');
@@ -107,8 +109,9 @@ export const File = model(({ deleted }) => {
     loaded: $loaded,
     status: $status,
     loading: $request.map(request => request !== null),
-    described,
     start,
     cancel,
   };
-});
+}
+
+export const Files = model(describeFile, { name: 'files' });

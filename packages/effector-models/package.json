@@ -1,6 +1,6 @@
 {
   "name": "@effector-tools/models",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": false,
   "description": "Models for Effector: units per instance, created and deleted at run time, plus collections of plain data with relations and lenses; scope-safe",
   "keywords": [
@@ -38,6 +38,16 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./legacy": {
+      "import": {
+        "types": "./dist/legacy.d.mts",
+        "default": "./dist/legacy.mjs"
+      },
+      "require": {
+        "types": "./dist/legacy.d.cts",
+        "default": "./dist/legacy.cjs"
       }
     },
     "./react": {

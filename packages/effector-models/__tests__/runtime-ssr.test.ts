@@ -1,0 +1,353 @@
+import {
+  allSettled,
+  createEvent,
+  createStore,
+  createEffect,
+  fork,
+  sample,
+  scopeBind,
+  serialize,
+} from 'effector';
+import { expect, test, vi } from 'vitest';
+import { model, spawn, KeyTakenError, type Context } from '../lib';
+
+test('Notes restores source stores, codecs and private changes without repeating the save', async () => {
+  let saves = 0;
+  let builds = 0;
+  const Notes = model(
+    ({ created, restored }: Context<string>) => {
+      builds++;
+      const edit = createEvent<string>();
+      const touch = createEvent<number>();
+      const $title = createStore('')
+        .on(created, (_, v) => v)
+        .on(edit, (_, v) => v);
+      const $timestamp = createStore(new Date(0), {
+        sid: 'date',
+        serialize: {
+          write: value => value.toISOString(),
+          read: raw => new Date(String(raw)),
+        },
+      }).on(touch, (_, v) => new Date(v));
+      const $draft = createStore('', { serialize: 'ignore' }).on(
+        edit,
+        (_, v) => v,
+      );
+      const $ready = createStore(false, { serialize: 'ignore' }).on(
+        restored,
+        () => true,
+      );
+      const saveFx = createEffect(() => {
+        saves++;
+        return 'server-id';
+      });
+      const $serverId = createStore('').on(saveFx.doneData, (_, id) => id);
+      sample({ clock: created, fn: () => undefined, target: saveFx });
+      return {
+        title: $title,
+        upper: $title.map(title => title.toUpperCase()),
+        draft: $draft,
+        date: $timestamp.map(date => date.getTime()),
+        serverId: $serverId,
+        ready: $ready,
+        edit,
+        touch,
+      };
+    },
+    { name: 'notes' },
+  );
+  const { $ids, $state, create, activate, at } = Notes.instances;
+  const note = at('a');
+  const scope = fork();
+  await allSettled(create, { scope, params: { id: 'a', payload: 'first' } });
+  await allSettled(note.edit, { scope, params: 'final' });
+  await allSettled(note.touch, { scope, params: 1000 });
+  const data = JSON.parse(JSON.stringify(serialize(scope)));
+  expect(data).toEqual({
+    notes: {
+      ids: ['a'],
+      instances: {
+        a: {
+          state: { title: 'final', serverId: 'server-id' },
+          private: { date: '1970-01-01T00:00:01.000Z' },
+        },
+      },
+    },
+  });
+  const client = fork({ values: data });
+  expect(client.getState($ids)).toEqual([]);
+  expect(client.getState($state)).toEqual({});
+  expect(client.getState(note.instance.$state)).toBeNull();
+  expect(builds).toBe(1);
+  const log: string[] = [];
+  note.instance.created.watch(() => log.push('created'));
+  note.instance.restored.watch(row => log.push(row.title));
+  await allSettled(create, {
+    scope: client,
+    params: { id: 'a', payload: 'ignored' },
+  });
+  await allSettled(activate, { scope: client });
+  expect(builds).toBe(2);
+  expect(saves).toBe(1);
+  expect(log).toEqual(['final']);
+  expect(client.getState(note.instance.$state)).toEqual({
+    title: 'final',
+    upper: 'FINAL',
+    draft: '',
+    date: 1000,
+    serverId: 'server-id',
+    ready: true,
+  });
+  await allSettled(note.edit, { scope: client, params: 'client' });
+  expect(scope.getState(note.instance.$state)?.title).toBe('final');
+});
+
+test('bad nested data remains retryable, restores bottom up, and preserves original order', () => {
+  let allow = false;
+  const log: string[] = [];
+  const Projects = model(
+    ({ restored, id }) => {
+      const Tasks = model(({ restored }) => {
+        const $title = createStore('', {
+          serialize: {
+            read: value => {
+              if (!allow && value === 'bad') throw Error('decode');
+              return String(value);
+            },
+            write: v => v,
+          },
+        });
+        restored.watch(() => log.push('child ' + id));
+        return { title: $title };
+      });
+      restored.watch(() => log.push('parent ' + id));
+      return { Tasks };
+    },
+    { name: 'projects' },
+  );
+  const row = (title: string) => ({
+    state: {},
+    private: {},
+    children: {
+      Tasks: {
+        ids: ['t'],
+        instances: { t: { state: { title }, private: {} } },
+      },
+    },
+  });
+  const values = {
+    projects: {
+      ids: ['a', 'b', 'c'],
+      instances: { a: row('A'), b: row('bad'), c: row('C') },
+    },
+  };
+  const scope = fork({ values });
+  const { $ids, activate, restoreFailed, at } = Projects.instances;
+  const changes: string[][] = [];
+  $ids.updates.watch(ids => changes.push(ids));
+  const failures: unknown[] = [];
+  restoreFailed.watch(({ id, path }) => failures.push({ id, path }));
+  const resume = scopeBind(activate, { scope });
+  resume();
+  expect(changes).toEqual([['a', 'c']]);
+  expect(log).toEqual(['child a', 'parent a', 'child c', 'parent c']);
+  expect(failures).toEqual([{ id: 'b', path: [{ model: 'Tasks', id: 't' }] }]);
+  expect(serialize(scope)).toEqual(values);
+  allow = true;
+  resume();
+  expect(scope.getState($ids)).toEqual(['a', 'b', 'c']);
+  expect(scope.getState(at('b').Tasks.instances.$state)).toEqual({
+    t: { title: 'bad' },
+  });
+  expect(log.slice(4)).toEqual(['child b', 'parent b']);
+});
+
+test('a cold id is reserved for spawn and deletes without construction or lifecycle events', async () => {
+  let builds = 0;
+  const Rows = model(
+    () => {
+      builds++;
+      return { n: createStore(0), runFx: createEffect(() => 1) };
+    },
+    { name: 'rows' },
+  );
+  const scope = fork({
+    values: {
+      rows: { ids: ['a'], instances: { a: { state: { n: 2 }, private: {} } } },
+    },
+  });
+  const fx = spawn(Rows.runFx, { key: () => 'a' });
+  const log: string[] = [];
+  Rows.instances.deleted.watch(() => log.push('deleted'));
+  await expect(scopeBind(fx, { scope })(undefined)).rejects.toBeInstanceOf(
+    KeyTakenError,
+  );
+  await allSettled(Rows.instances.delete, { scope, params: 'a' });
+  expect(builds).toBe(0);
+  expect(log).toEqual([]);
+  expect(serialize(scope)).toEqual({ rows: { ids: [], instances: {} } });
+  await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+  expect(scope.getState(Rows.instances.$state)).toEqual({ a: { n: 0 } });
+});
+
+test('transient runs and ignored models stay out of the snapshot', async () => {
+  const Runs = model(() => ({ finish: createEvent() }), { name: 'runs' });
+  const Ignored = model(() => ({ n: createStore(1, { sid: 'ignore-me' }) }), {
+    name: 'ignored',
+    serialize: 'ignore',
+  });
+  const runFx = spawn(Runs, row => row.instance.once('finish'), {
+    key: () => 'temporary',
+  });
+  const scope = fork();
+  scopeBind(Ignored.instances.create, { scope })({ id: 'ignored' });
+  const result = scopeBind(runFx, { scope })(undefined);
+  expect(serialize(scope)).toEqual({});
+  scopeBind(Runs.instances.create, { scope })({ id: 'permanent' });
+  expect(serialize(scope)).toEqual({
+    runs: {
+      ids: ['permanent'],
+      instances: { permanent: { state: {}, private: {} } },
+    },
+  });
+  scopeBind(Runs.finish, { scope })({ id: 'temporary' });
+  await result;
+});
+
+test('a failed explicit batch keeps saved rows cold and rolls back fresh siblings', () => {
+  const Rows = model(
+    () => ({
+      n: createStore(1, {
+        serialize: {
+          write: v => v,
+          read: () => {
+            throw Error('broken');
+          },
+        },
+      }),
+    }),
+    { name: 'rows' },
+  );
+  const scope = fork({
+    values: {
+      rows: { ids: ['a'], instances: { a: { state: { n: 2 }, private: {} } } },
+    },
+  });
+  const onRestored = vi.fn();
+  const onFailed = vi.fn();
+  Rows.instances.restored.watch(onRestored);
+  Rows.instances.restoreFailed.watch(onFailed);
+  scopeBind(Rows.instances.create, { scope })([{ id: 'fresh' }, { id: 'a' }]);
+  expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+  expect(onRestored).not.toHaveBeenCalled();
+  expect(onFailed).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'a', path: [] }),
+  );
+  expect(serialize(scope)).toMatchObject({ rows: { ids: ['a'] } });
+});
+
+test('restored derivations use decoded inputs and a private-only update survives a round trip', () => {
+  const Rows = model(
+    () => {
+      const change = createEvent<number>();
+      const hidden = createEvent<number>();
+      const reveal = createEvent();
+      const $n = createStore(0).on(change, (_, v) => v);
+      const $private = createStore(1, { sid: 'private' }).on(
+        hidden,
+        (_, v) => v,
+      );
+      const $revealed = createStore(0, { serialize: 'ignore' });
+      sample({ clock: reveal, source: $private, target: $revealed });
+      return {
+        n: $n,
+        twice: $n.map(n => n * 2).map(n => n + 1),
+        revealed: $revealed,
+        change,
+        hidden,
+        reveal,
+      };
+    },
+    { name: 'nested-maps' },
+  );
+  const server = fork();
+  const id = '__proto__';
+  scopeBind(Rows.instances.create, { scope: server })({ id });
+  scopeBind(Rows.change, { scope: server })({ id, payload: 3 });
+  scopeBind(Rows.hidden, { scope: server })({ id, payload: 7 });
+  const client = fork({
+    values: JSON.parse(JSON.stringify(serialize(server))),
+  });
+  scopeBind(Rows.reveal, { scope: client })({ id });
+  expect(client.getState(Rows.instances.$state)[id]).toEqual({
+    n: 3,
+    twice: 7,
+    revealed: 7,
+  });
+});
+
+test('same id in two restored forks retains its own data across deletion and reserialization', () => {
+  const Rows = model(
+    () => {
+      const edit = createEvent<string>();
+      const $title = createStore('').on(edit, (_, v) => v);
+      return { title: $title, edit };
+    },
+    { name: 'rows' },
+  );
+  const seed = (title: string) =>
+    fork({
+      values: {
+        rows: {
+          ids: ['a'],
+          instances: { a: { state: { title }, private: {} } },
+        },
+      },
+    });
+  const a = seed('A'),
+    b = seed('B');
+  for (const scope of [a, b]) scopeBind(Rows.instances.activate, { scope })();
+  scopeBind(Rows.instances.delete, { scope: a })('a');
+  expect(b.getState(Rows.instances.$state).a?.title).toBe('B');
+  expect(serialize(b)).toEqual({
+    rows: {
+      ids: ['a'],
+      instances: { a: { state: { title: 'B' }, private: {} } },
+    },
+  });
+});
+
+test('deleting a nested cold row edits only its own snapshot without describing a model', () => {
+  let builds = 0;
+  const Groups = model(
+    () => {
+      builds++;
+      const Rows = model(() => ({ name: createStore('') }));
+      return { Rows };
+    },
+    { name: 'groups' },
+  );
+  const Rows = Groups.instances.at('g').Rows;
+  const row = { state: { name: 'kept' }, private: {} };
+  const values = {
+    groups: {
+      ids: ['g'],
+      instances: {
+        g: {
+          state: {},
+          private: {},
+          children: {
+            Rows: { ids: ['a', 'b'], instances: { a: row, b: row } },
+          },
+        },
+      },
+    },
+  };
+  const scope = fork({ values });
+  scopeBind(Rows.instances.delete, { scope })('a');
+  expect(builds).toBe(0);
+  expect(values.groups.instances.g.children.Rows.ids).toEqual(['a', 'b']);
+  const client = fork({ values: serialize(scope) });
+  scopeBind(Groups.instances.activate, { scope: client })();
+  expect(client.getState(Rows.instances.$ids)).toEqual(['b']);
+});

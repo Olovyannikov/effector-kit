@@ -7,7 +7,7 @@ reference application.
 
 What it shows:
 
-- a model as a `child` of itself — a tree; deleting a todo deletes its branch
+- a collection as a `child` of itself — a tree; deleting a todo deletes its branch
 - lenses for "clear completed" and "toggle all"
 - instance events for editing over a draft
 - `computed` with `get` — numbers that depend on a whole branch

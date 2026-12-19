@@ -19,7 +19,7 @@ export const initialTodos: InputTodo[] = [
   },
 ];
 
-// A nested document becomes a flat model: every todo gets an id made of its
+// A nested document becomes a flat collection where every todo gets an id made of its
 // position, and `parentId` is filled by the relation. The level of subtasks
 // is described as "the same as this one", so the depth is not limited.
 export const outline = normalize(Todos, {

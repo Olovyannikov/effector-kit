@@ -1,6 +1,6 @@
 // Builds the files for AI agents into `docs/public`:
 //   llms.txt       — a short index with links (https://llmstxt.org)
-//   llms-full.txt  — the whole documentation of the models in one file
+//   llms-full.txt  — current documentation without historical examples in one file
 //   skills/        — the agent skill, so it can be downloaded from the site
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -36,8 +36,8 @@ const pages = [
       'every export of @effector-tools/models: signatures, payloads, edge cases',
   },
   {
-    file: 'docs/guide/keyed-tutorial.md',
-    url: `${site}/guide/keyed-tutorial`,
+    file: 'docs/guide/todo-tutorial.md',
+    url: `${site}/guide/todo-tutorial`,
     title: 'Tutorial: a todo list',
     about: 'a todo list with subtasks, step by step',
   },
@@ -82,22 +82,10 @@ const pages = [
       'why the models are built this way: normalized state, facts, relations, lenses',
   },
   {
-    file: 'docs/guide/keyed-migration.md',
-    url: `${site}/guide/keyed-migration`,
-    title: 'Migrating from @effector-kit/models',
-    about: 'how the concepts of the old runtime map to models and collections',
-  },
-  {
     file: 'docs/guide/agents.md',
     url: `${site}/guide/agents`,
     title: 'Working with AI agents',
     about: 'the skill, these files and what to check after an agent',
-  },
-  {
-    file: 'packages/effector-models/CHANGELOG.md',
-    url: `${repository}/blob/main/packages/effector-models/CHANGELOG.md`,
-    title: 'Changelog',
-    about: 'what changed in every version',
   },
 ];
 
@@ -106,12 +94,14 @@ const summary =
   'described once by a function and created at run time — every instance gets its ' +
   'own units and lives under an id. Collections are an add-on for plain data: values ' +
   'without units per instance, with relations (child, ref, union), lenses and aliases. ' +
-  'Only the public Effector API is used.';
+  'Use model.instances for lifecycle operations and spawn for temporary instances.';
 
 // Turns a documentation page into plain Markdown an agent can read on its own.
 function clean(markdown) {
   return (
     markdown
+      // Legacy fragment aliases are only useful on the site.
+      .replace(/^<a id="[^"]+"><\/a>\n?/gm, '')
       // Vue components of the site.
       .replace(/^<Demo\b[^\n]*\/>\n?/gm, '')
       // VitePress containers: keep the text, drop the fences.
@@ -135,7 +125,7 @@ const index = [
   `> ${summary}`,
   '',
   'Install: `pnpm add @effector-tools/models effector` (plus `effector-react react` for the hooks).',
-  'Entry points: `@effector-tools/models` and `@effector-tools/models/react`.',
+  'Entry points: `@effector-tools/models`, `/react`, `/solid` and `/vue`. The 0.12 core lives under `/legacy`.',
   '',
   '## Docs',
   '',
@@ -143,9 +133,15 @@ const index = [
   '',
   '## For agents',
   '',
-  `- [llms-full.txt](${site}/llms-full.txt): everything above in one file`,
+  `- [llms-full.txt](${site}/llms-full.txt): current guides and reference in one file`,
   `- [Skill for models](${site}/skills/effector-models/SKILL.md): rules, API cheat sheet and common mistakes`,
   `- [Skill for forms](${site}/skills/effector-forms/SKILL.md): the same for @effector-tools/forms`,
+  '',
+  '## Migration and history',
+  '',
+  `- [Upgrade from 0.12](${site}/guide/migration-0-13)`,
+  `- [Migrating from @effector-kit/models](${site}/guide/from-effector-kit)`,
+  `- [Changelog](${repository}/blob/main/packages/effector-models/CHANGELOG.md)`,
   '',
   '## Source',
   '',

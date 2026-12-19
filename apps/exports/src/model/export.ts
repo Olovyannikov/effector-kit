@@ -1,56 +1,25 @@
-import { model } from '@effector-tools/models';
-import {
-  createEffect,
-  createEvent,
-  createStore,
-  sample,
-  scopeBind,
-} from 'effector';
+import { model, type Context } from '@effector-tools/models';
+import { attach, createEvent, createStore, scopeBind } from 'effector';
 import { type Format, renderFx } from '../api';
 
-// An export is a process, and here it is a model: what it does and what is
-// seen of it while it runs is described in one place.
-//
-// The collection is not serialized — a process lives only while the
-// application runs — so it needs no name.
+// Every export gets an independent signal and progress callback.
 export const Exports = model(
-  ({ deleted }) => {
+  ({ created, $signal }: Context<Format>) => {
     const progressed = createEvent<number>();
-
-    const $format = createStore<Format | null>(null);
+    const $format = createStore<Format | null>(null).on(
+      created,
+      (_, format) => format,
+    );
     const $progress = createStore(0).on(progressed, (_, done) => done);
-    const $request = createStore<AbortController | null>(null, {
-      serialize: 'ignore',
-    });
-
-    const renderWithRequestFx = createEffect(
-      ({ format, request }: { format: Format; request: AbortController }) =>
+    const runFx = attach({
+      source: $signal,
+      effect: (signal, format: Format) =>
         renderFx({
           format,
-          signal: request.signal,
-          // The server calls back from a timer, outside of effector.
+          signal,
           onProgress: scopeBind(progressed, { safe: true }),
         }),
-    );
-    // An effect calls an effect: the controller is made here, and the inner call
-    // carries it to the store.
-    const runFx = createEffect((format: Format) =>
-      renderWithRequestFx({ format, request: new AbortController() }),
-    );
-    const abortFx = createEffect((request: AbortController) => request.abort());
-
-    $format.on(runFx, (_, format) => format);
-    $request.on(renderWithRequestFx, (_, { request }) => request);
-
-    // The export goes away — deleted from the list, or done — and its request
-    // stops; aborting a request that is over does nothing.
-    sample({
-      clock: deleted,
-      source: $request,
-      filter: Boolean,
-      target: abortFx,
     });
-
     return { format: $format, progress: $progress, runFx };
   },
   { serialize: 'ignore' },

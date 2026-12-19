@@ -11,7 +11,7 @@ import {
 } from 'effector';
 import { expect, expectTypeOf, test } from 'vitest';
 
-import { model, type SpawnConfig } from '../lib';
+import { model, type SpawnConfig } from '../lib/legacy';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 

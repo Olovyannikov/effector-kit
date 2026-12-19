@@ -61,9 +61,9 @@ function Toast({ id }: { id: string }) {
 export function App() {
   // The list renders ids; every row subscribes to its own instance.
   const { runningKeys, files, toastKeys, onExport } = useUnit({
-    runningKeys: Exports.$ids,
+    runningKeys: Exports.instances.$ids,
     files: $files,
-    toastKeys: Toasts.$ids,
+    toastKeys: Toasts.instances.$ids,
     onExport: exportRequested,
   });
 

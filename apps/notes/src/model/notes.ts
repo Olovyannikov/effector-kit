@@ -1,8 +1,6 @@
 import { attach, createEvent, createStore, sample } from 'effector';
 import { confirmFx } from './confirm';
-import { Note } from './note';
-
-export const Notes = Note.keyed('notes');
+import { Notes } from './note';
 
 export const notesLoaded =
   createEvent<{ id: string; title: string; text: string }[]>();
@@ -15,22 +13,18 @@ export const appStarted = createEvent<{
 }>();
 export const selectedDeleted = createEvent();
 
-export const $selectedId = createStore<string | null>(null);
+export const $selectedId = createStore<string | null>(null, {
+  sid: 'notes/selected',
+});
 // A model has no `createId`/`add` (a collection has): the draft ids come from a
 // counter here.
-const $lastDraft = createStore(0);
-
-sample({
-  clock: notesLoaded,
-  fn: notes => notes.map(note => note.id),
-  target: Notes.create,
-});
+const $lastDraft = createStore(0, { sid: 'notes/lastDraft' });
 
 sample({
   clock: notesLoaded,
   fn: notes =>
     notes.map(({ id, title, text }) => ({ id, payload: { title, text } })),
-  target: Notes.events.loaded,
+  target: Notes.instances.create,
 });
 
 sample({ clock: appStarted, fn: ({ notes }) => notes, target: notesLoaded });
@@ -55,12 +49,12 @@ sample({
 });
 
 // Optimistic creation: the note appears at once and saves itself.
-sample({ clock: draftRequested, target: [Notes.create, $selectedId] });
+sample({ clock: draftRequested, target: $selectedId });
 
 sample({
   clock: draftRequested,
-  fn: id => ({ id }),
-  target: Notes.events.created,
+  fn: id => ({ id, payload: null }),
+  target: Notes.instances.create,
 });
 
 // Deleting asks first. The effect lives as long as the question is open; the
@@ -76,7 +70,7 @@ sample({
   clock: selectedDeleted,
   source: {
     selectedId: $selectedId,
-    notes: Notes.$instances,
+    notes: Notes.instances.$state,
     asking: deletionConfirmFx.pending,
   },
   filter: ({ selectedId, notes, asking }) =>
@@ -92,15 +86,14 @@ sample({
   clock: deletionConfirmFx.done,
   filter: ({ result }) => result,
   fn: ({ params }) => params.id,
-  target: Notes.delete,
+  target: Notes.instances.delete,
 });
 
-// `deleted` is a fact: the ids that really left the collection.
+// Closing a note must preserve a selection made while the question was open.
 sample({
-  clock: Notes.deleted,
+  clock: Notes.instances.deleted,
   source: $selectedId,
-  filter: (selectedId, keys) =>
-    selectedId !== null && keys.includes(selectedId),
+  filter: (selectedId, { id }) => selectedId === id,
   fn: () => null,
   target: $selectedId,
 });

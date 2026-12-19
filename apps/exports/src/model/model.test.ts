@@ -46,9 +46,11 @@ function setup() {
     void allSettled(exportRequested, { scope, params: format });
     await tick();
   };
-  const running = () => Object.values(scope.getState(Exports.$instances));
+  const running = () => Object.values(scope.getState(Exports.instances.$state));
   const toasts = () =>
-    Object.values(scope.getState(Toasts.$instances)).map(toast => toast.text);
+    Object.values(scope.getState(Toasts.instances.$state)).map(
+      toast => toast.text,
+    );
 
   return { scope, calls, timers, tick, request, running, toasts };
 }
@@ -97,7 +99,9 @@ describe('exports', () => {
 
     await request('zip');
 
-    const [key] = Object.keys(scope.getState(Exports.$instances)) as [string];
+    const [key] = Object.keys(scope.getState(Exports.instances.$state)) as [
+      string,
+    ];
 
     void allSettled(exportCancelled, { scope, params: key });
     await tick();
@@ -133,9 +137,11 @@ describe('notifications', () => {
     calls[1]!.finish({ name: 'report.pdf', size: 1240 });
     await tick();
 
-    const [first] = Object.keys(scope.getState(Toasts.$instances)) as [string];
+    const [first] = Object.keys(scope.getState(Toasts.instances.$state)) as [
+      string,
+    ];
 
-    void allSettled(Toasts.events.dismissed, { scope, params: { id: first } });
+    void allSettled(Toasts.dismissed, { scope, params: { id: first } });
     await tick();
 
     expect(toasts()).toEqual(['report.pdf is ready']);
@@ -170,7 +176,9 @@ describe('failures and timers', () => {
     await tick();
 
     expect(
-      Object.values(scope.getState(Toasts.$instances)).map(toast => toast.text),
+      Object.values(scope.getState(Toasts.instances.$state)).map(
+        toast => toast.text,
+      ),
     ).toEqual(['The CSV export failed']);
   });
 
@@ -194,12 +202,12 @@ describe('failures and timers', () => {
     void allSettled(exportRequested, { scope, params: 'csv' });
     await tick();
 
-    const [key] = scope.getState(Toasts.$ids) as [string];
+    const [key] = scope.getState(Toasts.instances.$ids) as [string];
 
-    await allSettled(Toasts.events.dismissed, { scope, params: { id: key } });
+    await allSettled(Toasts.dismissed, { scope, params: { id: key } });
     await allSettled(scope);
 
     expect(signals[0]!.aborted).toBe(true);
-    expect(scope.getState(Toasts.$ids)).toEqual([]);
+    expect(scope.getState(Toasts.instances.$ids)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { model } from '@effector-tools/models';
+import { model, spawn } from '@effector-tools/models';
 import { createEvent, createStore } from 'effector';
 
 import {
@@ -15,46 +15,50 @@ import type { Order, PlacedOrder, Reservation } from '../types';
 // Placing an order is a transaction: reserve every dish, pay, confirm. If a
 // step fails, what was done before it is undone in the reverse order. Its state
 // is temporary: it exists only while the transaction runs, so it is the state
-// of an instance that `effect` brings up for one call and removes at the end.
+// of an instance that `spawn` brings up for one call and removes at the end.
 // Nothing of it is serialized: a transaction does not survive a page reload.
 
 export type PaymentStep = 'authorizing' | 'capturing' | 'voiding';
 
 // The payment is a transaction of its own, nested in the placement: two
 // requests and its own undo.
-export const Payments = model(
-  () => {
-    const stepChanged = createEvent<PaymentStep>();
-    const $step = createStore<PaymentStep>('authorizing').on(
-      stepChanged,
-      (_, step) => step,
-    );
+function createPayment(restaurant: string) {
+  const Payments = model(
+    () => {
+      const stepChanged = createEvent<PaymentStep>();
+      const $step = createStore<PaymentStep>('authorizing').on(
+        stepChanged,
+        (_, step) => step,
+      );
 
-    return { step: $step, stepChanged };
-  },
-  { serialize: 'ignore' },
-);
+      return { step: $step, stepChanged };
+    },
+    { serialize: 'ignore' },
+  );
 
-export const payFx = Payments.effect(
-  async (run, { amount }: { restaurant: string; amount: number }) => {
-    const payment = await run.call(() => authorizeFx(amount));
+  const payFx = spawn(
+    Payments,
+    async (run, amount: number) => {
+      const payment = await run.instance.call(() => authorizeFx(amount));
 
-    try {
-      run.api.stepChanged('capturing');
-      await run.call(() => captureFx(payment));
+      try {
+        run.stepChanged('capturing');
+        await run.instance.call(() => captureFx(payment));
 
-      return payment;
-    } catch (error) {
-      // The payment undoes its own step and reports the failure upwards.
-      run.api.stepChanged('voiding');
-      await run.call(() => voidFx(payment));
+        return payment;
+      } catch (error) {
+        // The payment undoes its own step and reports the failure upwards.
+        run.stepChanged('voiding');
+        await run.instance.call(() => voidFx(payment));
 
-      throw error;
-    }
-  },
-  // The payment of a restaurant is found by the restaurant.
-  { key: ({ restaurant }) => restaurant },
-);
+        throw error;
+      }
+    },
+    // The payment of a restaurant is found by the restaurant.
+    { key: () => restaurant },
+  );
+  return { Payments, payFx };
+}
 
 export type PlacementStep =
   | 'reserving'
@@ -63,7 +67,8 @@ export type PlacementStep =
   | 'rolling back';
 
 export const Placements = model(
-  () => {
+  ({ id }) => {
+    const { Payments, payFx } = createPayment(id);
     const started = createEvent<{ dishes: number }>();
     const stepChanged = createEvent<PlacementStep>();
     const dishReserved = createEvent();
@@ -81,6 +86,8 @@ export const Placements = model(
     );
 
     return {
+      Payments,
+      payFx,
       dishes: $dishes,
       reserved: $reserved,
       step: $step,
@@ -98,9 +105,10 @@ export interface Placing {
   total: number;
 }
 
-export const placeOrderFx = Placements.effect(
+export const placeOrderFx = spawn(
+  Placements,
   async (run, { order, total }: Placing): Promise<PlacedOrder> => {
-    run.api.started({ dishes: order.dishes.length });
+    run.started({ dishes: order.dishes.length });
 
     // What to undo if a later step fails.
     const undo: (() => Promise<unknown>)[] = [];
@@ -116,11 +124,11 @@ export const placeOrderFx = Placements.effect(
             dish,
           };
 
-          await run.call(() => reserveFx(reservation));
-          run.api.dishReserved();
+          await run.instance.call(() => reserveFx(reservation));
+          run.dishReserved();
           undo.push(async () => {
-            await run.call(() => releaseFx(reservation));
-            run.api.dishReleased();
+            await run.instance.call(() => releaseFx(reservation));
+            run.dishReleased();
           });
         }),
       );
@@ -130,20 +138,20 @@ export const placeOrderFx = Placements.effect(
         throw failed.reason;
       }
 
-      run.api.stepChanged('paying');
+      run.stepChanged('paying');
 
       // The nested transaction is an ordinary effect: it undoes itself, and the
       // placement undoes what it did only after it succeeded.
-      const payment = await run.call(() =>
-        payFx({ restaurant: order.restaurant, amount: total }),
+      const payment = await run.payFx(total);
+
+      undo.push(() => run.instance.call(() => refundFx(payment)));
+      run.stepChanged('confirming');
+
+      return await run.instance.call(() =>
+        confirmOrderFx({ ...order, payment }),
       );
-
-      undo.push(() => run.call(() => refundFx(payment)));
-      run.api.stepChanged('confirming');
-
-      return await run.call(() => confirmOrderFx({ ...order, payment }));
     } catch (error) {
-      run.api.stepChanged('rolling back');
+      run.stepChanged('rolling back');
 
       // Every step is undone even if one of them fails: a failed refund must not
       // leave the dishes held. The original error is what the user sees.

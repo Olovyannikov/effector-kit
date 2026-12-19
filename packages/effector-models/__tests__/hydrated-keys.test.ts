@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 const counters = (name: string) =>
   model(

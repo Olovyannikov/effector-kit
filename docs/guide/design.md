@@ -33,7 +33,7 @@ internals. `@effector-tools/models` takes both the first and the third path,
 each for its own job:
 
 - a [model](./models#setup) — `model(() => { ... })` — is units per
-  instance, built without replacing internals. It is the main form: an
+  instance. It is the main form: an
   instance with its own effects, timers and requests is easiest to write
   as a small graph. The price from the table applies to it in full, so it
   fits tens and hundreds of instances; its [limits](./models#limits) are
@@ -68,7 +68,7 @@ of keys in a JavaScript object is not the order of insertion: keys that look
 like integers come first, in ascending order. For ids from a server (`'10'`,
 `'2'`) this means that a dictionary alone does not keep the order.
 
-A model has **one** writable store. `$instances`, `$ids` and `$aliases` are
+A collection stores its state in **one** store. `$instances`, `$ids` and `$aliases` are
 derived from it. That decision is the consequence of a bug described below,
 in the section on the order of writes.
 
@@ -95,18 +95,16 @@ Three properties follow, and they are the point of the whole design.
 The price is just as clear: an instance has no effects and no derived stores
 of its own. Side effects are described outside — with an ordinary effect that
 takes an id and writes the result with `update`. This is not a workaround but
-the usual way in Effector: the logic of a model stays synchronous and pure,
+the usual way in Effector: the logic of a collection stays synchronous and pure,
 asynchrony lives in effects.
 
 ## Commands and facts
 
-A model has two kinds of events, and the difference between them matters.
+A collection exposes commands and facts. For a dynamic model see [commands and events](./models#commands).
 
 - A **command** is a request: `create`, `update`, `delete`, `rename`. It may
   do nothing: delete an id that does not exist, rename to the same id.
-- A **fact** is what happened: `deleted`, `renamed`, `applied`, `missed`. It
-  fires only when the state really changed, and carries the outcome: real
-  ids, the state before and after.
+- A **fact** is what happened: `deleted`, `renamed`, `applied`, `missed`. For example, `applied` describes changes to existing rows. `missed` lists the ids that a write could not find.
 
 The distinction is borrowed from event-driven architectures (event sourcing,
 CQRS), where a command expresses an intention and an event records what took
@@ -132,10 +130,10 @@ Relations in the library are the same rules.
 
 A relation does not change what an instance is: a reference remains an
 ordinary field with a string. A relation only declares that the field is a
-foreign key and takes over its maintenance. A tree comes naturally: a model
+foreign key and takes over its maintenance. A tree comes naturally: a collection
 is a `child` of itself.
 
-`union` is a **sum type** at the level of collections: several models
+`union` is a **sum type** at the level of collections: several collections
 addressed by a pair `{ kind, id }`. The `kind` field works as the tag of a
 discriminated union — TypeScript narrows the type of the state by it.
 
@@ -166,10 +164,10 @@ writable store: two stores cannot be updated by one reducer.
 Facts are derived from the updates of that store, not from the commands, for
 the same reason.
 
-## Causality between models
+## Causality between collections {#causality-between-models}
 
-One store per model makes the writes inside it ordered, but a relation
-between **two** models is a reaction of one store to a fact of another. It
+One store per collection makes the writes inside it ordered, but a relation
+between **two** collections is a reaction of one store to a fact of another. It
 runs after the commands already queued in the same tick.
 
 An example: one `sample` clears the lists, creates them again with the same
@@ -183,13 +181,13 @@ This is a question of causality: a reaction must affect only what existed
 recovered from them instead of from the time of delivery.
 
 The core does the same in miniature. Every write has a sequence number; a
-model remembers when a field used by a relation was written, and a fact
+collection remembers when a field used by a relation was written, and a fact
 carries the number of the write that produced it. A reaction skips instances
 whose field was written after the fact. The precision is per field: if
 another field of an instance was changed after its target was deleted, its
 stale reference is still cleaned up.
 
-A relation of a model with itself (a tree) is simpler: it is the same store,
+A relation of a collection with itself (a tree) is simpler: it is the same store,
 so the reaction runs inside the same write, until a step produces no new
 facts.
 
@@ -286,7 +284,7 @@ a lens is needed less often.
 | Role | Optic | In the current package |
 | --- | --- | --- |
 | Address one instance | a lens by key | an id |
-| Read a part of an instance | `get` | a selector in `useInstance(model, id, selector)` |
+| Read a part of an instance | `get` | a selector in `useInstance(collection, id, selector)` |
 | Change a part of an instance | `set` / `over` | `update({ id, data })`, an instance event |
 | A variant of a union | a prism | `kind` in a reference `{ kind, id }` |
 | The children of an instance | a traversal along a relation | `child.$idsByParent` |
@@ -306,7 +304,7 @@ sample({ clock: allToggled, target: lens(Todos).field('completed').set });
 
 There are no calls at the end. The events and stores of a lens are its
 properties, created once on first access. This became possible because of
-how writes work now: an event of a lens is one more reducer of the model's
+how writes work now: an event of a lens is one more reducer of the collection's
 store, and the selection is computed inside it, from the state at the moment
 of the write. In the first version a selection had to be turned into a
 subgraph of units; here it stays a plain function that a reducer calls.
@@ -348,31 +346,26 @@ new.
 | Commands and facts | event sourcing, CQRS | `delete` / `deleted`, `applied` |
 | Referential integrity | SQL | `child`, `ref` |
 | Sum type | algebraic data types | `union` |
-| Logical clocks | distributed systems | the order between models |
+| Logical clocks | distributed systems | the order between collections |
 | Optics | functional programming | `lens`, ids, selectors, `update` |
 | Selectors with an equality check | Redux, Reselect | the hooks |
 
-Its own contribution is in how they are combined with Effector: everything is
-expressed with the public API (stores, events, reducers), the state of every
-model is one store with a sid, and the library needs neither a plugin nor
-access to internals. The form with units per instance has one exception:
-it calls `withFactory`, the function the Effector plugin itself inserts for
-factories and that is absent from the types.
+Collections keep their state in one store with a SID. Dynamic models use Effector graph and scope internals for isolation, restoration and cleanup. See [compatibility](./models#limits).
 
 ## Where it does not fit
 
 The chosen approach is not universal.
 
-- **An instance cannot own a process.** A timer, a socket subscription, a
+- **A collection row cannot own a process.** A timer, a socket subscription, a
   state machine with asynchronous transitions per instance are described
   outside: the state of the process is in the instance, the process itself is
   in an effect that knows the id. If the logic of an instance is by nature a
   graph with effects, "units per instance" expresses it more naturally:
   this is the [model with an interface](./models#setup).
-- **Every write goes through the one store of a model.** For thousands of
+- **Every write goes through the one store of a collection.** For thousands of
   instances this is unnoticeable; for hundreds of writes per second into a
   very large collection it is worth measuring.
-- **Integrity between models is eventual within a tick**, not one
+- **Integrity between collections is eventual within a tick**, not one
   transaction: the reaction of a relation runs as a separate step. Logical
   clocks cover the known cases except one, described in the
   [reference](./collections#relations): a list of references rewritten as a
