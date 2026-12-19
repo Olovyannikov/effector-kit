@@ -1,4 +1,4 @@
-import { allSettled, fork, serialize } from 'effector';
+import { allSettled, fork, scopeBind, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $files,
@@ -8,6 +8,7 @@ import {
   type ExportedFile,
   exportRequested,
   Exports,
+  notifyFx,
   renderFx,
   type RenderParams,
   Toasts,
@@ -160,6 +161,18 @@ test('processes are not serialized', async () => {
 });
 
 describe('failures and timers', () => {
+  test('dismissal completes notifyFx successfully before the timer settles', async () => {
+    const { scope, timers } = setup();
+    const result = scopeBind(notifyFx, { scope })('Ready');
+    const [id] = scope.getState(Toasts.instances.$ids);
+    scopeBind(Toasts.instances.at(id!).dismissed, { scope })();
+    await expect(result).resolves.toBeUndefined();
+    expect(scope.getState(Toasts.instances.$ids)).toEqual([]);
+
+    timers[0]!();
+    await allSettled(scope);
+  });
+
   test('a server error is reported as a failure, not as a cancel', async () => {
     const scope = fork({
       handlers: [

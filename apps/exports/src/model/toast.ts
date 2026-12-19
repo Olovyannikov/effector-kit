@@ -1,5 +1,11 @@
 import { model, spawn, type Context } from '@effector-tools/models';
-import { attach, createEvent, createStore, createWatch } from 'effector';
+import {
+  attach,
+  createEffect,
+  createEvent,
+  createStore,
+  sample,
+} from 'effector';
 import { delayFx } from '../api';
 
 const VISIBLE_FOR = 4000;
@@ -9,7 +15,8 @@ export const Toasts = model(
     const dismissed = createEvent();
     const $text = createStore('').on(created, (_, text) => text);
     const dismissal = new Promise<void>(resolve => {
-      createWatch({ unit: dismissed, fn: resolve });
+      const dismissFx = createEffect<void, void>(resolve);
+      sample({ clock: dismissed, target: dismissFx });
     });
     // Finishing the instance aborts the timer when dismissal wins the race.
     const showFx = attach({

@@ -13,6 +13,23 @@ import {
   selectedDeleted,
 } from './index';
 
+test('dialogs with the same id in separate scopes receive independent answers', async () => {
+  const first = fork();
+  const second = fork();
+  const keep = scopeBind(confirmFx, { scope: first })('Delete?');
+  const remove = scopeBind(confirmFx, { scope: second })('Delete?');
+  const [id] = first.getState(Confirmations.instances.$ids);
+  expect(second.getState(Confirmations.instances.$ids)).toEqual([id]);
+  const dialog = Confirmations.instances.at(id!);
+
+  await allSettled(dialog.answered, { scope: first, params: false });
+  await expect(keep).resolves.toBe(false);
+  expect(second.getState(Confirmations.instances.$ids)).toEqual([id]);
+
+  await allSettled(dialog.answered, { scope: second, params: true });
+  await expect(remove).resolves.toBe(true);
+});
+
 test('cancelling one dialog leaves the other waiting for its own answer', async () => {
   const scope = fork();
   const ask = scopeBind(confirmFx, { scope });
