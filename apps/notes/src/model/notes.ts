@@ -1,17 +1,15 @@
-import { attach, createEvent, createStore, sample } from 'effector';
-import { confirmFx } from './confirm';
+import { createEvent, createStore, perform, sample } from 'effector';
+import { Confirmations } from './confirm';
 import { Notes } from './note';
 
 export const notesLoaded =
   createEvent<{ id: string; title: string; text: string }[]>();
-export const noteAdded = createEvent();
 export const noteSelected = createEvent<string>();
 /** The start of the application: the notes from the server and the opened one. */
 export const appStarted = createEvent<{
   notes: { id: string; title: string; text: string }[];
   selected: string | null;
 }>();
-export const selectedDeleted = createEvent();
 
 export const $selectedId = createStore<string | null>(null, {
   sid: 'notes/selected',
@@ -35,58 +33,37 @@ sample({
 });
 sample({ clock: noteSelected, target: $selectedId });
 
-const draftRequested = sample({
-  clock: noteAdded,
+// Allocate the id, select the draft and create it in the same transaction.
+export const noteAdded = perform({
   source: $lastDraft,
-  fn: last => `draft-${last + 1}`,
+  target: {
+    setCounter: $lastDraft,
+    select: $selectedId,
+    create: Notes.instances.create,
+  },
+  action: (target, last) => {
+    const next = last + 1;
+    const id = `draft-${next}`;
+    target.setCounter(next);
+    target.select(id);
+    target.create({ id, payload: null });
+  },
 });
 
-sample({
-  clock: draftRequested,
-  source: $lastDraft,
-  fn: last => last + 1,
-  target: $lastDraft,
-});
-
-// Optimistic creation: the note appears at once and saves itself.
-sample({ clock: draftRequested, target: $selectedId });
-
-sample({
-  clock: draftRequested,
-  fn: id => ({ id, payload: null }),
-  target: Notes.instances.create,
-});
-
-// Deleting asks first. The effect lives as long as the question is open; the
-// note is removed only when the answer is "yes".
-const deletionConfirmFx = attach({
-  effect: confirmFx,
-  mapParams: ({ title }: { id: string; title: string }) =>
-    `Delete “${title || 'Untitled'}”?`,
-});
-
-// One question at a time: a second click on Delete does not open another.
-sample({
-  clock: selectedDeleted,
+// Keep the original question open even if the selection changes.
+export const selectedDeleted = perform({
   source: {
     selectedId: $selectedId,
     notes: Notes.instances.$state,
-    asking: deletionConfirmFx.pending,
+    dialogs: Confirmations.instances.$ids,
   },
-  filter: ({ selectedId, notes, asking }) =>
-    !asking && selectedId !== null && Object.hasOwn(notes, selectedId),
-  fn: ({ selectedId, notes }) => ({
-    id: selectedId!,
-    title: notes[selectedId!]!.title,
-  }),
-  target: deletionConfirmFx,
-});
-
-sample({
-  clock: deletionConfirmFx.done,
-  filter: ({ result }) => result,
-  fn: ({ params }) => params.id,
-  target: Notes.instances.delete,
+  target: Confirmations.instances.create,
+  action: (open, { selectedId, notes, dialogs }) => {
+    if (dialogs.length || selectedId === null) return;
+    const note = notes[selectedId];
+    if (!note || !Object.hasOwn(notes, selectedId)) return;
+    open({ id: selectedId, payload: `Delete “${note.title || 'Untitled'}”?` });
+  },
 });
 
 // Closing a note must preserve a selection made while the question was open.

@@ -47,9 +47,9 @@ Replace `Editor.keyed('editors')` with the `Editors` declaration above. Reuse th
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
 | `Editors.emitted.edited` | `Editors.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
-| `Confirmations.effect(handler)` | `spawn(Confirmations.askFx)` |
+| `Payments.effect(handler)` | `spawn(Payments.payFx)` |
 
-Move the handler into a local effect inside `model` and return it as `askFx`. Read `$signal` with `attach` for cancellation. To wait for a reply, connect the local event to the effect's promise and end the wait on deletion, as in [Notes](./examples#notes-optimistic-creation).
+Move the asynchronous operation into a local effect like `payFx` in [Food](./examples#food-order). Read `$signal` with `attach` for cancellation. For a dialog, two events suffice. In [Notes](./examples#notes-optimistic-creation), a deletion request opens the dialog and an answer closes it.
 
 ## Review event subscriptions {#events}
 

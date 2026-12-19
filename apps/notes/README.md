@@ -4,9 +4,10 @@
   draft. Drafts appear immediately and save in the background. The server id
   becomes a field, so the editor keeps its original selection.
 - A refused pin rolls back independently of edits made during the request.
-  The local deletion event aborts a pending pin.
-- `spawn(Confirmations.askFx)` opens a dialog. Its local effect waits for
-  `answered` and stops waiting when the dialog is deleted.
+  The instance's `$signal` aborts a pending pin on deletion.
+- `perform` assigns a draft id, selects the draft and creates the note together.
+- Each confirmation uses the note id. A delivered answer closes the dialog
+  and removes the original note only if the user confirmed.
 - The model tests restore the selection, notes and draft counter in a new
   fork without repeating the save.
 

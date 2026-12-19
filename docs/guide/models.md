@@ -127,7 +127,7 @@ Each call gets a fresh id by default. To allow one export per title, add `key: r
 
 The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a running instance aborts the signal in `$signal` and rejects the outer call with `AbortError`. Pass the signal to the request via `attach`. Work that ignores cancellation can keep `allSettled` waiting.
 
-In [Notes](./examples#notes-optimistic-creation), `spawn(Confirmations.askFx)` opens a dialog. Its local effect waits for `answered` and ends the wait on `deleted` as well. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
+In [Notes](./examples#notes-optimistic-creation), user actions control the lifetime of a dialog. Open it with `instances.create` and close it with `instances.delete` when the user answers. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
 
 <a id="setup-effect-queries"></a>
 

@@ -47,9 +47,9 @@ Editors.instances.delete('main')
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
 | `Editors.emitted.edited` | `Editors.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
-| `Confirmations.effect(handler)` | `spawn(Confirmations.askFx)` |
+| `Payments.effect(handler)` | `spawn(Payments.payFx)` |
 
-Перенесите обработчик в локальный эффект внутри `model` и верните его как `askFx`. Для отмены передайте `$signal` через `attach`. Если эффект ждёт ответа, свяжите его промис с локальным событием и завершайте ожидание при удалении, как в [Notes](./examples#заметки-оптимистичное-создание).
+Перенесите асинхронную операцию в локальный эффект модели, например `payFx` в [Food](./examples#заказ-еды). Для отмены передайте `$signal` через `attach`. Для диалога достаточно двух событий. В [Notes](./examples#заметки-оптимистичное-создание) запрос на удаление открывает диалог, а ответ закрывает его.
 
 ## Проверьте подписки {#events}
 

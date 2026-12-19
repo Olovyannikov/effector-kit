@@ -111,9 +111,9 @@ start typing before it is saved; pin it and let the server refuse.
 - the title, the text and the pin are separate stores: a refused pin goes
   back, and the text typed meanwhile is not touched
 - a note deleted while its request is on the way aborts it by itself
-- deleting asks first: the question is an instance brought up by an
-  [effect that owns it](./models#setup-effect), and it is gone when
-  the effect gets its answer
+- the dialog uses the note id. When the user answers,
+  [`perform`](./transactions#with-perform) closes the dialog and removes the
+  original note on confirmation, even if the selection has changed
 - the same scenario on a collection — `rename` and an alias — is a
   [recipe](./recipes#create-before-the-server-answers)
 

@@ -1,5 +1,5 @@
 import { allSettled, fork, scopeBind, serialize } from 'effector';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   $files,
   cancelled,
@@ -34,9 +34,10 @@ function setup() {
       ],
       [
         delayFx,
-        () =>
+        ({ signal }: { signal: AbortSignal }) =>
           new Promise<void>(resolve => {
             timers.push(resolve);
+            signal.addEventListener('abort', () => resolve(), { once: true });
           }),
       ],
     ],
@@ -161,15 +162,22 @@ test('processes are not serialized', async () => {
 });
 
 describe('failures and timers', () => {
-  test('dismissal completes notifyFx successfully before the timer settles', async () => {
-    const { scope, timers } = setup();
+  test('dismissal completes notifyFx successfully before the timeout', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const scope = fork();
     const result = scopeBind(notifyFx, { scope })('Ready');
     const [id] = scope.getState(Toasts.instances.$ids);
+    expect(vi.getTimerCount()).toBe(1);
     scopeBind(Toasts.instances.at(id!).dismissed, { scope })();
     await expect(result).resolves.toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
     expect(scope.getState(Toasts.instances.$ids)).toEqual([]);
 
-    timers[0]!();
     await allSettled(scope);
   });
 
