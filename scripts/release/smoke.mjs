@@ -272,7 +272,8 @@ Jobs.instances.at('a').edit(2);
 // @ts-expect-error a numeric payload is required
 Jobs.edit({ id: 'a', payload: '2' });
 const runFx: Effect<number, string, unknown> = spawn(Jobs.runFx);
-const runAgainFx: Effect<number, string, unknown> = spawn(Jobs, (row, n: number) => row.runFx(n));
+// @ts-expect-error spawn takes a local effect, not a model and a handler
+spawn(Jobs, () => undefined);
 legacyModel(() => ({ done: createEvent() }), { name: 'old' }).create('a');
 export function useJobChecks() {
   const values: (number | undefined)[] = [

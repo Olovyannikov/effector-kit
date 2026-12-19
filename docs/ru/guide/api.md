@@ -164,16 +164,16 @@ function model<A, C = void>(
 
 ## spawn {#spawn}
 
-В примерах используются [Exports и Confirmations](./models#setup-effect).
+`spawn(Model.runFx, options?)` возвращает `Effect<P, D, unknown>`. Каждый вызов создаёт временный экземпляр, запускает локальный эффект с исходными параметрами и освобождает экземпляр перед возвратом результата или ошибки.
 
 ```ts
-const runFx = spawn(Exports.runFx)
-const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-)
+const exportFx = spawn(Exports.runFx, {
+  key: report => report.title,
+  payload: report => report.title,
+})
 ```
 
-Обе формы возвращают `Effect<P, D, unknown>`, который владеет временным экземпляром. В последнем аргументе можно передать `key: (params: P) => string` и `payload: (params: P) => C`. Укажите `payload`, если для создания нужен `C`, а `P` ему не соответствует. Занятый ключ даёт ошибку `KeyTakenError`. В обработчик приходят привязанные к scope команды и `instance` с `id`, `signal`, `once(eventName)` и `call(fn)`. См. [завершение и отмену](./models#setup-effect-how).
+`key: (params: P) => string` задаёт id экземпляра. По умолчанию каждый вызов получает новый id. `payload: (params: P) => C` задаёт значение для `created`. Укажите его, если для создания нужен `C`, а `P` ему не соответствует. См. [пример экспорта и отмену](./models#setup-effect).
 
 ### KeyTakenError {#keytakenerror}
 
@@ -685,7 +685,6 @@ function useModel<C, A>(model: Model<C, A>, id: MaybeRefOrGetter<Id>): ComputedR
 | `At<State, Events>` | Результат [`collection.at`](./collections#at) |
 | `ModelAt<C, A>` | Результат `instances.at` |
 | `Row<A>` | Значения возвращённых сторов |
-| `Run<A>` | Первый аргумент обработчика `spawn` |
 | `ModelView<A>` | Представление из адаптеров React, Solid и Vue |
 | `CollectionConfig<State, Payloads>` | аргумент `collection` |
 | `CollectionLike<State>` | часть коллекции, нужная связям: подходит коллекция с любыми событиями экземпляра |

@@ -6,7 +6,6 @@ export {
   type Model,
   type At as ModelAt,
   type Row,
-  type Run,
   type ModelOptions,
 } from './runtime';
 export { type At, type AtId } from './at';

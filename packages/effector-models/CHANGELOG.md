@@ -6,7 +6,7 @@
 
 - `model(describe, options?)` creates a dynamic model. Define a reusable description as a function. Replace `keyed` with a named model and `single` with a fixed id or a plain factory.
 - Move lifecycle operations under `instances`. Replace `Model.create('a')` with `Model.instances.create({ id: 'a' })` and `Model.$instances` with `Model.instances.$state`. Use `Model.instances.at(id).instance.$state` for one row.
-- Call `Model.edit` directly. Return a derived event to observe delivery instead of subscribing to `Model.emitted.edit`. Use `spawn(Model.runFx)` or `spawn(Model, handler)` for temporary instances.
+- Call `Model.edit` directly. Return a derived event to observe delivery instead of subscribing to `Model.emitted.edit`. Use `spawn(Model.runFx)` for temporary instances.
 - React, Solid and Vue `useModel` consume the new model. `ModelAt` describes a model binding. Collection types and commands, including `At`, keep their current contracts.
 - SSR now uses a single SID per root tree. Activate saved instances with `instances.activate` before UI hydration. Upgrade client and server together and invalidate or version existing snapshots. There is no automatic conversion from 0.12. The previous core and its types remain available at `@effector-tools/models/legacy`.
 

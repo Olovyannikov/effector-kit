@@ -164,16 +164,16 @@ Callable events and effects are commands on the model. Pass `{ id, payload }`, a
 
 ## spawn {#spawn}
 
-The examples use [Exports and Confirmations](./models#setup-effect).
+`spawn(Model.runFx, options?)` returns an `Effect<P, D, unknown>`. Each call creates a temporary instance, runs the local effect with the original parameters and releases the instance before returning its result or error.
 
 ```ts
-const runFx = spawn(Exports.runFx)
-const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-)
+const exportFx = spawn(Exports.runFx, {
+  key: report => report.title,
+  payload: report => report.title,
+})
 ```
 
-Both forms return an `Effect<P, D, unknown>` that owns a temporary instance. The optional final argument accepts `key: (params: P) => string` and `payload: (params: P) => C`. Supply the latter when `P` cannot initialize the instance and `C` is required. A busy key fails with `KeyTakenError`. The handler gets scope-bound commands and `instance` with `id`, `signal`, `once(eventName)` and `call(fn)`. See [lifetime and cancellation](./models#setup-effect-how).
+`key: (params: P) => string` selects the instance id. The default is a fresh id. `payload: (params: P) => C` selects the value for `created`. Supply it when `C` is required and `P` cannot initialize the instance. See [Exports and cancellation](./models#setup-effect).
 
 ### KeyTakenError {#keytakenerror}
 
@@ -688,7 +688,6 @@ A `ComputedRef` changes exactly when the React hook would rerender.
 | `At<State, Events>` | Result of [`collection.at`](./collections#at) |
 | `ModelAt<C, A>` | Result of `instances.at` |
 | `Row<A>` | Values of returned stores |
-| `Run<A>` | First argument of the `spawn` handler |
 | `ModelView<A>` | UI view exported by the three adapters |
 | `CollectionConfig<State, Payloads>` | the argument of `collection` |
 | `CollectionLike<State>` | the part of a collection the relations need: a collection with any instance events fits |

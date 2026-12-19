@@ -219,11 +219,6 @@ export function report(
     if (slot.published && !slot.temporary) save(env);
     return;
   }
-  const waiters = slot.waiters.get(key);
-  if (waiters) {
-    slot.waiters.delete(key);
-    for (const waiter of waiters) waiter.resolve(value);
-  }
   const kind = slot.schema.get(key);
   const output: Message = {
     type: 'output',
@@ -234,7 +229,7 @@ export function report(
     slot.buffer.push({ path: [], message: output });
     return;
   }
-  if (!slot.published || kind === 'command') return;
+  if (!slot.published) return;
   refresh(env, slot, true);
   if (kind === 'output') emit(env, output);
 }

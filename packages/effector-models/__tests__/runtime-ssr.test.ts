@@ -191,12 +191,23 @@ test('a cold id is reserved for spawn and deletes without construction or lifecy
 });
 
 test('transient runs and ignored models stay out of the snapshot', async () => {
-  const Runs = model(() => ({ finish: createEvent() }), { name: 'runs' });
+  let finish!: () => void;
+  const Runs = model(
+    () => ({
+      runFx: createEffect(
+        () =>
+          new Promise<void>(resolve => {
+            finish = resolve;
+          }),
+      ),
+    }),
+    { name: 'runs' },
+  );
   const Ignored = model(() => ({ n: createStore(1, { sid: 'ignore-me' }) }), {
     name: 'ignored',
     serialize: 'ignore',
   });
-  const runFx = spawn(Runs, row => row.instance.once('finish'), {
+  const runFx = spawn(Runs.runFx, {
     key: () => 'temporary',
   });
   const scope = fork();
@@ -210,7 +221,7 @@ test('transient runs and ignored models stay out of the snapshot', async () => {
       instances: { permanent: { state: {}, private: {} } },
     },
   });
-  scopeBind(Runs.finish, { scope })({ id: 'temporary' });
+  finish();
   await result;
 });
 

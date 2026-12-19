@@ -38,7 +38,7 @@ from a backend — a collection (`collection({ name, defaults })`).
 ## Model
 
 ```ts
-import { createEvent, createStore } from 'effector';
+import { createEffect, createEvent, createStore } from 'effector';
 import { model, spawn, type Context } from '@effector-tools/models';
 
 const Dialogs = model(
@@ -59,21 +59,23 @@ Dialogs.instances.create({ id: 'a', payload: 'Continue?' });
 dialog.answer(true);
 Dialogs.instances.delete('a');
 
-const askFx = spawn(Dialogs, (row, _text: string) =>
-  row.instance.once('answered'),
-);
+const Exports = model(() => {
+  const runFx = createEffect((text: string) => new Blob([text]));
+  return { runFx, pending: runFx.pending };
+});
+const exportFx = spawn(Exports.runFx);
 ```
 
 - Declare root models and bindings once. Define nested models inside the parent description. Deleting the parent also releases its children.
 - `Dialogs.instances.$ids` lists active ids and `Dialogs.instances.$state` contains the returned store values. `useModel(Dialogs, id)` gives values and bound commands, or `null`.
 - `Dialogs.answer({ id: 'a', payload: true })` sends a command. Subscribe to `Dialogs.answered` for actual delivery with `{ id, payload }`. The binding `dialog.answered` carries just the payload.
-- `askFx('Continue?')` creates its own temporary dialog. Its key is released before the effect settles. For one local effect use `spawn(Exports.runFx)`.
+- `exportFx('Report')` creates a temporary instance, calls its local `runFx` and releases the key before the outer effect settles.
 - For SSR, give the root a unique name or configure the Effector compiler plugin with `factories: ['@effector-tools/models']`. Run `await allSettled(Dialogs.instances.activate, { scope })` after `fork({ values })` and before hydration. Use `created` for initial requests and `restored` for restoration.
 - The model runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2.
 
 **Upgrading from 0.12** requires matching server and client versions. Version saved data separately or clear old snapshots. The previous core is available as `@effector-tools/models/legacy`. The UI adapters use the new model. See the [migration guide](https://olovyannikov.github.io/effector-kit/guide/migration-0-13).
 
-Inside the `spawn` handler, local effects return promises. Use `row.instance.call(() => saveFx(params))` to preserve scope after `await` and `row.instance.signal` to cancel external work. Use `{ key: params => params.id }` for a stable key. A busy key fails with `KeyTakenError`. When creation data differs from input, map it with `payload`.
+Define the workflow as a local effect inside `model`. Pass the effect command to `spawn`. Track progress with local stores and pass `$signal` to external requests via `attach`. Use `{ key: params => params.id }` for a stable key. A busy key fails with `KeyTakenError`. When creation data differs from input, map it with `payload`.
 
 ## Collection
 
@@ -404,7 +406,7 @@ tests wrap the tree in `<Provider value={scope}>`.
 | `flatMap` over a nested answer of a backend and a `sample` per collection to store it                                    | `normalize(Todos, { id, nested: { key: { relation, id } } })` and its `set`                       |
 | a counter store and a `sample` to make ids for new instances                                                             | `collection({ createId: index => 'todo-' + index })` and `Todos.add(data)`                        |
 | reading `created` to learn the ids your own `add` gave                                                                   | `attach({ effect: Todos.addFx })`: its `doneData` is the ids of its own calls                     |
-| scanning `instances.$state` of a model for the run of one restaurant                                                     | `spawn(Model, handler, { key })` and `Model.instances.$state`                                     |
+| scanning `instances.$state` of a model for the run of one restaurant                                                     | `spawn(Model.runFx, { key })` and `Model.instances.at(id).instance.$state`                        |
 | `combine(Collection.$instances, $id, ...)` to read one instance, and a `sample` with `{ id: $id }` to send it events     | `Collection.at($id)`: `$state` and `events` without an id                                         |
 | an instance event followed by a `delete` of what became empty                                                            | return `null` from the reducer: the instance is deleted                                           |
 | a `combine` over the whole collection to derive something for every instance, and a second subscription in the component | `computed(collection, source?, fn)` and `useCollection(collection, id, { value: computedValue })` |

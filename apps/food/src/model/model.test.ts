@@ -462,6 +462,35 @@ describe('оформление — транзакция', () => {
     expect(scope.getState(Orders.instances.$ids)).toEqual([]);
   });
 
+  test('поздний резерв после отказа откатывается только у своего ресторана', async () => {
+    const { scope, order, submit, calls, tick } = await placing([
+      reserveFx,
+      releaseFx,
+    ]);
+    await order(BELLA, 'Панна Котта');
+    await order(BELLA, 'Салат Цезарь');
+    await order(CAFE, 'Лимонный сорбет');
+    await submit(BELLA);
+    await submit(CAFE);
+
+    calls(reserveFx)[0]!.answer(new Error('Нет в наличии'));
+    await tick();
+    expect(calls(releaseFx)).toHaveLength(0);
+    calls(reserveFx)[1]!.answer();
+    await tick();
+    expect(scope.getState(Placements.instances.$state)).toEqual({
+      [BELLA]: { dishes: 2, reserved: 1, step: 'rolling back' },
+      [CAFE]: { dishes: 1, reserved: 0, step: 'reserving' },
+    });
+
+    calls(releaseFx)[0]!.answer();
+    calls(reserveFx)[2]!.answer();
+    await allSettled(scope);
+    expect(orderOf(scope, BELLA)?.error).toBe('Нет в наличии');
+    expect(scope.getState(Orders.instances.$ids)).toEqual([BELLA]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([]);
+  });
+
   test('сбой списания: оплата отменяет себя, оформление освобождает блюда', async () => {
     const { scope, log, order, submit, calls } = await placing([captureFx]);
 

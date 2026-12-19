@@ -1,16 +1,27 @@
 import { model, spawn, type Context } from '@effector-tools/models';
-import { createEvent, createStore } from 'effector';
+import {
+  createEffect,
+  createEvent,
+  createStore,
+  createWatch,
+  merge,
+} from 'effector';
 
 export const Confirmations = model(
-  ({ created }: Context<string>) => {
+  ({ created, deleted }: Context<string>) => {
     const answered = createEvent<boolean>();
     const $question = createStore('').on(created, (_, question) => question);
-    return { question: $question, answered };
+    // Deletion also settles the local wait so the scope can finish.
+    const answer = new Promise<boolean>(resolve => {
+      createWatch({
+        unit: merge([answered, deleted.map(() => false)]),
+        fn: resolve,
+      });
+    });
+    const askFx = createEffect((_question: string) => answer);
+    return { question: $question, answered, askFx };
   },
   { serialize: 'ignore' },
 );
 
-// The dialog lives until the user answers or the caller cancels it.
-export const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-);
+export const confirmFx = spawn(Confirmations.askFx);

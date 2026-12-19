@@ -47,9 +47,9 @@ Replace `Editor.keyed('editors')` with the `Editors` declaration above. Reuse th
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
 | `Editors.emitted.edited` | `Editors.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
-| `Confirmations.effect(handler)` | `spawn(Confirmations, handler)` |
-| `run.api.edit`, `run.once` | `run.edit`, `run.instance.once` |
-| `run.call`, `run.signal` | `run.instance.call`, `run.instance.signal` |
+| `Confirmations.effect(handler)` | `spawn(Confirmations.askFx)` |
+
+Move the handler into a local effect inside `model` and return it as `askFx`. Read `$signal` with `attach` for cancellation. To wait for a reply, connect the local event to the effect's promise and end the wait on deletion, as in [Notes](./examples#notes-optimistic-creation).
 
 ## Review event subscriptions {#events}
 

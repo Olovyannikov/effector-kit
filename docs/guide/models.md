@@ -95,43 +95,39 @@ function Editor({ id }: { id: string }) {
 
 ### An effect that owns an instance {#setup-effect}
 
-Use [`spawn`](./api#spawn) when a process needs a visible lifetime. In [Notes](./examples) each pending confirmation has its own question. The UI calls `dialog.answered(true)` on the row returned by `useModel`.
-
-```ts
-const Confirmations = model(({ created }: Context<string>) => {
-  const answered = createEvent<boolean>()
-  const $question = createStore('').on(created, (_, text) => text)
-  return { question: $question, answered }
-}, { serialize: 'ignore' })
-
-const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-)
-```
+Use [`spawn`](./api#spawn) to give each call its own visible state. Define the work inside the model and return a local effect. `spawn` creates a temporary instance, calls that effect and deletes the instance when the effect settles.
 
 #### One call {#setup-spawn}
 
-For one local effect, pass the effect command directly. The resulting Effector effect exposes `done`, `fail` and `pending` and returns the local result.
+`exportFx` is an ordinary Effector effect with `done`, `fail` and `pending`. It takes the same input as `runFx` and returns its result.
 
 ```ts
 import { createEffect } from 'effector'
 
-const Exports = model(() => {
-  const runFx = createEffect((text: string) => new Blob([text]))
-  return { runFx, pending: runFx.pending }
+type Report = { title: string; text: string }
+
+const Exports = model(({ created }: Context<string>) => {
+  const $title = createStore('').on(created, (_, title) => title)
+  const runFx = createEffect(({ text }: Report) => new Blob([text]))
+  return { title: $title, pending: runFx.pending, runFx }
 })
-const exportFx = spawn(Exports.runFx)
+
+const exportFx = spawn(Exports.runFx, {
+  payload: report => report.title,
+})
 ```
+
+By default the effect input also initializes the instance. Here `created` expects a string, so `payload` selects the title. The local effect still receives the whole report.
 
 #### Choosing a key {#setup-effect-key}
 
-By default each call gets a fresh id. `spawn(Exports.runFx, { key: text => text })` allows one concurrent call per text. A key held by an active or saved instance fails with `KeyTakenError`. The default creation payload is the effect parameter. Use `payload: params => params.title` in the options when the creation data differs.
+Each call gets a fresh id by default. To allow one export per title, add `key: report => report.title` next to `payload`. A key held by an active or saved instance fails with `KeyTakenError`.
 
 #### Completion and cancellation {#setup-effect-how}
 
-Inside the handler use `dialog.instance.call(() => otherFx(params))` to preserve scope after an `await`. Use `instance.once(name)` for the next local event. Register it before issuing a command that might synchronously answer. A local effect on the handler argument returns a promise.
+The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a running instance aborts the signal in `$signal` and rejects the outer call with `AbortError`. Pass the signal to the request via `attach`. Work that ignores cancellation can keep `allSettled` waiting.
 
-Deleting a running instance aborts `instance.signal` and rejects the outer call with `AbortError`. Inside the description use `$signal` with `attach` and pass it to the request. An effect that ignores the signal can keep `allSettled` waiting. Cleanup releases the key before the outer effect reports success or failure.
+In [Notes](./examples#notes-optimistic-creation), `spawn(Confirmations.askFx)` opens a dialog. Its local effect waits for `answered` and ends the wait on `deleted` as well. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
 
 <a id="setup-effect-queries"></a>
 

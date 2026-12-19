@@ -47,9 +47,9 @@ Editors.instances.delete('main')
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
 | `Editors.emitted.edited` | `Editors.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
-| `Confirmations.effect(handler)` | `spawn(Confirmations, handler)` |
-| `run.api.edit`, `run.once` | `run.edit`, `run.instance.once` |
-| `run.call`, `run.signal` | `run.instance.call`, `run.instance.signal` |
+| `Confirmations.effect(handler)` | `spawn(Confirmations.askFx)` |
+
+Перенесите обработчик в локальный эффект внутри `model` и верните его как `askFx`. Для отмены передайте `$signal` через `attach`. Если эффект ждёт ответа, свяжите его промис с локальным событием и завершайте ожидание при удалении, как в [Notes](./examples#заметки-оптимистичное-создание).
 
 ## Проверьте подписки {#events}
 

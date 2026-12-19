@@ -167,11 +167,11 @@ test('parent deletion sees child state, cleans private children and finishes bot
 
 test('Food cancels a nested payment when its placement closes', async () => {
   const Placements = model(() => {
-    const Payments = model(() => ({ answered: createEvent<boolean>() }));
+    const Payments = model(() => ({ payFx: createEffect(async () => true) }));
     return { Payments };
   });
   const Payments = Placements.instances.at('order').Payments;
-  const payFx = spawn(Payments, async row => row.instance.once('answered'), {
+  const payFx = spawn(Payments.payFx, {
     key: () => 'card',
   });
   const scope = fork();
@@ -180,6 +180,7 @@ test('Food cancels a nested payment when its placement closes', async () => {
   expect(scope.getState(Payments.instances.$ids)).toEqual(['card']);
   scopeBind(Placements.instances.delete, { scope })('order');
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  await allSettled(scope);
   expect(scope.getState(Payments.instances.$ids)).toEqual([]);
 });
 

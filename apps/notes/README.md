@@ -5,8 +5,8 @@
   becomes a field, so the editor keeps its original selection.
 - A refused pin rolls back independently of edits made during the request.
   The local deletion event aborts a pending pin.
-- `spawn(Confirmations, handler)` shows a question until
-  `dialog.instance.once('answered')` resolves.
+- `spawn(Confirmations.askFx)` opens a dialog. Its local effect waits for
+  `answered` and stops waiting when the dialog is deleted.
 - The model tests restore the selection, notes and draft counter in a new
   fork without repeating the save.
 

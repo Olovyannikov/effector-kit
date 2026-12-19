@@ -1,4 +1,4 @@
-import { createEvent, scopeBind } from 'effector';
+import { createEvent, scopeBind, type Effect } from 'effector';
 import { factorySid } from '../factory-sid';
 import {
   facade,
@@ -11,7 +11,7 @@ import {
   type Selector,
 } from './facade';
 import { dispose, inScope, listen, type Schema } from './graph';
-import { build, read, runView, stop, type Notice } from './instance';
+import { build, read, stop, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError, register, type Request } from './spawn';
 import type { Context, Failure, Model, Shape } from './types';
@@ -166,10 +166,7 @@ function prepareBatch(
         );
         stagedLayouts.set(shape, slot.schema);
       }
-      if (
-        request?.field !== undefined &&
-        slot.schema.get(request.field) !== 'effect'
-      )
+      if (request && slot.schema.get(request.field) !== 'effect')
         throw new TypeError('Expected a local effect: ' + request.field);
     }
     for (const { slot, payload, restoring } of batch) {
@@ -441,7 +438,12 @@ function start(env: Environment, request: Request, selectors: Selector[]) {
         { safe: true },
       );
       try {
-        Promise.resolve(request.start(runView(slot))).then(
+        const localFx = slot.fields[request.field] as Effect<
+          unknown,
+          unknown,
+          unknown
+        >;
+        localFx(request.params).then(
           result => finish(resolve, result),
           error => finish(reject, error),
         );

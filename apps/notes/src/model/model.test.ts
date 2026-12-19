@@ -1,5 +1,6 @@
 import { allSettled, serialize, fork, type Scope, scopeBind } from 'effector';
 import { describe, expect, test } from 'vitest';
+import { confirmFx } from './confirm';
 import {
   $selectedId,
   $serverFails,
@@ -11,6 +12,21 @@ import {
   saveNoteFx,
   selectedDeleted,
 } from './index';
+
+test('cancelling one dialog leaves the other waiting for its own answer', async () => {
+  const scope = fork();
+  const ask = scopeBind(confirmFx, { scope });
+  const first = ask('First?');
+  const second = ask('Second?');
+  const [a, b] = scope.getState(Confirmations.instances.$ids);
+  scopeBind(Confirmations.instances.delete, { scope })(a!);
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  expect(scope.getState(Confirmations.instances.$ids)).toEqual([b]);
+  scopeBind(Confirmations.instances.at(b!).answered, { scope })(true);
+  await expect(second).resolves.toBe(true);
+  await allSettled(scope);
+  expect(scope.getState(Confirmations.instances.$ids)).toEqual([]);
+});
 
 interface SaveResult {
   draftId: string;

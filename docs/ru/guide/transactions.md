@@ -276,84 +276,27 @@ target: { $step, reserveFx, payFx },
 target.$step('paying');
 ```
 
-Когда транзакций несколько одновременно и у каждой есть состояние, которое
-нужно показать, состояние принадлежит экземпляру.
-[Эффект, который владеет экземпляром](./models#setup-effect), поднимает
-его на время транзакции и убирает в конце
-([как это работает](./models#setup-effect-how)):
+В [Food](./examples#заказ-еды) два ресторана могут одновременно обрабатывать заказы. У каждого оформления свои сторы прогресса. Внутри `Placements` вызов `attach({ effect: reserveFx })` создаёт локальный `reserveDishFx`. Счётчик учитывает только резервы этого ресторана. Сторы следят за эффектами напрямую.
 
 ```ts
-import { model, spawn } from '@effector-tools/models'
-
-type Step = 'reserving' | 'paying' | 'rolling back';
-
-const Checkouts = model(
-  () => {
-    const stepChanged = createEvent<Step>();
-    // Временное состояние: существует, только пока транзакция идёт.
-    const $step = createStore<Step>('reserving').on(
-      stepChanged,
-      (_, step) => step,
-    );
-
-    return { step: $step, stepChanged };
-  },
-  { serialize: 'ignore' },
-);
-
-// Эффект владеет экземпляром: поднимает его на время транзакции и убирает в конце.
-const visibleCheckoutFx = spawn(Checkouts, async (run, cart: Cart) => {
-  const undo: (() => Promise<unknown>)[] = [];
-
-  try {
-    // Здесь товары можно резервировать параллельно.
-    const reservations = await Promise.allSettled(
-      cart.items.map(async item => {
-        await run.instance.call(() => reserveFx(item));
-        undo.push(() => run.instance.call(() => releaseFx(item)));
-      }),
-    );
-
-    if (reservations.some(result => result.status === 'rejected')) {
-      throw new Error('Reservation failed');
-    }
-
-    run.stepChanged('paying');
-
-    return await run.instance.call(() => payFx(cart.total));
-  } catch (error) {
-    run.stepChanged('rolling back');
-
-    // Откатывается каждый шаг, даже если какой-то из них упал.
-    for (const step of undo.reverse()) {
-      try {
-        await step();
-      } catch (undoError) {
-        console.error(undoError);
-      }
-    }
-
-    throw error;
-  }
-});
+const $reserved = createStore(0)
+  .on(reserveDishFx.done, count => count + 1)
+  .on(releaseDishFx.done, count => count - 1);
+const $step = createStore<PlacementStep>('reserving')
+  .on(payFx, () => 'paying')
+  .on(confirmFx, () => 'confirming')
+  .on([refundPaymentFx, releaseDishFx], () => 'rolling back');
 ```
 
-- `Checkouts.instances.$state` — список транзакций, которые идут сейчас, каждая со
-  своим шагом; когда транзакция закончилась, её экземпляра и юнитов нет, а с
-  `serialize: 'ignore'` в снимок от неё ничего не попадает
-- `run.stepChanged` меняет шаг. Внешние эффекты вызывают через `run.instance.call`,
-  который сохраняет scope после `await`
-- вложенный `payFx` — тот же эффект, что выше: два способа сочетаются
-- ограничения «один вызов за такт» здесь нет, поэтому товары резервируются
-  параллельно
+Локальный `placeFx` ждёт завершения всех резервов, запускает вложенную оплату и подтверждает заказ. Эффект резервирования использует `Promise.allSettled`, чтобы при откате освободить и те блюда, которые удалось зарезервировать уже после первого отказа. Работа с `Promise.allSettled` вынесена в `reserveAllFx`. Так `placeFx` ждёт эффект Effector и продолжает работу в том же scope. Верните `placeFx` из модели и [создавайте экземпляр на время вызова](./models#setup-effect) с ключом ресторана.
 
-Так оформляется заказ в примере [«Заказ еды»](./examples#заказ-еды):
-оплата там — вложенная транзакция со своим экземпляром.
+```ts
+const placeOrderFx = spawn(Placements.placeFx, {
+  key: ({ order }) => order.restaurant,
+})
+```
 
-Оба способа — паттерн «сага», а не изоляция. Другой код может менять те же
-модели, пока транзакция идёт, а отмена, которая сама не удалась, оставит
-состояние откатанным наполовину — обрабатывайте это в обработчике так, как
-требует задача.
+В `Placements.instances.$state` виден прогресс каждого активного заказа. Когда вызов завершается, экземпляр исчезает. Это паттерн «сага». Пока идут запросы, другой код может менять общие данные, а при сбое отката может потребоваться повторная попытка.
 
 ## Почему не примитив `transaction`
 

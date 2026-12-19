@@ -35,7 +35,7 @@ type Path = Failure['path'];
 export type Packet = { path: Path; message: Message };
 export type Operation = { path: Path; action: Action };
 export type Selector = { model: string; $id: Store<string | null> };
-type Register = (ref: object, path: Selector[], key?: string) => void;
+type Register = (ref: object, path: Selector[], key: string) => void;
 
 export type Layout = {
   schema?: Schema;
@@ -322,7 +322,6 @@ export function facade(
                   return Reflect.get(nested, prop);
                 },
               });
-          if (member !== local.event) register(member, selectors);
           members.set(key, member);
           return member;
         });
@@ -346,6 +345,5 @@ export function facade(
   };
   interfaces.set(instances, shape);
   const api = lazy({ instances }, key => root(key).event, shape);
-  register(api, path);
   return { api, dispatch, deliver, commit, beginDelete, endDelete };
 }

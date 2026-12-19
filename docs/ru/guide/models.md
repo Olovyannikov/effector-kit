@@ -95,43 +95,39 @@ function Editor({ id }: { id: string }) {
 
 ### Эффект, который владеет экземпляром {#setup-effect}
 
-Используйте [`spawn`](./api#spawn), когда на экране нужно показать ход процесса. В [Notes](./examples) у каждого ожидающего подтверждения свой вопрос. Компонент вызывает `dialog.answered(true)` у строки, полученной через `useModel`.
-
-```ts
-const Confirmations = model(({ created }: Context<string>) => {
-  const answered = createEvent<boolean>()
-  const $question = createStore('').on(created, (_, text) => text)
-  return { question: $question, answered }
-}, { serialize: 'ignore' })
-
-const confirmFx = spawn(Confirmations, (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-)
-```
+Используйте [`spawn`](./api#spawn), когда у каждого вызова должно быть своё состояние на экране. Опишите работу внутри модели и верните локальный эффект. `spawn` создаёт временный экземпляр, запускает в нём эффект и удаляет экземпляр после завершения.
 
 #### Один вызов {#setup-spawn}
 
-Для запуска одного локального эффекта передайте его команду напрямую. Получится обычный эффект Effector с `done`, `fail` и `pending`, который вернёт результат локального эффекта.
+`exportFx` — обычный эффект Effector с `done`, `fail` и `pending`. Он принимает те же параметры, что и `runFx`, и возвращает его результат.
 
 ```ts
 import { createEffect } from 'effector'
 
-const Exports = model(() => {
-  const runFx = createEffect((text: string) => new Blob([text]))
-  return { runFx, pending: runFx.pending }
+type Report = { title: string; text: string }
+
+const Exports = model(({ created }: Context<string>) => {
+  const $title = createStore('').on(created, (_, title) => title)
+  const runFx = createEffect(({ text }: Report) => new Blob([text]))
+  return { title: $title, pending: runFx.pending, runFx }
 })
-const exportFx = spawn(Exports.runFx)
+
+const exportFx = spawn(Exports.runFx, {
+  payload: report => report.title,
+})
 ```
+
+По умолчанию экземпляр создаётся с параметром эффекта. Здесь `created` ожидает строку, поэтому `payload` выбирает заголовок. В локальный эффект по-прежнему приходит весь отчёт.
 
 #### Свой ключ {#setup-effect-key}
 
-По умолчанию каждый вызов получает новый id. При `spawn(Exports.runFx, { key: text => text })` для каждого текста может идти только один экспорт. Если ключ занят активным или сохранённым экземпляром, вызов завершится с `KeyTakenError`. При создании по умолчанию передаётся параметр эффекта. Если нужны другие данные, добавьте в опции `payload: params => params.title`.
+По умолчанию каждый вызов получает новый id. Чтобы запускать только один экспорт для каждого заголовка, добавьте `key: report => report.title` рядом с `payload`. Если ключ занят активным или сохранённым экземпляром, вызов завершится с `KeyTakenError`.
 
 #### Завершение и отмена {#setup-effect-how}
 
-В обработчике используйте `dialog.instance.call(() => otherFx(params))`, чтобы сохранить scope после `await`. Для ожидания следующего локального события вызовите `instance.once(name)` до команды, которая может синхронно дать ответ. Локальный эффект в обработчике возвращает промис.
+Ключ освобождается до срабатывания `exportFx.done` или `exportFx.fail`. Удаление запущенного экземпляра прерывает сигнал из `$signal` и отклоняет внешний вызов с `AbortError`. Передайте сигнал в запрос через `attach`. Если запрос игнорирует отмену, `allSettled` продолжит ждать его завершения.
 
-Удаление запущенного экземпляра прерывает `instance.signal` и отклоняет внешний вызов с `AbortError`. В описании возьмите `$signal` через `attach` и передайте сигнал в запрос. Если запрос игнорирует сигнал, `allSettled` продолжит ждать его завершения. Ключ освобождается до сообщения об успехе или ошибке внешнего эффекта.
+В [Notes](./examples#заметки-оптимистичное-создание) вызов `spawn(Confirmations.askFx)` открывает диалог. Локальный эффект ждёт ответа через `answered`. Если диалог удалили раньше, `deleted` завершает ожидание. В [Food](./examples#заказ-еды) сторы отслеживают ход локальных эффектов через `.on`.
 
 <a id="setup-effect-queries"></a>
 

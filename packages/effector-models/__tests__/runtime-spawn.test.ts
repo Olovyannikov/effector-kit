@@ -112,59 +112,71 @@ test('both done and fail can restart the same key immediately', async () => {
   expect(scope.getState(Exports.instances.$ids)).toEqual([]);
 });
 
-test('handler binds calls after await, maps created params, and waits for a local answer', async () => {
-  const outside = createEvent<string>();
-  const $log = createStore('').on(outside, (_, v) => v);
-  const Dialogs = model(({ created }: Context<{ title: string }>) => {
-    const answer = createEvent<boolean>();
-    const change = createEvent<string>();
-    const $title = createStore('')
-      .on(created, (_, v) => v.title)
-      .on(change, (_, v) => v);
-    return { answer, change, title: $title, answered: answer.map(v => v) };
+test('a mapped creation payload leaves the local effect input and scope intact', async () => {
+  const request = deferred<number>();
+  const completed = createEvent<string>();
+  const $log = createStore('').on(completed, (_, v) => v);
+  const Tasks = model(({ created }: Context<{ title: string }>) => {
+    const $title = createStore('').on(created, (_, v) => v.title);
+    const runFx = createEffect((_input: string) => request.promise);
+    sample({
+      clock: runFx.done,
+      fn: ({ params }) => params,
+      target: completed,
+    });
+    return { title: $title, runFx };
   });
-  let stale!: () => void;
-  const ready = deferred<void>();
-  const ask = spawn(
-    Dialogs,
-    async (dialog, question: string) => {
-      const { id, call, once } = dialog.instance;
-      stale = () => dialog.change('stale');
-      await call(() => outside(id));
-      dialog.change(question + '?');
-      ready.resolve();
-      return once('answered');
-    },
-    { payload: q => ({ title: q }) },
-  );
+  const startFx = spawn(Tasks.runFx, {
+    payload: input => ({ title: input.toUpperCase() }),
+  });
   const scope = fork();
-  const { at, $ids, $state } = Dialogs.instances;
-  const result = scopeBind(ask, { scope })('Go');
-  expectTypeOf(result).toEqualTypeOf<Promise<boolean>>();
+  const result = scopeBind(startFx, { scope })('go');
+  expectTypeOf(result).toEqualTypeOf<Promise<number>>();
+  const { $ids, $state } = Tasks.instances;
   const id = scope.getState($ids)[0]!;
-  expect(scope.getState($state)[id]).toEqual({ title: 'Go' });
-  await ready.promise;
-  expect(scope.getState($log)).toBe(id);
-  expect(scope.getState($state)[id]).toEqual({ title: 'Go?' });
-  scopeBind(at(id).answer, { scope })(true);
-  await expect(result).resolves.toBe(true);
-  expect(stale).toThrow('deleted');
+  expect(scope.getState($state)[id]).toEqual({ title: 'GO' });
+  request.resolve(42);
+  await expect(result).resolves.toBe(42);
+  expect(scope.getState($log)).toBe('go');
+  expect(fork().getState($log)).toBe('');
   expect(scope.getState($ids)).toEqual([]);
 });
 
-test('parallel anonymous runs wait independently and cancellation rejects once', async () => {
-  const Tasks = model(() => ({ finish: createEvent<number>() }));
-  const fx = spawn(Tasks, row => row.instance.once('finish'));
+test('parallel anonymous runs finish independently when one is cancelled', async () => {
+  const requests = [deferred<number>(), deferred<number>()] as const;
+  const Tasks = model(() => ({
+    runFx: createEffect((index: 0 | 1) => requests[index].promise),
+  }));
+  const fx = spawn(Tasks.runFx);
   const scope = fork();
   const start = scopeBind(fx, { scope });
-  const a = start(undefined),
-    b = start(undefined);
+  const a = start(0),
+    b = start(1);
   const ids = scope.getState(Tasks.instances.$ids);
   expect(ids.length).toBe(2);
   scopeBind(Tasks.instances.delete, { scope })(ids[0]!);
-  scopeBind(Tasks.finish, { scope })({ id: ids[1]!, payload: 2 });
   await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+  requests[0].resolve(1);
+  requests[1].resolve(2);
   await expect(b).resolves.toBe(2);
+  await allSettled(scope);
+  expect(scope.getState(Tasks.instances.$ids)).toEqual([]);
+});
+
+test('invalid spawn references fail without publishing an instance', async () => {
+  const Tasks = model(() => ({
+    start: createEvent(),
+    runFx: createEffect(() => 1),
+  }));
+  // @ts-expect-error JavaScript callers may still pass the old handler signature
+  expect(() => spawn(Tasks, () => undefined)).toThrow(TypeError);
+  // @ts-expect-error the runtime learns that start is an event on first creation
+  const invalidFx = spawn(Tasks.start);
+  const scope = fork();
+  await expect(scopeBind(invalidFx, { scope })(undefined)).rejects.toThrow(
+    'Expected a local effect',
+  );
+  expect(scope.getState(Tasks.instances.$ids)).toEqual([]);
 });
 
 test('the first of two simultaneous spawns owns the key', async () => {

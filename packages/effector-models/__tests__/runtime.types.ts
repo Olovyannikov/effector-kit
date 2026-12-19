@@ -24,16 +24,6 @@ const Uploads = model(
 const row = Uploads.instances.at(createStore<string | null>(null));
 const send = spawn(Uploads.uploadFx, { key: file => file.id });
 const _first: Promise<number> = send({ id: 'a', name: 'test' });
-const upload = spawn(Uploads, async (file, params: FileInfo) => {
-  file.rename(params.name);
-  return file.uploadFx(params);
-});
-const _second: Promise<number> = upload({ id: 'b', name: 'ok' });
-const Confirm = model(() => ({ answered: createEvent<boolean>() }));
-const ask = spawn(Confirm, async (dialog, _question: string) =>
-  dialog.instance.once('answered'),
-);
-const _answer: Promise<boolean> = ask('Continue?');
 const Other = model((_ctx: Context<{ title: string }>) => ({
   uploadFx: createEffect(async (file: FileInfo) => file.id),
 }));
@@ -76,12 +66,10 @@ spawn(Uploads, 'uploadFx');
 // @ts-expect-error store is not callable
 void Uploads.title;
 
-// @ts-expect-error incompatible scenario params with no payload mapper
-spawn(Other, async (item, p: FileInfo) => item.uploadFx(p));
-const other = spawn(Other, async (item, p: FileInfo) => item.uploadFx(p), {
-  payload: p => ({ title: p.name }),
-});
-const _result: Promise<string> = other({ id: 'c', name: 'n' });
+// @ts-expect-error spawn only accepts a model effect
+spawn(Uploads, () => undefined);
+// @ts-expect-error a handler cannot replace the options object
+spawn(Uploads.uploadFx, () => undefined);
 
 // @ts-expect-error a creation payload is required
 Uploads.instances.create({ id: 'missing' });
@@ -91,5 +79,3 @@ Uploads.rename({ id: ['a', 'b'], payload: 1 });
 row.save('bad');
 // @ts-expect-error the bound namespace is also reserved
 model(() => ({ instance: createEvent() }));
-// @ts-expect-error an instance cannot wait for a store
-spawn(Uploads, (row, _p: FileInfo) => row.instance.once('title'));

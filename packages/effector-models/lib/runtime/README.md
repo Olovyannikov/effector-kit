@@ -47,9 +47,8 @@ an accessor and Vue returns a computed ref.
   token distinguish two instances that share an id. A batch publishes its
   ids, state and child views together. A failed description rolls back the
   batch. External work already started by a handler may need compensation.
-- `spawn(Exports.runFx)` wraps a local effect. `spawn(Confirmations, handler)`
-  gives the handler scope-bound commands and `instance.once` for replies.
-  Both forms release the id before the outer effect settles. A request that
+- `spawn(Exports.runFx)` creates a temporary instance and invokes its local
+  effect. The id is released before the outer effect settles. A request that
   ignores the abort signal can keep `allSettled` pending.
 - Keep manual subscriptions and external resources tied to the deletion
   event or abort signal.

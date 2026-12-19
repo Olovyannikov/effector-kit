@@ -87,26 +87,6 @@ export type Model<C, A> = Members<C, A, false> & {
     at(id: string | Store<string | null>): At<C, A>;
   };
 };
-export type Run<A> = {
-  [
-    K in keyof A as A[K] extends EventCallable<any> | Effect<any, any, any>
-      ? K
-      : never
-  ]: A[K] extends Effect<infer P, infer D, any>
-    ? (p: P) => Promise<D>
-    : A[K] extends EventCallable<infer P>
-      ? (p: P) => void
-      : never;
-} & {
-  instance: {
-    id: string;
-    signal: AbortSignal;
-    once<Name extends keyof A & string>(
-      key: Name & (A[Name] extends Event<any> ? unknown : never),
-    ): Promise<A[Name] extends Event<infer V> ? V : never>;
-    call<R>(fn: () => R): Promise<Awaited<R>>;
-  };
-};
 export type Options<C, P> = [P] extends [C]
   ? [options?: { key?: (p: P) => string; payload?: (p: P) => C }]
   : [C] extends [void]

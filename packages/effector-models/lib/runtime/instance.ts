@@ -3,7 +3,6 @@ import {
   createNode,
   createStore,
   is,
-  scopeBind,
   withRegion,
   type Node,
   type Scope,
@@ -24,10 +23,6 @@ import type { Saved } from './snapshot';
 
 type Change = { key: string | null; value: unknown };
 export type Notice = Change & { id: string; token: symbol };
-type Waiter = {
-  resolve: (value: unknown) => void;
-  reject: (reason: Error) => void;
-};
 export type Instance = ReturnType<typeof build>;
 
 function connect(
@@ -39,8 +34,8 @@ function connect(
   token: symbol,
 ) {
   for (const [key, unit] of Object.entries(fields)) {
-    if (schema.get(key) === 'model' || !('kind' in unit) || is.effect(unit))
-      continue;
+    const kind = schema.get(key);
+    if ((kind !== 'store' && kind !== 'output') || !('kind' in unit)) continue;
     route(unit, target, value => ({ id, token, key, value }));
   }
   for (const input of inputs) {
@@ -68,7 +63,6 @@ export function build(
   inputs: Input[];
   created: (payload: unknown) => void;
   deleted: () => void;
-  waiters: Map<string, Set<Waiter>>;
   published: boolean;
   buffer: Packet[] | null;
   cancel?: (reason: Error) => void;
@@ -109,7 +103,6 @@ export function build(
       fields,
       created,
       deleted,
-      waiters: new Map(),
       published: false,
       buffer: [],
     };
@@ -139,51 +132,7 @@ export function read(
 }
 
 export function stop(slot: Instance): void {
-  const reason = abortError();
   slot.controller.abort();
-  slot.cancel?.(reason);
-  for (const list of slot.waiters.values())
-    for (const waiter of list) waiter.reject(reason);
-  slot.waiters.clear();
+  slot.cancel?.(abortError());
   slot.deleted();
-}
-
-export function runView(slot: Instance): Record<string, unknown> {
-  const { signal } = slot.controller;
-  function check() {
-    if (signal.aborted) throw abortError();
-  }
-  const call = scopeBind((fn: () => unknown) => fn(), { safe: true });
-  const instance = {
-    id: slot.id,
-    signal,
-    async call(fn: () => unknown) {
-      check();
-      return call(fn);
-    },
-    once(key: string) {
-      return new Promise((resolve, reject) => {
-        check();
-        if (!is.event(slot.fields[key]))
-          throw new TypeError('Expected an event: ' + key);
-        let list = slot.waiters.get(key);
-        if (!list) {
-          list = new Set();
-          slot.waiters.set(key, list);
-        }
-        list.add({ resolve, reject });
-      });
-    },
-  };
-  const bound: Record<string, unknown> = Object.create(null);
-  bound.instance = instance;
-  for (const [key, unit] of Object.entries(slot.fields)) {
-    if (!('kind' in unit) || is.store(unit) || !is.targetable(unit)) continue;
-    const invoke = scopeBind(unit, { safe: true });
-    bound[key] = (payload: unknown) => {
-      check();
-      return invoke(payload);
-    };
-  }
-  return bound;
 }

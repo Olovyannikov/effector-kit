@@ -21,7 +21,7 @@ pnpm add effector-vue vue
 ## Model
 
 ```ts
-import { createEvent, createStore } from 'effector';
+import { createEffect, createEvent, createStore } from 'effector';
 import { model, spawn, type Context } from '@effector-tools/models';
 
 const Dialogs = model(
@@ -42,15 +42,17 @@ Dialogs.instances.create({ id: 'a', payload: 'Continue?' });
 dialog.answer(true);
 Dialogs.instances.delete('a');
 
-const askFx = spawn(Dialogs, (row, _text: string) =>
-  row.instance.once('answered'),
-);
+const Exports = model(() => {
+  const runFx = createEffect((text: string) => new Blob([text]));
+  return { runFx, pending: runFx.pending };
+});
+const exportFx = spawn(Exports.runFx);
 ```
 
 - Declare root models and bindings once. Define nested models inside the parent description. Deleting the parent also releases its children.
 - `Dialogs.instances.$ids` lists active ids and `Dialogs.instances.$state` contains the returned store values. `useModel(Dialogs, id)` gives values and bound commands, or `null`.
 - `Dialogs.answer({ id: 'a', payload: true })` sends a command. Subscribe to `Dialogs.answered` for actual delivery with `{ id, payload }`. The binding `dialog.answered` carries just the payload.
-- `askFx('Continue?')` creates its own temporary dialog. Its key is released before the effect settles. For one local effect use `spawn(Exports.runFx)`.
+- `exportFx('Report')` creates a temporary instance, calls its local `runFx` and releases the key before the outer effect settles.
 - For SSR, give the root a unique name or configure the Effector compiler plugin with `factories: ['@effector-tools/models']`. Run `await allSettled(Dialogs.instances.activate, { scope })` after `fork({ values })` and before hydration. Use `created` for initial requests and `restored` for restoration.
 - The model runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2.
 
