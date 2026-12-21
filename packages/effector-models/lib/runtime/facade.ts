@@ -112,6 +112,59 @@ function lazy(home: object, lookup: (key: string) => object, shape: Layout) {
   });
 }
 
+// Before the first creation, row.edit.map(fn) and row.Tasks.map can both
+// be valid. A child command always takes an address, an event operator a
+// callback or configuration. Only build the child graph when used as a unit.
+function earlyMember(
+  local: Port,
+  project: () => object,
+  register: (ref: object, key: string) => void,
+) {
+  let child: object | undefined;
+  const field = (key: string) => Reflect.get((child ??= project()), key);
+  const methods = new Map<string, object>();
+  return new Proxy(local.event, {
+    get(event, key) {
+      if (
+        typeof key !== 'string' ||
+        key === 'then' ||
+        (local.kind && local.kind !== 'model')
+      )
+        return Reflect.get(event, key);
+      const cached = methods.get(key);
+      if (cached) return cached;
+      if (
+        local.kind === 'model' ||
+        !(key in event) ||
+        key === 'name' ||
+        key === 'length'
+      )
+        return field(key);
+      const method = Reflect.get(event, key);
+      if (!Object.hasOwn(event, key) || typeof method !== 'function')
+        return method;
+
+      const member = new Proxy(method, {
+        get: (_, prop) => Reflect.get(field(key), prop),
+        has: (_, prop) => Reflect.has(field(key), prop),
+        apply(fn, receiver, args) {
+          const [param] = args;
+          if (
+            local.kind === 'model' ||
+            Array.isArray(param) ||
+            (param && typeof param === 'object' && 'id' in param)
+          )
+            return field(key)(param);
+          return Reflect.apply(fn, receiver, args);
+        },
+      });
+      methods.set(key, member);
+      register(member, key);
+      return member;
+    },
+  });
+}
+
 export function facade(
   register: Register,
   shape: Layout,
@@ -303,25 +356,13 @@ export function facade(
             selector: $selected,
             filter: (v, id) => id === v.id,
           });
-          // Before the first creation this member can be an event or a child.
-          // Discover the child lazily without running a user description.
-          let nested: object | undefined;
           const member = local.kind
             ? local.event
-            : new Proxy(local.event, {
-                get(target, prop) {
-                  if (
-                    local.kind !== 'model' &&
-                    (local.kind ||
-                      typeof prop !== 'string' ||
-                      prop in target ||
-                      prop === 'then')
-                  )
-                    return Reflect.get(target, prop);
-                  nested ??= withRegion(region, () => project(key, selectors));
-                  return Reflect.get(nested, prop);
-                },
-              });
+            : earlyMember(
+                local,
+                () => withRegion(region, () => project(key, selectors)),
+                (ref, field) => register(ref, selectors, field),
+              );
           members.set(key, member);
           return member;
         });

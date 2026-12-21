@@ -269,6 +269,16 @@ const Jobs = model(({ created }: Context<number>) => ({
 }));
 Jobs.instances.create({ id: 'a', payload: 1 });
 Jobs.instances.at('a').edit(2);
+const Projects = model(() => ({
+  clear: createEvent(),
+  Tasks: model(() => ({ reset: createEvent() })),
+}));
+const project = Projects.instances.at('p');
+project.clear();
+project.Tasks.instances.create({ id: 't' });
+project.Tasks.instances.at('t').reset();
+// @ts-expect-error inline parameterless commands must retain void
+project.clear('unexpected');
 // @ts-expect-error a numeric payload is required
 Jobs.edit({ id: 'a', payload: '2' });
 const runFx: Effect<number, string, unknown> = spawn(Jobs.runFx);

@@ -259,3 +259,107 @@ test('failed construction does not lock the public child interface', () => {
   expect(is.targetable(run)).toBe(false);
   Groups.instances.delete('good');
 });
+
+test('deleting the parent on child creation cancels the queued child effect', async () => {
+  const calls: string[] = [];
+  const Projects = model(() => ({
+    Tasks: model(() => ({
+      runFx: createEffect((input: string) => {
+        calls.push(input);
+      }),
+    })),
+  }));
+  const Tasks = Projects.instances.at('p').Tasks;
+  const runFx = spawn(Tasks.runFx);
+  sample({
+    clock: Tasks.instances.created,
+    fn: () => 'p',
+    target: Projects.instances.delete,
+  });
+  const scope = fork();
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  expect(await allSettled(runFx, { scope, params: 'cancel' })).toMatchObject({
+    status: 'fail',
+    value: { name: 'AbortError' },
+  });
+  expect(calls).toEqual([]);
+  expect(scope.getState(Projects.instances.$ids)).toEqual([]);
+});
+
+test('nested commands named like event members can be wired before creation', async () => {
+  const Projects = model(() => {
+    const Tasks = model(() => {
+      const map = createEvent<string>();
+      const filter = createEvent<string>();
+      const watch = createEvent<string>();
+      const name = createEvent<string>();
+      const $values = createStore<string[]>([]).on(
+        [map, filter, watch, name],
+        (values, value) => [...values, value],
+      );
+      return {
+        map,
+        filter,
+        watch,
+        name,
+        filterMap: map.map(value => value),
+        values: $values,
+      };
+    });
+    return { Tasks };
+  });
+  const Tasks = Projects.instances.at('p').Tasks;
+  const keys = ['map', 'filter', 'watch', 'name'] as const;
+  const commands = keys.map(key => Tasks[key]);
+  const mapped = Tasks.filterMap;
+  const $seen = createStore<string[]>([]).on(mapped, (acc, { payload }) => [
+    ...acc,
+    payload,
+  ]);
+  const start = createEvent();
+  for (const [index, command] of commands.entries()) {
+    sample({
+      clock: start,
+      fn: () => ({ id: 't', payload: keys[index]! }),
+      target: command,
+    });
+  }
+  const scope = fork();
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(Tasks.instances.create, { scope, params: { id: 't' } });
+  await allSettled(start, { scope });
+  expect(scope.getState(Tasks.instances.$state).t?.values).toEqual(keys);
+  keys.forEach((key, index) => expect(Tasks[key]).toBe(commands[index]));
+  expect(is.targetable(mapped)).toBe(false);
+  await allSettled(Tasks.map, {
+    scope,
+    params: { id: 't', payload: 'direct' },
+  });
+  expect(scope.getState($seen)).toEqual(['map', 'direct']);
+});
+
+test('early bound events keep their operators and a nested effect can be named map', async () => {
+  const Projects = model(() => {
+    const Tasks = model(() => ({ map: createEffect((n: number) => n + 1) }));
+    return { Tasks, edit: createEvent<number>() };
+  });
+  const project = Projects.instances.at('p');
+  const even = project.edit.filter({ fn: n => n % 2 === 0 });
+  const $last = createStore(0).on(
+    project.edit.map(n => n + 1),
+    (_, n) => n,
+  );
+  const seen: number[] = [];
+  const stop = even.watch(n => seen.push(n));
+  const mapFx = spawn(project.Tasks.map);
+  const scope = fork();
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(project.edit, { scope, params: 2 });
+  expect(scope.getState($last)).toBe(3);
+  expect(seen).toEqual([2]);
+  stop();
+  expect(await allSettled(mapFx, { scope, params: 5 })).toEqual({
+    status: 'done',
+    value: 6,
+  });
+});

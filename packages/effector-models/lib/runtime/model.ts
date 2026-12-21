@@ -437,31 +437,39 @@ function start(env: Environment, request: Request, selectors: Selector[]) {
         },
         { safe: true },
       );
-      try {
-        const localFx = slot.fields[request.field] as Effect<
-          unknown,
-          unknown,
-          unknown
-        >;
-        localFx(request.params).then(
-          result => finish(resolve, result),
-          error => finish(reject, error),
-        );
-      } catch (error) {
-        finish(reject, error);
-      }
+      // Let commands issued by created (including deletion of a parent)
+      // run first. A replacement with the same id belongs to another call.
+      enqueue(local.jobs, () => {
+        if (local.slots.get(slot.id) !== slot) return;
+        try {
+          const localFx = slot.fields[request.field] as Effect<
+            unknown,
+            unknown,
+            unknown
+          >;
+          localFx(request.params).then(
+            result => finish(resolve, result),
+            error => finish(reject, error),
+          );
+        } catch (error) {
+          finish(reject, error);
+        }
+      });
     });
   });
 }
 
-export function model<A extends Shape, C = void>(
-  describe: (ctx: Context<C>) => A & {
-    instance?: never;
-    instances?: never;
-    then?: never;
-    toJSON?: never;
-    '@@unitShape'?: never;
-  },
+// Validate the inferred shape afterwards. Contextually typing the fields as
+// Event<any> or Nested widens the defaults of inline createEvent() and model().
+export function model<A extends object, C = void>(
+  describe: (ctx: Context<C>) => A &
+    ([A] extends [Shape] ? unknown : never) & {
+      instance?: never;
+      instances?: never;
+      then?: never;
+      toJSON?: never;
+      '@@unitShape'?: never;
+    },
   options?: ModelOptions,
 ): Model<C, A> {
   const name = options?.name ?? factorySid() ?? undefined;

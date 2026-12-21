@@ -194,3 +194,33 @@ test('the first of two simultaneous spawns owns the key', async () => {
   await allSettled(start, { scope: fork() });
   expect(launches).toEqual(['first']);
 });
+
+test('deletion on creation cancels before the local effect starts and releases the key', async () => {
+  const calls: string[] = [];
+  const Jobs = model((_ctx: Context<string>) => ({
+    runFx: createEffect((input: string) => {
+      calls.push(input);
+      return input;
+    }),
+  }));
+  const runFx = spawn(Jobs.runFx, { key: () => 'fixed' });
+  sample({
+    clock: Jobs.instances.created,
+    filter: ({ payload }) => payload === 'cancel',
+    fn: ({ id }) => id,
+    target: Jobs.instances.delete,
+  });
+
+  const scope = fork();
+  expect(await allSettled(runFx, { scope, params: 'cancel' })).toMatchObject({
+    status: 'fail',
+    value: { name: 'AbortError' },
+  });
+  expect(calls).toEqual([]);
+  expect(scope.getState(Jobs.instances.$ids)).toEqual([]);
+  expect(await allSettled(runFx, { scope, params: 'retry' })).toEqual({
+    status: 'done',
+    value: 'retry',
+  });
+  expect(calls).toEqual(['retry']);
+});

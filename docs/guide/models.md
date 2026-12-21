@@ -125,6 +125,8 @@ Each call gets a fresh id by default. To allow one export per title, add `key: r
 
 #### Completion and cancellation {#setup-effect-how}
 
+If a synchronous reaction to `instances.created` deletes the instance or its parent, `spawn` rejects with `AbortError` before the local effect starts.
+
 The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a running instance aborts the signal in `$signal` and rejects the outer call with `AbortError`. Pass the signal to the request via `attach`. Work that ignores cancellation can keep `allSettled` waiting.
 
 In [Notes](./examples#notes-optimistic-creation), user actions control the lifetime of a dialog. Open it with `instances.create` and close it with `instances.delete` when the user answers. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.

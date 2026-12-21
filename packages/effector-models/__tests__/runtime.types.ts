@@ -79,3 +79,21 @@ Uploads.rename({ id: ['a', 'b'], payload: 1 });
 row.save('bad');
 // @ts-expect-error the bound namespace is also reserved
 model(() => ({ instance: createEvent() }));
+
+// Inline fields must infer the same defaults as units declared in a local variable.
+const Inline = model(() => ({
+  clear: createEvent(),
+  Child: model(() => ({ reset: createEvent() })),
+  Named: model((_ctx: Context<string>) => ({ rename: createEvent<string>() })),
+}));
+const parent = Inline.instances.at('p');
+parent.clear();
+// @ts-expect-error a parameterless command must not accept a string
+parent.clear('unexpected');
+parent.Child.instances.create({ id: 'c' });
+parent.Child.instances.at('c').reset();
+// @ts-expect-error parameterless child commands also retain void
+parent.Child.instances.at('c').reset(123);
+parent.Named.instances.create({ id: 'n', payload: 'Name' });
+// @ts-expect-error explicitly typed creation data remains required
+parent.Named.instances.create({ id: 'n' });
