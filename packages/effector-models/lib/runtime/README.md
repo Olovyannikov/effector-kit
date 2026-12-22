@@ -7,21 +7,18 @@ The previous model runtime is available from `@effector-tools/models/legacy`.
 import { createEvent, createStore } from 'effector';
 import { model, type Context } from '@effector-tools/models';
 
-const Projects = model(
-  () => {
-    const Tasks = model(({ created }: Context<string>) => {
-      const rename = createEvent<string>();
-      const $title = createStore('')
-        .on(created, (_, title) => title)
-        .on(rename, (_, title) => title);
+const Projects = model(() => {
+  const Tasks = model(({ created }: Context<string>) => {
+    const rename = createEvent<string>();
+    const $title = createStore('')
+      .on(created, (_, title) => title)
+      .on(rename, (_, title) => title);
 
-      return { title: $title, rename, renamed: rename.map(title => title) };
-    });
+    return { title: $title, rename, renamed: rename.map(title => title) };
+  });
 
-    return { Tasks };
-  },
-  { name: 'projects' },
-);
+  return { Tasks };
+});
 
 const project = Projects.instances.at('p');
 const task = project.Tasks.instances.at('t');

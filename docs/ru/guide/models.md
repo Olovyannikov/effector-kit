@@ -28,16 +28,13 @@ pnpm add effector-vue vue
 import { createEvent, createStore, sample } from 'effector'
 import { model, spawn, type Context } from '@effector-tools/models'
 
-const Notes = model(
-  ({ created }: Context<string>) => {
-    const edit = createEvent<string>()
-    const $text = createStore('')
-      .on(created, (_, text) => text)
-      .on(edit, (_, text) => text)
-    return { text: $text, edit, edited: edit.map(text => text) }
-  },
-  { name: 'notes' },
-)
+const Notes = model(({ created }: Context<string>) => {
+  const edit = createEvent<string>()
+  const $text = createStore('')
+    .on(created, (_, text) => text)
+    .on(edit, (_, text) => text)
+  return { text: $text, edit, edited: edit.map(text => text) }
+})
 
 Notes.instances.create([
   { id: 'a', payload: 'Draft' },
@@ -147,7 +144,6 @@ const fetchDetailsFx = createEffect<string, Details>()
 
 const Products = model(({ id }) => {
   const detailsQuery = createFarfetchedQuery({
-    name: 'details',
     effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
   })
   return {
@@ -156,7 +152,7 @@ const Products = model(({ id }) => {
     failed: detailsQuery.$failed,
     load: detailsQuery.start,
   }
-}, { name: 'queries-products' })
+})
 
 const Articles = model(({ id }) => {
   const detailsQuery = createQuery({
@@ -167,10 +163,10 @@ const Articles = model(({ id }) => {
     loading: detailsQuery.$pending,
     load: detailsQuery.start,
   }
-}, { name: 'queries-articles' })
+})
 ```
 
-Задайте обработчик `fetchDetailsFx` через `.use` или `fork({ handlers })`. Вызовите `Products.instances.create({ id: 'a' })`, затем `Products.load({ id: 'a' })`. Имя запроса Farfetched даёт приватным сторам стабильные SID.
+Задайте обработчик `fetchDetailsFx` через `.use` или `fork({ handlers })`. Вызовите `Products.instances.create({ id: 'a' })`, затем `Products.load({ id: 'a' })`.
 
 ### Вложенность {#setup-nesting}
 
@@ -178,7 +174,7 @@ const Articles = model(({ id }) => {
 const Projects = model(() => {
   const Tasks = model(() => ({ done: createStore(false) }))
   return { Tasks }
-}, { name: 'projects' })
+})
 
 const project = Projects.instances.at('p')
 Projects.instances.create({ id: 'p' })
@@ -193,22 +189,31 @@ Projects.instances.delete('p')
 
 ## Тесты и SSR {#ssr}
 
+Параметр `name` необязателен. Чтобы `serialize` включил модель в снимок, корню нужен стабильный SID. Задайте уникальное `name`, как у `Drafts` ниже, или добавьте `@effector-tools/models` в `factories` плагина Effector для Babel или SWC.
+
 ```ts
 import { allSettled, fork, serialize } from 'effector'
 
+const Drafts = model(
+  ({ created }: Context<string>) => ({
+    text: createStore('').on(created, (_, text) => text),
+  }),
+  { name: 'drafts' },
+)
+
 const server = fork()
-await allSettled(Notes.instances.create, {
+await allSettled(Drafts.instances.create, {
   scope: server, params: { id: 'a', payload: 'Draft' },
 })
 const values = JSON.parse(JSON.stringify(serialize(server)))
 const client = fork({ values })
-await allSettled(Notes.instances.activate, { scope: client })
-client.getState(Notes.instances.$state).a?.text // 'Draft'
+await allSettled(Drafts.instances.activate, { scope: client })
+client.getState(Drafts.instances.$state).a?.text // 'Draft'
 ```
 
-Задайте каждому корню уникальное `name` или добавьте `@effector-tools/models` в `factories` плагина Effector для Babel или SWC, чтобы получить SID. Без имени и плагина модель живёт только в памяти. `serialize: 'ignore'` исключает модель или стор из снимка. Временные экземпляры всегда пропускаются.
+`serialize: 'ignore'` исключает модель или стор из снимка. Временные экземпляры всегда пропускаются.
 
-Один SID корня хранит `{ ids, instances }` для всего дерева. В записи есть `state` для возвращённых исходных сторов, `private` для приватных сторов с SID и при необходимости `children` для вложенных моделей. Производные значения вычисляются заново. Сохраняйте имена полей и SID приватных сторов стабильными.
+Один SID корня хранит `{ ids, instances }` для всего дерева. В записи есть `state` для возвращённых исходных сторов, `private` для приватных сторов с SID и при необходимости `children` для вложенных моделей. Производные значения вычисляются заново. Сохраняйте имена полей и SID приватных сторов стабильными. Для [запроса Farfetched](#setup-queries-inside) укажите `name: 'details'` в `createFarfetchedQuery`, чтобы приватные сторы запроса получили стабильные SID.
 
 Чтение сторов оставляет сохранённые экземпляры неактивными. До гидратации интерфейса вызовите `activate`. Адресная команда тоже активирует сохранённый экземпляр. Удаление неактивного id убирает его из снимка без вызова описания. Восстановление идёт от детей к родителю. Запускайте начальные запросы по `created`, чтобы при `restored` использовать сохранённый результат. В `restoreFailed` придут id, путь и ошибка. Остальные корневые экземпляры восстановятся независимо, а повторная активация попробует снова загрузить оставшиеся.
 

@@ -28,16 +28,13 @@ Give the description the creation payload type through [`Context<T>`](./api#mode
 import { createEvent, createStore, sample } from 'effector'
 import { model, spawn, type Context } from '@effector-tools/models'
 
-const Notes = model(
-  ({ created }: Context<string>) => {
-    const edit = createEvent<string>()
-    const $text = createStore('')
-      .on(created, (_, text) => text)
-      .on(edit, (_, text) => text)
-    return { text: $text, edit, edited: edit.map(text => text) }
-  },
-  { name: 'notes' },
-)
+const Notes = model(({ created }: Context<string>) => {
+  const edit = createEvent<string>()
+  const $text = createStore('')
+    .on(created, (_, text) => text)
+    .on(edit, (_, text) => text)
+  return { text: $text, edit, edited: edit.map(text => text) }
+})
 
 Notes.instances.create([
   { id: 'a', payload: 'Draft' },
@@ -147,7 +144,6 @@ const fetchDetailsFx = createEffect<string, Details>()
 
 const Products = model(({ id }) => {
   const detailsQuery = createFarfetchedQuery({
-    name: 'details',
     effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
   })
   return {
@@ -156,7 +152,7 @@ const Products = model(({ id }) => {
     failed: detailsQuery.$failed,
     load: detailsQuery.start,
   }
-}, { name: 'queries-products' })
+})
 
 const Articles = model(({ id }) => {
   const detailsQuery = createQuery({
@@ -167,10 +163,10 @@ const Articles = model(({ id }) => {
     loading: detailsQuery.$pending,
     load: detailsQuery.start,
   }
-}, { name: 'queries-articles' })
+})
 ```
 
-Supply a `fetchDetailsFx` handler through `.use` or `fork({ handlers })`. Call `Products.instances.create({ id: 'a' })`, then `Products.load({ id: 'a' })`. The Farfetched query name gives private stores stable SIDs.
+Supply a `fetchDetailsFx` handler through `.use` or `fork({ handlers })`. Call `Products.instances.create({ id: 'a' })`, then `Products.load({ id: 'a' })`.
 
 ### Nesting {#setup-nesting}
 
@@ -178,7 +174,7 @@ Supply a `fetchDetailsFx` handler through `.use` or `fork({ handlers })`. Call `
 const Projects = model(() => {
   const Tasks = model(() => ({ done: createStore(false) }))
   return { Tasks }
-}, { name: 'projects' })
+})
 
 const project = Projects.instances.at('p')
 Projects.instances.create({ id: 'p' })
@@ -193,22 +189,31 @@ Each project owns the models declared synchronously inside it, including private
 
 ## Tests and SSR {#ssr}
 
+`name` is optional. For `serialize` to include a model in the snapshot, its root needs a stable SID. Give it a unique `name` as in `Drafts` below, or add `@effector-tools/models` to `factories` in the Effector Babel or SWC plugin.
+
 ```ts
 import { allSettled, fork, serialize } from 'effector'
 
+const Drafts = model(
+  ({ created }: Context<string>) => ({
+    text: createStore('').on(created, (_, text) => text),
+  }),
+  { name: 'drafts' },
+)
+
 const server = fork()
-await allSettled(Notes.instances.create, {
+await allSettled(Drafts.instances.create, {
   scope: server, params: { id: 'a', payload: 'Draft' },
 })
 const values = JSON.parse(JSON.stringify(serialize(server)))
 const client = fork({ values })
-await allSettled(Notes.instances.activate, { scope: client })
-client.getState(Notes.instances.$state).a?.text // 'Draft'
+await allSettled(Drafts.instances.activate, { scope: client })
+client.getState(Drafts.instances.$state).a?.text // 'Draft'
 ```
 
-Give each root a unique `name` or add `@effector-tools/models` to `factories` in the Effector Babel or SWC plugin for a generated SID. Roots without either are in memory only. `serialize: 'ignore'` excludes a model or store. Temporary instances are always omitted.
+`serialize: 'ignore'` excludes a model or store. Temporary instances are always omitted.
 
-One root SID holds `{ ids, instances }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable.
+One root SID holds `{ ids, instances }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
 

@@ -23,7 +23,7 @@ editor.edit('Draft')
 For a disposable editor or a component using [`useModel`](./api#usemodel), use one fixed id. Declare the binding once. Create the instance in the target scope when the editor opens.
 
 ```ts
-const Editors = model(describeEditor, { name: 'editors' })
+const Editors = model(describeEditor)
 const main = Editors.instances.at('main')
 
 Editors.instances.create({ id: 'main' })
@@ -33,7 +33,7 @@ Editors.instances.delete('main')
 
 ## Replace `keyed` {#keyed}
 
-Replace `Editor.keyed('editors')` with the `Editors` declaration above. Reuse the description function for another independent model. Each root needs its own name for SSR.
+Replace `Editor.keyed('editors')` with the `Editors` declaration above. Reuse the description function for another independent model.
 
 | 0.12 | 0.13 |
 | --- | --- |
@@ -61,7 +61,7 @@ Use [`Context<T>`](./api#model) in place of `SetupContext`. Read initial data fr
 
 ## Upgrade SSR and persisted data {#ssr}
 
-The 0.12 snapshot format is incompatible. Upgrade client and server together. Version the cache or invalidate old snapshots. Each root now saves its tree under one SID. After `fork({ values })`, [activate the saved instances](./models#ssr) before hydrating the UI.
+The 0.12 snapshot format is incompatible. Upgrade client and server together. Version the cache or invalidate old snapshots. Each root needs a stable SID to save its tree. If the Effector plugin does not generate one, give the model a name when you declare it, for example `model(describeEditor, { name: 'editors' })`. After `fork({ values })`, [activate the saved instances](./models#ssr) before hydrating the UI.
 
 ## Keep the 0.12 core temporarily {#legacy}
 
