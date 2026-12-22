@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 
 import { model } from '../lib';
 
-// Пример из руководства («Запрос внутри модели»): код тот же, что на странице.
+// Пример из руководства («Запрос внутри модели»).
 
 interface Details {
   id: string;
@@ -14,7 +14,7 @@ interface Details {
 
 const fetchDetailsFx = createEffect<string, Details>();
 
-// Farfetched: у каждого экземпляра свой запрос — свои данные, статус и ошибка.
+// Для проверки снимка задаём имена модели и запроса, как в разделе про SSR.
 const Products = model(
   ({ id }) => {
     const detailsQuery = createFarfetchedQuery({
@@ -34,20 +34,17 @@ const Products = model(
 );
 
 // effector-refetch: то же с его запросом.
-const Articles = model(
-  ({ id }) => {
-    const detailsQuery = createQuery({
-      effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
-    });
+const Articles = model(({ id }) => {
+  const detailsQuery = createQuery({
+    effect: attach({ effect: fetchDetailsFx, mapParams: () => id }),
+  });
 
-    return {
-      details: detailsQuery.$data,
-      loading: detailsQuery.$pending,
-      load: detailsQuery.start,
-    };
-  },
-  { name: 'queries-articles' },
-);
+  return {
+    details: detailsQuery.$data,
+    loading: detailsQuery.$pending,
+    load: detailsQuery.start,
+  };
+});
 
 function setup() {
   const log: string[] = [];

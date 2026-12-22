@@ -41,18 +41,15 @@ from a backend — a collection (`collection({ name, defaults })`).
 import { createEffect, createEvent, createStore } from 'effector';
 import { model, spawn, type Context } from '@effector-tools/models';
 
-const Dialogs = model(
-  ({ created }: Context<string>) => {
-    const answer = createEvent<boolean>();
-    const $question = createStore('').on(created, (_, text) => text);
-    return {
-      question: $question,
-      answer,
-      answered: answer.map(value => value),
-    };
-  },
-  { name: 'dialogs' },
-);
+const Dialogs = model(({ created }: Context<string>) => {
+  const answer = createEvent<boolean>();
+  const $question = createStore('').on(created, (_, text) => text);
+  return {
+    question: $question,
+    answer,
+    answered: answer.map(value => value),
+  };
+});
 
 const dialog = Dialogs.instances.at('a');
 Dialogs.instances.create({ id: 'a', payload: 'Continue?' });

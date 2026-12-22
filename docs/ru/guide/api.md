@@ -146,7 +146,9 @@ function model<A, C = void>(
 ): Model<C, A>
 ```
 
-`C` — данные при создании. В `A` возвращайте локальные сторы, события, эффекты и вложенные модели. Зарезервированы `instances`, `instance`, `then`, `toJSON` и `@@unitShape`. В контексте есть `id: string`, `created: Event<C>`, `restored` и `deleted` (оба `Event<void>`), `$signal: Store<AbortSignal>`. См. [сохранение и активацию](./models#ssr).
+`C` — данные при создании. В `A` возвращайте локальные сторы, события, эффекты и вложенные модели. Зарезервированы `instances`, `instance`, `then`, `toJSON` и `@@unitShape`. В контексте есть `id: string`, `created: Event<C>`, `restored` и `deleted` (оба `Event<void>`), `$signal: Store<AbortSignal>`.
+
+`name` необязателен. При [сериализации](./models#ssr) корневая модель использует `name` или SID, который сгенерировал плагин Effector.
 
 | Поле | Поведение |
 | --- | --- |

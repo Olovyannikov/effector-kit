@@ -52,18 +52,15 @@ import { attach, createEvent, createStore, sample } from 'effector';
 import { fetchNoteFx } from './api';
 
 // A note that loads itself: its state, its request and its rules in one place.
-export const Notes = model(
-  ({ id }) => {
-    const opened = createEvent();
-    const loadFx = attach({ effect: fetchNoteFx, mapParams: () => id });
-    const $text = createStore('').on(loadFx.doneData, (_, note) => note.text);
+export const Notes = model(({ id }) => {
+  const opened = createEvent();
+  const loadFx = attach({ effect: fetchNoteFx, mapParams: () => id });
+  const $text = createStore('').on(loadFx.doneData, (_, note) => note.text);
 
-    sample({ clock: opened, target: loadFx });
+  sample({ clock: opened, target: loadFx });
 
-    return { text: $text, loading: loadFx.pending, opened };
-  },
-  { name: 'notes' },
-);
+  return { text: $text, loading: loadFx.pending, opened };
+});
 ```
 
 Instances are created and addressed by id. `Notes.instances.$state` holds the active rows.
