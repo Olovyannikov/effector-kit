@@ -10,7 +10,7 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 const Notes = model(
   () => {

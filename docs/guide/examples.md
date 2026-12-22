@@ -12,7 +12,7 @@ example of a form is on [its own page](./forms-examples).
 
 A todo list with subtasks.
 
-- a todo is a model instance, an instance event is a pure reducer
+- a todo is a collection row, an instance event is a pure reducer
 - subtasks are a [`child`](./collections#child) relation: they are
   deleted together with their todo
 - filters, counters, "mark all" and "clear completed" are
@@ -52,11 +52,23 @@ The menu is plain data from a backend, so it is kept in
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
+:::: details Order placement and payment
+
+::: code-group
+
+<<< ../../apps/food/src/model/placement.ts
+
+<<< ../../apps/food/src/model/orders.ts
+
+:::
+
+::::
+
 ## Booking
 
 A booking with adults and children that have different documents.
 
-- two models handled as one collection with
+- two collections share one interface through
   [`union`](./collections#union)
 - the booking keeps `{ kind, id }` references in a field kept consistent by
   [`ref`](./collections#ref): a deleted passenger disappears from it
@@ -73,14 +85,14 @@ subtasks. The interface repeats the
 [tree-todo-list](https://github.com/effector/model/tree/main/apps/tree-todo-list)
 reference application.
 
-- a model is a `child` of itself: deleting a todo deletes its whole branch
+- a collection is a `child` of itself: deleting a todo deletes its whole branch
 - "clear completed" and "toggle all" are [lenses](./lenses): one declaration
   each, for the whole tree at once
 - editing is instance events over a draft kept in the todo
 - the counters of a todo depend on its branch and on the filter: a
   [computed value](./collections#computed-values) that reads the values of
   the subtasks
-- the initial tree is a nested document put into the model with
+- the initial tree is a nested document loaded into the collection with
   `normalize`: the level of subtasks is `recursive`
 
 <Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
@@ -99,13 +111,19 @@ start typing before it is saved; pin it and let the server refuse.
 - the title, the text and the pin are separate stores: a refused pin goes
   back, and the text typed meanwhile is not touched
 - a note deleted while its request is on the way aborts it by itself
-- deleting asks first: the question is an instance brought up by an
-  [effect that owns it](./models#setup-effect), and it is gone when
-  the effect gets its answer
+- the dialog uses the note id. When the user answers,
+  [`perform`](./transactions#with-perform) closes the dialog and removes the
+  original note on confirmation, even if the selection has changed
 - the same scenario on a collection — `rename` and an alias — is a
   [recipe](./recipes#create-before-the-server-answers)
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
+
+::: details Deletion confirmation
+
+<<< ../../apps/notes/src/model/confirm.ts
+
+:::
 
 ## Downloads: work that can be cancelled
 
@@ -123,10 +141,16 @@ them, cancel one, remove another on the way.
   is deleted and aborts its request by itself
 - "Download all" and "Cancel all" call every instance with one list; a file
   decides by itself whether there is anything to start or to cancel
-- the counter of active downloads is a value over `$instances`, the states
+- the counter of active downloads is a value over `Files.instances.$state`, the states
   of all the instances by key
 
 <Demo app="downloads" title="Downloads · @effector-tools/models" :height="560" />
+
+::: details File creation and batch commands
+
+<<< ../../apps/downloads/src/model/downloads.ts
+
+:::
 
 ## Exports: a process as a model
 
@@ -134,23 +158,35 @@ Several exports run side by side, each with its progress, and report when
 they are ready. Start a few, cancel one, dismiss a notification.
 
 - an export is a model whose instance lives exactly as long as an effect
-  runs: `createEffect(format => Exports.spawn.runFx(format))` brings an
+  runs: `spawn(Exports.runFx)` brings an
   instance up for [one call](./models#setup-spawn), and it is gone
   when the call ends
-- the list "In progress" is `Exports.$instances`: the exports that run now,
+- the list "In progress" is `Exports.instances.$state`: the exports that run now,
   each with its state — an effect is no longer a black box with `pending`
 - "Cancel" deletes the instance, and the instance stops its request by
   itself; the outer effect fails like any other
 - a notification is an instance too, brought up by an
   [effect that owns it](./models#setup-effect): it stays on the screen
   while the effect waits — for the time to run out or for the button
-- both collections are created with `serialize: 'ignore'`: a process lives
+- both models are created with `serialize: 'ignore'`: a process lives
   only while the application runs, so they need neither a name nor a place
   in a snapshot
 - the rest of the logic is ordinary Effector: `exportFx.doneData` adds a
   file to the list and shows a notification
 
 <Demo app="exports" title="Exports · @effector-tools/models" :height="620" />
+
+:::: details Export and notification effects
+
+::: code-group
+
+<<< ../../apps/exports/src/model/exports.ts
+
+<<< ../../apps/exports/src/model/toast.ts
+
+:::
+
+::::
 
 ## Run locally
 

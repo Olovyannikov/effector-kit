@@ -1,4 +1,4 @@
-import { combine, createEffect, createEvent, sample } from 'effector';
+import { combine, createEffect, createEvent, perform, sample } from 'effector';
 import { collection, ref } from '@effector-tools/models';
 import {
   Adults,
@@ -38,7 +38,6 @@ export const passengerAdded = passengersAdded.prepend((kind: PassengerKind) => [
   kind,
 ]);
 export const passengerRemoved = createEvent<PassengerRef>();
-export const documentsCleared = createEvent();
 
 export const $booking = Bookings.$instances.map(
   bookings => bookings[BOOKING_ID] ?? null,
@@ -107,24 +106,20 @@ sample({
 sample({ clock: passengerRemoved, target: passengers.delete });
 
 // One action, a different field for every kind of passenger.
-sample({
-  clock: documentsCleared,
+export const documentsCleared = perform({
   source: $booking,
-  fn: booking => ({
-    id: idsOf(booking?.passengers ?? [], 'adult'),
-    data: { passport: '' },
-  }),
-  target: Adults.update,
-});
-
-sample({
-  clock: documentsCleared,
-  source: $booking,
-  fn: booking => ({
-    id: idsOf(booking?.passengers ?? [], 'child'),
-    data: { birthCertificate: '' },
-  }),
-  target: Children.update,
+  target: { adults: Adults.update, children: Children.update },
+  action: (target, booking) => {
+    if (!booking) return;
+    target.adults({
+      id: idsOf(booking.passengers, 'adult'),
+      data: { passport: '' },
+    });
+    target.children({
+      id: idsOf(booking.passengers, 'child'),
+      data: { birthCertificate: '' },
+    });
+  },
 });
 
 function idsOf(refs: PassengerRef[], kind: PassengerKind): string[] {

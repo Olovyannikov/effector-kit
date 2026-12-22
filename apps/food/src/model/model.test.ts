@@ -24,7 +24,6 @@ import {
   loadRestaurantsFx,
   Orders,
   orderSubmitted,
-  Payments,
   Placements,
   placeOrderFx,
   refundFx,
@@ -37,6 +36,8 @@ import {
 
 const CAFE = 'Кафе у дома';
 const BELLA = 'La Bella Vita';
+const bellaPayments = Placements.instances.at(BELLA).Payments;
+const cafePayments = Placements.instances.at(CAFE).Payments;
 
 type Handlers = Map<Effect<any, any, any>, (params: any) => unknown>;
 
@@ -62,7 +63,7 @@ const open = async (scope: Scope, restaurant: string, dish?: string) => {
 };
 
 const orderOf = (scope: Scope, restaurant: string) =>
-  scope.getState(Orders.$instances)[restaurant];
+  scope.getState(Orders.instances.$state)[restaurant];
 
 const add = (scope: Scope, additive: string, choice = additive) =>
   allSettled(additiveAdded, { scope, params: { additive, choice } });
@@ -235,7 +236,7 @@ describe('заказ', () => {
     await open(scope, BELLA, 'Панна Котта');
     await allSettled(dishAddedToOrder, { scope });
 
-    expect(scope.getState(Orders.$ids)).toEqual([CAFE, BELLA]);
+    expect(scope.getState(Orders.instances.$ids)).toEqual([CAFE, BELLA]);
     expect(orderOf(scope, CAFE)?.total).toBe(1150);
   });
 
@@ -247,7 +248,7 @@ describe('заказ', () => {
 
     await allSettled(orderSubmitted, { scope });
 
-    expect(scope.getState(Orders.$ids)).toEqual([BELLA]);
+    expect(scope.getState(Orders.instances.$ids)).toEqual([BELLA]);
     expect(scope.getState($route)).toEqual({ name: 'restaurants' });
   });
 
@@ -405,10 +406,10 @@ describe('оформление — транзакция', () => {
     // The nested payment has its own instance while it runs.
     expect(scope.getState($placementProgress)).toBe('Оплата: списываем');
     // Under the key of the restaurant.
-    expect(scope.getState(Payments.$instances)).toEqual({
+    expect(scope.getState(bellaPayments.instances.$state)).toEqual({
       [BELLA]: { step: 'capturing' },
     });
-    expect(scope.getState(Placements.$ids)).toEqual([BELLA]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([BELLA]);
 
     calls(captureFx)[0]!.answer();
     await allSettled(scope);
@@ -419,9 +420,9 @@ describe('оформление — транзакция', () => {
       'capture:payment-1',
       `confirm:${BELLA}`,
     ]);
-    expect(scope.getState(Placements.$ids)).toEqual([]);
-    expect(scope.getState(Payments.$ids)).toEqual([]);
-    expect(scope.getState(Orders.$ids)).toEqual([]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([]);
+    expect(scope.getState(bellaPayments.instances.$ids)).toEqual([]);
+    expect(scope.getState(Orders.instances.$ids)).toEqual([]);
     expect(scope.getState($route)).toEqual({ name: 'restaurants' });
   });
 
@@ -449,7 +450,7 @@ describe('оформление — транзакция', () => {
       locked: false,
       error: 'Нет в наличии: Салат Цезарь',
     });
-    expect(scope.getState(Placements.$ids)).toEqual([]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([]);
     expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: BELLA });
 
     // The order stays: the kitchen has the dish again, and a retry is placed.
@@ -458,7 +459,36 @@ describe('оформление — транзакция', () => {
     calls(reserveFx)[3]!.answer();
     await allSettled(scope);
 
-    expect(scope.getState(Orders.$ids)).toEqual([]);
+    expect(scope.getState(Orders.instances.$ids)).toEqual([]);
+  });
+
+  test('поздний резерв после отказа откатывается только у своего ресторана', async () => {
+    const { scope, order, submit, calls, tick } = await placing([
+      reserveFx,
+      releaseFx,
+    ]);
+    await order(BELLA, 'Панна Котта');
+    await order(BELLA, 'Салат Цезарь');
+    await order(CAFE, 'Лимонный сорбет');
+    await submit(BELLA);
+    await submit(CAFE);
+
+    calls(reserveFx)[0]!.answer(new Error('Нет в наличии'));
+    await tick();
+    expect(calls(releaseFx)).toHaveLength(0);
+    calls(reserveFx)[1]!.answer();
+    await tick();
+    expect(scope.getState(Placements.instances.$state)).toEqual({
+      [BELLA]: { dishes: 2, reserved: 1, step: 'rolling back' },
+      [CAFE]: { dishes: 1, reserved: 0, step: 'reserving' },
+    });
+
+    calls(releaseFx)[0]!.answer();
+    calls(reserveFx)[2]!.answer();
+    await allSettled(scope);
+    expect(orderOf(scope, BELLA)?.error).toBe('Нет в наличии');
+    expect(scope.getState(Orders.instances.$ids)).toEqual([BELLA]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([]);
   });
 
   test('сбой списания: оплата отменяет себя, оформление освобождает блюда', async () => {
@@ -479,7 +509,7 @@ describe('оформление — транзакция', () => {
       'release:Лимонный сорбет',
     ]);
     expect(orderOf(scope, CAFE)?.error).toBe('Карта отклонена');
-    expect(scope.getState(Payments.$ids)).toEqual([]);
+    expect(scope.getState(cafePayments.instances.$ids)).toEqual([]);
   });
 
   test('сбой подтверждения: деньги возвращаются, блюда освобождаются — в обратном порядке', async () => {
@@ -538,14 +568,16 @@ describe('оформление — транзакция', () => {
     };
     const failures: string[] = [];
 
-    placeOrderFx.fail.watch(({ error }) => failures.push(error.name));
+    placeOrderFx.fail.watch(({ error }) =>
+      failures.push(error instanceof Error ? error.name : String(error)),
+    );
     void allSettled(placeOrderFx, { scope, params: { order, total: 1 } });
     await tick();
     void allSettled(placeOrderFx, { scope, params: { order, total: 1 } });
     await tick();
 
     expect(failures).toEqual(['KeyTakenError']);
-    expect(scope.getState(Placements.$ids)).toEqual([BELLA]);
+    expect(scope.getState(Placements.instances.$ids)).toEqual([BELLA]);
     expect(calls(reserveFx)).toHaveLength(1);
   });
 
@@ -560,7 +592,7 @@ describe('оформление — транзакция', () => {
     await submit(BELLA);
 
     expect(log).toEqual(['reserve:Панна Котта']);
-    expect(scope.getState(Placements.$ids)).toHaveLength(1);
+    expect(scope.getState(Placements.instances.$ids)).toHaveLength(1);
   });
 
   test('пока заказ оформляется, он закрыт для изменений; чужой заказ — нет', async () => {
@@ -589,7 +621,7 @@ describe('оформление — транзакция', () => {
     await tick();
     await tick();
 
-    expect(scope.getState(Orders.$ids)).toEqual([CAFE]);
+    expect(scope.getState(Orders.instances.$ids)).toEqual([CAFE]);
     expect(scope.getState($route)).toEqual({ name: 'menu', restaurant: CAFE });
   });
 });

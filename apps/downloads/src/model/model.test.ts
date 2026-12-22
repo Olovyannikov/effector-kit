@@ -54,19 +54,11 @@ async function setup() {
     await tick();
   };
   // What the screen reads: the state of one file.
-  const file = (id: string) => {
-    const { loaded, status, loading } = Files.instance(id);
-
-    return {
-      loaded: scope.getState(loaded),
-      status: scope.getState(status),
-      loading: scope.getState(loading),
-    };
-  };
+  const file = (id: string) => scope.getState(Files.instances.$state)[id]!;
   const loadingIds = () =>
-    scope.getState(Files.$ids).filter(id => file(id).loading);
-  const start = (id: string) => fire(Files.events.start, { id });
-  const cancel = (id: string) => fire(Files.events.cancel, { id });
+    scope.getState(Files.instances.$ids).filter(id => file(id).loading);
+  const start = (id: string) => fire(Files.start, { id });
+  const cancel = (id: string) => fire(Files.cancel, { id });
   const callOf = (name: string) => calls.findLast(call => call.name === name)!;
 
   return { scope, calls, fire, file, callOf, tick, loadingIds, start, cancel };
@@ -145,7 +137,7 @@ describe('downloads model', () => {
     await fire(removeClicked, 'a');
 
     expect(callOf('a.pdf').signal.aborted).toBe(true);
-    expect(scope.getState(Files.$ids)).toEqual(['b', 'c']);
+    expect(scope.getState(Files.instances.$ids)).toEqual(['b', 'c']);
     expect(scope.getState($activeCount)).toBe(0);
     expect(loadingIds()).toEqual([]);
   });
@@ -200,23 +192,24 @@ describe('downloads model', () => {
 test('the state of every file is serialized and hydrated', async () => {
   const { scope, fire, callOf, tick } = await setup();
 
-  await fire(Files.events.start, { id: 'a' });
+  await fire(Files.start, { id: 'a' });
   callOf('a.pdf').onProgress(40);
   await tick();
 
   const data = serialize(scope);
-  const ofFileA = Object.keys(data).filter(key =>
-    key.startsWith('effector-models:files:a|'),
-  );
-
-  // name, size and loaded. The status is still `idle` — a store at its initial
-  // value is left out of a snapshot; the request is `serialize: 'ignore'`.
-  expect(ofFileA).toHaveLength(3);
-
-  const hydrated = fork({ values: data });
-  const file = Files.instance('a');
-
-  expect(hydrated.getState(file.name)).toBe('a.pdf');
-  expect(hydrated.getState(file.loaded)).toBe(40);
-  expect(hydrated.getState(Files.$ids)).toEqual(['a', 'b', 'c']);
+  expect(Object.keys(data)).toEqual(['files']);
+  expect(data.files).toMatchObject({
+    instances: {
+      a: { state: { name: 'a.pdf', size: 100, loaded: 40, status: 'idle' } },
+    },
+  });
+  const hydrated = fork({ values: JSON.parse(JSON.stringify(data)) });
+  expect(hydrated.getState(Files.instances.$ids)).toEqual([]);
+  await allSettled(Files.instances.activate, { scope: hydrated });
+  expect(hydrated.getState(Files.instances.$state).a).toMatchObject({
+    name: 'a.pdf',
+    loaded: 40,
+    loading: false,
+  });
+  expect(hydrated.getState(Files.instances.$ids)).toEqual(['a', 'b', 'c']);
 });

@@ -11,7 +11,7 @@ hero:
       link: /guide/models
     - theme: alt
       text: Tutorial
-      link: /guide/keyed-tutorial
+      link: /guide/todo-tutorial
     - theme: alt
       text: Forms
       link: /guide/forms
@@ -26,8 +26,8 @@ features:
   - title: Processes and transactions
     details: An effect can own an instance for the time it runs — temporary state, nested transactions, a rollback — and stays an ordinary effect for the rest of the app.
     link: /guide/models#setup-effect
-  - title: Only the public Effector API
-    details: An instance is ordinary units, bound with useUnit, tested with fork and allSettled, serialized with sids.
+  - title: Server rendering
+    details: Save the model tree under one SID and activate it before hydration.
   - title: Collections for plain data
     details: Thousands of rows or a normalized answer of a backend — values without units per instance, with child, ref, union, lenses and aliases.
     link: /guide/collections

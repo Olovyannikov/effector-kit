@@ -51,7 +51,10 @@ afterEach(() => cleanup());
 const seed = async () => {
   const scope = fork();
 
-  await allSettled(Notes.create, { scope, params: ['a', 'b'] });
+  await allSettled(Notes.instances.create, {
+    scope,
+    params: [{ id: 'a' }, { id: 'b' }],
+  });
 
   return scope;
 };
@@ -81,7 +84,7 @@ describe('useModel', () => {
       saved: 9,
     });
     // Только этот экземпляр.
-    expect(scope.getState(Notes.$instances).b).toEqual({
+    expect(scope.getState(Notes.instances.$state).b).toEqual({
       title: '',
       pinned: false,
       saved: 0,
@@ -96,18 +99,20 @@ describe('useModel', () => {
 
     expect(result.current).toBeNull();
 
-    await act(() => allSettled(Notes.create, { scope, params: 'c' }));
+    await act(() =>
+      allSettled(Notes.instances.create, { scope, params: { id: 'c' } }),
+    );
     expect(result.current).toMatchObject({ title: '' });
 
-    await act(() => allSettled(Notes.delete, { scope, params: 'c' }));
+    await act(() => allSettled(Notes.instances.delete, { scope, params: 'c' }));
     expect(result.current).toBeNull();
   });
 
   test('a render with the id of a destroyed instance does not throw', async () => {
     const scope = fork();
 
-    await allSettled(Notes.create, { scope, params: 'gone' });
-    await allSettled(Notes.delete, { scope, params: 'gone' });
+    await allSettled(Notes.instances.create, { scope, params: { id: 'gone' } });
+    await allSettled(Notes.instances.delete, { scope, params: 'gone' });
 
     const { result } = renderHook(() => useModel(Notes, 'gone'), {
       wrapper: wrapperFor(scope),
@@ -129,7 +134,7 @@ describe('useModel', () => {
   test('switches to another instance when the id changes', async () => {
     const scope = await seed();
 
-    await allSettled(Notes.events.renamed, {
+    await allSettled(Notes.renamed, {
       scope,
       params: { id: 'b', payload: 'Books' },
     });
@@ -147,8 +152,8 @@ describe('useModel', () => {
       result.current!.renamed('Bookshelf');
       await allSettled(scope);
     });
-    expect(scope.getState(Notes.$instances).b?.title).toBe('Bookshelf');
-    expect(scope.getState(Notes.$instances).a?.title).toBe('');
+    expect(scope.getState(Notes.instances.$state).b?.title).toBe('Bookshelf');
+    expect(scope.getState(Notes.instances.$state).a?.title).toBe('');
   });
 
   test('does not rerender when another instance changes', async () => {
@@ -166,7 +171,7 @@ describe('useModel', () => {
     const view = result.current;
 
     await act(() =>
-      allSettled(Notes.events.pinToggled, { scope, params: { id: 'b' } }),
+      allSettled(Notes.pinToggled, { scope, params: { id: 'b' } }),
     );
 
     expect(renders).toBe(before);
@@ -174,9 +179,8 @@ describe('useModel', () => {
   });
 
   test('types', () => {
-    type View = NonNullable<
-      ReturnType<typeof useModel<ReturnType<typeof Notes.instance>>>
-    >;
+    const useNote = () => useModel(Notes, 'a');
+    type View = NonNullable<ReturnType<typeof useNote>>;
 
     expectTypeOf<View['title']>().toEqualTypeOf<string>();
     expectTypeOf<View['pinned']>().toEqualTypeOf<boolean>();

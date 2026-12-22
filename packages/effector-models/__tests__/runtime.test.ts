@@ -1,0 +1,241 @@
+import {
+  allSettled,
+  clearNode,
+  createEffect,
+  createEvent,
+  createNode,
+  createStore,
+  fork,
+  is,
+  sample,
+  scopeBind,
+  serialize,
+  withRegion,
+} from 'effector';
+import { expect, test } from 'vitest';
+import { model, type Context } from '../lib';
+
+test('subscribes before the first instance, even from a shorter lived region', async () => {
+  let builds = 0;
+  const Rows = model(({ created }: Context<number>) => {
+    builds++;
+    const add = createEvent<number>();
+    const $n = createStore(0)
+      .on(created, (_, v) => v)
+      .on(add, (n, v) => n + v);
+    return { add, $n, added: add.map(v => v) };
+  });
+  const a = Rows.instances.at('a');
+  const foreign = createNode();
+  const added = withRegion(foreign, () => a.added);
+  clearNode(foreign, { deep: true });
+  expect(builds).toBe(0);
+  const scope = fork();
+  const $log = createStore<number[]>([]).on(added, (log, v) => [...log, v]);
+  const wrongTarget = createEvent<number>();
+  sample({ clock: wrongTarget, target: added as typeof wrongTarget });
+  await allSettled(a.add, { scope, params: 10 });
+  expect(scope.getState(a.instance.$state)).toBeNull();
+  await allSettled(Rows.instances.create, {
+    scope,
+    params: [
+      { id: 'a', payload: 1 },
+      { id: 'a', payload: 2 },
+      { id: 'b', payload: 3 },
+    ],
+  });
+  expect(builds).toBe(2);
+  expect(is.targetable(added)).toBe(false);
+  expect(added).toBe(a.added);
+  await allSettled(wrongTarget, { scope, params: 20 });
+  await allSettled(a.add, { scope, params: 5 });
+  const previous = scope.getState(Rows.instances.$state).a;
+  await allSettled(Rows.add, { scope, params: { id: 'b', payload: 1 } });
+  expect(scope.getState(Rows.instances.$state).a).toBe(previous);
+  await allSettled(Rows.add, { scope, params: { id: ['a', 'b'], payload: 2 } });
+  expect(scope.getState(Rows.instances.$state)).toEqual({
+    a: { $n: 8 },
+    b: { $n: 6 },
+  });
+  expect(scope.getState($log)).toEqual([5, 2]);
+});
+
+test('one publication per batch, every output, and deletion uses the old selection', async () => {
+  const Rows = model(({ created, deleted }: Context<string>) => {
+    const $v = createStore('')
+      .on(created, (_, v) => v)
+      .on(deleted, v => v + '!');
+    return { $v, ready: created.map(v => v), bye: deleted.map(() => 'bye') };
+  });
+  const { create, created, deleted, $ids, $state } = Rows.instances;
+  const selected = Rows.instances.at($ids.map(ids => ids[0] ?? null));
+  const log: string[] = [];
+  const logFx = createEffect((v: string) => {
+    log.push(v);
+  });
+  sample({
+    clock: $state,
+    fn: state => Object.keys(state).join(','),
+    target: logFx,
+  });
+  sample({
+    clock: created,
+    source: $ids,
+    fn: (ids, { id }) => 'create ' + id + ids.length,
+    target: logFx,
+  });
+  sample({ clock: Rows.ready, fn: ({ payload }) => payload, target: logFx });
+  sample({ clock: selected.bye, target: logFx });
+  sample({
+    clock: selected.instance.deleted,
+    fn: state => state.$v,
+    target: logFx,
+  });
+  sample({ clock: deleted, fn: v => 'delete ' + v.id, target: logFx });
+  const scope = fork();
+  await allSettled(create, {
+    scope,
+    params: [
+      { id: 'a', payload: 'A' },
+      { id: 'b', payload: 'B' },
+    ],
+  });
+  expect(log).toEqual(['a,b', 'create a2', 'A', 'create b2', 'B']);
+  await allSettled(Rows.instances.delete, { scope, params: 'a' });
+  expect(log.slice(5)).toEqual(['b', 'bye', 'A!', 'delete a']);
+  expect(scope.getState(selected.instance.$state)).toEqual({ $v: 'B' });
+});
+
+test('an external clock reaches only the owning fork, survives disposal, and keeps its SID', async () => {
+  const ping = createEvent();
+  const $shared = createStore(0, { sid: 'shared' }).on(ping, n => n + 1);
+  const hits: string[] = [];
+  const Rows = model(({ id }) => {
+    const hitFx = createEffect(() => {
+      hits.push(id);
+    });
+    sample({ clock: ping, target: hitFx });
+    const $n = createStore(0, { sid: 'counter' }).on(ping, n => n + 1);
+    return { $n };
+  });
+  const a = fork(),
+    b = fork(),
+    empty = fork();
+  for (const scope of [a, b])
+    await allSettled(Rows.instances.create, { scope, params: { id: 'same' } });
+  await allSettled(ping, { scope: empty });
+  expect(hits).toEqual([]);
+  await allSettled(ping, { scope: a });
+  expect(hits).toEqual(['same']);
+  expect(a.getState(Rows.instances.$state)).toEqual({ same: { $n: 1 } });
+  expect(b.getState(Rows.instances.$state)).toEqual({ same: { $n: 0 } });
+  expect(serialize(a)).toEqual({ shared: 1 });
+  await allSettled(Rows.instances.delete, { scope: a, params: 'same' });
+  await allSettled(ping, { scope: b });
+  await allSettled(ping, { scope: a });
+  expect(b.getState(Rows.instances.$state)).toEqual({ same: { $n: 1 } });
+  expect(a.getState($shared)).toBe(2);
+  expect(hits).toEqual(['same', 'same']);
+});
+
+test('retries the whole batch after a failed description and recreates from deleted', () => {
+  let fail = true;
+  const Rows = model(({ id }) => {
+    if (id === 'b' && fail) throw Error('failed');
+    const inc = createEvent();
+    return { inc, $n: createStore(0).on(inc, n => n + 1) };
+  });
+  const { create, createFailed, deleted, $ids, $state } = Rows.instances;
+  const scope = fork();
+  const failures: string[] = [];
+  createFailed.watch(v => failures.push(v.id));
+  const batch = [{ id: 'a' }, { id: 'b' }];
+  scopeBind(create, { scope })(batch);
+  expect(scope.getState($ids)).toEqual([]);
+  expect(failures).toEqual(['b']);
+  fail = false;
+  scopeBind(create, { scope })(batch);
+  sample({ clock: deleted, fn: ({ id }) => ({ id }), target: create });
+  sample({ clock: deleted, fn: ({ id }) => ({ id }), target: Rows.inc });
+  scopeBind(Rows.instances.delete, { scope })('a');
+  expect(scope.getState($ids)).toEqual(['b', 'a']);
+  expect(scope.getState($state).a).toEqual({ $n: 1 });
+});
+
+test('command attempts are separate from delivery and multiple outputs keep their order', () => {
+  const Rows = model(() => {
+    const inc = createEvent<number>();
+    const $n = createStore(0).on(inc, (n, v) => n + v);
+    const first = inc.map(() => 1);
+    const second = inc.map(() => 2);
+    return { inc, first, second, $n };
+  });
+  const calls: string[] = [];
+  const logFx = createEffect((v: string) => {
+    calls.push(v);
+  });
+  sample({
+    clock: Rows.first,
+    source: Rows.instances.$state,
+    fn: (rows, v) => v.id + v.payload + rows[v.id]?.$n,
+    target: logFx,
+  });
+  sample({
+    clock: Rows.second,
+    source: Rows.instances.$state,
+    fn: (rows, v) => v.id + v.payload + rows[v.id]?.$n,
+    target: logFx,
+  });
+  let attempts = 0;
+  Rows.inc.watch(() => {
+    attempts++;
+  });
+  Rows.inc({ id: 'missing', payload: 1 });
+  Rows.instances.create([{ id: 'a' }, { id: 'b' }]);
+  Rows.inc([
+    { id: 'a', payload: 3 },
+    { id: 'b', payload: 4 },
+  ]);
+  expect(attempts).toBe(2);
+  expect(calls).toEqual(['a13', 'a23', 'b14', 'b24']);
+  Rows.instances.delete(['a', 'b']);
+});
+
+test('same id in the global graph and a fork has independent state', () => {
+  const tick = createEvent();
+  const Rows = model(() => ({ $n: createStore(0).on(tick, n => n + 1) }));
+  const { create, $state } = Rows.instances;
+  create({ id: 'same' });
+  tick();
+  const scope = fork();
+  expect(scope.getState($state)).toEqual({});
+  scopeBind(create, { scope })({ id: 'same' });
+  tick();
+  expect(scope.getState($state)).toEqual({ same: { $n: 0 } });
+  scopeBind(tick, { scope })();
+  expect($state.getState()).toEqual({ same: { $n: 2 } });
+  expect(scope.getState($state)).toEqual({ same: { $n: 1 } });
+  Rows.instances.delete('same');
+});
+
+test('invalid exports fail creation without breaking the external unit', async () => {
+  const outside = createEvent();
+  const $n = createStore(0).on(outside, n => n + 1);
+  const Rows = model(() => ({ outside }));
+  const scope = fork();
+  const errors: unknown[] = [];
+  Rows.instances.createFailed.watch(({ error }) => errors.push(error));
+  await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+  expect(errors).toHaveLength(1);
+  await allSettled(outside, { scope });
+  expect(scope.getState($n)).toBe(1);
+});
+
+test('an external clock triggered by public created updates the published state', () => {
+  const tick = createEvent();
+  const Rows = model(() => ({ $n: createStore(0).on(tick, n => n + 1) }));
+  sample({ clock: Rows.instances.created, fn: () => undefined, target: tick });
+  Rows.instances.create({ id: 'a' });
+  expect(Rows.instances.$state.getState().a).toEqual({ $n: 1 });
+  Rows.instances.delete('a');
+});

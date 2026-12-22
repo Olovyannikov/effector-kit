@@ -91,7 +91,7 @@ let runs = 0;
 for (const [label, describe] of Object.entries(descriptions)) {
   runs += 1;
 
-  const Instances = model(describe, {
+  const Rows = model(describe, {
     name: `bench-${runs}`,
     serialize: 'ignore',
   });
@@ -99,12 +99,17 @@ for (const [label, describe] of Object.entries(descriptions)) {
   const ids = Array.from({ length: COUNT }, (_, index) => `i${index}`);
 
   // The first instance warms up the description and the shared units.
-  await allSettled(Instances.create, { scope, params: 'warmup' });
+  await allSettled(Rows.instances.create, { scope, params: { id: 'warmup' } });
 
   const before = await heap();
 
-  await allSettled(Instances.create, { scope, params: ids });
+  await allSettled(Rows.instances.create, {
+    scope,
+    params: ids.map(id => ({ id })),
+  });
 
+  if (scope.getState(Rows.instances.$ids).length !== COUNT + 1)
+    throw Error('Failed to build ' + label);
   const after = await heap();
   const perInstance = (after - before) / COUNT / 1024;
 

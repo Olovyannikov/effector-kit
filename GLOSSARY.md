@@ -19,9 +19,16 @@ plain value.
 _Avoid_: item, entry, record, copy
 
 **Interface**:
-The units an **Instance** of a **Model** exposes: everything the description
-returns.
+The local units and nested **Models** returned by the description of an
+**Instance**.
 _Avoid_: API object, shape
+
+**Command**:
+An attempt to invoke a callable event or effect on selected **Instances**.
+A derived event reports what occurred inside an **Instance**.
+
+**Activation**:
+Restoring saved **Instances** in a scope, explicitly or on an addressed command.
 
 **Collection**:
 An add-on for plain data: many **Instances** of one shape kept as values, with

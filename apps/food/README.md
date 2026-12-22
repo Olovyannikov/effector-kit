@@ -1,30 +1,20 @@
 # Food order on `@effector-tools/models`
 
-Pick a restaurant, choose a dish with its additives, collect an order, place
-it. The interface and the data repeat the
+The menu uses collections. Orders, placements and payments use dynamic models. The example builds on the
 [food-order](https://github.com/effector/model/tree/main/apps/food-order)
-reference application; on top of it there are required additives that are
-really required, a dish that opens with what was chosen for it, and placing
-an order as a transaction.
+reference application.
 
-What it shows — a model and collections side by side: the menu is plain data
-from a backend and lives in collections, what has behaviour is a model.
-
-- `normalize` — nested data from a backend put into two collections:
-  restaurants and their dishes, a `child` relation
-- a model `Orders` — one order per restaurant with its lines, its total and
-  how it is placed; the lines join what was chosen with the menu
-- a long transaction — placing an order: every dish is reserved in parallel,
-  then the payment and the confirmation; a failed step undoes the ones before
-  it in the reverse order. `Placements.effect` brings up an instance for the
-  time of the transaction, so its steps are temporary state; the payment is a
-  nested transaction with an instance of its own (`Payments.effect`)
-- open the app with `?fail=reserve`, and the kitchen has run out of the
-  duck breast: an order with it shows the rollback
-- an order on its way is closed for changes instead of aborting the
-  transaction — the money may have been taken already
-- regular effector units (`$route`, the draft of a dish, effects) next to
-  models
+- `normalize` loads restaurants and dishes into related collections.
+- Each restaurant has an order with its own lines and total. Changes are
+  locked while the restaurant processes the order. [orders.ts](./src/model/orders.ts)
+  uses `Orders.instances.at($restaurantName)` to read and submit the selected order.
+- [placement.ts](./src/model/placement.ts) uses `spawn(Placements.placeFx)` and
+  `spawn(Payments.payFx)`. Local stores track each effect's progress.
+  The placement reserves dishes in parallel, runs its nested payment and
+  confirms the order. Follow the active payment
+  through `Placements.instances.at($restaurantName).Payments`.
+- A failed step triggers compensation in reverse order. Open the app with
+  `?fail=reserve` and order duck breast to see the rollback.
 
 ```bash
 pnpm --filter @examples/food dev

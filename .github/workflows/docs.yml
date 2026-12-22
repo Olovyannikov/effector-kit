@@ -43,6 +43,7 @@ jobs:
       - run: pnpm docs:build
         env:
           DOCS_BASE: /${{ github.event.repository.name }}/
+          VITE_DOCS_COMMIT: ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs/.vitepress/dist

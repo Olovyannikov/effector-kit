@@ -1,17 +1,12 @@
 # Several models in one action
 
-::: tip In short
-There is no `transaction` in `@effector-tools/models`, and none is planned:
-[`perform`](https://effector.dev/en/api/effector/perform/) from the
-Effector core already gives what it would give for one synchronous action,
-and a transaction that takes time is written with
-[`createAsyncAction`](#long-transaction). This page shows the problem, both solutions,
-and why a separate primitive was considered and dropped.
+::: tip Choose an action
+Use [`perform`](#with-perform) for a synchronous update across collections in Effector 23.5+. For a sequence of requests see [`createAsyncAction`](#long-transaction). When each run needs its own visible state, use [`spawn`](./models#setup-effect) to create a temporary model instance.
 :::
 
 ## The problem
 
-One action of a user often changes several models at once and is then
+One action of a user often changes several collections at once and is then
 confirmed by a server. A card of a board is dragged to another column: the
 card gets a new column, the old column loses the card, the new one gains
 it. The interface should change at once and return to what it was if the
@@ -35,7 +30,7 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// The write: three changes in two models.
+// The write: three changes in two collections.
 sample({
   clock: cardMoved,
   fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
@@ -284,83 +279,27 @@ target: { $step, reserveFx, payFx },
 target.$step('paying');
 ```
 
-When several transactions run at once and each has a state to show, the
-state belongs to an instance. An
-[effect that owns an instance](./models#setup-effect) brings it up for
-the time of the transaction and removes it at the end
-([how it works](./models#setup-effect-how)):
+In [Food](./examples#food-order), two restaurants can process orders at the same time. Each placement owns its progress stores. Inside `Placements`, `attach({ effect: reserveFx })` creates a local `reserveDishFx`, so only that restaurant's reservations affect its counter. The stores track the effects directly.
 
 ```ts
-type Step = 'reserving' | 'paying' | 'rolling back';
-
-const Checkouts = model(
-  () => {
-    const stepChanged = createEvent<Step>();
-    // Temporary state: it exists only while the transaction runs.
-    const $step = createStore<Step>('reserving').on(
-      stepChanged,
-      (_, step) => step,
-    );
-
-    return { step: $step, stepChanged };
-  },
-  { serialize: 'ignore' },
-);
-
-// The effect owns the instance: it brings it up for the time of the
-// transaction and removes it at the end.
-const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
-  const undo: (() => Promise<unknown>)[] = [];
-
-  try {
-    // Here the items may be reserved in parallel.
-    const reservations = await Promise.allSettled(
-      cart.items.map(async item => {
-        await run.call(() => reserveFx(item));
-        undo.push(() => run.call(() => releaseFx(item)));
-      }),
-    );
-
-    if (reservations.some(result => result.status === 'rejected')) {
-      throw new Error('Reservation failed');
-    }
-
-    run.api.stepChanged('paying');
-
-    return await run.call(() => payFx(cart.total));
-  } catch (error) {
-    run.api.stepChanged('rolling back');
-
-    // Every step is undone even if one of them fails.
-    for (const step of undo.reverse()) {
-      try {
-        await step();
-      } catch (undoError) {
-        console.error(undoError);
-      }
-    }
-
-    throw error;
-  }
-});
+const $reserved = createStore(0)
+  .on(reserveDishFx.done, count => count + 1)
+  .on(releaseDishFx.done, count => count - 1);
+const $step = createStore<PlacementStep>('reserving')
+  .on(payFx, () => 'paying')
+  .on(confirmFx, () => 'confirming')
+  .on([refundPaymentFx, releaseDishFx], () => 'rolling back');
 ```
 
-- `Checkouts.$instances` is the list of the transactions that run now, each
-  with its step; when a transaction ends, its instance and its units are
-  gone, and with `serialize: 'ignore'` nothing of it gets into a snapshot
-- `run.api` is the units of the instance; everything else is called through
-  `run.call`, which keeps the scope after `await`
-- the nested `payFx` is the same effect as above: the two ways combine
-- there is no limit of one call per tick here, so the items are reserved in
-  parallel
+The local `placeFx` waits for all reservations, starts a nested payment and confirms the order. The reservation effect uses `Promise.allSettled` so any late success is included in a rollback. Keeping that native promise inside `reserveAllFx` lets `placeFx` await an Effector effect and continue in the same scope. Return `placeFx` from the model and [give each call an instance](./models#setup-effect) keyed by restaurant.
 
-The [food order](./examples#food-order) example places an order this way,
-with the payment as a nested transaction that has an instance of its own.
+```ts
+const placeOrderFx = spawn(Placements.placeFx, {
+  key: ({ order }) => order.restaurant,
+})
+```
 
-Both ways are the saga pattern, not isolation. Other code may change the
-same models while the transaction is on the way, and an undo that fails
-leaves the state half rolled back — handle it in the handler as the task
-requires.
+`Placements.instances.$state` contains each active order's progress. The instance disappears when the call settles. This is a saga. Other code can change shared data while the requests are in flight, and a failed compensation may need a retry.
 
 ## Why not a `transaction` primitive
 

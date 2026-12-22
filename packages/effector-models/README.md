@@ -4,20 +4,6 @@ Models for [Effector](https://effector.dev): units that belong together by meani
 
 Fork of [`@effector-kit/models`](https://github.com/movpushmov/effector-kit) by movpushmov, redesigned around one goal: **behave like ordinary Effector units**.
 
-|                                                     | `@effector-kit/models` 0.4                                             | this package                                                                      |
-| --------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Write through instance event                        | async effect, lands after `sample` of the same tick                    | synchronous, visible in the same tick                                             |
-| Instance data                                       | mutated in place, `$instances` keeps its reference                     | immutable; untouched instances keep their reference                               |
-| `map` / `combine` / `useStoreMap` over `$instances` | miss writes                                                            | just work                                                                         |
-| Runtime                                             | global context, writes into `scope.reg`                                | public Effector API only                                                          |
-| `fork({ values })` / `serialize`                    | `$instances` read-only in types, instance stores `serialize: 'ignore'` | one `$state` store with sid `effector-models:<name>`                              |
-| Contract defaults on `create`                       | not applied                                                            | applied                                                                           |
-| `create` over existing id                           | silently replaces                                                      | `create` replaces, `upsert` merges                                                |
-| Write to missing instance                           | silent `Promise.reject`                                                | ignored and reported via `missed`                                                 |
-| React `useModel(lens)`                              | re-renders on any instance change, new object every render             | `useInstance` subscribes to its own instance, stable reference, optional selector |
-
-`fn` with a graph inside an instance is a [model](#model). For plain data, `child`, `ref` and `union` are available as [relations](#relations) between collections, and aliases are built into a collection: see [aliases](#aliases--one-instance-several-ids). In a collection side effects stay outside, as usual in Effector.
-
 Documentation, a step-by-step tutorial and live examples: <https://olovyannikov.github.io/effector-kit/guide/models> (also in Russian).
 
 ## Install
@@ -32,46 +18,49 @@ pnpm add effector-solid solid-js
 pnpm add effector-vue vue
 ```
 
-Up to 0.2.4 the package was published as `@olovyannikov/effector-models`; the API is the same, only the name changed.
-
 ## Model
 
-A model is Effector units that belong together by meaning. `model` takes a
-function that describes one instance: any units and logic inside, and outside
-only what the function returns.
-
 ```ts
-import { model } from '@effector-tools/models';
+import { createEffect, createEvent, createStore } from 'effector';
+import { model, spawn, type Context } from '@effector-tools/models';
 
-const Submission = model(({ deleted }) => {
-  const submit = createEvent<string>();
-  const $submitted = createStore(false);
-  const submitFx = createEffect((by: string) => {});
+const Dialogs = model(
+  ({ created }: Context<string>) => {
+    const answer = createEvent<boolean>();
+    const $question = createStore('').on(created, (_, text) => text);
+    return {
+      question: $question,
+      answer,
+      answered: answer.map(value => value),
+    };
+  },
+  { name: 'dialogs' },
+);
 
-  sample({ clock: submit, target: submitFx });
-  $submitted.on(submitFx.done, () => true).reset(deleted);
+const dialog = Dialogs.instances.at('a');
+Dialogs.instances.create({ id: 'a', payload: 'Continue?' });
+dialog.answer(true);
+Dialogs.instances.delete('a');
 
-  return { $submitted, $pending: submitFx.pending, submit };
+const Exports = model(() => {
+  const runFx = createEffect((text: string) => new Blob([text]));
+  return { runFx, pending: runFx.pending };
 });
-
-const submission = Submission.single('submission'); // one instance
-const Submissions = Submission.keyed('submissions'); // instances by id
-
-Submissions.create(['a', 'b']);
-Submissions.events.submit({ id: 'a', payload: 'me' }); // from the static graph
-Submissions.instance('a').$pending; // the units of one instance
-Submissions.$instances; // the states of all the instances by key
+const exportFx = spawn(Exports.runFx);
 ```
 
-`Submissions.effect(handler)` makes an effect that owns an instance while it
-runs, and `spawn` creates one for a single call: temporary state, nested
-transactions, a rollback. Every instance gets its own units, so a model fits
-tens and hundreds of instances, not thousands: for large lists keep the data
-in a [collection](#collection). Effects, nesting, the context (`id`,
-`deleted`, `$active`) and the limits are described in the
-[guide](https://olovyannikov.github.io/effector-kit/guide/models#setup).
+- Declare root models and bindings once. Define nested models inside the parent description. Deleting the parent also releases its children.
+- `Dialogs.instances.$ids` lists active ids and `Dialogs.instances.$state` contains the returned store values. `useModel(Dialogs, id)` gives values and bound commands, or `null`.
+- `Dialogs.answer({ id: 'a', payload: true })` sends a command. Subscribe to `Dialogs.answered` for actual delivery with `{ id, payload }`. The binding `dialog.answered` carries just the payload.
+- `exportFx('Report')` creates a temporary instance, calls its local `runFx` and releases the key before the outer effect settles.
+- For SSR, give the root a unique name or configure the Effector compiler plugin with `factories: ['@effector-tools/models']`. Run `await allSettled(Dialogs.instances.activate, { scope })` after `fork({ values })` and before hydration. Use `created` for initial requests and `restored` for restoration.
+- The model runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2.
+
+**Upgrading from 0.12** requires matching server and client versions. Version saved data separately or clear old snapshots. The previous core is available as `@effector-tools/models/legacy`. The UI adapters use the new model. See the [migration guide](https://olovyannikov.github.io/effector-kit/guide/migration-0-13).
 
 ## Collection
+
+A collection has its own lifecycle API. Use `Todos.create({ id, data })` and `Todos.at(id).events.toggled()` for a collection. A dynamic model uses `Notes.instances.create({ id, payload })` and `Notes.instances.at(id).edit(text)`.
 
 For plain data — thousands of rows, a normalized answer of a backend — a
 collection keeps values of one shape by id, without units per instance.
@@ -114,13 +103,13 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `$instances`      | —                                                  | `Record<id, State>`, derived from `$state`                                                    |
 | `$ids`            | —                                                  | `string[]` in creation order; updates only when the set or the order changes                  |
 | `create`          | `{ id, data? }` or array                           | creates with defaults; replaces existing id                                                   |
-| `add`             | `data` or array                                    | creates with an id the model gives itself (`createId`); ids are never reused                  |
+| `add`             | `data` or array                                    | creates with an id the collection gives itself (`createId`); ids are never reused             |
 | `upsert`          | `{ id, data? }` or array                           | merges into existing or creates with defaults                                                 |
 | `set`             | array of `{ id, data? }`                           | replaces the collection: deletes the missing, creates the new, replaces the rest              |
 | `update`          | `{ id, data: Partial<State> \| (state) => State }` | existing only                                                                                 |
 | `delete`          | `id` or `id[]`                                     |                                                                                               |
 | `rename`          | `{ from, to }`                                     | moves instance in one step (e.g. draft → created document)                                    |
-| `move`            | `{ id, to }`, `{ id, before }` or `{ id, after }`  | moves an instance in the order of the model                                                   |
+| `move`            | `{ id, to }`, `{ id, before }` or `{ id, after }`  | moves an instance in the order of the collection                                              |
 | `clear`           | —                                                  | deletes everything; the ids are reported in `deleted`                                         |
 | `events.<name>`   | `{ id \| id[], payload }`                          | applies reducer synchronously                                                                 |
 | `missed`          | `{ action, ids }`                                  | writes addressed to instances that do not exist                                               |
@@ -132,7 +121,7 @@ A reducer returning the same object means "nothing changed": no store update, no
 | `alias`           | `{ alias, id }` or an array                        | adds aliases to existing instances                                                            |
 | `unalias`         | `alias` or `alias[]`                               | removes aliases, instances stay; the aliases go to `deleted`                                  |
 
-With `autoCreate: true` an instance is created on the first write: `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. It suits a model with one instance, or one whose instances appear by themselves.
+With `autoCreate: true` an instance is created on the first write: `update` and instance events addressed to a missing id are applied to `defaults` instead of going to `missed`. It suits a collection with one instance, or one whose instances appear by themselves.
 
 ```ts
 sample({
@@ -150,7 +139,7 @@ sample({
 });
 ```
 
-Tests seed a model like any store: `fork({ values: [DocumentModel.seed({ a: { ... } })] })`.
+Tests seed a collection like any store: `fork({ values: [DocumentModel.seed({ a: { ... } })] })`.
 
 ## Relations
 
@@ -165,7 +154,7 @@ One case is approximate: a list of references rewritten after the fact is kept a
 Children store the id of their parent in a field and are deleted together with it.
 
 ```ts
-import { child, collection, model } from '@effector-tools/models';
+import { child, collection } from '@effector-tools/models';
 
 const Todos = collection({ name: 'todos', defaults: { title: '' } });
 const Subtasks = collection({
@@ -185,7 +174,7 @@ subtasks.$idsByParent; // Store<Record<todoId, subtaskId[]>>, in creation order
 - `parent.rename` moves the children to the new parent id
 - children are created like any other instance: `Subtasks.create({ id, data: { todoId } })`
 
-A model can be a child of itself — that is a tree of any depth. The key is
+A collection can be a child of itself — that is a tree of any depth. The key is
 `null` for a root, and deleting a node deletes its whole branch:
 
 ```ts
@@ -199,7 +188,7 @@ const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
 
 ### `ref` — tracked instances
 
-A field that points to instances living in another model: one id (`string | null`) or a list (`string[]`).
+A field that points to instances living in another collection: one id (`string | null`) or a list (`string[]`).
 
 ```ts
 import { collection, ref } from '@effector-tools/models';
@@ -268,7 +257,7 @@ See the [tutorial](https://olovyannikov.github.io/effector-kit/guide/lenses).
 ### Aliases — one instance, several ids
 
 One instance reachable by several ids — a route id next to the server id.
-The instance is still stored once; aliases live in the model, in `$aliases`,
+The instance is still stored once; aliases live in the collection, in `$aliases`,
 and follow the life of instances.
 
 ```ts
@@ -300,11 +289,11 @@ const messageIds = useChildIds(messages, routeId);
 - `unalias` reports the removed aliases in `deleted`: a reference that
   stores the alias is cleared, and children that store it are deleted, as
   for a deleted id. Keep real ids in data when you can;
-  `useResolvedId(model, id)` and `resolveAlias(aliases, id)` give the real id
+  `useResolvedId(collection, id)` and `resolveAlias(aliases, id)` give the real id
 
 To react to changes, subscribe to the facts instead of the commands:
-`model.deleted` carries the real ids of deleted instances followed by their
-aliases, `model.renamed` carries `{ from, to }` with the real `from`.
+`Chats.deleted` carries the real ids of deleted instances followed by their
+aliases, `Chats.renamed` carries `{ from, to }` with the real `from`.
 
 Use `rename` when an instance simply moves to a new id, and aliases when
 both ids must keep working.
@@ -336,8 +325,7 @@ sample({ clock: loadRestaurantsFx.doneData, target: menu.set }); // or menu.upse
 `useModel(Notes, id)` gives one instance of a model: the values of the stores
 of its interface and its events and effects under the same names, `null` for
 an id that is not in the model. The component is subscribed to its own
-instance only. For a narrower subscription bind the units of
-`Notes.instance(id)` with `useUnit`. The hooks below are for collections.
+instance only. Read derived events from `Notes.instances.at(id)`. The hooks below are for collections.
 
 `useCollection` gathers everything a component needs about one instance:
 
@@ -383,7 +371,7 @@ function TodoList() {
 | `exists`                 | whether the instance exists                                                                                                                          |
 | `id`                     | the real id, also when an alias was passed                                                                                                           |
 | `events.<name>(payload)` | instance events bound to the id and the scope                                                                                                        |
-| `update(data)`           | a patch or a function, as in `model.update`                                                                                                          |
+| `update(data)`           | a patch or a function, as in `collection.update`                                                                                                     |
 | `remove()`               | deletes the instance                                                                                                                                 |
 | your keys                | a relation gives the ids of the children, `childrenOf(relation)` the children, `childrenOf(relation, selector, isEqual?)` a value selected from them |
 
@@ -393,7 +381,7 @@ references while the id is the same. Keep the set of keys constant between
 renders, and pass a stable selector to `childrenOf` to avoid re-subscribing.
 
 A [union](#relations) takes a reference instead of an id. The result is narrowed
-by `kind` — the state and the events are those of the model of that kind —
+by `kind` — the state and the events are those of the collection of that kind —
 and is `undefined` when there is no such instance:
 
 ```tsx
@@ -422,13 +410,13 @@ const Slides = () =>
   useInstanceIds(SlideModel).map(id => <Slide key={id} id={id} />);
 ```
 
-- `useInstance(model, id)` — instance or `undefined`, `id` may be an alias; `useInstance(model, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
-- `useInstanceIds(model)` — re-renders only when the set or order of ids changes.
+- `useInstance(collection, id)` — instance or `undefined`, `id` may be an alias; `useInstance(collection, id, selector, isEqual?)` — selected value. Pass a stable selector to avoid re-subscribing.
+- `useInstanceIds(collection)` — re-renders only when the set or order of ids changes.
 - `useChildIds(relation, parentId)` — ids of the children of one parent; re-renders only when their set or order changes.
 - `useChildren(relation, parentId)` — the children themselves; `useChildren(relation, parentId, selector, isEqual?)` — an aggregate over them (a total, a counter) that re-renders only when the selected value changes.
-- `useComputed(computed, id)` — the value of one instance of `computed(Model, source?, fn)`: something derived for every instance, such as a price joined from another model. `useCollection(Model, id, { value: computedValue })` gives it together with the instance.
+- `useComputed(computed, id)` — the value of one instance of `computed(collection, source?, fn)`: something derived for every instance, such as a price joined from another collection. `useCollection(collection, id, { value: computedValue })` gives it together with the instance.
 - `useReferrerIds(ref, targetId)` — ids of the instances that refer to a target of a `ref`; the relation itself has `$idsByTarget`.
-- `useResolvedId(model, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
+- `useResolvedId(collection, id)` — the real id for an id that may be an alias. The other hooks resolve aliases themselves; use it when the real id is needed as data, for example as a `key`.
 - `useUnionInstance(union, { kind, id })` — `{ kind, id, state }` or `undefined`; `kind` narrows the type of `state`.
 
 ## Solid

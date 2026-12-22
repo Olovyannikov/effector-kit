@@ -425,7 +425,10 @@ describe('useModel во Vue', () => {
   test('состояние и события экземпляра; null для id не из модели; реактивный id', async () => {
     const scope = fork();
 
-    await allSettled(Notes.create, { scope, params: ['a', 'b'] });
+    await allSettled(Notes.instances.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
 
     const id = signal<string | null>('a');
     const view = mount(scope, () => useModel(Notes, id));
@@ -434,7 +437,7 @@ describe('useModel во Vue', () => {
 
     view.value!.renamed('Groceries');
     expect(view.value?.title).toBe('Groceries');
-    expect(scope.getState(Notes.$instances).b?.title).toBe('');
+    expect(scope.getState(Notes.instances.$state).b?.title).toBe('');
 
     id.value = 'b';
     expect(view.value?.title).toBe('');
@@ -443,7 +446,7 @@ describe('useModel во Vue', () => {
     id.value = null;
     expect(view.value).toBeNull();
 
-    await allSettled(Notes.delete, { scope, params: 'a' });
+    await allSettled(Notes.instances.delete, { scope, params: 'a' });
     id.value = 'a';
     expect(view.value).toBeNull();
 

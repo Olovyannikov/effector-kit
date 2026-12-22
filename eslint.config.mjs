@@ -1,4 +1,4 @@
-// Only the rules of `eslint-plugin-effector`: style and correctness are checked by oxlint.
+// Effector rules and model import restrictions. Oxlint checks style and correctness.
 //
 // The tools live in `tools/lint` with TypeScript 5.9: the type-aware rules need the
 // compiler API, which TypeScript 7 used by the rest of the repository does not have.
@@ -44,6 +44,24 @@ export default tseslint.config(
       'effector/no-units-spawn-in-render': [
         'error',
         { detectCustomFactories: { allowlist: ['instance'] } },
+      ],
+    },
+  },
+  {
+    files: ['apps/*/src/model/**/*.{ts,tsx}'],
+    rules: {
+      'effector/no-watch': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'effector',
+              importNames: ['createWatch'],
+              message: 'Use sample with an effect for model logic.',
+            },
+          ],
+        },
       ],
     },
   },

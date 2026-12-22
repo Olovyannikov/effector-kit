@@ -22,13 +22,13 @@ Two packages are developed and published from this repository:
 | [`@effector-tools/models`](./packages/effector-models) | Models: `model`, and `collection` with `child`, `ref`, `union` and lenses for plain data |
 | [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks                   |
 
-Only the public Effector API is used.
+Dynamic models use Effector graph and scope internals. See the [0.12 migration guide](./docs/guide/migration-0-13.md) before upgrading.
 
 The project started as a fork of
 [movpushmov/effector-kit](https://github.com/movpushmov/effector-kit) and grew into a
 separate library. The original `@effector-kit/*` packages live in that
 repository; coming from them, see the
-[migration guide](https://olovyannikov.github.io/effector-kit/guide/keyed-migration).
+[migration guide](https://olovyannikov.github.io/effector-kit/guide/from-effector-kit).
 
 ## Installation
 
@@ -55,7 +55,7 @@ import { fetchNoteFx } from './api';
 export const Notes = model(
   ({ id }) => {
     const opened = createEvent();
-    const loadFx = attach({ effect: fetchNoteFx, mapParams: () => id ?? '' });
+    const loadFx = attach({ effect: fetchNoteFx, mapParams: () => id });
     const $text = createStore('').on(loadFx.doneData, (_, note) => note.text);
 
     sample({ clock: opened, target: loadFx });
@@ -66,14 +66,13 @@ export const Notes = model(
 );
 ```
 
-Instances are created and addressed by id; `$instances` is an ordinary store
-with the state of every instance:
+Instances are created and addressed by id. `Notes.instances.$state` holds the active rows.
 
 ```ts
-Notes.create(['a', 'b']);
-Notes.events.opened({ id: 'a' });
+Notes.instances.create([{ id: 'a' }, { id: 'b' }]);
+Notes.opened({ id: 'a' });
 
-Notes.$instances; // { a: { text: '…', loading: true }, b: { text: '', loading: false } }
+Notes.instances.$state; // { a: { text: '…', loading: true }, b: { text: '', loading: false } }
 ```
 
 In React `useModel` gives one instance: the values of its stores and its
@@ -130,7 +129,7 @@ export const subtasks = child({
 
 - **`model(() => { ... })`** — a model: stores, effects and `sample` inside
   one function, outside only what it returns; instances are created by id
-- **`effect` and `spawn` of a model** — an instance that lives while an effect
+- **`spawn`** — an instance that lives while an effect
   runs: temporary state, nested transactions, a rollback
 - **`collection`** — plain data, events as pure reducers,
   `create` / `upsert` / `update` / `delete` / `rename`
@@ -144,8 +143,8 @@ export const subtasks = child({
   next to the server id
 - **`useCollection`** — the state, the events and what is needed from the children
   in one hook
-- **Scope support** — `fork`, `allSettled`, `serialize` and hydration work as
-  with any other units
+- **Scope support** — use `fork` and `allSettled` for tests. Restore saved models
+  with `instances.activate` before hydration
 
 Full API: [`@effector-tools/models`](./packages/effector-models/README.md).
 
@@ -187,21 +186,21 @@ teach coding agents the rules of the library. See
 
 ## Examples
 
-Runnable applications live in [`apps`](./apps). All of them run on the
-[examples page](https://olovyannikov.github.io/effector-kit/guide/examples) of the
-documentation.
+Runnable applications live in [`apps`](./apps).
+Try the [model and collection demos](https://olovyannikov.github.io/effector-kit/guide/examples)
+or the [form demos](https://olovyannikov.github.io/effector-kit/guide/forms-examples).
 
-| App                             | Shows                                                          |
-| ------------------------------- | -------------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `model`, `child`, `useCollection`                              |
-| [`food`](./apps/food)           | nested data from a backend, `set`, lenses, `autoCreate`        |
-| [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`             |
-| [`booking`](./apps/booking)     | `union`, `ref`, `useCollection` with a union                   |
-| [`tree-todo`](./apps/tree-todo) | a tree of any depth: a model as a `child` of itself            |
-| [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself          |
-| [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors            |
-| [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request           |
-| [`exports`](./apps/exports)     | a process as a model: `spawn`, `effect`, `serialize: 'ignore'` |
+| App                             | Shows                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| [`todo`](./apps/todo)           | `collection`, `child`, `useCollection`                                  |
+| [`food`](./apps/food)           | `normalize`, `instances.at` and nested orders and payments with `spawn` |
+| [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`                      |
+| [`booking`](./apps/booking)     | `union`, `ref`, `useCollection` with a union                            |
+| [`tree-todo`](./apps/tree-todo) | a collection as a `child` of itself                                     |
+| [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself                   |
+| [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors                     |
+| [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request                    |
+| [`exports`](./apps/exports)     | `spawn(Exports.runFx)` and cancellable notifications                    |
 
 ```bash
 pnpm install

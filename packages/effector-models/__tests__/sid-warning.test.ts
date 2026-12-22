@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 // Внешний стор без sid: в него пишет экземпляр, но он не его.
 const $outside = createStore(0, { serialize: 'ignore' });

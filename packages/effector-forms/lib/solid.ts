@@ -1,6 +1,6 @@
 import { type MaybeAccessor, useInstance } from '@effector-tools/models/solid';
 import { useUnit } from 'effector-solid';
-import { type Accessor, untrack } from 'solid-js';
+import { untrack } from 'solid-js';
 
 import {
   DEFAULT_FORM_ID,
@@ -24,6 +24,9 @@ import {
 
 export type { MaybeAccessor } from '@effector-tools/models/solid';
 export type { FieldView, FormView, ListView, RowView } from './view';
+
+// Keep Solid's ESM-only type import out of Node16 CommonJS declarations.
+type Accessor<T> = () => T;
 
 const read = <T>(value: MaybeAccessor<T>): T =>
   typeof value === 'function' ? (value as Accessor<T>)() : value;

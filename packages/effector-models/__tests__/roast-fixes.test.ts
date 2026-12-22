@@ -8,7 +8,8 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, computed, lens, model, ref } from '../lib';
+import { child, collection, computed, lens, ref } from '../lib';
+import { model } from '../lib/legacy';
 
 const counter = () => {
   const inc = createEvent();

@@ -11,7 +11,6 @@ import {
 import { afterEach, expect, test } from 'vitest';
 import {
   cancelled,
-  delayFx,
   type ExportedFile,
   renderFx,
   type RenderParams,
@@ -32,7 +31,6 @@ function setup() {
             params.signal.addEventListener('abort', () => reject(cancelled()));
           }),
       ],
-      [delayFx, () => new Promise<void>(() => {})],
     ],
   });
 

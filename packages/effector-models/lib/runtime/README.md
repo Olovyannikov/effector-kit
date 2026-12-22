@@ -1,0 +1,83 @@
+# Model runtime
+
+The package root exports this runtime. Collections use their existing implementation.
+The previous model runtime is available from `@effector-tools/models/legacy`.
+
+```ts
+import { createEvent, createStore } from 'effector';
+import { model, type Context } from '@effector-tools/models';
+
+const Projects = model(
+  () => {
+    const Tasks = model(({ created }: Context<string>) => {
+      const rename = createEvent<string>();
+      const $title = createStore('')
+        .on(created, (_, title) => title)
+        .on(rename, (_, title) => title);
+
+      return { title: $title, rename, renamed: rename.map(title => title) };
+    });
+
+    return { Tasks };
+  },
+  { name: 'projects' },
+);
+
+const project = Projects.instances.at('p');
+const task = project.Tasks.instances.at('t');
+Projects.instances.create({ id: 'p' });
+project.Tasks.instances.create({ id: 't', payload: 'Draft' });
+task.rename('Final');
+```
+
+The example runs in the global graph. In a fork, use `scopeBind`, `allSettled`
+or `useModel` from the React, Solid or Vue adapter. Hooks can mount
+before the first creation. React returns the row or `null`, Solid returns
+an accessor and Vue returns a computed ref.
+
+## Lifetime and ownership
+
+- The first successful batch defines the interface. Reading an event earlier
+  creates a stable handle. Commands represent attempts. A derived event such
+  as `renamed` reports actual delivery.
+- A model created inside a description belongs to that instance. Returning it
+  makes it accessible through the parent's `at` binding. Deleting the parent
+  also tears down private children.
+- A root and its descendants share a queue per scope. The scope and lifetime
+  token distinguish two instances that share an id. A batch publishes its
+  ids, state and child views together. A failed description rolls back the
+  batch. External work already started by a handler may need compensation.
+- `spawn(Exports.runFx)` creates a temporary instance and invokes its local
+  effect. The id is released before the outer effect settles. A request that
+  ignores the abort signal can keep `allSettled` pending.
+- Keep manual subscriptions and external resources tied to the deletion
+  event or abort signal.
+
+## Serialization and restoration
+
+A root uses its explicit name or the factory SID supplied by the Effector
+plugin. Without either, persistence is disabled. A single SID stores the
+ordered `ids` and `instances` for the tree. Each record contains `state` for
+exported source stores, `private` for private stores with a SID, and optional
+`children` keyed by public field or private model name. Derived stores are
+recomputed. Temporary instances and fields marked `serialize: 'ignore'` are
+omitted.
+
+```ts
+const client = fork({ values: JSON.parse(JSON.stringify(serialize(server))) });
+await allSettled(Projects.instances.activate, { scope: client });
+```
+
+Read operations leave saved rows inactive. Activate before hydrating the UI,
+or let an addressed command activate its saved root. Restoration runs from
+children to parent and triggers `restored` in place of `created`. A failed
+root stays available for retry. Inspect `restoreFailed` for its id, relative
+path and error. The 0.12 snapshot format is incompatible.
+
+## Compatibility
+
+`graph.ts` depends on Effector internals. It gates incoming edges by scope
+and removes only state owned by the instance region. Recheck changes against
+Effector 23.4.4, 23.5.0 and 23.5.2. Resolve both `effector` and
+`effector/effector.mjs` to the same module when testing the UI adapters.
+The package's Vitest configuration enables garbage collection for memory tests.

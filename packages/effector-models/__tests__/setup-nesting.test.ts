@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 // Вложенность: у каждого уровня своя логика, описанная на своём уровне.
 const stopped: string[] = [];

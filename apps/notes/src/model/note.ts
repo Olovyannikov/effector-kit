@@ -1,11 +1,5 @@
-import { model } from '@effector-tools/models';
-import {
-  attach,
-  createEffect,
-  createEvent,
-  createStore,
-  sample,
-} from 'effector';
+import { model, type Context } from '@effector-tools/models';
+import { attach, createEvent, createStore, sample } from 'effector';
 import { requestPinFx, saveNoteFx } from './api';
 
 export const serverFailsToggled = createEvent<boolean>();
@@ -16,23 +10,16 @@ export const $serverFails = createStore(false).on(
   (_, fails) => fails,
 );
 
-interface PinAttempt {
-  pinned: boolean;
-  request: AbortController;
-}
-
 // One note with everything that happens to it: typing, saving in the
 // background and pinning. The id of an instance is the id the note was
 // created with, and it never changes: the id given by the server is a field.
-export const Note = model(({ id: instanceId, deleted }) => {
-  const id = instanceId ?? '';
+type InitialNote = { title: string; text: string } | null;
 
+function describeNote({ id, created, $signal }: Context<InitialNote>) {
   const titleChanged = createEvent<string>();
   const textChanged = createEvent<string>();
   /** A note that already lives on the server. */
-  const loaded = createEvent<{ title: string; text: string }>();
-  /** A new note: it is saved in the background. */
-  const created = createEvent();
+  const loaded = created.filterMap(note => note ?? undefined);
   const pinToggled = createEvent();
   /** Tries the failed save again. */
   const saveRetried = createEvent();
@@ -57,7 +44,12 @@ export const Note = model(({ id: instanceId, deleted }) => {
     .on(saveFx.fail, () => true)
     .reset(saveFx);
 
-  sample({ clock: created, target: saveFx });
+  sample({
+    clock: created,
+    filter: note => note === null,
+    fn: () => undefined,
+    target: saveFx,
+  });
   // A failed save is not lost: the note offers to try again.
   sample({
     clock: saveRetried,
@@ -71,68 +63,29 @@ export const Note = model(({ id: instanceId, deleted }) => {
   // Pinning is optimistic: the pin shows at once, the server is asked
   // afterwards. If it refuses, the pin goes back.
   const $pinned = createStore(false);
-  const $pinRequest = createStore<AbortController | null>(null, {
-    serialize: 'ignore',
-  });
   const $pinRefused = createStore(false);
-
-  // The server knows the note by its own id: pinning waits until it is saved.
   const pinFx = attach({
-    source: { fail: $serverFails, serverId: $serverId },
-    effect: ({ fail, serverId }, { pinned, request }: PinAttempt) =>
-      requestPinFx({ id: serverId!, pinned, signal: request.signal, fail }),
+    source: { signal: $signal, fail: $serverFails },
+    effect: requestPinFx,
+    mapParams: (params: { id: string; pinned: boolean }, context) => ({
+      ...params,
+      ...context,
+    }),
   });
-  // A controller of a request is a resource: it is made in an effect, not in a
-  // `sample`, whose functions stay pure.
-  const openPinFx = createEffect((pinned: boolean): PinAttempt => ({
-    pinned,
-    request: new AbortController(),
-  }));
-  const abortFx = createEffect((request: AbortController) => request.abort());
 
+  // One request at a time, and only after the server assigned an id.
   sample({
     clock: pinToggled,
-    source: { pinned: $pinned, request: $pinRequest, serverId: $serverId },
-    filter: ({ request, serverId }) => request === null && serverId !== null,
-    fn: ({ pinned }) => !pinned,
-    target: openPinFx,
+    source: { pinned: $pinned, pending: pinFx.pending, serverId: $serverId },
+    filter: ({ pending, serverId }) => !pending && serverId !== null,
+    fn: ({ pinned, serverId }) => ({ id: serverId!, pinned: !pinned }),
+    target: pinFx,
   });
 
-  const pinStarted = openPinFx.doneData;
-
-  sample({ clock: pinStarted, target: pinFx });
-
-  // The answer of a request that was aborted is thrown away.
-  const pinSettled = sample({
-    clock: pinFx.finally,
-    source: $pinRequest,
-    filter: (request, { params }) => request === params.request,
-    fn: (_, result) => result,
-  });
-  const pinRefused = pinSettled.filter({
-    fn: ({ status }) => status === 'fail',
-  });
-
-  // A deleted note stops its request by itself. The request is read before the
-  // store is cleared: clearing on `deleted` directly would leave nothing to abort.
-  const pinAborted = sample({
-    clock: deleted,
-    source: $pinRequest,
-    filter: Boolean,
-  });
-
-  sample({ clock: pinAborted, target: abortFx });
-
-  $pinRequest
-    .on(pinStarted, (_, { request }) => request)
-    .reset(pinSettled, pinAborted);
   $pinned
-    .on(pinStarted, (_, { pinned }) => pinned)
-    // Only what this attempt wrote goes back.
-    .on(pinRefused, (pinned, { params }) =>
-      pinned === params.pinned ? !params.pinned : pinned,
-    );
-  $pinRefused.on(pinRefused, () => true).reset(pinStarted);
+    .on(pinFx, (_, { pinned }) => pinned)
+    .on(pinFx.fail, (_, { params }) => !params.pinned);
+  $pinRefused.on(pinFx.fail, () => true).reset(pinFx);
 
   return {
     title: $title,
@@ -141,13 +94,13 @@ export const Note = model(({ id: instanceId, deleted }) => {
     saved: $serverId.map(serverId => serverId !== null),
     saveFailed: $saveFailed,
     pinned: $pinned,
-    pinning: $pinRequest.map(request => request !== null),
+    pinning: pinFx.pending,
     pinRefused: $pinRefused,
     titleChanged,
     textChanged,
     pinToggled,
     saveRetried,
-    loaded,
-    created,
   };
-});
+}
+
+export const Notes = model(describeNote, { name: 'notes' });

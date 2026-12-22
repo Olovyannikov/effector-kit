@@ -1,16 +1,70 @@
-import { allSettled, fork, type Scope, scopeBind } from 'effector';
+import { allSettled, serialize, fork, type Scope, scopeBind } from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $selectedId,
   $serverFails,
   Confirmations,
   noteAdded,
+  noteSelected,
   Notes,
   notesLoaded,
   requestPinFx,
   saveNoteFx,
   selectedDeleted,
 } from './index';
+
+test('the same note can receive independent answers in separate scopes', async () => {
+  const first = savedAs('note-a');
+  const second = savedAs('note-a');
+  for (const scope of [first, second]) {
+    await allSettled(noteAdded, { scope });
+    await allSettled(selectedDeleted, { scope });
+  }
+  const dialog = Confirmations.instances.at('draft-1');
+  await allSettled(dialog.answer, { scope: first, params: false });
+  expect(first.getState(Confirmations.instances.$ids)).toEqual([]);
+  expect(second.getState(Confirmations.instances.$ids)).toEqual(['draft-1']);
+  await allSettled(dialog.answer, { scope: second, params: true });
+  expect(first.getState(Notes.instances.$ids)).toEqual(['draft-1']);
+  expect(second.getState(Notes.instances.$ids)).toEqual([]);
+});
+
+test('a late answer to a closed dialog cannot delete a note', async () => {
+  const scope = savedAs('note-a');
+  await allSettled(noteAdded, { scope });
+  await allSettled(selectedDeleted, { scope });
+  await allSettled(Confirmations.instances.delete, {
+    scope,
+    params: 'draft-1',
+  });
+  await allSettled(Confirmations.answer, {
+    scope,
+    params: { id: 'draft-1', payload: true },
+  });
+  expect(scope.getState(Notes.instances.$ids)).toEqual(['draft-1']);
+});
+
+test('confirmation applies to the original note after the selection changes', async () => {
+  const scope = savedAs('note-a');
+  await allSettled(notesLoaded, {
+    scope,
+    params: [
+      { id: 'a', title: 'First', text: '' },
+      { id: 'b', title: 'Second', text: '' },
+    ],
+  });
+  await allSettled(noteSelected, { scope, params: 'a' });
+  await allSettled(selectedDeleted, { scope });
+  await allSettled(noteSelected, { scope, params: 'b' });
+  await allSettled(selectedDeleted, { scope });
+  expect(scope.getState(Confirmations.instances.$ids)).toEqual(['a']);
+  await allSettled(Confirmations.answer, {
+    scope,
+    params: { id: 'a', payload: true },
+  });
+  expect(scope.getState(Notes.instances.$ids)).toEqual(['b']);
+  expect(scope.getState($selectedId)).toBe('b');
+});
 
 interface SaveResult {
   draftId: string;
@@ -26,27 +80,19 @@ const savedAs = (id: string) =>
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-// Deleting asks first: the question is an instance that lives while the
-// effect waits for the answer.
-const deleteSelected = async (scope: Scope, answer: boolean) => {
-  void allSettled(selectedDeleted, { scope });
-  await tick();
-
-  const [key] = scope.getState(Confirmations.$ids) as [string];
-  const question = scope.getState(Confirmations.$instances)[key]!.question;
-
-  void allSettled(Confirmations.events.answered, {
-    scope,
-    params: { id: key, payload: answer },
-  });
-  await tick();
-
+// A save or pin request may still be pending in this scope.
+const deleteSelected = (scope: Scope, answer: boolean) => {
+  scopeBind(selectedDeleted, { scope })();
+  const [id] = scope.getState(Confirmations.instances.$ids);
+  const question = scope.getState(Confirmations.instances.$state)[id!]!
+    .question;
+  scopeBind(Confirmations.answer, { scope })({ id: id!, payload: answer });
   return question;
 };
 
 // What the screen reads: the state of one note.
 const noteOf = (scope: Scope, key: string) =>
-  scope.getState(Notes.$instances)[key];
+  scope.getState(Notes.instances.$state)[key];
 
 describe('notes model', () => {
   test('a saved note keeps its id and gets the server id', async () => {
@@ -54,7 +100,7 @@ describe('notes model', () => {
 
     await allSettled(noteAdded, { scope });
 
-    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
+    expect(scope.getState(Notes.instances.$ids)).toEqual(['draft-1']);
     expect(noteOf(scope, 'draft-1')).toMatchObject({
       title: 'New note',
       text: '',
@@ -65,7 +111,7 @@ describe('notes model', () => {
     // the selection is not rewritten
     expect(scope.getState($selectedId)).toBe('draft-1');
 
-    await allSettled(Notes.events.textChanged, {
+    await allSettled(Notes.textChanged, {
       scope,
       params: { id: 'draft-1', payload: 'After saving' },
     });
@@ -91,7 +137,7 @@ describe('notes model', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(noteOf(scope, 'draft-1')?.saved).toBe(false);
 
-    scopeBind(Notes.instance('draft-1').textChanged, { scope })(
+    scopeBind(Notes.instances.at('draft-1').textChanged, { scope })(
       'Typed before the answer',
     );
     answer({ draftId: 'draft-1', id: 'note-a' });
@@ -127,16 +173,16 @@ describe('notes model', () => {
     await allSettled(noteAdded, { scope });
 
     // "Keep" leaves everything as it was, and the question is gone.
-    expect(await deleteSelected(scope, false)).toBe('Delete “New note”?');
-    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
-    expect(scope.getState(Confirmations.$ids)).toEqual([]);
+    expect(deleteSelected(scope, false)).toBe('Delete “New note”?');
+    expect(scope.getState(Notes.instances.$ids)).toEqual(['draft-1']);
+    expect(scope.getState(Confirmations.instances.$ids)).toEqual([]);
 
-    await deleteSelected(scope, true);
+    deleteSelected(scope, true);
 
-    expect(scope.getState(Notes.$ids)).toEqual([]);
-    expect(scope.getState(Notes.$instances)).toEqual({});
+    expect(scope.getState(Notes.instances.$ids)).toEqual([]);
+    expect(scope.getState(Notes.instances.$state)).toEqual({});
     expect(scope.getState($selectedId)).toBeNull();
-    expect(scope.getState(Confirmations.$ids)).toEqual([]);
+    expect(scope.getState(Confirmations.instances.$ids)).toEqual([]);
   });
 
   test('a draft deleted before the answer is not brought back', async () => {
@@ -155,12 +201,12 @@ describe('notes model', () => {
     const settled = allSettled(noteAdded, { scope });
 
     await tick();
-    await deleteSelected(scope, true);
+    deleteSelected(scope, true);
     answer({ draftId: 'draft-1', id: 'note-a' });
     await settled;
 
-    expect(scope.getState(Notes.$ids)).toEqual([]);
-    expect(scope.getState(Notes.$instances)).toEqual({});
+    expect(scope.getState(Notes.instances.$ids)).toEqual([]);
+    expect(scope.getState(Notes.instances.$state)).toEqual({});
   });
 });
 
@@ -202,7 +248,7 @@ describe('pinning', () => {
     const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     const note = () => noteOf(scope, 'draft-1');
     const toggle = async () => {
-      void allSettled(Notes.events.pinToggled, {
+      void allSettled(Notes.pinToggled, {
         scope,
         params: { id: 'draft-1' },
       });
@@ -238,7 +284,7 @@ describe('pinning', () => {
 
     await allSettled(noteAdded, { scope });
     await toggle();
-    void allSettled(Notes.events.textChanged, {
+    void allSettled(Notes.textChanged, {
       scope,
       params: { id: 'draft-1', payload: 'Typed while pinning' },
     });
@@ -282,10 +328,10 @@ describe('pinning', () => {
 
     await allSettled(noteAdded, { scope });
     await toggle();
-    await deleteSelected(scope, true);
+    deleteSelected(scope, true);
 
     expect(answers[0]!.signal.aborted).toBe(true);
-    expect(scope.getState(Notes.$instances)).toEqual({});
+    expect(scope.getState(Notes.instances.$state)).toEqual({});
   });
 });
 
@@ -301,7 +347,7 @@ describe('notes model: saving and deleting', () => {
 
     void allSettled(noteAdded, { scope });
     await tick();
-    void allSettled(Notes.events.pinToggled, {
+    void allSettled(Notes.pinToggled, {
       scope,
       params: { id: 'draft-1' },
     });
@@ -335,7 +381,7 @@ describe('notes model: saving and deleting', () => {
     });
 
     fails = false;
-    await allSettled(Notes.events.saveRetried, {
+    await allSettled(Notes.saveRetried, {
       scope,
       params: { id: 'draft-1' },
     });
@@ -350,22 +396,46 @@ describe('notes model: saving and deleting', () => {
     const scope = savedAs('note-a');
 
     await allSettled(noteAdded, { scope });
-    void allSettled(selectedDeleted, { scope });
-    await tick();
-    void allSettled(selectedDeleted, { scope });
-    await tick();
+    await allSettled(selectedDeleted, { scope });
+    await allSettled(selectedDeleted, { scope });
 
-    expect(scope.getState(Confirmations.$ids)).toHaveLength(1);
+    expect(scope.getState(Confirmations.instances.$ids)).toHaveLength(1);
 
-    const [key] = scope.getState(Confirmations.$ids) as [string];
+    const [key] = scope.getState(Confirmations.instances.$ids) as [string];
 
-    void allSettled(Confirmations.events.answered, {
+    await allSettled(Confirmations.answer, {
       scope,
       params: { id: key, payload: false },
     });
-    await tick();
 
-    expect(scope.getState(Notes.$ids)).toEqual(['draft-1']);
-    expect(scope.getState(Confirmations.$ids)).toEqual([]);
+    expect(scope.getState(Notes.instances.$ids)).toEqual(['draft-1']);
+    expect(scope.getState(Confirmations.instances.$ids)).toEqual([]);
   });
+});
+
+test('restoring notes keeps the selection and draft counter without another save', async () => {
+  const server = savedAs('server-id');
+  await allSettled(noteAdded, { scope: server });
+  const saves: string[] = [];
+  const client = fork({
+    values: JSON.parse(JSON.stringify(serialize(server))),
+    handlers: [
+      [
+        saveNoteFx,
+        ({ draftId }: { draftId: string }) => {
+          saves.push(draftId);
+          return { id: 'next', draftId };
+        },
+      ],
+    ],
+  });
+  await allSettled(Notes.instances.activate, { scope: client });
+  expect(saves).toEqual([]);
+  expect(client.getState($selectedId)).toBe('draft-1');
+  expect(noteOf(client, 'draft-1')).toMatchObject({
+    serverId: 'server-id',
+    saved: true,
+  });
+  await allSettled(noteAdded, { scope: client });
+  expect(saves).toEqual(['draft-2']);
 });

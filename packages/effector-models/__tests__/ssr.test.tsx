@@ -15,7 +15,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { collection, model } from '../lib';
-import { useInstanceIds, useCollection } from '../lib/react';
+import { useModel, useInstanceIds, useCollection } from '../lib/react';
 
 // Сервер: свой scope на каждый запрос, рендер в строку, снимок состояния.
 // Клиент: scope из снимка, гидрация той же разметки, дальше приложение живёт.
@@ -110,7 +110,7 @@ describe('SSR: модель с интерфейсом', () => {
   const appStarted = createEvent();
 
   const Files = model(
-    ({ id, deleted, $active }) => {
+    ({ id, deleted }) => {
       const loaded = createEvent<string>();
       const renamed = createEvent<string>();
       const $title = createStore('', { sid: 'title' })
@@ -120,7 +120,7 @@ describe('SSR: модель с интерфейсом', () => {
 
       sample({ clock: fetchFx.doneData, target: loaded });
       // Подписка на событие снаружи — только для экземпляров этого scope.
-      sample({ clock: appStarted, filter: $active, target: fetchFx });
+      sample({ clock: appStarted, target: fetchFx });
       $title.reset(deleted);
 
       return { title: $title, renamed };
@@ -129,12 +129,9 @@ describe('SSR: модель с интерфейсом', () => {
   );
 
   function Row({ id }: { id: string }) {
-    const file = Files.instance(id);
-    const { title, onRename } = useUnit({
-      title: file.title,
-      onRename: file.renamed,
-    });
-
+    const file = useModel(Files, id);
+    if (!file) return null;
+    const { title, renamed: onRename } = file;
     return (
       <li>
         <button type="button" onClick={() => onRename(`${title}!`)}>
@@ -144,7 +141,7 @@ describe('SSR: модель с интерфейсом', () => {
     );
   }
   function List() {
-    const ids = useUnit(Files.$ids);
+    const ids = useUnit(Files.instances.$ids);
 
     return (
       <ul>
@@ -172,7 +169,10 @@ describe('SSR: модель с интерфейсом', () => {
       ],
     });
 
-    await allSettled(Files.create, { scope, params: ids });
+    await allSettled(Files.instances.create, {
+      scope,
+      params: ids.map(id => ({ id })),
+    });
     await allSettled(appStarted, { scope });
 
     const html = renderToString(
@@ -199,14 +199,15 @@ describe('SSR: модель с интерфейсом', () => {
     expect(first.html).toBe(
       '<ul><li><button type="button">Title of a</button></li><li><button type="button">Title of b</button></li></ul>',
     );
-    expect(first.data['effector-models:ssr-files:ids']).toEqual(['a', 'b']);
-    expect(second.data['effector-models:ssr-files:ids']).toEqual(['b', 'c']);
-    expect(first.data['effector-models:ssr-files:c|title']).toBeUndefined();
+    expect(first.data['ssr-files'].ids).toEqual(['a', 'b']);
+    expect(second.data['ssr-files'].ids).toEqual(['b', 'c']);
+    expect(first.data['ssr-files'].instances.c).toBeUndefined();
   });
 
   test('гидрация на клиенте: та же разметка, дальше события работают', async () => {
     const { html, data } = await request(['a', 'b']);
     const client = fork({ values: data });
+    await allSettled(Files.instances.activate, { scope: client });
     const { container, errors } = hydrate(
       html,
       <Provider value={client}>
@@ -221,7 +222,7 @@ describe('SSR: модель с интерфейсом', () => {
       container.querySelector('button')!.click();
     });
     expect(container.textContent).toBe('Title of a!Title of b');
-    expect(client.getState(Files.$instances)).toEqual({
+    expect(client.getState(Files.instances.$state)).toEqual({
       a: { title: 'Title of a!' },
       b: { title: 'Title of b' },
     });

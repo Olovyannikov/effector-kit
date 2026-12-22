@@ -1,7 +1,7 @@
 import { allSettled, createEffect, createEvent, fork, sample } from 'effector';
 import { expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 // Сервер: каждый запрос — свой scope, и после ответа он больше никому не нужен.
 // Юниты экземпляров общие для всех scope; они не должны копиться от запроса к запросу.

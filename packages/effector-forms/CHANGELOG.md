@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.2
+
+### Changed
+
+- Requires `@effector-tools/models` 0.13.x. Forms keep the collection API.
+
+### Fixed
+
+- Solid declarations now type-check in CommonJS projects with Node16
+  module resolution and `skipLibCheck: false`.
+
 ## 0.4.1
 
 ### Fixed

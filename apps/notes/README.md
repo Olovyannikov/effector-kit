@@ -1,22 +1,15 @@
 # Notes on `@effector-tools/models`
 
-Optimistic creation: a note appears at once and is saved in the background.
-A pin shows at once too and goes back if the server refuses.
-
-What it shows:
-
-- `model(() => { ... })` — a note is a model with an interface
-  (`src/model/note.ts`): typing, saving and pinning are inside one function
-- a stable id — the note keeps the id it was created with; the id given by
-  the server is a field, so the selection is never rewritten
-- separate stores — a refused pin goes back, and the text typed meanwhile is
-  not touched
-- `deleted` from the context — a note deleted while its request is on the
-  way aborts it by itself
-- reading a store from outside the model — the switch "the server refuses"
-- `Model.effect` — deleting asks first (`src/model/confirm.ts`): the question
-  is an instance that lives while the effect waits for the answer
-- `$instances` in tests — the state of a note as the screen sees it
+- `Notes.instances.create` accepts a saved note or a null payload for a new
+  draft. Drafts appear immediately and save in the background. The server id
+  becomes a field, so the editor keeps its original selection.
+- A refused pin rolls back independently of edits made during the request.
+  The instance's `$signal` aborts a pending pin on deletion.
+- `perform` assigns a draft id, selects the draft and creates the note together.
+- Each confirmation uses the note id. A delivered answer closes the dialog
+  and removes the original note only if the user confirmed.
+- The model tests restore the selection, notes and draft counter in a new
+  fork without repeating the save.
 
 The same scenario on a collection, with `rename` and an alias, is a
 recipe in the documentation.

@@ -9,7 +9,8 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { collection, model } from '../lib';
+import { collection } from '../lib';
+import { model } from '../lib/legacy';
 
 let counter = 0;
 const uniq = (name: string) => `ek-${name}-${counter++}`;

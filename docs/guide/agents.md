@@ -35,7 +35,7 @@ documentation on every deploy:
 | File | Contents |
 | --- | --- |
 | [`llms.txt`](https://olovyannikov.github.io/effector-kit/llms.txt) | a short index with links |
-| [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt) | the reference, the tutorial, the migration guide and the changelog in one file |
+| [`llms-full.txt`](https://olovyannikov.github.io/effector-kit/llms-full.txt) | current guides and reference in one file |
 
 Give `llms-full.txt` to the agent as context, or point to it from the file
 with the project rules — `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`:
@@ -47,15 +47,11 @@ Lists of instances are built on `@effector-tools/models`.
 Before writing or changing such code, read
 https://olovyannikov.github.io/effector-kit/llms-full.txt
 
-- models, collections, relations and units are created at module level
-- a model is `model(() => { ... })`: units inside, the interface outside; for
-  tens and hundreds of instances. In React one instance is
-  `useModel(Model, id)`; it is `null` for an id that is not in the model
-- plain data and large lists are a `collection`: instance events are pure
-  reducers, side effects are effects plus `sample`
-- one instance of a collection in React is `useCollection(collection, id)`;
-  lists render ids
-- react to `deleted` / `renamed`, not to the commands
+- Declare root models at module scope. Declare child models inside the parent description.
+- Create a model instance with `Notes.instances.create({ id, payload })`. Use `Notes.edit` for commands and `Notes.instances.deleted` for deletion facts.
+- Read one model instance with `useModel(Notes, id)`. Use `spawn` for temporary instances.
+- For collections use `Todos.create({ id, data })` and `Todos.events.toggled`. Listen to `Todos.deleted` and `Todos.renamed`.
+- Render collection ids and subscribe per row with `useCollection(Todos, id)`.
 ```
 
 ## What to check after an agent
@@ -64,20 +60,20 @@ The skill lists these as rules, but they are the mistakes worth looking for
 in a review:
 
 - **A model or a relation is created inside a component or a function called
-  on render.** Units must be created once, at module level.
+  on render.** Declare roots at module scope.
 - **A reducer does something besides returning the next instance**: a
   request, a timer, a random id, a read of another store.
 - **Integrity is maintained by hand**: a `sample` that deletes children on
-  the parent's delete, or removes an id from a list in another model. That is
+  the parent's delete, or removes an id from a list in another collection. That is
   what `child` and `ref` are for.
 - **A list item reads the whole `$instances`** with `useUnit` — every write
   rerenders every item. One instance is `useCollection(collection, id)`.
 - **A selector is an inline arrow**: `useInstance`, `useChildren` and
   `childrenOf` re-subscribe when the function changes.
-- **`create` is used to patch**: it replaces the instance with defaults. A
+- **`collection.create` is used to patch**: it replaces the instance with defaults. A
   patch is `update` or `upsert`.
 - **Two models have the same `name`**: their state collides in `serialize`.
 
 Ask the agent to cover the model with tests on `fork` and `allSettled` — the
-[tutorial](./keyed-tutorial#_6-tests) shows the shape. Such tests need no
+[tutorial](./todo-tutorial#_6-tests) shows the shape. Such tests need no
 React and catch most of the above.

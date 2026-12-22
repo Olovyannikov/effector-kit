@@ -1,18 +1,12 @@
 # Несколько моделей в одном действии
 
-::: tip Коротко
-В `@effector-tools/models` нет `transaction`, и она не планируется:
-[`perform`](https://effector.dev/ru/api/effector/perform/) из ядра Effector
-уже даёт то, что дала бы она для одного синхронного действия, а транзакция,
-которая идёт во времени, пишется на
-[`createAsyncAction`](#long-transaction). На
-странице — задача, оба решения и почему отдельный примитив рассмотрели и
-отбросили.
+::: tip Как выбрать действие
+Для синхронного изменения нескольких коллекций в Effector 23.5+ подходит [`perform`](#через-perform). Для цепочки запросов см. [`createAsyncAction`](#long-transaction). Если у каждого запуска должно быть своё состояние на экране, создайте временный экземпляр модели через [`spawn`](./models#setup-effect).
 :::
 
 ## Задача
 
-Одно действие пользователя часто меняет сразу несколько моделей, а потом
+Одно действие пользователя часто меняет сразу несколько коллекций, а потом
 подтверждается сервером. Карточку доски перетащили в другую колонку: у
 карточки новая колонка, старая колонка потеряла карточку, новая её получила.
 Интерфейс должен поменяться сразу и вернуться к прежнему, если сервер
@@ -36,7 +30,7 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// Запись: три изменения в двух моделях.
+// Запись: три изменения в двух коллекциях.
 sample({
   clock: cardMoved,
   fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
@@ -83,7 +77,7 @@ sample({
 - **Семь `sample` на одно действие**, а запись и откат приходится держать
   согласованными вручную.
 
-## Через `perform`
+## Через `perform` {#через-perform}
 
 `perform` (Effector 23.5.0 и новее) описывает одно синхронное действие
 функцией: она читает `source`, принимает решение и вызывает юниты из
@@ -282,82 +276,27 @@ target: { $step, reserveFx, payFx },
 target.$step('paying');
 ```
 
-Когда транзакций несколько одновременно и у каждой есть состояние, которое
-нужно показать, состояние принадлежит экземпляру.
-[Эффект, который владеет экземпляром](./models#setup-effect), поднимает
-его на время транзакции и убирает в конце
-([как это работает](./models#setup-effect-how)):
+В [Food](./examples#заказ-еды) два ресторана могут одновременно обрабатывать заказы. У каждого оформления свои сторы прогресса. Внутри `Placements` вызов `attach({ effect: reserveFx })` создаёт локальный `reserveDishFx`. Счётчик учитывает только резервы этого ресторана. Сторы следят за эффектами напрямую.
 
 ```ts
-type Step = 'reserving' | 'paying' | 'rolling back';
-
-const Checkouts = model(
-  () => {
-    const stepChanged = createEvent<Step>();
-    // Временное состояние: существует, только пока транзакция идёт.
-    const $step = createStore<Step>('reserving').on(
-      stepChanged,
-      (_, step) => step,
-    );
-
-    return { step: $step, stepChanged };
-  },
-  { serialize: 'ignore' },
-);
-
-// Эффект владеет экземпляром: поднимает его на время транзакции и убирает в конце.
-const visibleCheckoutFx = Checkouts.effect(async (run, cart: Cart) => {
-  const undo: (() => Promise<unknown>)[] = [];
-
-  try {
-    // Здесь товары можно резервировать параллельно.
-    const reservations = await Promise.allSettled(
-      cart.items.map(async item => {
-        await run.call(() => reserveFx(item));
-        undo.push(() => run.call(() => releaseFx(item)));
-      }),
-    );
-
-    if (reservations.some(result => result.status === 'rejected')) {
-      throw new Error('Reservation failed');
-    }
-
-    run.api.stepChanged('paying');
-
-    return await run.call(() => payFx(cart.total));
-  } catch (error) {
-    run.api.stepChanged('rolling back');
-
-    // Откатывается каждый шаг, даже если какой-то из них упал.
-    for (const step of undo.reverse()) {
-      try {
-        await step();
-      } catch (undoError) {
-        console.error(undoError);
-      }
-    }
-
-    throw error;
-  }
-});
+const $reserved = createStore(0)
+  .on(reserveDishFx.done, count => count + 1)
+  .on(releaseDishFx.done, count => count - 1);
+const $step = createStore<PlacementStep>('reserving')
+  .on(payFx, () => 'paying')
+  .on(confirmFx, () => 'confirming')
+  .on([refundPaymentFx, releaseDishFx], () => 'rolling back');
 ```
 
-- `Checkouts.$instances` — список транзакций, которые идут сейчас, каждая со
-  своим шагом; когда транзакция закончилась, её экземпляра и юнитов нет, а с
-  `serialize: 'ignore'` в снимок от неё ничего не попадает
-- `run.api` — юниты экземпляра; всё остальное вызывают через `run.call`,
-  который сохраняет scope после `await`
-- вложенный `payFx` — тот же эффект, что выше: два способа сочетаются
-- ограничения «один вызов за такт» здесь нет, поэтому товары резервируются
-  параллельно
+Локальный `placeFx` ждёт завершения всех резервов, запускает вложенную оплату и подтверждает заказ. Эффект резервирования использует `Promise.allSettled`, чтобы при откате освободить и те блюда, которые удалось зарезервировать уже после первого отказа. Работа с `Promise.allSettled` вынесена в `reserveAllFx`. Так `placeFx` ждёт эффект Effector и продолжает работу в том же scope. Верните `placeFx` из модели и [создавайте экземпляр на время вызова](./models#setup-effect) с ключом ресторана.
 
-Так оформляется заказ в примере [«Заказ еды»](./examples#заказ-еды):
-оплата там — вложенная транзакция со своим экземпляром.
+```ts
+const placeOrderFx = spawn(Placements.placeFx, {
+  key: ({ order }) => order.restaurant,
+})
+```
 
-Оба способа — паттерн «сага», а не изоляция. Другой код может менять те же
-модели, пока транзакция идёт, а отмена, которая сама не удалась, оставит
-состояние откатанным наполовину — обрабатывайте это в обработчике так, как
-требует задача.
+В `Placements.instances.$state` виден прогресс каждого активного заказа. Когда вызов завершается, экземпляр исчезает. Это паттерн «сага». Пока идут запросы, другой код может менять общие данные, а при сбое отката может потребоваться повторная попытка.
 
 ## Почему не примитив `transaction`
 

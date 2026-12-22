@@ -450,7 +450,10 @@ describe('useModel в Solid', () => {
   test('состояние и события экземпляра; null для id не из модели; реактивный id', async () => {
     const scope = fork();
 
-    await allSettled(Notes.create, { scope, params: ['a', 'b'] });
+    await allSettled(Notes.instances.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
 
     const [id, setId] = createSignal<string | null>('a');
     const view = mount(scope, () => useModel(Notes, id));
@@ -459,7 +462,7 @@ describe('useModel в Solid', () => {
 
     view()!.renamed('Groceries');
     expect(view()?.title).toBe('Groceries');
-    expect(scope.getState(Notes.$instances).b?.title).toBe('');
+    expect(scope.getState(Notes.instances.$state).b?.title).toBe('');
 
     setId('b');
     expect(view()?.title).toBe('');
@@ -468,7 +471,7 @@ describe('useModel в Solid', () => {
     setId(null);
     expect(view()).toBeNull();
 
-    await allSettled(Notes.delete, { scope, params: 'a' });
+    await allSettled(Notes.instances.delete, { scope, params: 'a' });
     setId('a');
     expect(view()).toBeNull();
 

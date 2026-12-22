@@ -1,11 +1,8 @@
-import { combine, createEvent, sample } from 'effector';
+import { combine, perform } from 'effector';
 
-import type { AdditiveOrder } from '../types';
 import { $dish, $draft, $missingAdditives } from './dish';
 import { $currentOrder, Orders } from './orders';
 import { $dishName, $restaurantName, menuOpened } from './route';
-
-export const dishAddedToOrder = createEvent();
 
 export const $isInOrder = combine(
   $currentOrder,
@@ -19,8 +16,7 @@ export const $isOrderLocked = $currentOrder.map(
 
 // A dish goes into the order only if it is on the menu, with every required
 // additive chosen, and not into an order that is being placed.
-const dishOrdered = sample({
-  clock: dishAddedToOrder,
+export const dishAddedToOrder = perform({
   source: {
     restaurant: $restaurantName,
     dish: $dishName,
@@ -29,23 +25,11 @@ const dishOrdered = sample({
     missing: $missingAdditives,
     locked: $isOrderLocked,
   },
-  filter: ({ found, missing, locked }) =>
-    found !== null && missing.length === 0 && !locked,
+  target: { add: Orders.dishAdded, draft: $draft, openMenu: menuOpened },
+  action: (target, { restaurant, dish, found, additives, missing, locked }) => {
+    if (!found || missing.length || locked) return;
+    target.add({ id: restaurant, payload: { dish, additives } });
+    target.draft.reinit();
+    target.openMenu();
+  },
 });
-
-sample({
-  clock: dishOrdered,
-  fn: ({ restaurant, dish, additives }) => ({
-    id: restaurant,
-    payload: { dish, additives },
-  }),
-  target: Orders.events.dishAdded,
-});
-
-sample({
-  clock: dishOrdered,
-  fn: (): AdditiveOrder[] => [],
-  target: $draft,
-});
-
-sample({ clock: dishOrdered, target: menuOpened });

@@ -1,0 +1,517 @@
+import { createEvent, scopeBind, type Effect } from 'effector';
+import { factorySid } from '../factory-sid';
+import {
+  facade,
+  layout,
+  learn,
+  type Action,
+  type Destination,
+  type Entry,
+  type Layout,
+  type Selector,
+} from './facade';
+import { dispose, inScope, listen, type Schema } from './graph';
+import { build, read, stop, type Notice } from './instance';
+import { persistence, removeSaved, type Saved } from './snapshot';
+import { abortError, KeyTakenError, register, type Request } from './spawn';
+import type { Context, Failure, Model, Shape } from './types';
+import {
+  active,
+  attachScope,
+  emit,
+  enqueue,
+  flush,
+  publish,
+  report,
+  save,
+  subtree,
+  type Definition,
+  type Environment,
+  type Owner,
+  type Slot,
+} from './environment';
+
+export type ModelOptions = { name?: string; serialize?: 'ignore' };
+// Capture only synchronous calls to model() made by this description.
+let collecting: Map<object, Definition> | undefined;
+
+function list<T>(values: T | readonly T[]): readonly T[] {
+  return Array.isArray(values) ? values : [values as T];
+}
+function release(env: Environment, slot: Slot) {
+  env.slots.delete(slot.id);
+  env.regions.delete(slot.region);
+  dispose(slot.region, env.scope);
+}
+function rollback(env: Environment, slot: Slot) {
+  slot.published = false;
+  if (slot.started) stop(slot);
+  else slot.controller.abort();
+  for (const child of slot.owned) {
+    for (const item of child.slots.values()) rollback(child, item);
+  }
+  release(env, slot);
+}
+
+function validate(schema: Schema, expected: Schema | undefined) {
+  if (
+    expected &&
+    (schema.size !== expected.size ||
+      [...schema].some(([key, kind]) => expected.get(key) !== kind))
+  ) {
+    throw Error('Inconsistent instance interface');
+  }
+}
+function construct(
+  env: Environment,
+  id: string,
+  saved: Saved | undefined,
+  temporary: boolean,
+) {
+  const { definition, scope } = env;
+  const children = new Map<object, Definition>();
+  const nested = new Set<object>();
+  const instance = build(
+    ctx => {
+      const previous = collecting;
+      collecting = children;
+      try {
+        const fields = definition.describe(ctx);
+        for (const api of children.keys()) nested.add(api);
+        return fields;
+      } finally {
+        collecting = previous;
+      }
+    },
+    id,
+    scope,
+    definition.notify,
+    nested,
+    env.persistent && !temporary,
+    saved,
+  );
+  const slot: Slot = {
+    ...instance,
+    children: new Map(),
+    owned: [],
+    started: false,
+    pending: new Map(),
+    temporary,
+  };
+  env.slots.set(id, slot);
+  env.regions.add(slot.region);
+  try {
+    const names = new Set<string>();
+    for (const [api, child] of children) {
+      const key = Object.keys(slot.fields).find(
+        key => slot.fields[key] === api,
+      );
+      const name = key ?? child.name;
+      if (name && names.has(name))
+        throw Error('Duplicate child model name: ' + name);
+      if (name) names.add(name);
+      const book =
+        name &&
+        !child.ignore &&
+        saved?.children &&
+        Object.hasOwn(saved.children, name)
+          ? saved.children[name]
+          : undefined;
+      const local = attachScope(child, scope, { env, slot, key, name }, book);
+      slot.owned.push(local);
+      if (key) slot.children.set(key, local);
+    }
+    return slot;
+  } catch (error) {
+    rollback(env, slot);
+    throw error;
+  }
+}
+
+type Prepared = { slot: Slot; payload: unknown; restoring: boolean };
+function nestedFailure(owner: Owner, reason: Failure): Failure {
+  return {
+    id: owner.slot.id,
+    error: reason.error,
+    path: [
+      { model: owner.key ?? owner.name ?? '', id: reason.id },
+      ...reason.path,
+    ],
+  };
+}
+function prepareBatch(
+  env: Environment,
+  entries: readonly Entry[],
+  request?: Request,
+  accepted: Map<Layout, Schema> = new Map(),
+): Prepared[] | Failure {
+  const batch: Prepared[] = [];
+  let id = '';
+  const stagedLayouts = new Map<Layout, Schema>();
+  let failure: Failure | undefined;
+  try {
+    for (const entry of entries) {
+      id = entry.id;
+      if (typeof id !== 'string') throw new TypeError('Expected a string id');
+      if (env.slots.has(id)) continue;
+      const restoring = env.cold.has(id);
+      const saved = env.cold.get(id);
+      if (restoring && !saved) throw Error('Missing snapshot for ' + id);
+      const slot = construct(env, id, saved, !!request);
+      batch.push({ slot, payload: entry.payload, restoring });
+      for (const shape of env.layouts) {
+        validate(
+          slot.schema,
+          shape.schema ?? accepted.get(shape) ?? stagedLayouts.get(shape),
+        );
+        stagedLayouts.set(shape, slot.schema);
+      }
+      if (request && slot.schema.get(request.field) !== 'effect')
+        throw new TypeError('Expected a local effect: ' + request.field);
+    }
+    for (const { slot, payload, restoring } of batch) {
+      id = slot.id;
+      if (restoring) {
+        for (const child of slot.owned) {
+          const staged = prepareBatch(
+            child,
+            child.order.map(id => ({ id })),
+          );
+          if (!Array.isArray(staged)) {
+            failure = nestedFailure(child.owner!, staged);
+            throw failure.error;
+          }
+          commit(child, staged);
+        }
+      }
+      slot.started = true;
+      if (restoring) slot.restored();
+      else slot.created(payload);
+      if (slot.failure) {
+        failure = slot.failure;
+        throw failure.error;
+      }
+      for (const [shape, schema] of slot.pending) {
+        validate(
+          schema,
+          shape.schema ?? accepted.get(shape) ?? stagedLayouts.get(shape),
+        );
+        stagedLayouts.set(shape, schema);
+      }
+    }
+    for (const [shape, schema] of stagedLayouts) accepted.set(shape, schema);
+    return batch;
+  } catch (error) {
+    for (const { slot } of batch) rollback(env, slot);
+    return failure ?? { id, error, path: [] };
+  }
+}
+function commit(env: Environment, batch: Prepared[]) {
+  if (!batch.length) return;
+  // Local descriptions may already use their child interface. Public handles
+  // must wait for the whole root batch to succeed before changing direction.
+  function expose(shape: Layout, schema: Schema) {
+    if (
+      env.owner &&
+      !env.owner.slot.published &&
+      shape !== env.definition.shape
+    ) {
+      env.owner.slot.pending.set(shape, schema);
+    } else learn(shape, schema);
+  }
+  for (const shape of env.layouts) expose(shape, batch[0]!.slot.schema);
+  for (const { slot } of batch) {
+    slot.pending.forEach((schema, shape) => expose(shape, schema));
+    slot.pending.clear();
+  }
+  const state = { ...env.snapshot.state };
+  const children = { ...env.snapshot.children };
+  for (const { slot, restoring } of batch) {
+    slot.published = true;
+    if (restoring) env.cold.delete(slot.id);
+    else env.order.push(slot.id);
+    Object.defineProperty(state, slot.id, {
+      value: read(slot, env.scope),
+      enumerable: true,
+      configurable: true,
+    });
+    Object.defineProperty(children, slot.id, {
+      value: subtree(slot),
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  publish(
+    env,
+    { state, children, ids: env.order.filter(id => env.slots.has(id)) },
+    batch.some(v => !v.slot.temporary),
+  );
+  for (const { slot, payload, restoring } of batch) {
+    const id = slot.id;
+    if (restoring)
+      emit(env, { type: 'restored', value: { id, state: state[id]! } });
+    else emit(env, { type: 'created', value: { id, payload } });
+    flush(env, slot);
+  }
+}
+function open(env: Environment, entries: readonly Entry[], request?: Request) {
+  const batch = prepareBatch(env, entries, request);
+  if (Array.isArray(batch)) {
+    commit(env, batch);
+    return undefined;
+  }
+  if (env.owner && !env.owner.slot.published)
+    env.owner.slot.failure ??= nestedFailure(env.owner, batch);
+  else
+    emit(env, {
+      type: env.cold.has(batch.id) ? 'restoreFailed' : 'createFailed',
+      value: batch,
+    });
+  return batch;
+}
+
+function activate(env: Environment, ids: readonly string[]) {
+  const ready: Prepared[] = [];
+  const accepted = new Map<Layout, Schema>();
+  const errors: Failure[] = [];
+  for (const id of new Set(ids)) {
+    if (!env.cold.has(id)) continue;
+    const batch = prepareBatch(env, [{ id }], undefined, accepted);
+    if (Array.isArray(batch)) ready.push(...batch);
+    else errors.push(batch);
+  }
+  commit(env, ready);
+  for (const value of errors) emit(env, { type: 'restoreFailed', value });
+}
+
+function markClosing(slot: Slot) {
+  slot.published = false;
+  slot.buffer = [];
+  for (const child of slot.owned)
+    for (const item of child.slots.values()) markClosing(item);
+}
+function cancelTree(slot: Slot) {
+  slot.controller.abort();
+  for (const child of slot.owned)
+    for (const item of child.slots.values()) cancelTree(item);
+}
+
+function close(env: Environment, ids: readonly string[], subtree = false) {
+  const batch: Slot[] = [];
+  const remove = new Set(ids);
+  let dirty = false;
+  for (const id of remove) {
+    const slot = env.slots.get(id);
+    if (slot) batch.push(slot);
+    if (env.cold.delete(id) || (slot && !slot.temporary)) dirty = true;
+  }
+  env.order = env.order.filter(id => !remove.has(id));
+  if (!batch.length) {
+    if (dirty) save(env);
+    return;
+  }
+  const { view } = env.definition;
+  view.beginDelete();
+  if (!subtree) {
+    for (const slot of batch) markClosing(slot);
+    for (const slot of batch) cancelTree(slot);
+  }
+  for (const slot of batch) {
+    stop(slot);
+    for (const child of slot.owned) close(child, child.order, true);
+  }
+  const state = { ...env.snapshot.state };
+  const children = { ...env.snapshot.children };
+  const last = batch.map(slot => {
+    const row = read(slot, env.scope);
+    delete state[slot.id];
+    delete children[slot.id];
+    release(env, slot);
+    return { slot, row };
+  });
+  publish(
+    env,
+    { state, children, ids: env.order.filter(id => env.slots.has(id)) },
+    dirty,
+  );
+  for (const { slot, row } of last) {
+    flush(env, slot);
+    emit(env, { type: 'deleted', value: { id: slot.id, state: row } });
+  }
+  view.endDelete();
+}
+
+function resolvePath(
+  env: Environment,
+  path: Failure['path'],
+  action?: Action,
+): Environment | undefined {
+  for (const [index, { model, id }] of path.entries()) {
+    const saved = env.cold.get(id);
+    if (saved && action?.type === 'delete') {
+      const updated = removeSaved(
+        saved,
+        model,
+        path.slice(index + 1),
+        list(action.params),
+      );
+      if (updated !== saved) {
+        env.cold.set(id, updated);
+        save(env);
+      }
+      return;
+    }
+    if (env.cold.has(id)) activate(env, [id]);
+    const child = env.slots.get(id)?.children.get(model);
+    if (!child) return;
+    env = child;
+  }
+  return env;
+}
+function apply(env: Environment, action: Action) {
+  switch (action.type) {
+    case 'activate':
+      return activate(env, env.order);
+    case 'create':
+      return open(env, list(action.params));
+    case 'delete':
+      return close(env, list(action.params));
+    case 'command': {
+      const items = list<Destination>(action.params);
+      if (env.cold.size)
+        activate(
+          env,
+          items.flatMap(item => list(item.id)),
+        );
+      for (const item of items) {
+        for (const id of list(item.id)) {
+          const slot = env.slots.get(id);
+          const kind = slot?.schema.get(action.key);
+          if (
+            !slot ||
+            slot.controller.signal.aborted ||
+            (kind !== 'command' && kind !== 'effect')
+          )
+            continue;
+          const invoke = slot.fields[action.key] as (value: unknown) => unknown;
+          invoke(item.payload);
+        }
+      }
+    }
+  }
+}
+
+function start(env: Environment, request: Request, selectors: Selector[]) {
+  const path = selectors.map(({ model, $id }) => {
+    // Capture the selection before a queued creation or deletion changes it.
+    // eslint-disable-next-line effector/no-getState
+    const id = env.scope ? env.scope.getState($id) : $id.getState();
+    if (id === null) throw abortError();
+    return { model, id };
+  });
+  return new Promise((resolve, reject) => {
+    enqueue(env.jobs, () => {
+      const local = resolvePath(env, path);
+      if (!local || local.owner?.slot.controller.signal.aborted)
+        return reject(abortError());
+      let id = request.key;
+      if (id === undefined) {
+        do {
+          id = 'spawn-' + ++local.nextId;
+        } while (local.slots.has(id) || local.cold.has(id));
+      }
+      if (local.slots.has(id) || local.cold.has(id))
+        return reject(new KeyTakenError(id));
+      const failed = open(local, [{ id, payload: request.payload }], request);
+      if (failed) return reject(failed.error);
+      const slot = local.slots.get(id)!;
+      slot.cancel = reject;
+      const finish = scopeBind(
+        (done: (value: unknown) => void, value: unknown) => {
+          enqueue(local.jobs, () => {
+            if (local.slots.get(slot.id) !== slot) return;
+            delete slot.cancel;
+            close(local, [slot.id]);
+            done(value);
+          });
+        },
+        { safe: true },
+      );
+      // Let commands issued by created (including deletion of a parent)
+      // run first. A replacement with the same id belongs to another call.
+      enqueue(local.jobs, () => {
+        if (local.slots.get(slot.id) !== slot) return;
+        try {
+          const localFx = slot.fields[request.field] as Effect<
+            unknown,
+            unknown,
+            unknown
+          >;
+          localFx(request.params).then(
+            result => finish(resolve, result),
+            error => finish(reject, error),
+          );
+        } catch (error) {
+          finish(reject, error);
+        }
+      });
+    });
+  });
+}
+
+// Validate the inferred shape afterwards. Contextually typing the fields as
+// Event<any> or Nested widens the defaults of inline createEvent() and model().
+export function model<A extends object, C = void>(
+  describe: (ctx: Context<C>) => A &
+    ([A] extends [Shape] ? unknown : never) & {
+      instance?: never;
+      instances?: never;
+      then?: never;
+      toJSON?: never;
+      '@@unitShape'?: never;
+    },
+  options?: ModelOptions,
+): Model<C, A> {
+  const name = options?.name ?? factorySid() ?? undefined;
+  const ignore = options?.serialize === 'ignore';
+  const shape = layout();
+  const view = facade(
+    (ref, selectors, key) =>
+      register(
+        ref,
+        request =>
+          inScope(scope =>
+            start(active(definition, scope), request, selectors),
+          ),
+        key,
+      ),
+    shape,
+  );
+  const notify = createEvent<Notice>();
+  const definition: Definition = {
+    describe: describe as (ctx: Context<unknown>) => Shape,
+    view,
+    notify,
+    shape,
+    name,
+    ignore,
+    storage: !collecting && name && !ignore ? persistence(name) : undefined,
+    forks: new WeakMap(),
+  };
+  collecting?.set(view.api, definition);
+  listen(notify, (notice, scope) => {
+    const env = active(definition, scope);
+    enqueue(env.notices, () => report(env, notice));
+  });
+  listen(view.dispatch, ({ path, action }, scope) => {
+    const env = active(definition, scope);
+    const execute = () => {
+      if (env.owner?.slot.controller.signal.aborted) return;
+      const local = resolvePath(env, path, action);
+      if (local) apply(local, action);
+    };
+    if (env.owner && !env.owner.slot.published) execute();
+    else enqueue(env.jobs, execute);
+  });
+  return view.api as Model<C, A>;
+}

@@ -13,7 +13,7 @@ import { createAsyncAction } from 'effector-action';
 import { createMutation, createQuery, invalidate } from 'effector-refetch';
 import { describe, expect, test } from 'vitest';
 
-import { model } from '../lib';
+import { model } from '../lib/legacy';
 
 // Пример из руководства («Как работает effect»): код тот же, что на странице.
 // Один и тот же процесс записан тремя способами.

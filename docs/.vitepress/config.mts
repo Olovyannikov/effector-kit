@@ -8,8 +8,9 @@ interface Labels {
   current: string;
   models: string;
   collections: string;
-  keyedTutorial: string;
-  keyedMigration: string;
+  todoTutorial: string;
+  upgrade: string;
+  originalMigration: string;
   agents: string;
   forms: string;
   design: string;
@@ -56,12 +57,13 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
         page(labels.models, 'models'),
         page(labels.collections, 'collections'),
         page(labels.api, 'api'),
-        page(labels.keyedTutorial, 'keyed-tutorial'),
+        page(labels.todoTutorial, 'todo-tutorial'),
         page(labels.lenses, 'lenses'),
         page(labels.recipes, 'recipes'),
         page(labels.design, 'design'),
         page(labels.transactions, 'transactions'),
-        page(labels.keyedMigration, 'keyed-migration'),
+        page(labels.upgrade, 'migration-0-13'),
+        page(labels.originalMigration, 'from-effector-kit'),
         page(labels.examples, 'examples'),
       ],
     },
@@ -87,8 +89,9 @@ const en: Labels = {
   current: '@effector-tools/models',
   models: 'Models',
   collections: 'Collections',
-  keyedTutorial: 'Tutorial: todo list',
-  keyedMigration: 'Migrating from @effector-kit/models',
+  todoTutorial: 'Tutorial: todo list',
+  upgrade: 'Upgrade to 0.13',
+  originalMigration: 'Migrating from @effector-kit/models',
   agents: 'Working with AI agents',
   forms: 'Forms',
   design: 'How it works: concepts',
@@ -108,8 +111,9 @@ const ru: Labels = {
   current: '@effector-tools/models',
   models: 'Модели',
   collections: 'Коллекции',
-  keyedTutorial: 'Учебник: список задач',
-  keyedMigration: 'Переход с @effector-kit/models',
+  todoTutorial: 'Учебник: список задач',
+  upgrade: 'Переход на 0.13',
+  originalMigration: 'Переход с @effector-kit/models',
   agents: 'Работа с ИИ-агентами',
   forms: 'Формы',
   design: 'Как устроено: концепции',
@@ -132,7 +136,7 @@ export default defineConfig({
   lastUpdated: true,
   // Files for agents and decision records live next to the site sources,
   // but they are not pages of the site.
-  srcExclude: ['agents/**', 'adr/**'],
+  srcExclude: ['agents/**', 'adr/**', 'public/skills/**'],
 
   locales: {
     root: {

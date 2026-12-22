@@ -1,0 +1,91 @@
+import {
+  createEvent,
+  createStore,
+  fork,
+  scopeBind,
+  type Scope,
+} from 'effector';
+import { Provider } from 'effector-solid';
+import { EffectorScopePlugin } from 'effector-vue/composition';
+import { createComponent, createRoot, createSignal } from 'solid-js';
+import { createApp, effectScope, ref } from 'vue';
+import { expect, test } from 'vitest';
+import { model } from '../lib';
+import { useModel as useVueModel } from '../lib/vue';
+import { useModel as useSolidModel } from '../lib/solid';
+
+function notes() {
+  return model(() => {
+    const edit = createEvent<string>();
+    const $title = createStore('').on(edit, (_, v) => v);
+    return { title: $title, edit, edited: edit.map(v => v) };
+  });
+}
+function verify(
+  Notes: ReturnType<typeof notes>,
+  scope: Scope,
+  current: () => { title: string; edit: (v: string) => void } | null,
+  choose: (id: string) => void,
+) {
+  expect(current()).toBeNull();
+  scopeBind(Notes.instances.create, { scope })([{ id: 'a' }, { id: 'b' }]);
+  expect(current()).not.toHaveProperty('edited');
+  const edit = current()!.edit;
+  edit('A');
+  expect(current()?.title).toBe('A');
+  expect(current()?.edit).toBe(edit);
+  choose('b');
+  current()!.edit('B');
+  expect(scope.getState(Notes.instances.$state)).toEqual({
+    a: { title: 'A' },
+    b: { title: 'B' },
+  });
+  expect(Notes.instances.$ids.getState()).toEqual([]);
+  scopeBind(Notes.instances.delete, { scope })('b');
+  expect(current()).toBeNull();
+}
+test('Vue follows a reactive id in the provider from a cold mount', () => {
+  const Notes = notes(),
+    scope = fork(),
+    effects = effectScope(),
+    id = ref('a');
+  const app = createApp({ render: () => null });
+  app.use(EffectorScopePlugin({ scope }));
+  try {
+    const row = app.runWithContext(() =>
+      effects.run(() => useVueModel(Notes, id))!,
+    );
+    verify(
+      Notes,
+      scope,
+      () => row.value,
+      next => {
+        id.value = next;
+      },
+    );
+  } finally {
+    effects.stop();
+  }
+});
+test('Solid follows a reactive id in the provider from a cold mount', () => {
+  const Notes = notes(),
+    scope = fork();
+  const [id, choose] = createSignal('a');
+  let current!: Parameters<typeof verify>[2];
+  const dispose = createRoot(stop => {
+    const rendered: unknown = createComponent(Provider, {
+      value: scope,
+      get children() {
+        current = useSolidModel(Notes, id);
+        return null;
+      },
+    });
+    if (typeof rendered === 'function') rendered();
+    return stop;
+  });
+  try {
+    verify(Notes, scope, current, choose);
+  } finally {
+    dispose();
+  }
+});

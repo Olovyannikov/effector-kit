@@ -1,5 +1,5 @@
-import { allSettled, fork, serialize } from 'effector';
-import { describe, expect, test } from 'vitest';
+import { allSettled, fork, scopeBind, serialize } from 'effector';
+import { describe, expect, test, vi } from 'vitest';
 import {
   $files,
   cancelled,
@@ -8,6 +8,7 @@ import {
   type ExportedFile,
   exportRequested,
   Exports,
+  notifyFx,
   renderFx,
   type RenderParams,
   Toasts,
@@ -33,9 +34,10 @@ function setup() {
       ],
       [
         delayFx,
-        () =>
+        ({ signal }: { signal: AbortSignal }) =>
           new Promise<void>(resolve => {
             timers.push(resolve);
+            signal.addEventListener('abort', () => resolve(), { once: true });
           }),
       ],
     ],
@@ -46,9 +48,11 @@ function setup() {
     void allSettled(exportRequested, { scope, params: format });
     await tick();
   };
-  const running = () => Object.values(scope.getState(Exports.$instances));
+  const running = () => Object.values(scope.getState(Exports.instances.$state));
   const toasts = () =>
-    Object.values(scope.getState(Toasts.$instances)).map(toast => toast.text);
+    Object.values(scope.getState(Toasts.instances.$state)).map(
+      toast => toast.text,
+    );
 
   return { scope, calls, timers, tick, request, running, toasts };
 }
@@ -97,7 +101,9 @@ describe('exports', () => {
 
     await request('zip');
 
-    const [key] = Object.keys(scope.getState(Exports.$instances)) as [string];
+    const [key] = Object.keys(scope.getState(Exports.instances.$state)) as [
+      string,
+    ];
 
     void allSettled(exportCancelled, { scope, params: key });
     await tick();
@@ -133,9 +139,11 @@ describe('notifications', () => {
     calls[1]!.finish({ name: 'report.pdf', size: 1240 });
     await tick();
 
-    const [first] = Object.keys(scope.getState(Toasts.$instances)) as [string];
+    const [first] = Object.keys(scope.getState(Toasts.instances.$state)) as [
+      string,
+    ];
 
-    void allSettled(Toasts.events.dismissed, { scope, params: { id: first } });
+    void allSettled(Toasts.dismissed, { scope, params: { id: first } });
     await tick();
 
     expect(toasts()).toEqual(['report.pdf is ready']);
@@ -154,6 +162,25 @@ test('processes are not serialized', async () => {
 });
 
 describe('failures and timers', () => {
+  test('dismissal completes notifyFx successfully before the timeout', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const scope = fork();
+    const result = scopeBind(notifyFx, { scope })('Ready');
+    const [id] = scope.getState(Toasts.instances.$ids);
+    expect(vi.getTimerCount()).toBe(1);
+    scopeBind(Toasts.instances.at(id!).dismissed, { scope })();
+    await expect(result).resolves.toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(scope.getState(Toasts.instances.$ids)).toEqual([]);
+
+    await allSettled(scope);
+  });
+
   test('a server error is reported as a failure, not as a cancel', async () => {
     const scope = fork({
       handlers: [
@@ -170,7 +197,9 @@ describe('failures and timers', () => {
     await tick();
 
     expect(
-      Object.values(scope.getState(Toasts.$instances)).map(toast => toast.text),
+      Object.values(scope.getState(Toasts.instances.$state)).map(
+        toast => toast.text,
+      ),
     ).toEqual(['The CSV export failed']);
   });
 
@@ -194,12 +223,12 @@ describe('failures and timers', () => {
     void allSettled(exportRequested, { scope, params: 'csv' });
     await tick();
 
-    const [key] = scope.getState(Toasts.$ids) as [string];
+    const [key] = scope.getState(Toasts.instances.$ids) as [string];
 
-    await allSettled(Toasts.events.dismissed, { scope, params: { id: key } });
+    await allSettled(Toasts.dismissed, { scope, params: { id: key } });
     await allSettled(scope);
 
     expect(signals[0]!.aborted).toBe(true);
-    expect(scope.getState(Toasts.$ids)).toEqual([]);
+    expect(scope.getState(Toasts.instances.$ids)).toEqual([]);
   });
 });

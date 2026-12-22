@@ -8,15 +8,10 @@ What it shows:
 - `model(() => { ... })` — a file is a model with an interface: the state, the
   request and the rules are inside one function (`src/model/file.ts`), and
   outside there are only `start`, `cancel` and what the screen reads
-- `keyed` — every file is an instance with its own units: several downloads
-  go at once, and a row is subscribed to its own file only
-- `deleted` from the context — a file deleted on the way aborts its request
-  by itself
-- the Effector plugin in `vite.config.ts` — the stores inside the description
-  get sids, and the state of every file is serialized
-- `api` with a list — "Download all" and "Cancel all"
-- `$instances` — the counter of active downloads is a value over the states
-  of all the instances
+- `Files.instances.create` creates a batch with each file's name and size.
+- `Files.start` and `Files.cancel` accept a list of ids. Each file controls its current request and aborts it on deletion.
+- `Files.instances.$state` provides progress for the active downloads counter.
+- `Files.instances.activate` restores saved progress without starting another request.
 
 The same application was first written with `task` over a collection of
 data. The comparison is in the pull request that introduced this form.

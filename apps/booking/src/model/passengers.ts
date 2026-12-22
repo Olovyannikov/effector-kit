@@ -40,7 +40,7 @@ export const Children = collection({
 export type Adult = StateOf<typeof Adults>;
 export type Child = StateOf<typeof Children>;
 
-// Both models as one collection: a passenger is addressed by `{ kind, id }`.
+// The union addresses passengers in both collections by `{ kind, id }`.
 export const passengers = union({ adult: Adults, child: Children });
 
 export type PassengerRef = UnionRef<typeof passengers.models>;

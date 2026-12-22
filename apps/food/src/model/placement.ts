@@ -1,5 +1,5 @@
-import { model } from '@effector-tools/models';
-import { createEvent, createStore } from 'effector';
+import { model, spawn, type Context } from '@effector-tools/models';
+import { attach, createEffect, createStore } from 'effector';
 
 import {
   authorizeFx,
@@ -10,51 +10,37 @@ import {
   reserveFx,
   voidFx,
 } from '../api';
-import type { Order, PlacedOrder, Reservation } from '../types';
-
-// Placing an order is a transaction: reserve every dish, pay, confirm. If a
-// step fails, what was done before it is undone in the reverse order. Its state
-// is temporary: it exists only while the transaction runs, so it is the state
-// of an instance that `effect` brings up for one call and removes at the end.
-// Nothing of it is serialized: a transaction does not survive a page reload.
+import type { Order, Reservation } from '../types';
 
 export type PaymentStep = 'authorizing' | 'capturing' | 'voiding';
 
-// The payment is a transaction of its own, nested in the placement: two
-// requests and its own undo.
-export const Payments = model(
-  () => {
-    const stepChanged = createEvent<PaymentStep>();
-    const $step = createStore<PaymentStep>('authorizing').on(
-      stepChanged,
-      (_, step) => step,
-    );
+function createPayment(restaurant: string) {
+  const Payments = model(
+    () => {
+      const capturePaymentFx = attach({ effect: captureFx });
+      const voidPaymentFx = attach({ effect: voidFx });
+      const $step = createStore<PaymentStep>('authorizing')
+        .on(capturePaymentFx, () => 'capturing')
+        .on(voidPaymentFx, () => 'voiding');
 
-    return { step: $step, stepChanged };
-  },
-  { serialize: 'ignore' },
-);
+      const payFx = createEffect(async (amount: number) => {
+        const payment = await authorizeFx(amount);
+        try {
+          await capturePaymentFx(payment);
+          return payment;
+        } catch (error) {
+          await voidPaymentFx(payment);
+          throw error;
+        }
+      });
 
-export const payFx = Payments.effect(
-  async (run, { amount }: { restaurant: string; amount: number }) => {
-    const payment = await run.call(() => authorizeFx(amount));
+      return { step: $step, payFx };
+    },
+    { serialize: 'ignore' },
+  );
 
-    try {
-      run.api.stepChanged('capturing');
-      await run.call(() => captureFx(payment));
-
-      return payment;
-    } catch (error) {
-      // The payment undoes its own step and reports the failure upwards.
-      run.api.stepChanged('voiding');
-      await run.call(() => voidFx(payment));
-
-      throw error;
-    }
-  },
-  // The payment of a restaurant is found by the restaurant.
-  { key: ({ restaurant }) => restaurant },
-);
+  return { Payments, payFx: spawn(Payments.payFx, { key: () => restaurant }) };
+}
 
 export type PlacementStep =
   | 'reserving'
@@ -62,102 +48,86 @@ export type PlacementStep =
   | 'confirming'
   | 'rolling back';
 
-export const Placements = model(
-  () => {
-    const started = createEvent<{ dishes: number }>();
-    const stepChanged = createEvent<PlacementStep>();
-    const dishReserved = createEvent();
-    const dishReleased = createEvent();
-
-    const $dishes = createStore(0).on(started, (_, { dishes }) => dishes);
-    // Dishes the kitchen holds right now: grows while reserving, shrinks while
-    // rolling back.
-    const $reserved = createStore(0)
-      .on(dishReserved, count => count + 1)
-      .on(dishReleased, count => count - 1);
-    const $step = createStore<PlacementStep>('reserving').on(
-      stepChanged,
-      (_, step) => step,
-    );
-
-    return {
-      dishes: $dishes,
-      reserved: $reserved,
-      step: $step,
-      started,
-      stepChanged,
-      dishReserved,
-      dishReleased,
-    };
-  },
-  { serialize: 'ignore' },
-);
-
 export interface Placing {
   order: Order;
   total: number;
 }
 
-export const placeOrderFx = Placements.effect(
-  async (run, { order, total }: Placing): Promise<PlacedOrder> => {
-    run.api.started({ dishes: order.dishes.length });
+export const Placements = model(
+  ({ id, created }: Context<Placing>) => {
+    const { Payments, payFx } = createPayment(id);
+    // Each placement observes only its own requests.
+    const reserveDishFx = attach({ effect: reserveFx });
+    const releaseDishFx = attach({ effect: releaseFx });
+    const confirmFx = attach({ effect: confirmOrderFx });
+    const refundPaymentFx = attach({ effect: refundFx });
 
-    // What to undo if a later step fails.
-    const undo: (() => Promise<unknown>)[] = [];
+    const $dishes = createStore(0).on(
+      created,
+      (_, { order }) => order.dishes.length,
+    );
+    const $reserved = createStore(0)
+      .on(reserveDishFx.done, count => count + 1)
+      .on(releaseDishFx.done, count => count - 1);
+    const $step = createStore<PlacementStep>('reserving')
+      .on(payFx, () => 'paying')
+      .on(confirmFx, () => 'confirming')
+      .on([refundPaymentFx, releaseDishFx], () => 'rolling back');
 
-    try {
-      // The dishes are reserved in parallel. `allSettled`, not `all`: every
-      // branch has to finish before the rollback starts, or a dish reserved
-      // after it would stay held.
-      const reservations = await Promise.allSettled(
-        order.dishes.map(async ({ dish }) => {
-          const reservation: Reservation = {
-            restaurant: order.restaurant,
-            dish,
-          };
-
-          await run.call(() => reserveFx(reservation));
-          run.api.dishReserved();
-          undo.push(async () => {
-            await run.call(() => releaseFx(reservation));
-            run.api.dishReleased();
-          });
+    const reserveAllFx = createEffect(async ({ restaurant, dishes }: Order) => {
+      const held: Reservation[] = [];
+      // A late success must be included in the rollback even after a failure.
+      const results = await Promise.allSettled(
+        dishes.map(async ({ dish }) => {
+          const reservation = { restaurant, dish };
+          await reserveDishFx(reservation);
+          held.push(reservation);
         }),
       );
-      const failed = reservations.find(result => result.status === 'rejected');
+      return {
+        held,
+        failed: results.find(result => result.status === 'rejected'),
+      };
+    });
 
-      if (failed) {
-        throw failed.reason;
-      }
-
-      run.api.stepChanged('paying');
-
-      // The nested transaction is an ordinary effect: it undoes itself, and the
-      // placement undoes what it did only after it succeeded.
-      const payment = await run.call(() =>
-        payFx({ restaurant: order.restaurant, amount: total }),
-      );
-
-      undo.push(() => run.call(() => refundFx(payment)));
-      run.api.stepChanged('confirming');
-
-      return await run.call(() => confirmOrderFx({ ...order, payment }));
-    } catch (error) {
-      run.api.stepChanged('rolling back');
-
-      // Every step is undone even if one of them fails: a failed refund must not
-      // leave the dishes held. The original error is what the user sees.
-      for (const step of undo.reverse()) {
-        try {
-          await step();
-        } catch (undoError) {
-          console.error('A step of the rollback failed', undoError);
+    const placeFx = createEffect(async ({ order, total }: Placing) => {
+      const { held, failed } = await reserveAllFx(order);
+      let payment: string | undefined;
+      try {
+        if (failed) throw failed.reason;
+        payment = await payFx(total);
+        return await confirmFx({ ...order, payment });
+      } catch (error) {
+        // A failed refund must not prevent the kitchen from releasing the dishes.
+        if (payment !== undefined) {
+          try {
+            await refundPaymentFx(payment);
+          } catch (undoError) {
+            console.error('A step of the rollback failed', undoError);
+          }
         }
+        for (const reservation of held.reverse()) {
+          try {
+            await releaseDishFx(reservation);
+          } catch (undoError) {
+            console.error('A step of the rollback failed', undoError);
+          }
+        }
+        throw error;
       }
+    });
 
-      throw error;
-    }
+    return {
+      Payments,
+      placeFx,
+      dishes: $dishes,
+      reserved: $reserved,
+      step: $step,
+    };
   },
-  // One placement per restaurant: a second one at the same time is an error.
-  { key: ({ order }) => order.restaurant },
+  { serialize: 'ignore' },
 );
+
+export const placeOrderFx = spawn(Placements.placeFx, {
+  key: ({ order }) => order.restaurant,
+});

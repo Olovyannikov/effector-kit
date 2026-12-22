@@ -9,7 +9,7 @@ import { loadRestaurantsFx } from '../api';
 import type { Additive, Restaurant } from '../types';
 
 // The backend returns restaurants with their menus nested inside. In the
-// application they are two models: a restaurant and a dish that belongs to it.
+// application they are two collections, a restaurant and a dish that belongs to it.
 export const Restaurants = collection({
   name: 'restaurants',
   defaults: { name: '', description: '', category: [] as string[] },
@@ -43,7 +43,7 @@ export const appStarted = createEvent();
 sample({ clock: appStarted, target: loadRestaurantsFx });
 
 // The answer is one nested document. `normalize` describes how it maps to
-// the models and puts both of them in with one event; the field of the
+// the collections and puts both of them in with one event; the field of the
 // relation (`restaurant`) is filled by itself. A repeated load keeps what
 // did not change and deletes only what is really gone.
 const menu = normalize(Restaurants, {

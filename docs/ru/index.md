@@ -11,7 +11,7 @@ hero:
       link: /ru/guide/models
     - theme: alt
       text: Учебник
-      link: /ru/guide/keyed-tutorial
+      link: /ru/guide/todo-tutorial
     - theme: alt
       text: Формы
       link: /ru/guide/forms
@@ -26,8 +26,8 @@ features:
   - title: Процессы и транзакции
     details: Эффект может владеть экземпляром, пока работает, — временное состояние, вложенные транзакции, откат, — а для остального приложения остаётся обычным эффектом.
     link: /ru/guide/models#setup-effect
-  - title: Только публичный API Effector
-    details: Экземпляр — обычные юниты, которые привязываются через useUnit, тестируются через fork и allSettled, сериализуются по sid.
+  - title: Серверный рендеринг
+    details: Сохраните дерево модели под одним SID и активируйте его до гидратации.
   - title: Коллекции для простых данных
     details: Тысячи строк или нормализованный ответ бэкенда — значения без юнитов на экземпляр, с child, ref, union, линзами и алиасами.
     link: /ru/guide/collections
