@@ -1,266 +1,102 @@
-# Учебник: список задач на коллекциях
-
-Соберём список задач с подзадачами из [примеров](./examples): коллекции, связь,
-производные данные, React. Готовое приложение —
-[`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
+# Список задач
 
 <Demo app="todo" title="Список задач · @effector-tools/models" :height="560" open-label="Открыть" source-label="Исходники" />
 
-## 1. Коллекции {#_1-модели}
+## Опишите задачи и шаги {#_1-models}
 
-Экземпляр — обычные иммутабельные данные. Событие экземпляра — чистый
-редьюсер: он получает экземпляр и payload и возвращает следующий экземпляр.
+Создайте модели вне компонента. У каждой задачи есть название и отметка о выполнении. Связь с шагами отвечает за их удаление.
 
 ```ts
-// model/todos.ts
-import { child, collection } from '@effector-tools/models';
+import { createEvent, sample } from 'effector'
+import { model, child } from '@effector-tools/models'
 
-export interface Todo {
-  title: string;
-  completed: boolean;
-}
-
-export interface Subtask {
-  todoId: string;
-  title: string;
-  completed: boolean;
-}
-
-export const Todos = collection({
-  name: 'todos',
-  defaults: { title: '', completed: false } as Todo,
-  createId: index => `todo-${index}`,
-  events: {
-    toggled: todo => ({ ...todo, completed: !todo.completed }),
-  },
-});
-
-export const Subtasks = collection({
-  name: 'subtasks',
-  defaults: { todoId: '', title: '', completed: false } as Subtask,
-  events: {
-    toggled: subtask => ({ ...subtask, completed: !subtask.completed }),
-  },
-});
+const Todos = model(
+  { title: '', done: false },
+  { toggled: todo => ({ ...todo, done: !todo.done }) },
+)
+const Steps = model({ todoId: '', title: '' })
+const steps = child({ parent: Todos, children: Steps, field: 'todoId' })
 ```
 
-## 2. Связь
 
-Подзадача хранит id своей задачи в поле `todoId`. Объявленная связь делает
-это владением: удаление задачи удаляет её подзадачи.
 
-```ts
-export const subtasks = child({
-  parent: Todos,
-  children: Subtasks,
-  key: 'todoId',
-});
-```
+## Добавьте задачи и удалите выполненные
 
-## 3. Создание экземпляров
 
-`add` принимает данные новой задачи и делает её id через `createId` из
-конфигурации. Счётчик живёт в состоянии коллекции, поэтому id работают в любом
-scope и не повторяются после удаления.
 
 ```ts
-// model/list.ts
-import { createEvent, createStore, sample } from 'effector';
-
-export const draftChanged = createEvent<string>();
-export const draftSubmitted = createEvent();
-
-export const $draft = createStore('');
-
-sample({ clock: draftChanged, target: $draft });
-
+const entered = createEvent<string>()
 sample({
-  clock: draftSubmitted,
-  source: $draft,
-  filter: draft => draft.trim().length > 0,
-  fn: draft => ({ title: draft.trim() }),
-  // Черновик очищается на том пути, который его использовал.
-  target: [Todos.add, $draft.reinit],
-});
+  clock: entered,
+  filter: title => title.trim().length > 0,
+  fn: title => ({ payload: { title: title.trim() } }),
+  target: Todos.instances.addFx,
+})
+const completed = Todos.instances.filter(task => task.done)
+const $remaining = Todos.instances.filter(task => !task.done).$count
 ```
 
-Черновик очищается вместе с командой, а не по `Todos.created`: этот факт
-срабатывает для любой новой задачи — и для той, что пришла с сервера, пока
-пользователь печатал. Факты — для реакций на что угодно, что изменило
-коллекцию; такая реакция есть в шаге 7.
+Если id уже есть, используйте `create({ id, payload })`. В остальных случаях `addFx` сгенерирует id и вернёт массив даже для одной задачи. Для каждой новой задачи также сработает `instances.created`.
 
-Поля, которые не передали, берутся из `defaults`. Если id приходит снаружи —
-с сервера, из маршрута, — используйте `create` с `{ id, data }`.
+## Отобразите задачи в React по id {#react}
 
-## 4. Производные данные и массовые действия
 
-«Все задачи», «выполненные», «активные» — выборки с собственным смыслом.
-[Линза](./lenses) даёт такой выборке имя один раз и отдаёт её сторы и
-события.
-
-```ts
-import { collection, lens } from '@effector-tools/models';
-
-export type Filter = 'all' | 'active' | 'completed';
-
-export const filterChanged = createEvent<Filter>();
-export const allToggled = createEvent<boolean>();
-export const completedCleared = createEvent();
-
-export const $filter = createStore<Filter>('all');
-
-const all = lens(Todos);
-const completed = all.where(todo => todo.completed);
-const active = all.where(todo => !todo.completed);
-
-export const $visibleIds = combine(
-  {
-    filter: $filter,
-    all: all.$ids,
-    active: active.$ids,
-    completed: completed.$ids,
-  },
-  ({ filter, ...ids }) => ids[filter],
-);
-
-sample({ clock: filterChanged, target: $filter });
-
-// Записать `completed` каждой задаче.
-sample({ clock: allToggled, target: all.field('completed').set });
-
-// Удалить то, что линза выбирает в момент записи.
-sample({ clock: completedCleared, target: completed.delete });
-```
-
-Удаление выполненных задач удаляет и их подзадачи: это связь из шага 2.
-
-## 5. React
-
-Список рисует id. Каждый элемент подписан на свой экземпляр, поэтому
-переключение одной задачи перерисовывает один компонент.
 
 ```tsx
-import { useUnit } from 'effector-react';
-import { childrenOf, useCollection } from '@effector-tools/models/react';
+import { useList, useUnit, useStoreMap } from 'effector-react'
+import { useModel } from '@effector-tools/models/react'
 
-export function TodoList() {
-  const visibleIds = useUnit($visibleIds);
-
-  return (
-    <ul>
-      {visibleIds.map(id => (
-        <TodoItem key={id} id={id} />
-      ))}
-    </ul>
-  );
+function Task({ id }: { id: string }) {
+  const task = useModel(Todos, id)
+  const count = useStoreMap({
+    store: steps.$idsByParent, keys: [id],
+    fn: (index, [key]) => index[key!]?.length ?? 0,
+  })
+  if (!task) return null
+  return <li><button onClick={() => task.toggled()}>
+    {task.done ? '✓ ' : ''}{task.title} ({count})
+  </button></li>
 }
 
-function TodoItem({ id }: { id: string }) {
-  // Один хук на одну задачу: состояние, события и нужное из дочерних.
-  // `done` — агрегат: перерисовка только при смене числа.
-  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
-    subtaskIds: subtasks,
-    done: childrenOf(subtasks, countCompleted),
-  });
-
-  if (!todo) return null;
-
-  return (
-    <li>
-      <label>
-        <input
-          type="checkbox"
-          checked={todo.completed}
-          onChange={() => events.toggled()}
-        />
-        {todo.title}
-      </label>
-      {subtaskIds.length > 0 && (
-        <span>
-          {done}/{subtaskIds.length}
-        </span>
-      )}
-    </li>
-  );
-}
-
-function countCompleted(children: Subtask[]): number {
-  return children.filter(subtask => subtask.completed).length;
+function List() {
+  const [add, clear, remaining] = useUnit([entered, completed.delete, $remaining])
+  const tasks = useList(Todos.instances.$ids, {
+    getKey: id => id,
+    fn: id => <Task id={id} />,
+  })
+  return <>
+    <form onSubmit={event => {
+      event.preventDefault()
+      add(String(new FormData(event.currentTarget).get('title') ?? ''))
+      event.currentTarget.reset()
+    }}>
+      <input name="title" /><button>Add</button>
+    </form>
+    <ul>{tasks}</ul>
+    <button onClick={() => clear()}>Clear completed</button>
+    <span>{remaining}</span>
+  </>
 }
 ```
 
-## 6. Тесты
+Список подписан на id, каждая задача — на своё состояние и число шагов. Ключ по id сохраняет локальный черновик у нужной задачи при смене порядка.
 
-Модель тестируется без React: запускайте события в scope и читайте сторы.
+## Проверьте каскадное удаление
 
-```ts
-import { allSettled, fork } from 'effector';
-import { expect, test } from 'vitest';
 
-test('subtasks are deleted with their todo', async () => {
-  const scope = fork();
-
-  await allSettled(Todos.create, { scope, params: { id: 'a' } });
-  await allSettled(Subtasks.create, {
-    scope,
-    params: { id: 'a1', data: { todoId: 'a', title: 'First' } },
-  });
-
-  await allSettled(Todos.delete, { scope, params: 'a' });
-
-  expect(scope.getState(Subtasks.$instances)).toEqual({});
-});
-```
-
-Состояние можно и засеять напрямую — `seed` коллекции собирает начальное
-состояние из словаря экземпляров:
 
 ```ts
-const scope = fork({
-  values: [
-    Todos.seed({ a: { title: 'A', completed: true } }),
-  ],
-});
+import { allSettled, fork } from 'effector'
+import { expect, test } from 'vitest'
+
+test('clearing a task removes its steps', async () => {
+  const scope = fork()
+  await allSettled(Todos.instances.create, { scope, params: { id: 'a' } })
+  await allSettled(Steps.instances.create, {
+    scope, params: { id: 'step', payload: { todoId: 'a' } },
+  })
+  await allSettled(Todos.toggled, { scope, params: { id: 'a' } })
+  await allSettled(completed.delete, { scope })
+  expect(scope.getState(Steps.instances.$ids)).toEqual([])
+})
 ```
-
-## 7. Id с сервера
-
-До сих пор id создавались в браузере. Если id назначает сервер, задача
-создаётся сразу под временным id и переносится, когда приходит ответ:
-
-```ts
-export const saveTodoFx = createEffect(
-  async (params: { draftId: string; title: string }) => {
-    const { id } = await api.createTodo(params.title);
-
-    return { draftId: params.draftId, id };
-  },
-);
-
-// The todo moves to the server id in one step, subtasks follow it.
-sample({
-  clock: saveTodoFx.doneData,
-  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
-  target: Todos.rename,
-});
-
-// The draft id stays as an alias.
-sample({
-  clock: Todos.renamed,
-  fn: ({ from, to }) => ({ alias: from, id: to }),
-  target: Todos.alias,
-});
-```
-
-`renamed` — факт: он срабатывает, только если экземпляр действительно
-перенесён, а не когда черновик удалили до ответа. Благодаря алиасу компонент
-или запрос, у которых остался временный id, продолжают читать и писать ту же
-задачу: `useInstance(Todos, draftId)` и
-`Todos.events.toggled({ id: draftId })` работают как раньше.
-
-## Что дальше
-
-- [Заметки](./examples#заметки-оптимистичное-создание) сохраняют черновик в фоне. Модель оставляет исходный id, а серверный id хранит в поле.
-- [Заказ еды](./examples#заказ-еды) использует `normalize` для меню и `spawn` для оформления заказа и оплаты.
-- [Бронирование](./examples#бронирование) объединяет две коллекции через `union` и связывает их с бронью через `ref`.
-- [Коллекции](./collections) описывают `upsert`, `rename`, `missed` и алиасы.

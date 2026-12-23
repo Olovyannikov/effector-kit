@@ -1,7 +1,7 @@
-import { useInstance } from '@effector-tools/models/react';
-import { useUnit } from 'effector-react';
+import { useStoreMap, useUnit } from 'effector-react';
 import { useCallback, useMemo } from 'react';
 
+import { own } from './state';
 import {
   DEFAULT_FORM_ID,
   type Form,
@@ -31,12 +31,16 @@ function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   select: (state: FormState<V, L>) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean,
 ): Selected {
-  const selector = useCallback(
-    (state: FormState<V, L> | undefined) => select(state ?? form.initialState),
-    [form, select],
-  );
-
-  return useInstance(form.model, id, selector, isEqual);
+  // useStoreMap skips undefined. A removed row must still notify the view.
+  const snapshot = useStoreMap({
+    store: form.$state,
+    keys: [id, select, form.initialState] as const,
+    fn: (instances, [key, project, initial]) => ({
+      value: project(own(instances, key) ?? initial),
+    }),
+    updateFilter: (next, prev) => !isEqual(next.value, prev.value),
+  });
+  return snapshot.value;
 }
 
 /**

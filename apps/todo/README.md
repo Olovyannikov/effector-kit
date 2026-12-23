@@ -1,16 +1,12 @@
 # Todo list on `@effector-tools/models`
 
-A todo list with subtasks: instances are plain immutable data, instance
-events are pure reducers.
+Todos and subtasks are object models. Each stores the list as plain data and
+exposes a `toggled` command.
 
-What it shows:
-
-- `collection({ name, defaults, events })` — todos and subtasks
-- `child(...)` — subtasks belong to a todo and are deleted with it
-- `lens(...)` — filters, counters, "mark all" and "clear completed" as named
-  selections
-- `useCollection` — one hook per item: its state, events and what it needs from
-  the subtasks; every item subscribes to its own instance
+- [Models](src/model/todos.ts) use `child({ parent, children, field: 'todoId' })` to remove a todo's subtasks when it is deleted.
+- [Initial data](src/model/seed.ts) enters the fork through `instances.seed`. The form creates new rows through `instances.addFx`.
+- [List logic](src/model/list.ts) uses `instances.filter` for the visible ids and counters. `completed.delete` removes the rows that match when the command runs.
+- [The list](src/view/App.tsx) uses `useList` keyed by id. [Each item](src/view/TodoItem.tsx) reads its own row through `useModel` and selects child ids and progress with `useStoreMap`.
 
 ```bash
 pnpm --filter @examples/todo dev

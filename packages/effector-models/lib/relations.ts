@@ -29,7 +29,11 @@ export type CollectionLike<State extends object> = Pick<
 type AnyModel = CollectionLike<any>;
 
 /** Тип экземпляра модели: `StateOf<typeof Todos>`. */
-export type StateOf<M> = M extends CollectionLike<infer State> ? State : never;
+export type StateOf<M> = M extends { $instances: Store<Instances<infer State>> }
+  ? State
+  : M extends { instances: { $state: Store<Instances<infer S>> } }
+    ? S
+    : never;
 
 /** Ключи состояния, значение которых подходит под `Value`. */
 type KeysOf<State, Value> = {
@@ -55,13 +59,33 @@ type RefKeys<State, Item> = {
 // --- union -------------------------------------------------------------------
 
 export type UnionModels = Record<string, AnyModel>;
+export type ModelMembers = Record<string, DataModel<any>>;
+type Members = Record<
+  string,
+  { $instances: Store<Instances<any>> } | ModelMembers[string]
+>;
+
+export interface ModelUnion<M extends ModelMembers> {
+  readonly '~kind': 'union';
+  readonly models: M;
+  readonly instances: {
+    readonly $state: Store<UnionInstances<M>>;
+    readonly delete: EventCallable<UnionRef<M> | readonly UnionRef<M>[]>;
+  };
+}
+
+type ValidKinds<M> = {
+  [K in keyof M]: 'kind' extends keyof M[K] | keyof StateOf<M[K]>
+    ? never
+    : unknown;
+};
 
 /** Ссылка на экземпляр одной из моделей объединения. */
-export type UnionRef<Models extends UnionModels> = {
+export type UnionRef<Models extends Members> = {
   [K in keyof Models & string]: { kind: K; id: string };
 }[keyof Models & string];
 
-export type UnionInstances<Models extends UnionModels> = {
+export type UnionInstances<Models extends Members> = {
   [K in keyof Models]: Instances<StateOf<Models[K]>>;
 };
 
@@ -93,8 +117,53 @@ export interface Union<Models extends UnionModels> {
   readonly delete: EventCallable<UnionRef<Models> | UnionRef<Models>[]>;
 }
 
-/** Несколько моделей как одна коллекция: экземпляр адресуется парой `{ kind, id }`. */
-export function union<Models extends UnionModels>(
+export function rowsOf<S extends object>(
+  model: DataModel<S>,
+): Collection<S, Record<never, unknown>> {
+  return model.instances[internal] as Collection<S, Record<never, unknown>>;
+}
+
+function storage(model: AnyModel | DataModel<any>): AnyModel {
+  return 'instances' in model ? rowsOf(model) : model;
+}
+
+type Address = { kind: string; id: string };
+function idsOfKind(
+  refs: Address | readonly Address[],
+  kind: string,
+): string[] | undefined {
+  const list: readonly Address[] = 'kind' in refs ? [refs] : refs;
+  const ids = list.filter(ref => ref.kind === kind).map(ref => ref.id);
+  return ids.length ? ids : undefined;
+}
+
+/** Несколько моделей с общим адресом `{ kind, id }`. */
+export function union<M extends ModelMembers>(
+  models: M & ValidKinds<M>,
+): ModelUnion<M>;
+export function union(models: ModelMembers): ModelUnion<ModelMembers> {
+  const stores: Record<string, Store<Instances<object>>> = {};
+  const remove = createEvent<Address | readonly Address[]>();
+  for (const [kind, member] of Object.entries(models)) {
+    if (!member.instances || !(internal in member.instances))
+      throw new TypeError('Expected object models in union');
+    const rows = rowsOf(member);
+    if (Object.hasOwn(rows.defaults, 'kind') || Object.hasOwn(member, 'kind'))
+      throw new TypeError('Union member conflicts with kind: ' + kind);
+    setOwn(stores, kind, rows.$instances);
+    rows[internal].link(remove, {
+      to: 'delete',
+      fn: refs => idsOfKind(refs, kind),
+    });
+  }
+  return {
+    '~kind': 'union',
+    models,
+    instances: { $state: combine(stores), delete: remove },
+  };
+}
+
+export function collectionUnion<Models extends UnionModels>(
   models: Models,
 ): Union<Models> {
   const stores = {} as Record<string, Store<Instances<object>>>;
@@ -127,11 +196,6 @@ export function union<Models extends UnionModels>(
       .filter(item => item.kind === kind)
       .map(({ id, data }) => (data === undefined ? { id } : { id, data }));
 
-  const refsOf = (refs: UnionRef<Models> | UnionRef<Models>[], kind: string) =>
-    (Array.isArray(refs) ? refs : [refs])
-      .filter(item => item.kind === kind)
-      .map(item => item.id);
-
   // Модели подписаны на события объединения напрямую: вызовы подряд в одном такте не теряются.
   for (const [kind, member] of Object.entries(models)) {
     member[internal].link(create, {
@@ -154,11 +218,7 @@ export function union<Models extends UnionModels>(
 
     member[internal].link(remove, {
       to: 'delete',
-      fn: refs => {
-        const own = refsOf(refs, kind);
-
-        return own.length > 0 ? own : undefined;
-      },
+      fn: refs => idsOfKind(refs, kind),
     });
   }
 
@@ -174,9 +234,40 @@ export function union<Models extends UnionModels>(
 }
 
 function isUnion(
-  value: AnyModel | Union<UnionModels>,
-): value is Union<UnionModels> {
+  value: RefDestination,
+): value is Union<UnionModels> | ModelUnion<ModelMembers> {
   return '~kind' in value && value['~kind'] === 'union';
+}
+
+// Keep unchanged id lists stable across updates and interleaved scopes.
+function stableGroups() {
+  const recent: Record<string, string[]>[] = [];
+  return (index: Record<string, string[]>) => {
+    const groups = Object.entries(index);
+    for (const [key, list] of groups) {
+      for (const known of recent) {
+        if (!Object.hasOwn(known, key)) continue;
+        const previous = known[key]!;
+        if (
+          previous.length === list.length &&
+          list.every((id, i) => id === previous[i])
+        ) {
+          setOwn(index, key, previous);
+          break;
+        }
+      }
+    }
+    const last = recent[0];
+    if (
+      last &&
+      groups.length === Object.keys(last).length &&
+      groups.every(([key]) => index[key] === last[key])
+    )
+      return last;
+    recent.unshift(index);
+    if (recent.length > 16) recent.pop();
+    return index;
+  };
 }
 
 // --- child -------------------------------------------------------------------
@@ -199,11 +290,40 @@ export interface Child<State extends object = object> {
   readonly $idsByParent: Store<Record<string, string[]>>;
 }
 
+export type DataModel<S extends object> = {
+  readonly instances: {
+    readonly [internal]: { readonly defaults: S };
+    readonly $state: Store<Instances<S>>;
+  };
+};
+export type ModelChildConfig<P extends object, S extends object> = {
+  parent: DataModel<P>;
+  children: DataModel<S>;
+  field: KeysOf<S, string | null>;
+};
+export type ModelChild<S extends object> = {
+  readonly $idsByParent: Store<Record<string, string[]>>;
+  readonly [internal]: {
+    readonly children: { readonly $instances: Store<Instances<S>> };
+  };
+};
+
 /**
- * Дочерние экземпляры принадлежат родителю: хранят его id в поле `key`
+ * Дочерние экземпляры принадлежат родителю: хранят его id в поле `field`
  * и удаляются вместе с ним. Переименование родителя переносит детей.
  */
 export function child<Parent extends object, State extends object>(
+  config: ModelChildConfig<Parent, State>,
+): ModelChild<State> {
+  const relation = collectionChild({
+    parent: rowsOf(config.parent),
+    children: rowsOf(config.children),
+    key: config.field,
+  });
+  return { $idsByParent: relation.$idsByParent, [internal]: relation };
+}
+
+export function collectionChild<Parent extends object, State extends object>(
   config: ChildConfig<Parent, State>,
 ): Child<State> {
   const { parent, children, key } = config;
@@ -211,6 +331,7 @@ export function child<Parent extends object, State extends object>(
     (state as Record<string, unknown>)[key];
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
+  const stable = stableGroups();
   const $idsByParent = combine(
     children.$ids,
     children.$instances,
@@ -233,7 +354,7 @@ export function child<Parent extends object, State extends object>(
         }
       }
 
-      return index;
+      return stable(index);
     },
   );
 
@@ -281,8 +402,17 @@ export function child<Parent extends object, State extends object>(
 
 // --- ref ---------------------------------------------------------------------
 
-type RefItem<Target> =
-  Target extends Union<infer Models> ? UnionRef<Models> : string;
+type RefDestination =
+  | AnyModel
+  | Union<UnionModels>
+  | DataModel<any>
+  | ModelUnion<ModelMembers>;
+type RefItem<Target> = Target extends {
+  readonly '~kind': 'union';
+  models: infer M extends Members;
+}
+  ? UnionRef<M>
+  : string;
 
 export interface RefConfig<
   State extends object,
@@ -297,7 +427,7 @@ export interface RefConfig<
 /** Кто ссылается: id экземпляров `from` по настоящему id цели. */
 export type Referrers = Record<string, string[]>;
 
-export interface Ref<Target extends AnyModel | Union<any>> {
+export interface Ref<Target> {
   /** Цель ссылки — модель или объединение. */
   readonly to: Target;
   /**
@@ -306,7 +436,10 @@ export interface Ref<Target extends AnyModel | Union<any>> {
    * Стор создаётся при первом обращении.
    */
   readonly $idsByTarget: Store<
-    Target extends Union<infer Models>
+    Target extends {
+      readonly '~kind': 'union';
+      models: infer Models extends Members;
+    }
       ? { [K in keyof Models]: Referrers }
       : Referrers
   >;
@@ -322,12 +455,12 @@ interface RefTarget {
   move: (item: unknown, to: string) => unknown;
 }
 
-function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
+function refTargets(target: RefDestination): RefTarget[] {
   if (!isUnion(target)) {
     return [
       {
         kind: undefined,
-        model: target,
+        model: storage(target),
         read: item => (typeof item === 'string' ? item : undefined),
         move: (_, to) => to,
       },
@@ -336,7 +469,7 @@ function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
 
   return Object.entries(target.models).map(([kind, member]) => ({
     kind,
-    model: member,
+    model: storage(member),
     read: item =>
       typeof item === 'object' &&
       item !== null &&
@@ -352,15 +485,39 @@ function refTargets(target: AnyModel | Union<UnionModels>): RefTarget[] {
  * Поле остаётся обычными данными; связь лишь поддерживает его целостность:
  * удалённые экземпляры пропадают из ссылок, переименованные — переносятся.
  */
-export function ref<State extends object, Target extends AnyModel | Union<any>>(
-  config: RefConfig<State, Target>,
+export type ModelRefConfig<
+  State extends object,
+  Target extends DataModel<any> | ModelUnion<any>,
+> = {
+  from: DataModel<State>;
+  field: RefKeys<State, RefItem<Target>>;
+  to: Target;
+};
+export function ref<
+  State extends object,
+  Target extends DataModel<any> | ModelUnion<any>,
+>({ from, field, to }: ModelRefConfig<State, Target>): Ref<Target> {
+  return connectRef(rowsOf(from), field, to);
+}
+
+export function collectionRef<
+  State extends object,
+  Target extends AnyModel | Union<any>,
+>({ from, field, to }: RefConfig<State, Target>): Ref<Target> {
+  return connectRef(from, field, to);
+}
+
+function connectRef<State extends object, Target extends RefDestination>(
+  from: CollectionLike<State>,
+  field: string,
+  to: Target,
 ): Ref<Target> {
-  const { from, field } = config;
-  const targets = refTargets(config.to as AnyModel | Union<UnionModels>);
+  const targets = refTargets(to);
   from[internal].track(field);
 
-  const createIndex = () =>
-    combine(
+  const createIndex = () => {
+    const stable = targets.map(() => stableGroups());
+    return combine(
       [
         from.$ids,
         from.$instances,
@@ -406,18 +563,19 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
         }
 
         if (targets.length === 1 && targets[0]!.kind === undefined) {
-          return byKind[0]!;
+          return stable[0]!(byKind[0]!);
         }
 
         const result: Record<string, Referrers> = {};
 
         targets.forEach((target, position) => {
-          setOwn(result, target.kind!, byKind[position]!);
+          setOwn(result, target.kind!, stable[position]!(byKind[position]!));
         });
 
         return result;
       },
     );
+  };
 
   let $idsByTarget: ReturnType<typeof createIndex> | undefined;
 
@@ -495,7 +653,7 @@ export function ref<State extends object, Target extends AnyModel | Union<any>>(
   }
 
   return {
-    to: config.to,
+    to: to,
     get $idsByTarget() {
       $idsByTarget ??= createIndex();
 

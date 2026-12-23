@@ -8,6 +8,7 @@ export type Context<C = void> = {
   readonly id: string;
   readonly created: Event<C>;
   readonly restored: Event<void>;
+  readonly reset: Event<void>;
   readonly deleted: Event<void>;
   readonly $signal: Store<AbortSignal>;
 };
@@ -57,10 +58,16 @@ type Members<C, A, At extends boolean> = {
         : K
   ]: Member<C, A[K], At>;
 };
+type Input<C> = undefined extends C ? { payload?: C } : { payload: C };
+type Creation<C> = Input<C> & { id: string };
+type Optional<C, T> = undefined extends C ? T | void : T;
 export type At<C, A> = Members<C, A, true> & {
   readonly instance: {
     $id: Store<string | null>;
     $state: Store<Row<A> | null>;
+    create: EventCallable<Optional<C, C>>;
+    reset: EventCallable<void>;
+    delete: EventCallable<void>;
     created: Event<C>;
     restored: Event<Row<A>>;
     deleted: Event<Row<A>>;
@@ -76,9 +83,17 @@ export type Model<C, A> = Members<C, A, false> & {
   readonly instances: {
     $ids: Store<string[]>;
     $state: Store<Record<string, Row<A>>>;
-    create: EventCallable<Address<C> | readonly Address<C>[]>;
+    $items: Store<Row<A>[]>;
+    $count: Store<number>;
+    create: EventCallable<Creation<C> | readonly Creation<C>[]>;
+    reset: EventCallable<string | readonly string[] | void>;
+    addFx: Effect<
+      Optional<C, Input<C> | readonly Input<C>[]>,
+      string[],
+      unknown
+    >;
     delete: EventCallable<string | readonly string[]>;
-    created: Event<{ id: string; payload: C }>;
+    created: Event<{ id: string; payload: C; state: Row<A> }>;
     deleted: Event<{ id: string; state: Row<A> }>;
     createFailed: Event<Failure>;
     activate: EventCallable<void>;

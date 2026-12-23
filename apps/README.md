@@ -1,16 +1,16 @@
 # Examples
 
 These applications use [Models](../packages/effector-models) and [Forms](../packages/effector-forms).
-Try the [model and collection demos](https://olovyannikov.github.io/effector-kit/guide/examples)
+Try the [model demos](https://olovyannikov.github.io/effector-kit/guide/examples)
 or the [form demos](https://olovyannikov.github.io/effector-kit/guide/forms-examples).
 
 | App                        | Shows                                                                   |
 | -------------------------- | ----------------------------------------------------------------------- |
-| [`todo`](./todo)           | `collection`, `child`, `useCollection`                                  |
+| [`todo`](./todo)           | object `model`, `child`, `useModel`                                     |
 | [`food`](./food)           | `normalize`, `instances.at` and nested orders and payments with `spawn` |
 | [`tickets`](./tickets)     | `@effector-tools/forms`: rows as cards, `variants`                      |
-| [`booking`](./booking)     | `union`, `ref`, `useCollection` with a union                            |
-| [`tree-todo`](./tree-todo) | a collection as a `child` of itself                                     |
+| [`booking`](./booking)     | `union`, `ref`, `useModel` with a union                                 |
+| [`tree-todo`](./tree-todo) | an object model as a `child` of itself                                  |
 | [`notes`](./notes)         | `model(() => ...)`: a note that saves and pins itself                   |
 | [`form`](./form)           | `@effector-tools/forms`: rules, rows, server errors                     |
 | [`downloads`](./downloads) | `model(() => ...)`: an instance with its own request                    |

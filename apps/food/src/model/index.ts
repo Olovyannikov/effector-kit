@@ -28,7 +28,14 @@ export {
   type OrderLine,
 } from './orders';
 export { Placements, placeOrderFx } from './placement';
-export { appStarted, Dishes, dishes, dishId, Restaurants } from './restaurants';
+export {
+  $menuIds,
+  appStarted,
+  Dishes,
+  dishes,
+  dishId,
+  Restaurants,
+} from './restaurants';
 export {
   $dishName,
   $restaurantName,

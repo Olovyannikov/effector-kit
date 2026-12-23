@@ -50,6 +50,26 @@ export interface FieldLens<Value> {
   readonly over: EventCallable<(value: Value) => Value>;
 }
 
+type Filter<State, Result> = {
+  (predicate: (state: State, id: string) => boolean): Result;
+  <Source extends LensSource>(
+    source: Source,
+    predicate: (
+      state: State,
+      source: LensSourceValue<Source>,
+      id: string,
+    ) => boolean,
+  ): Result;
+};
+
+type SortBy<State, Result> = {
+  (compare: (a: State, b: State) => number): Result;
+  <Source extends LensSource>(
+    source: Source,
+    compare: (a: State, b: State, source: LensSourceValue<Source>) => number,
+  ): Result;
+};
+
 /**
  * Линза — описание выборки экземпляров модели. Сама она ничего не хранит и не делает:
  * из неё берутся сторы (что выбрано сейчас) и события (что сделать с выбранным).
@@ -71,30 +91,14 @@ export interface Lens<
    *
    * Запись через такую линзу читает источник как `sample` с `source`.
    */
-  readonly where: {
-    (predicate: (state: State, id: string) => boolean): Lens<State, Payloads>;
-    <Source extends LensSource>(
-      source: Source,
-      predicate: (
-        state: State,
-        source: LensSourceValue<Source>,
-        id: string,
-      ) => boolean,
-    ): Lens<State, Payloads>;
-  };
+  readonly where: Filter<State, Lens<State, Payloads>>;
   /** Сужает выборку перечисленными id; порядок остаётся порядком модели. */
   readonly only: (ids: readonly string[]) => Lens<State, Payloads>;
   /**
    * Упорядочивает выборку функцией сравнения, как `Array.prototype.sort`; экземпляры,
    * которые она считает равными, остаются в порядке модели. Сама модель не меняется.
    */
-  readonly sortBy: {
-    (compare: (a: State, b: State) => number): Lens<State, Payloads>;
-    <Source extends LensSource>(
-      source: Source,
-      compare: (a: State, b: State, source: LensSourceValue<Source>) => number,
-    ): Lens<State, Payloads>;
-  };
+  readonly sortBy: SortBy<State, Lens<State, Payloads>>;
   /** Первый из выбранных. */
   readonly first: () => Lens<State, Payloads>;
   /** Последний из выбранных. */
@@ -205,6 +209,7 @@ function createLens<
   select: Select<State>,
   // Сторы, от которых зависит выборка: их значения приходят в `select` вторым аргументом.
   deps: readonly Store<unknown>[],
+  mode: 'lens' | 'selection',
 ): Lens<State, Payloads> {
   const narrow = (
     next: (
@@ -218,6 +223,7 @@ function createLens<
       model,
       (state, context) => next(select(state, context), state, context),
       dep === undefined ? deps : [...deps, dep],
+      mode,
     );
 
   // Значение источника, добавленного этим шагом: оно последнее среди своих.
@@ -233,9 +239,8 @@ function createLens<
           compute(state as CollectionState<State>, context),
         );
 
-  // Событие линзы и запись в модель по нему. Без источников событие подключено
-  // к модели напрямую — как её собственные команды. С источниками их значения
-  // читаются через `sample`: запись ведёт себя как `sample` с `source`.
+  // У выборок зависимости читаются на шаге записи. Старые линзы с источниками
+  // сохраняют поведение sample с объединением вызовов за один такт.
   const command = <Payload>(
     to: 'applySelected' | 'deleteSelected',
     fn: (call: Call<Payload>) => unknown,
@@ -255,6 +260,12 @@ function createLens<
       return event;
     }
 
+    const target = { to, fn } as ModelLink<State, Call<Payload>>;
+    if (mode === 'selection') {
+      model[internal].linkWithSources(event, deps, target);
+      return event;
+    }
+
     const called = createEvent<Call<Payload>>();
 
     sample({
@@ -263,11 +274,7 @@ function createLens<
       fn: (context, payload) => ({ payload, context }),
       target: called,
     });
-    model[internal].link(
-      called,
-      { to, fn } as ModelLink<State, Call<Payload>>,
-      true,
-    );
+    model[internal].link(called, target, true);
 
     return event;
   };
@@ -446,5 +453,55 @@ export function lens<
   State extends object,
   Payloads extends Record<string, unknown>,
 >(collection: Collection<State, Payloads>): Lens<State, Payloads> {
-  return createLens(collection, state => state.ids, []);
+  return createLens(collection, state => state.ids, [], 'lens');
+}
+
+// Object models use the same selection and write path as lenses. The public
+// surface only exposes the ordered stores and the two selection commands.
+type DataLens<S extends object> = Lens<S, Record<never, unknown>>;
+export interface Selection<S extends object> {
+  readonly $ids: Store<string[]>;
+  readonly $items: Store<S[]>;
+  readonly $count: Store<number>;
+  readonly update: EventCallable<Partial<S> | ((state: S) => S)>;
+  readonly delete: EventCallable<void>;
+  readonly $state: Store<Record<string, S>>;
+  readonly filter: Filter<S, Selection<S>>;
+  readonly sortBy: SortBy<S, Selection<S>>;
+}
+
+export function selection<S extends object>(
+  rows: Collection<S, Record<never, unknown>>,
+): Selection<S> {
+  function project(source: DataLens<S>): Selection<S> {
+    let $state: Store<Record<string, S>> | undefined;
+    return {
+      filter: (...args: unknown[]) =>
+        project(Reflect.apply(source.where, source, args)),
+      sortBy: (...args: unknown[]) =>
+        project(Reflect.apply(source.sortBy, source, args)),
+      get $state() {
+        return ($state ??= combine(source.$ids, source.$items, (ids, items) =>
+          Object.fromEntries(ids.map((id, index) => [id, items[index]!])),
+        ));
+      },
+      get $ids() {
+        return source.$ids;
+      },
+      get $items() {
+        return source.$items;
+      },
+      get $count() {
+        return source.$count;
+      },
+      get update() {
+        return source.update;
+      },
+      get delete() {
+        return source.delete;
+      },
+    };
+  }
+  // With a reactive source, keep every command even within a single tick.
+  return project(createLens(rows, state => state.ids, [], 'selection'));
 }

@@ -81,8 +81,15 @@ export const Orders = model(
     const dishAdded = createEvent<DishOrder>();
     const submitted = createEvent();
 
-    const $dishes = createStore<DishOrder[]>([]);
-    const $lines = combine($dishes, Dishes.$instances, (dishes, menu) =>
+    // Remove discontinued dishes from the order sent to the kitchen as well.
+    const $dishes = createStore<DishOrder[]>([]).on(
+      Dishes.instances.deleted,
+      (lines, { state }) =>
+        state.restaurant === restaurant
+          ? lines.filter(line => line.dish !== state.name)
+          : lines,
+    );
+    const $lines = combine($dishes, Dishes.instances.$state, (dishes, menu) =>
       priceLines(restaurant, dishes, menu),
     );
     const $total = $lines.map(totalOf);

@@ -1,6 +1,7 @@
 import {
   combine,
   createEvent,
+  createEffect,
   createNode,
   createStore,
   sample,
@@ -23,11 +24,12 @@ export type Destination = Entry | { id: readonly string[]; payload?: unknown };
 export type Action =
   | { type: 'create'; params: Entry | readonly Entry[] }
   | { type: 'delete'; params: string | readonly string[] }
+  | { type: 'reset'; params: string | readonly string[] | void }
   | { type: 'activate' }
   | { type: 'command'; key: string; params: Destination | readonly Entry[] };
 type Result = { id: string; state: State };
 export type Message =
-  | { type: 'created'; value: Entry }
+  | { type: 'created'; value: Entry & Result }
   | { type: 'deleted' | 'restored'; value: Result }
   | { type: 'createFailed' | 'restoreFailed'; value: Failure }
   | { type: 'output'; key: string; value: Entry };
@@ -35,6 +37,8 @@ type Path = Failure['path'];
 export type Packet = { path: Path; message: Message };
 export type Operation = { path: Path; action: Action };
 export type Selector = { model: string; $id: Store<string | null> };
+type Input = { payload?: unknown };
+type Add = (path: Selector[], entries: readonly Input[]) => Promise<string[]>;
 type Register = (ref: object, path: Selector[], key: string) => void;
 
 export type Layout = {
@@ -167,6 +171,7 @@ function earlyMember(
 
 export function facade(
   register: Register,
+  add: Add,
   shape: Layout,
   path: Selector[] = [],
   projection?: Store<Snapshot>,
@@ -178,7 +183,8 @@ export function facade(
   const create = createEvent<Entry | readonly Entry[]>();
   const remove = createEvent<string | readonly string[]>();
   const activate = createEvent();
-  const created = createEvent<Entry>();
+  const reset = createEvent<string | readonly string[] | void>();
+  const created = createEvent<Entry & Result>();
   const restored = createEvent<Result>();
   const deleted = createEvent<Result>();
   const createFailed = createEvent<Failure>();
@@ -195,6 +201,10 @@ export function facade(
   route(create, dispatch, params => ({
     path: [],
     action: { type: 'create' as const, params },
+  }));
+  route(reset, dispatch, params => ({
+    path: [],
+    action: { type: 'reset' as const, params },
   }));
   route(remove, dispatch, params => ({
     path: [],
@@ -283,7 +293,25 @@ export function facade(
       selector: $selected,
       filter: (v, id) => v.id === id,
     });
+    const createHere = createEvent<unknown>();
+    const resetHere = createEvent();
+    const deleteHere = createEvent();
+    const selected = {
+      selector: $id,
+      filter: (_: unknown, key: string | null) => key !== null,
+    };
+    route(
+      createHere,
+      create,
+      (payload, id) => ({ id: id!, payload }),
+      selected,
+    );
+    route(resetHere, reset, (_, id) => id!, selected);
+    route(deleteHere, remove, (_, id) => id!, selected);
     const instance = {
+      create: createHere,
+      reset: resetHere,
+      delete: deleteHere,
       $id,
       $state: $row,
       created: opened.map(v => v),
@@ -298,6 +326,7 @@ export function facade(
       );
       const child = facade(
         register,
+        add,
         branch(shape, key),
         selectors,
         $tree,
@@ -371,8 +400,35 @@ export function facade(
     );
   }
 
+  // Clients that only use commands need no effect or list projections.
+  let $items: Store<State[]> | undefined;
+  let $count: Store<number> | undefined;
+  const makeAdd = () =>
+    createEffect((params: Input | readonly Input[] | void) =>
+      add(
+        path,
+        params === undefined
+          ? [{}]
+          : Array.isArray(params)
+            ? params
+            : [params as Input],
+      ),
+    );
+  let addFx: ReturnType<typeof makeAdd> | undefined;
   const instances = {
     create,
+    reset,
+    get addFx() {
+      return (addFx ??= withRegion(home, makeAdd));
+    },
+    get $items() {
+      return ($items ??= withRegion(home, () =>
+        $snapshot.map(({ ids, state }) => ids.map(id => state[id]!)),
+      ));
+    },
+    get $count() {
+      return ($count ??= withRegion(home, () => $ids.map(ids => ids.length)));
+    },
     delete: remove,
     activate,
     $ids,

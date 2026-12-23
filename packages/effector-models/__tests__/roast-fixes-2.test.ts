@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, lens, ref } from '../lib';
+import { child, collection, lens, ref } from './compat';
 import { model } from '../lib/legacy';
 
 const tick = () => new Promise(done => setTimeout(done, 0));

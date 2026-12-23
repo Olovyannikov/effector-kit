@@ -1,6 +1,44 @@
-# Upgrade from 0.12 to 0.13
+# Upgrade Models
 
-This guide covers `@effector-tools/models`. In 0.13, [`model`](./api#model) returns a model ready to use. It exposes the commands you return and groups lifecycle operations under `instances`. [Collections](./collections) keep their existing API.
+## From 0.13 to the unified API {#object-migration}
+
+This section covers the development branch. Keep 0.13 installed until all collection consumers have migrated. The legacy entry covers the 0.12 process API only.
+
+| 0.13 | Replacement |
+| --- | --- |
+| `collection({ name, defaults, events })` | `model(defaults, events, { name })` |
+| `Todos.events.toggled`, `Todos.at(id).events.toggled` | `Todos.toggled`, `Todos.instances.at(id).toggled` |
+| `Todos.create({ id, data })`, `Todos.add(data)` | `Todos.instances.create({ id, payload: data })`, `Todos.instances.addFx({ payload: data })` |
+| `Todos.$instances`, `Todos.$ids`, `Todos.$state` | `Todos.instances.$state`, `Todos.instances.$ids`, `Todos.instances.$snapshot` |
+| `lens(Todos).where(fn)` | `Todos.instances.filter(fn)` |
+| `child({ parent, children, key })` | `child({ parent, children, field: key })` |
+| `useInstance`, `useCollection`, `useUnionInstance` | `useModel` |
+| `useChildIds`, `useReferrerIds`, `useComputed` | `useStoreMap`, `useUnit` |
+| `Collection`, `CollectionState`, `Lens` | `ObjectModel`, `ObjectSnapshot`, `Selection` |
+
+Duplicate `create` now skips existing ids. Use `upsert` for a patch or supply a full replacement value. `created` and `deleted` fire once per id. Use `addFx.doneData` for the whole generated batch. Replace `autoCreate` with explicit `upsert`. Replace `applied` and `missed` with domain events where needed. Update any external selection on `renamed`. Resolve old aliases to canonical ids in stored references before upgrading. An old id stops working after rename.
+
+## Migrate snapshots {#snapshots}
+
+Use matching server and client builds. A collection named `todos` used the SID `effector-models:todos`. To hydrate the old payload directly, pass that full SID as the new name. The reader ignores aliases and defaults a missing counter to zero. For explicit restore, migrate the snapshot as follows.
+
+```ts
+import { model as defineModel } from '@effector-tools/models'
+
+const Tasks = defineModel({ title: '' }, {}, { name: 'effector-models:todos' })
+function restoreTasks(old: {
+  ids: string[]
+  instances: Record<string, { title: string }>
+  lastId?: number
+}) {
+  const { ids, instances, lastId = 0 } = old
+  Tasks.instances.restore({ ids, instances, lastId })
+}
+```
+
+If a 0.13 client must read a new object snapshot, send `{ ...snapshot, aliases: {} }` under the old SID. Keep the counter and id order. For functional models keep the root SID and field names, then call `instances.activate` before UI hydration. Test versioned payloads separately.
+
+## From 0.12 to 0.13
 
 ## Replace `single` {#single}
 

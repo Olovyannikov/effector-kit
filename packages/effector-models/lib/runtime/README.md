@@ -1,6 +1,6 @@
 # Model runtime
 
-The package root exports this runtime. Collections use their existing implementation.
+The function overload of `model` uses this runtime. The object overload uses the shared writer in `../model.ts`.
 The previous model runtime is available from `@effector-tools/models/legacy`.
 
 ```ts

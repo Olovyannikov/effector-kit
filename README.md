@@ -4,23 +4,19 @@ Dynamic models for [Effector](https://effector.dev): describe a piece of logic
 once, then create and delete as many independent instances of it as you need
 at runtime.
 
-Effector units are static: they are created once at module level. Lists of
-cards, tabs, chats or form rows need the same logic many times, with a
-lifetime that follows data. This repository gives that logic a home: a
-**model** is Effector units that belong together by meaning, described once by
-a function and created at run time — every instance gets its own units and
-lives under an id. For plain data there is an add-on, a **collection**: values
-without units per instance, with relations and lenses over them.
+Use `model(initial, reducers, options)` for data that shares a store, such as tasks in a list. Use `model(describe, options)` when each instance owns its Effector units, effects or cleanup. Both forms share the same addressing and lifecycle conventions.
+
+This branch targets the next breaking release. [Migrating from 0.13](https://olovyannikov.github.io/effector-kit/guide/migration-0-13#object-migration) covers command names, per-id events and saved data.
 
 Documentation (English and Russian):
 <https://olovyannikov.github.io/effector-kit/>
 
 Two packages are developed and published from this repository:
 
-| Package                                                | Description                                                                              |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| [`@effector-tools/models`](./packages/effector-models) | Models: `model`, and `collection` with `child`, `ref`, `union` and lenses for plain data |
-| [`@effector-tools/forms`](./packages/effector-forms)   | Forms on the same core: fields, validation, lists of rows, React hooks                   |
+| Package                                                | Description                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| [`@effector-tools/models`](./packages/effector-models) | Object and functional models, relations, selections and UI bindings             |
+| [`@effector-tools/forms`](./packages/effector-forms)   | Forms for Effector with validation, row lists and React, Solid and Vue bindings |
 
 Dynamic models use Effector graph and scope internals. See the [0.12 migration guide](./docs/guide/migration-0-13.md) before upgrading.
 
@@ -72,8 +68,7 @@ Notes.opened({ id: 'a' });
 Notes.instances.$state; // { a: { text: '…', loading: true }, b: { text: '', loading: false } }
 ```
 
-In React `useModel` gives one instance: the values of its stores and its
-events, `null` for an id that is not in the model:
+In React, `useModel` reads one instance and binds commands to its id and the component's scope. Missing instances yield `null`. The Solid adapter returns an accessor and Vue returns a computed ref.
 
 ```tsx
 import { useModel } from '@effector-tools/models/react';
@@ -94,54 +89,33 @@ function NoteView({ id }: { id: string }) {
 }
 ```
 
-For plain data — thousands of rows, a nested answer of a backend — use a
-collection: values of one shape, events as reducers, relations between
-collections.
+In the development version, React, Solid and Vue accept both forms of `model` and object model unions through `useModel`. Each view exposes `instance.id`, `instance.reset()` and `instance.delete()`. Object models also support `instance.update(patch)` and `instance.rename(to)`.
+
+## Object models
 
 ```ts
-import { child, collection } from '@effector-tools/models';
+import { model, child } from '@effector-tools/models';
 
-export const Todos = collection({
-  name: 'todos',
-  defaults: { title: '', completed: false },
-  events: {
-    toggled: todo => ({ ...todo, completed: !todo.completed }),
-  },
+const Todos = model(
+  { title: '', done: false },
+  { toggled: todo => ({ ...todo, done: !todo.done }) },
+  { name: 'todos' },
+);
+const Editable = Todos.api({
+  titled: (todo, title: string) => ({ ...todo, title }),
 });
+const Steps = model({ todoId: '', title: '' });
+const steps = child({ parent: Todos, children: Steps, field: 'todoId' });
+const completed = Todos.instances.filter(todo => todo.done);
+const task = Editable.instances.at('a');
 
-export const Subtasks = collection({
-  name: 'subtasks',
-  defaults: { todoId: '', title: '', completed: false },
-});
-
-// Subtasks belong to a todo: they are deleted together with it.
-export const subtasks = child({
-  parent: Todos,
-  children: Subtasks,
-  key: 'todoId',
-});
+Todos.instances.create({ id: 'a', payload: { title: 'Milk' } });
+task.titled('Tea');
+task.toggled();
+completed.delete();
 ```
 
-## What is inside
-
-- **`model(() => { ... })`** — a model: stores, effects and `sample` inside
-  one function, outside only what it returns; instances are created by id
-- **`spawn`** — an instance that lives while an effect
-  runs: temporary state, nested transactions, a rollback
-- **`collection`** — plain data, events as pure reducers,
-  `create` / `upsert` / `update` / `delete` / `rename`
-- **`child`** — owned collections and trees, deleted together with the parent
-- **`ref`** — fields with ids that stay consistent when targets are deleted
-  or renamed
-- **`union`** — several collections as one, addressed by `{ kind, id }`
-- **`lens`** — a named selection of instances ("completed", "the first
-  urgent") with its own stores and events
-- **aliases** — one instance reachable by several ids, for example a draft id
-  next to the server id
-- **`useCollection`** — the state, the events and what is needed from the children
-  in one hook
-- **Scope support** — use `fork` and `allSettled` for tests. Restore saved models
-  with `instances.activate` before hydration
+The example shows direct calls in order. In an application, connect commands with `sample` or call them through a scoped UI binding. `Editable` shares state with `Todos` and adds a command available through the extension. For a small model declare all commands together in the second argument. To specify options without commands pass `{}` second.
 
 Full API: [`@effector-tools/models`](./packages/effector-models/README.md).
 
@@ -184,16 +158,16 @@ teach coding agents the rules of the library. See
 ## Examples
 
 Runnable applications live in [`apps`](./apps).
-Try the [model and collection demos](https://olovyannikov.github.io/effector-kit/guide/examples)
+Try the [model demos](https://olovyannikov.github.io/effector-kit/guide/examples)
 or the [form demos](https://olovyannikov.github.io/effector-kit/guide/forms-examples).
 
 | App                             | Shows                                                                   |
 | ------------------------------- | ----------------------------------------------------------------------- |
-| [`todo`](./apps/todo)           | `collection`, `child`, `useCollection`                                  |
+| [`todo`](./apps/todo)           | object `model`, `child`, `useModel`                                     |
 | [`food`](./apps/food)           | `normalize`, `instances.at` and nested orders and payments with `spawn` |
 | [`tickets`](./apps/tickets)     | `@effector-tools/forms`: rows as cards, `variants`                      |
-| [`booking`](./apps/booking)     | `union`, `ref`, `useCollection` with a union                            |
-| [`tree-todo`](./apps/tree-todo) | a collection as a `child` of itself                                     |
+| [`booking`](./apps/booking)     | `union`, `ref`, `useModel` with a union                                 |
+| [`tree-todo`](./apps/tree-todo) | an object model as a `child` of itself                                  |
 | [`notes`](./apps/notes)         | `model(() => ...)`: a note that saves and pins itself                   |
 | [`form`](./apps/form)           | `@effector-tools/forms`: rules, rows, server errors                     |
 | [`downloads`](./apps/downloads) | `model(() => ...)`: an instance with its own request                    |

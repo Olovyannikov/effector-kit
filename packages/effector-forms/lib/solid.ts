@@ -1,7 +1,7 @@
-import { type MaybeAccessor, useInstance } from '@effector-tools/models/solid';
 import { useUnit } from 'effector-solid';
-import { untrack } from 'solid-js';
+import { createMemo, untrack } from 'solid-js';
 
+import { own } from './state';
 import {
   DEFAULT_FORM_ID,
   type Form,
@@ -22,7 +22,7 @@ import {
   snapshotOf,
 } from './view';
 
-export type { MaybeAccessor } from '@effector-tools/models/solid';
+export type MaybeAccessor<T> = T | Accessor<T>;
 export type { FieldView, FormView, ListView, RowView } from './view';
 
 // Keep Solid's ESM-only type import out of Node16 CommonJS declarations.
@@ -41,11 +41,13 @@ function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   select: (state: FormState<V, L>) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean,
 ): Accessor<Selected> {
-  return useInstance(
-    form.model,
-    id,
-    state => select(state ?? form.initialState),
-    isEqual,
+  const instances = useUnit(form.$state);
+  return createMemo(
+    () => select(own(instances(), read(id)) ?? form.initialState),
+    undefined,
+    {
+      equals: (prev, next) => isEqual(next, prev),
+    },
   );
 }
 

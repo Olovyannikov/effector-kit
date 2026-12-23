@@ -59,6 +59,7 @@ export function build(
   schema: Schema;
   fields: Shape;
   controller: AbortController;
+  reset: () => void;
   restored: () => void;
   inputs: Input[];
   created: (payload: unknown) => void;
@@ -71,22 +72,27 @@ export function build(
   const controller = new AbortController();
   const token = Symbol(id);
   try {
-    const { fields, created, restored, deleted } = withRegion(region, () => {
-      const created = createEvent<unknown>();
-      const restored = createEvent();
-      const deleted = createEvent();
-      const $signal = createStore(controller.signal, {
-        serialize: 'ignore',
-      }).map(signal => signal);
-      const fields = describe({
-        id,
-        created: created.map(v => v),
-        restored: restored.map(() => undefined),
-        deleted: deleted.map(() => undefined),
-        $signal,
-      });
-      return { fields, created, restored, deleted };
-    });
+    const { fields, created, restored, reset, deleted } = withRegion(
+      region,
+      () => {
+        const created = createEvent<unknown>();
+        const restored = createEvent();
+        const reset = createEvent();
+        const deleted = createEvent();
+        const $signal = createStore(controller.signal, {
+          serialize: 'ignore',
+        }).map(signal => signal);
+        const fields = describe({
+          id,
+          created: created.map(v => v),
+          reset: reset.map(() => undefined),
+          restored: restored.map(() => undefined),
+          deleted: deleted.map(() => undefined),
+          $signal,
+        });
+        return { fields, created, restored, reset, deleted };
+      },
+    );
     const { schema, inputs } = prepare(region, scope, fields, nested, persist);
     if (scope && saved !== undefined) seed(region, scope, inputs, saved);
     withRegion(region, () =>
@@ -99,6 +105,7 @@ export function build(
       token,
       schema,
       inputs,
+      reset,
       restored,
       fields,
       created,

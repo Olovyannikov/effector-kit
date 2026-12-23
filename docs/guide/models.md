@@ -2,9 +2,9 @@
 
 A note can save changes while another note is still loading. Each needs its own text, pending request and cleanup. Describe that logic once with [`model`](./api#model). Each id gets an independent set of Effector units in its scope.
 
-Use a [collection](./collections) for plain data such as a product catalogue. A collection shares one store across all ids and supports reducers, relations and lenses.
+For plain data such as the menu in [Food](./examples#food-order), use an [object model](./collections). Instances share a store and can have relations.
 
-Compare [model and collection calls](./api#comparison).
+[Compare the two forms](./api#comparison) or [migrate from 0.13](./migration-0-13#object-migration).
 
 ## Installation
 
@@ -28,11 +28,12 @@ Give the description the creation payload type through [`Context<T>`](./api#mode
 import { createEvent, createStore, sample } from 'effector'
 import { model, spawn, type Context } from '@effector-tools/models'
 
-const Notes = model(({ created }: Context<string>) => {
+const Notes = model(({ created, reset }: Context<string>) => {
   const edit = createEvent<string>()
   const $text = createStore('')
     .on(created, (_, text) => text)
     .on(edit, (_, text) => text)
+    .reset(reset)
   return { text: $text, edit, edited: edit.map(text => text) }
 })
 
@@ -62,6 +63,10 @@ note.edit('Final')
 
 `at` also accepts a string. Declare bindings once. Each command reads the current id. A missing selection gives `null` state and skips delivery. A binding follows a replacement instance with the same id. For a collection use [`Todos.at(id)`](./collections#at).
 
+In the development version, `note.instance.reset()` fires the local `reset` event. Here `$text` returns to the empty string. Other stores keep their values unless they handle `reset`. Use `Notes.instances.reset(['a', 'b'])` for several notes or `Notes.instances.reset()` for all of them.
+
+When you have no id yet, `Notes.instances.addFx({ payload: 'Draft' })` resolves to an array of generated ids. Pass `[{ payload: 'Draft' }, { payload: 'Plan' }]` for two notes. A creation failure rejects the entire batch.
+
 <a id="setup-emitted"></a>
 
 ### Commands and events from instances {#commands}
@@ -88,7 +93,26 @@ function Editor({ id }: { id: string }) {
 }
 ```
 
-[`useModel`](./api#usemodel) reads one row and binds its commands to the UI scope. Missing or inactive rows yield `null`. The Solid adapter returns an accessor and Vue returns a computed ref. Read derived events and nested models through `instances.at(id)`.
+[`useModel`](./api#usemodel) binds commands to the UI scope and selected id. Missing or inactive rows yield `null`. Read derived events and nested models through `instances.at(id)`.
+
+In the development version, both model forms expose `instance.id`, `instance.reset()` and `instance.delete()`. Object models also have `instance.update(patch)` and `instance.rename(to)`. For a [union](./api#union), pass a `{ kind, id }` reference and check `view.kind` to narrow the fields and commands.
+
+Solid returns an accessor and Vue returns a computed ref. A saved command stays bound to its original id. To reset the currently selected note after a switch, read the view inside the handler.
+
+```ts
+import { useModel as useSolidModel } from '@effector-tools/models/solid'
+import { useModel as useVueModel } from '@effector-tools/models/vue'
+
+function useSolidReset(id: () => string | null) {
+  const note = useSolidModel(Notes, id)
+  return () => note()?.instance.reset()
+}
+
+function useVueReset(id: () => string | null) {
+  const note = useVueModel(Notes, id)
+  return () => note.value?.instance.reset()
+}
+```
 
 ### An effect that owns an instance {#setup-effect}
 
@@ -213,13 +237,13 @@ client.getState(Drafts.instances.$state).a?.text // 'Draft'
 
 `serialize: 'ignore'` excludes a model or store. Temporary instances are always omitted.
 
-One root SID holds `{ ids, instances }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
+One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
 
 ### Limits
 
-The runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2. Test other versions before upgrading. Unsubscribe manual watchers and release external resources on deletion. For large flat datasets prefer [collections](./collections).
+The runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2. Test other versions before upgrading. Unsubscribe manual watchers and release external resources on deletion. For large flat datasets prefer [object models](./collections).
 
 On Node 24, `pnpm bench:memory` measured about 48 KB per instance for a store and event, 78 KB for one effect, 161 KB for Submission, 857 KB for a Farfetched query and 1605 KB for an effector-refetch query. Measure your own descriptions before choosing a list size.
 

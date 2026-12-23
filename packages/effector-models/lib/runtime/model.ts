@@ -1,4 +1,5 @@
 import { createEvent, scopeBind, type Effect } from 'effector';
+import { generateIds } from '../ids';
 import { factorySid } from '../factory-sid';
 import {
   facade,
@@ -31,7 +32,11 @@ import {
   type Slot,
 } from './environment';
 
-export type ModelOptions = { name?: string; serialize?: 'ignore' };
+export type ModelOptions = {
+  name?: string;
+  serialize?: 'ignore';
+  createId?: (index: number) => string;
+};
 // Capture only synchronous calls to model() made by this description.
 let collecting: Map<object, Definition> | undefined;
 
@@ -250,13 +255,20 @@ function commit(env: Environment, batch: Prepared[]) {
     const id = slot.id;
     if (restoring)
       emit(env, { type: 'restored', value: { id, state: state[id]! } });
-    else emit(env, { type: 'created', value: { id, payload } });
+    else
+      emit(env, { type: 'created', value: { id, payload, state: state[id]! } });
     flush(env, slot);
   }
 }
-function open(env: Environment, entries: readonly Entry[], request?: Request) {
+function open(
+  env: Environment,
+  entries: readonly Entry[],
+  request?: Request,
+  lastId?: number,
+) {
   const batch = prepareBatch(env, entries, request);
   if (Array.isArray(batch)) {
+    if (lastId !== undefined) env.lastId = lastId;
     commit(env, batch);
     return undefined;
   }
@@ -376,6 +388,19 @@ function apply(env: Environment, action: Action) {
       return open(env, list(action.params));
     case 'delete':
       return close(env, list(action.params));
+    case 'reset': {
+      const ids = [
+        ...new Set(
+          action.params === undefined ? env.order : list(action.params),
+        ),
+      ];
+      if (env.cold.size) activate(env, ids);
+      for (const id of ids) {
+        const slot = env.slots.get(id);
+        if (slot && !slot.controller.signal.aborted) slot.reset();
+      }
+      return;
+    }
     case 'command': {
       const items = list<Destination>(action.params);
       if (env.cold.size)
@@ -401,60 +426,107 @@ function apply(env: Environment, action: Action) {
   }
 }
 
-function start(env: Environment, request: Request, selectors: Selector[]) {
-  const path = selectors.map(({ model, $id }) => {
-    // Capture the selection before a queued creation or deletion changes it.
-    // eslint-disable-next-line effector/no-getState
-    const id = env.scope ? env.scope.getState($id) : $id.getState();
-    if (id === null) throw abortError();
-    return { model, id };
-  });
-  return new Promise((resolve, reject) => {
+function schedule<T>(
+  definition: Definition,
+  selectors: Selector[],
+  run: (
+    local: Environment,
+    resolve: (value: T) => void,
+    reject: (error: unknown) => void,
+  ) => void,
+): Promise<T> {
+  return inScope<T>((scope, resolve, reject) => {
+    const env = active(definition, scope);
+    const path = selectors.map(({ model, $id }) => {
+      // Capture the selection before a queued creation or deletion changes it.
+      // eslint-disable-next-line effector/no-getState
+      const id = env.scope ? env.scope.getState($id) : $id.getState();
+      if (id === null) throw abortError();
+      return { model, id };
+    });
     enqueue(env.jobs, () => {
-      const local = resolvePath(env, path);
-      if (!local || local.owner?.slot.controller.signal.aborted)
-        return reject(abortError());
-      let id = request.key;
-      if (id === undefined) {
-        do {
-          id = 'spawn-' + ++local.nextId;
-        } while (local.slots.has(id) || local.cold.has(id));
+      try {
+        const local = resolvePath(env, path);
+        if (!local || local.owner?.slot.controller.signal.aborted)
+          return reject(abortError());
+        run(local, resolve, reject);
+      } catch (error) {
+        reject(error);
       }
-      if (local.slots.has(id) || local.cold.has(id))
-        return reject(new KeyTakenError(id));
-      const failed = open(local, [{ id, payload: request.payload }], request);
-      if (failed) return reject(failed.error);
-      const slot = local.slots.get(id)!;
-      slot.cancel = reject;
-      const finish = scopeBind(
-        (done: (value: unknown) => void, value: unknown) => {
-          enqueue(local.jobs, () => {
-            if (local.slots.get(slot.id) !== slot) return;
-            delete slot.cancel;
-            close(local, [slot.id]);
-            done(value);
-          });
-        },
-        { safe: true },
-      );
-      // Let commands issued by created (including deletion of a parent)
-      // run first. A replacement with the same id belongs to another call.
-      enqueue(local.jobs, () => {
-        if (local.slots.get(slot.id) !== slot) return;
-        try {
-          const localFx = slot.fields[request.field] as Effect<
-            unknown,
-            unknown,
-            unknown
-          >;
-          localFx(request.params).then(
-            result => finish(resolve, result),
-            error => finish(reject, error),
-          );
-        } catch (error) {
-          finish(reject, error);
-        }
-      });
+    });
+  });
+}
+
+function add(
+  definition: Definition,
+  selectors: Selector[],
+  inputs: readonly { payload?: unknown }[],
+) {
+  return schedule<string[]>(definition, selectors, (local, resolve, reject) => {
+    const { name, createId } = local.definition;
+    const { ids, lastId } = generateIds(
+      inputs.length,
+      local.lastId,
+      createId ?? (index => `${name ?? 'model'}-${index}`),
+      id => local.slots.has(id) || local.cold.has(id),
+      true,
+    );
+    const entries = ids.map((id, index) => ({
+      id,
+      payload: inputs[index]!.payload,
+    }));
+    const failure = open(local, entries, undefined, lastId);
+    if (failure) reject(failure.error);
+    else resolve(ids);
+  });
+}
+
+function start(
+  definition: Definition,
+  request: Request,
+  selectors: Selector[],
+) {
+  return schedule<unknown>(definition, selectors, (local, resolve, reject) => {
+    let id = request.key;
+    if (id === undefined) {
+      do {
+        id = 'spawn-' + ++local.nextId;
+      } while (local.slots.has(id) || local.cold.has(id));
+    }
+    if (local.slots.has(id) || local.cold.has(id))
+      return reject(new KeyTakenError(id));
+    const failed = open(local, [{ id, payload: request.payload }], request);
+    if (failed) return reject(failed.error);
+    const slot = local.slots.get(id)!;
+    slot.cancel = reject;
+    const finish = scopeBind(
+      (done: (value: unknown) => void, value: unknown) => {
+        enqueue(local.jobs, () => {
+          if (local.slots.get(slot.id) !== slot) return;
+          delete slot.cancel;
+          close(local, [slot.id]);
+          done(value);
+        });
+      },
+      { safe: true },
+    );
+    // Let commands issued by created (including deletion of a parent)
+    // run first. A replacement with the same id belongs to another call.
+    enqueue(local.jobs, () => {
+      if (local.slots.get(slot.id) !== slot) return;
+      try {
+        const localFx = slot.fields[request.field] as Effect<
+          unknown,
+          unknown,
+          unknown
+        >;
+        localFx(request.params).then(
+          result => finish(resolve, result),
+          error => finish(reject, error),
+        );
+      } catch (error) {
+        finish(reject, error);
+      }
     });
   });
 }
@@ -477,14 +549,8 @@ export function model<A extends object, C = void>(
   const shape = layout();
   const view = facade(
     (ref, selectors, key) =>
-      register(
-        ref,
-        request =>
-          inScope(scope =>
-            start(active(definition, scope), request, selectors),
-          ),
-        key,
-      ),
+      register(ref, request => start(definition, request, selectors), key),
+    (selectors, inputs) => add(definition, selectors, inputs),
     shape,
   );
   const notify = createEvent<Notice>();
@@ -494,6 +560,7 @@ export function model<A extends object, C = void>(
     notify,
     shape,
     name,
+    createId: options?.createId,
     ignore,
     storage: !collecting && name && !ignore ? persistence(name) : undefined,
     forks: new WeakMap(),

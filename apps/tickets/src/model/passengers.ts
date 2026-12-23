@@ -98,7 +98,7 @@ export const notServedChanged = createEvent<{
   notServed: boolean;
 }>();
 
-const $form = order.model.$instances.map(
+const $form = order.$state.map(
   instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
 );
 

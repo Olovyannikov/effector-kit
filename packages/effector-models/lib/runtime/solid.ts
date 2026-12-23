@@ -1,21 +1,51 @@
 import { useUnit } from 'effector-solid';
 import { createMemo } from 'solid-js';
-import { commands, invoke, select, type View } from './view';
+import type { ModelMembers, ModelUnion, UnionRef } from '../relations';
+import type { ObjectModel } from '../object';
+import type { UnionView } from './view';
+import {
+  commands,
+  invoke,
+  select,
+  idOf,
+  kindOf,
+  type Source,
+  type Address,
+  type ObjectView,
+  type View,
+} from './view';
 import type { Model } from './types';
+import type { MaybeAccessor } from '../solid';
 
+export function useModel<M extends ModelMembers>(
+  model: ModelUnion<M>,
+  address: MaybeAccessor<UnionRef<M> | null | undefined>,
+): () => UnionView<M> | null;
+export function useModel<S extends object, P extends Record<string, unknown>>(
+  model: ObjectModel<S, P>,
+  address: MaybeAccessor<string | null | undefined>,
+): () => ObjectView<S, P> | null;
 export function useModel<C, A>(
   model: Model<C, A>,
-  id: string | null | undefined | (() => string | null | undefined),
-): () => View<A> | null {
+  address: MaybeAccessor<string | null | undefined>,
+): () => View<A> | null;
+export function useModel(
+  model: Source,
+  address: MaybeAccessor<Address>,
+): () => object | null {
   const rows = useUnit(model.instances.$state);
   const send = useUnit(invoke);
-  const key = () => (typeof id === 'function' ? id() : id) ?? null;
-  const state = createMemo(() => select(rows(), key()));
-  const active = createMemo(() => (state() === null ? null : key()));
+  const current = createMemo(() =>
+    typeof address === 'function' ? address() : address,
+  );
+  const id = createMemo(() => idOf(model, current()));
+  const kind = createMemo(() => kindOf(current()));
+  const state = createMemo(() => select(rows(), id(), kind()));
+  const active = createMemo(() => (state() === null ? null : id()));
   const bound = createMemo(() =>
-    active() === null ? {} : commands(model, active()!, send),
+    active() === null ? {} : commands(model, active()!, kind(), send),
   );
   return createMemo(() =>
-    state() === null ? null : ({ ...state(), ...bound() } as View<A>),
+    state() === null ? null : { ...state(), ...bound() },
   );
 }

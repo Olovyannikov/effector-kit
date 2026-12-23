@@ -6,7 +6,7 @@ on:
     paths:
       - 'packages/effector-models/**'
       - 'packages/effector-forms/**'
-      - 'scripts/release/smoke.mjs'
+      - 'scripts/release/*.mjs'
       - '.github/workflows/package.yml'
   pull_request:
     paths: ['packages/effector-models/**', 'packages/effector-forms/**']
@@ -36,8 +36,7 @@ jobs:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      # The forms package depends on the core, so this installs both.
-      - run: pnpm install --frozen-lockfile --filter @effector-tools/forms...
+      - run: pnpm install --frozen-lockfile --filter "./packages/*" --filter effector-models-root
       - run: pnpm --filter "./packages/*" typecheck
       - run: pnpm --filter "./packages/*" test
       - run: pnpm --filter "./packages/*" build
@@ -45,7 +44,7 @@ jobs:
       - run: node scripts/release/smoke.mjs
       # Publishes on every push to main every package whose version from
       # package.json is not on npm yet, so a release is "bump the version and
-      # merge". The core goes first: the forms package depends on it.
+      # merge".
       # A manual run with `publish: true` does the same with an explicit tag.
       - name: Publish
         if: >-

@@ -2,7 +2,11 @@ import { createEvent, createStore, type Scope } from 'effector';
 import type { State } from './facade';
 import { setSnapshotSid, type Input } from './graph';
 
-export type Book = { ids: string[]; instances: Record<string, Saved> };
+export type Book = {
+  lastId?: number;
+  ids: string[];
+  instances: Record<string, Saved>;
+};
 export type Saved = {
   state: State;
   private: State;
@@ -33,7 +37,7 @@ function encode(book: Book): Book {
       return [id, value];
     }),
   );
-  return { ids: book.ids, instances };
+  return { ...book, instances };
 }
 
 export function record(
@@ -102,6 +106,6 @@ export function removeSaved(
   }
   return {
     ...row,
-    children: { ...children, [model]: { ids: order, instances } },
+    children: { ...children, [model]: { ...book, ids: order, instances } },
   };
 }

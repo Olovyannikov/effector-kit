@@ -1,26 +1,21 @@
 import { useState, type FormEvent } from 'react';
-import { useUnit } from 'effector-react';
-import { childrenOf, useCollection } from '@effector-tools/models/react';
-import {
-  subtaskAdded,
-  Subtasks,
-  subtasks,
-  Todos,
-  type Subtask,
-} from '../model';
+import { useStoreMap, useUnit } from 'effector-react';
+import { useModel } from '@effector-tools/models/react';
+import { subtaskAdded, Subtasks, subtasks, Todos, $doneByTodo } from '../model';
+
+const emptyIds: string[] = [];
 
 export function TodoItem({ id }: { id: string }) {
-  // Everything about one todo. Rerenders only when this todo, the set of its
-  // subtasks or the number of completed ones changes.
-  const {
-    state: todo,
-    events,
-    remove,
-    subtaskIds,
-    done,
-  } = useCollection(Todos, id, {
-    subtaskIds: subtasks,
-    done: completedCount,
+  const todo = useModel(Todos, id);
+  const subtaskIds = useStoreMap({
+    store: subtasks.$idsByParent,
+    keys: [id] as const,
+    fn: (index, [key]) => (Object.hasOwn(index, key) ? index[key]! : emptyIds),
+  });
+  const done = useStoreMap({
+    store: $doneByTodo,
+    keys: [id] as const,
+    fn: (counts, [key]) => counts.get(key) ?? 0,
   });
   const onSubtaskAdd = useUnit(subtaskAdded);
   // A purely visual draft: it never leaves this component until submit.
@@ -43,7 +38,7 @@ export function TodoItem({ id }: { id: string }) {
           <input
             type="checkbox"
             checked={todo.completed}
-            onChange={() => events.toggled()}
+            onChange={() => todo.toggled()}
           />
           <span className="title">{todo.title}</span>
         </label>
@@ -55,7 +50,7 @@ export function TodoItem({ id }: { id: string }) {
         <button
           type="button"
           aria-label={`Remove ${todo.title}`}
-          onClick={() => remove()}
+          onClick={() => todo.instance.delete()}
         >
           ×
         </button>
@@ -80,7 +75,7 @@ export function TodoItem({ id }: { id: string }) {
 }
 
 function SubtaskItem({ id }: { id: string }) {
-  const { state: subtask, events, remove } = useCollection(Subtasks, id);
+  const subtask = useModel(Subtasks, id);
 
   if (!subtask) {
     return null;
@@ -92,25 +87,17 @@ function SubtaskItem({ id }: { id: string }) {
         <input
           type="checkbox"
           checked={subtask.completed}
-          onChange={() => events.toggled()}
+          onChange={() => subtask.toggled()}
         />
         <span className="title">{subtask.title}</span>
       </label>
       <button
         type="button"
         aria-label={`Remove ${subtask.title}`}
-        onClick={() => remove()}
+        onClick={() => subtask.instance.delete()}
       >
         ×
       </button>
     </li>
   );
 }
-
-function countCompleted(children: Subtask[]): number {
-  return children.filter(subtask => subtask.completed).length;
-}
-
-// A value over the children, declared once: a new spec on every render would
-// subscribe the component again.
-const completedCount = childrenOf(subtasks, countCompleted);

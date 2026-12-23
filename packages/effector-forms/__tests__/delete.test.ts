@@ -27,7 +27,7 @@ describe('delete и $ids формы', () => {
     await allSettled(order.delete, { scope, params: 'a' });
 
     expect(scope.getState(order.$ids)).toEqual(['b']);
-    expect(scope.getState(order.model.$instances).a).toBeUndefined();
+    expect(scope.getState(order.$state).a).toBeUndefined();
   });
 
   test('после delete экземпляр начинает с начального состояния', async () => {
@@ -47,7 +47,7 @@ describe('delete и $ids формы', () => {
       params: { id: 'card', field: 'customer', value: 'Ann' },
     });
 
-    const state = scope.getState(order.model.$instances).card!;
+    const state = scope.getState(order.$state).card!;
 
     expect(rejected).toEqual(['card']);
     expect(state.submitCount).toBe(0);

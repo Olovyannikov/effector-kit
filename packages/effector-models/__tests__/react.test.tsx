@@ -6,8 +6,8 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { collection } from '../lib';
-import { useInstance, useInstanceIds, useCollection } from '../lib/react';
+import { collection } from './compat';
+import { useInstance, useInstanceIds, useCollection } from './compat/react';
 
 interface Slide {
   title: string;

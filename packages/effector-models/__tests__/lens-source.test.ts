@@ -8,7 +8,7 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, lens } from '../lib';
+import { child, collection, lens } from './compat';
 
 let counter = 0;
 const uniq = (name: string) => `ls-${name}-${counter++}`;

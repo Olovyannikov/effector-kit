@@ -1,9 +1,9 @@
-import { useChildIds, useCollection } from '@effector-tools/models/react';
-import { useUnit } from 'effector-react';
+import { useModel } from '@effector-tools/models/react';
+import { useList, useUnit } from 'effector-react';
 import {
   $currentOrder,
+  $menuIds,
   Dishes,
-  dishes,
   dishOpened,
   orderOpened,
   restaurantsOpened,
@@ -11,10 +11,10 @@ import {
 import { AddToOrder, Title } from './components';
 
 const MenuItem = ({ id }: { id: string }) => {
-  const { state } = useCollection(Dishes, id);
+  const dish = useModel(Dishes, id);
   const onOpen = useUnit(dishOpened);
 
-  if (!state) {
+  if (!dish) {
     return null;
   }
 
@@ -23,11 +23,11 @@ const MenuItem = ({ id }: { id: string }) => {
       role="button"
       tabIndex={0}
       className="cursor-pointer flex justify-between items-center mb-4 p-2 hover:bg-gray-100"
-      onClick={() => onOpen(state.name)}
-      onKeyDown={event => event.key === 'Enter' && onOpen(state.name)}
+      onClick={() => onOpen(dish.name)}
+      onKeyDown={event => event.key === 'Enter' && onOpen(dish.name)}
     >
-      <p className="text-lg font-bold">{state.name}</p>
-      <p className="text-lg text-teal-500">{state.price}₸</p>
+      <p className="text-lg font-bold">{dish.name}</p>
+      <p className="text-lg text-teal-500">{dish.price}₸</p>
     </div>
   );
 };
@@ -38,7 +38,10 @@ export const MenuView = ({ restaurant }: { restaurant: string }) => {
     onOrderOpen: orderOpened,
     onBack: restaurantsOpened,
   });
-  const dishIds = useChildIds(dishes, restaurant);
+  const items = useList($menuIds, {
+    getKey: id => id,
+    fn: id => <MenuItem id={id} />,
+  });
   const totalPrice = order?.total ?? 0;
 
   return (
@@ -47,9 +50,7 @@ export const MenuView = ({ restaurant }: { restaurant: string }) => {
         <div className="p-4">
           <Title goBack={onBack} text={restaurant} />
           <h2 className="text-2xl font-bold mb-4">Выберите блюдо</h2>
-          {dishIds.map(id => (
-            <MenuItem key={id} id={id} />
-          ))}
+          {items}
         </div>
       </div>
       <AddToOrder disabled={totalPrice === 0} onClick={onOrderOpen}>

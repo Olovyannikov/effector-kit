@@ -1,17 +1,17 @@
 # @effector-tools/forms
 
-Forms for [Effector](https://effector.dev) on top of
-[`@effector-tools/models`](https://www.npmjs.com/package/@effector-tools/models).
-A form is a collection: its state is one immutable object, every action is a
-pure reducer, ordinary rules are synchronous, and server checks go into
-`validateAsync`.
+Forms for [Effector](https://effector.dev). Each instance has its own state
+in `form.$state`, keyed by id. Ordinary rules run synchronously. Use
+`validateAsync` for server checks.
 
 Documentation: <https://olovyannikov.github.io/effector-kit/guide/forms>
 
 ## Install
 
+The development version needs only Effector for the core package. Forms 0.4.2 also requires `@effector-tools/models@0.13`.
+
 ```bash
-pnpm add @effector-tools/forms @effector-tools/models effector
+pnpm add @effector-tools/forms effector
 # React bindings
 pnpm add effector-react react
 # Solid bindings

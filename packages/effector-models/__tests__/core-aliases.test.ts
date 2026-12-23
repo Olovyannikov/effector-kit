@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, ref, union } from '../lib';
+import { child, collection, ref, union } from './compat';
 
 const createChats = (name: string) =>
   collection({

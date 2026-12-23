@@ -48,7 +48,7 @@ function signup(validateOn: 'submit' | 'blur' | 'change' = 'change') {
   });
   const scope = fork();
   const stateOf = (target: Scope = scope) =>
-    target.getState(signupForm.model.$instances)[DEFAULT_FORM_ID] ??
+    target.getState(signupForm.$state)[DEFAULT_FORM_ID] ??
     signupForm.initialState;
   const outcomes: string[] = [];
   createWatch({
@@ -177,9 +177,9 @@ describe('асинхронное правило поля', () => {
       params: { field: 'email', value: 'a' },
     });
 
-    expect(
-      scope.getState(failing.model.$instances)[DEFAULT_FORM_ID]?.errors,
-    ).toEqual({ email: 'Network is down' });
+    expect(scope.getState(failing.$state)[DEFAULT_FORM_ID]?.errors).toEqual({
+      email: 'Network is down',
+    });
   });
 
   test('validateOn: blur — проверка начинается, когда поле теряет фокус', async () => {
@@ -348,7 +348,7 @@ describe('строки списка', () => {
       params: { row: 'r2', field: 'sku', value: 'gone' },
     });
 
-    const state = scope.getState(order.model.$instances)[DEFAULT_FORM_ID]!;
+    const state = scope.getState(order.$state)[DEFAULT_FORM_ID]!;
     expect(state.lists.items.rows.r2?.errors).toEqual({ sku: 'Out of stock' });
     expect(state.lists.items.rows.r1?.errors).toEqual({});
     expect(seen).toEqual([

@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, normalize, ref } from '../lib';
+import { child, collection, normalize, ref } from './compat';
 
 let counter = 0;
 const uniq = (name: string) => `normalize-${name}-${counter++}`;

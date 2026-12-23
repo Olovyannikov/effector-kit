@@ -171,6 +171,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      dequal:
+        specifier: ^2.0.3
+        version: 2.0.3
       effector:
         specifier: 23.5.2
         version: 23.5.2
@@ -217,9 +220,6 @@ importers:
       '@effector-tools/forms':
         specifier: workspace:*
         version: link:../../packages/effector-forms
-      '@effector-tools/models':
-        specifier: workspace:*
-        version: link:../../packages/effector-models
       effector:
         specifier: 23.5.2
         version: 23.5.2
@@ -300,9 +300,6 @@ importers:
       '@effector-tools/forms':
         specifier: workspace:*
         version: link:../../packages/effector-forms
-      '@effector-tools/models':
-        specifier: workspace:*
-        version: link:../../packages/effector-models
       '@mantine/code-highlight':
         specifier: ^7.17.8
         version: 7.17.8(@mantine/core@7.17.8(@mantine/hooks@7.17.8(react@19.3.1))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@mantine/hooks@7.17.8(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -438,9 +435,6 @@ importers:
 
   packages/effector-forms:
     devDependencies:
-      '@effector-tools/models':
-        specifier: workspace:^
-        version: link:../effector-models
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2

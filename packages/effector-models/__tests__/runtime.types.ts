@@ -97,3 +97,37 @@ parent.Child.instances.at('c').reset(123);
 parent.Named.instances.create({ id: 'n', payload: 'Name' });
 // @ts-expect-error explicitly typed creation data remains required
 parent.Named.instances.create({ id: 'n' });
+
+const _ids: Promise<string[]> = Uploads.instances.addFx({
+  payload: { id: '1', name: 'file' },
+});
+Uploads.instances.addFx([{ payload: { id: '1', name: 'file' } }]);
+row.instance.create({ id: '2', name: 'updated' });
+row.instance.reset();
+row.instance.delete();
+Uploads.instances.reset();
+Uploads.instances.reset(['a', 'b']);
+Uploads.instances.created.map(({ state }) => state.title.toUpperCase());
+const WithoutInput = model(({ reset }) => ({
+  value: createStore(0).reset(reset),
+}));
+WithoutInput.instances.at('x').instance.create();
+WithoutInput.instances.addFx();
+WithoutInput.instances.addFx([{}, {}]);
+const Maybe = model((_ctx: Context<string | undefined>) => ({}));
+Maybe.instances.addFx();
+Maybe.instances.addFx({});
+Maybe.instances.create({ id: 'x' });
+Maybe.instances.at('x').instance.create();
+// @ts-expect-error addFx requires a creation payload
+Uploads.instances.addFx();
+// @ts-expect-error missing payload in batch
+Uploads.instances.addFx([{}]);
+// @ts-expect-error the id is generated
+Uploads.instances.addFx({ id: 'x', payload: { id: 'x', name: '' } });
+// @ts-expect-error a bound creation still requires the payload
+row.instance.create();
+// @ts-expect-error a void context accepts no data
+WithoutInput.instances.addFx({ payload: 123 });
+// @ts-expect-error a bare array is not a single payload
+model((_ctx: Context<string[]>) => ({})).instances.addFx(['a', 'b']);

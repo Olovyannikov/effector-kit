@@ -32,7 +32,7 @@ describe('поля неначального варианта', () => {
       params: { field: 'doc.inn', value: '7700' },
     });
 
-    const state = () => scope.getState(order.model.$instances).default!;
+    const state = () => scope.getState(order.$state).default!;
 
     expect(order.isDirty(state())).toBe(true);
 
@@ -79,7 +79,7 @@ describe('асинхронная проверка после delete', () => {
     answers[0]!('Taken in the old org');
     await tick();
 
-    const state = () => scope.getState(signup.model.$instances).a!;
+    const state = () => scope.getState(signup.$state).a!;
 
     expect(state().async.slug).toMatchObject({ pending: true });
 
@@ -110,13 +110,13 @@ describe('patch и setErrors', () => {
       scope,
       params: { values: { a: 'x', b: undefined } },
     });
-    expect(scope.getState(order.model.$instances).default!.errors).toEqual({});
+    expect(scope.getState(order.$state).default!.errors).toEqual({});
   });
 
   test('setErrors(null) не снимает ошибку правил', async () => {
     const order = make();
     const scope = fork();
-    const state = () => scope.getState(order.model.$instances).default!;
+    const state = () => scope.getState(order.$state).default!;
 
     await allSettled(order.validate, { scope, params: {} });
     expect(state().errors.a).toBe('Required');

@@ -1,10 +1,9 @@
 # Формы
 
-`@effector-tools/forms` — библиотека форм поверх
-[коллекций](./collections). Форма — это коллекция, состояние формы —
-один иммутабельный объект, а каждое действие — чистый редьюсер. Обычные
-правила синхронные, поэтому `sample` на том же такте уже видит ошибки;
-проверки на сервере — в [`validateAsync`](#async).
+`@effector-tools/forms` хранит состояние каждого экземпляра формы по id
+в сторе `form.$state`. Обычные правила работают синхронно, поэтому
+`sample` видит ошибки в том же такте. Для проверок на сервере используйте
+[`validateAsync`](#async).
 
 <Demo app="form" title="Форма заказа · @effector-tools/forms" :height="640" open-label="Открыть" source-label="Исходники" />
 
@@ -14,8 +13,10 @@
 
 ## Установка
 
+В текущей ветке ядру Forms нужен только Effector. Для Forms 0.4.2 установите также `@effector-tools/models@0.13`.
+
 ```bash
-pnpm add @effector-tools/forms @effector-tools/models effector
+pnpm add @effector-tools/forms effector
 # биндинги для React
 pnpm add effector-react react
 # биндинги для Solid
@@ -597,10 +598,10 @@ order.delete(cardId); // забыть экземпляр
 const customer = useField(order, 'customer', cardId);
 ```
 
-Экземпляр появляется при первой записи, создавать его не нужно; `order.$ids`
-перечисляет существующие экземпляры. Их состояние живёт в `form.model` —
-обычной [коллекции](./collections): оно сериализуется и гидрируется как любое
-другое.
+Первое изменение создаёт экземпляр. `order.$ids` хранит id в порядке
+создания, а `order.$state` — состояние по id. Для передачи состояния
+с сервера на клиент используйте `serialize(scope)` и `fork({ values })`.
+Снимки из Forms 0.4.2 с тем же именем формы по-прежнему читаются.
 
 ## Тесты
 
@@ -617,7 +618,7 @@ test('an invalid form is not sent', async () => {
 
   await allSettled(order.submit, { scope, params: {} });
 
-  const state = scope.getState(order.model.$instances).default;
+  const state = scope.getState(order.$state).default;
 
   expect(state?.errors).toEqual({ customer: 'Enter a name' });
   expect(sent).toEqual([]);

@@ -8,6 +8,8 @@ import {
   Children,
   documentsCleared,
   passengerAdded,
+  passengersAdded,
+  Bookings,
   passengerRemoved,
 } from './index';
 
@@ -36,28 +38,30 @@ describe('tickets booking model', () => {
   test('clears documents of the passengers in the booking only', async () => {
     const scope = await seed();
 
-    await allSettled(Adults.create, {
+    await allSettled(Adults.instances.create, {
       scope,
-      params: { id: 'stranger', data: { passport: '42' } },
+      params: { id: 'stranger', payload: { passport: '42' } },
     });
-    await allSettled(Adults.events.passportChanged, {
+    await allSettled(Adults.passportChanged, {
       scope,
       params: { id: 'adult-1', payload: '12ab34' },
     });
-    await allSettled(Children.events.birthCertificateChanged, {
+    await allSettled(Children.birthCertificateChanged, {
       scope,
       params: { id: 'child-1', payload: 'II-AB' },
     });
 
-    expect(scope.getState(Adults.$instances)['adult-1']?.passport).toBe('1234');
+    expect(scope.getState(Adults.instances.$state)['adult-1']?.passport).toBe(
+      '1234',
+    );
 
     await allSettled(documentsCleared, { scope });
 
-    expect(scope.getState(Adults.$instances)).toMatchObject({
+    expect(scope.getState(Adults.instances.$state)).toMatchObject({
       'adult-1': { passport: '' },
       stranger: { passport: '42' },
     });
-    expect(scope.getState(Children.$instances)['child-1']).toMatchObject({
+    expect(scope.getState(Children.instances.$state)['child-1']).toMatchObject({
       birthCertificate: '',
     });
   });
@@ -70,7 +74,7 @@ describe('tickets booking model', () => {
       params: { kind: 'adult', id: 'adult-1' },
     });
 
-    expect(scope.getState(Adults.$instances)).toEqual({});
+    expect(scope.getState(Adults.instances.$state)).toEqual({});
     expect(scope.getState($booking)?.passengers).toEqual([
       { kind: 'child', id: 'child-1' },
     ]);
@@ -80,16 +84,16 @@ describe('tickets booking model', () => {
   test('пустое поле возраста не превращает ребёнка в младенца', async () => {
     const scope = await seed();
 
-    await allSettled(Children.events.ageChanged, {
+    await allSettled(Children.ageChanged, {
       scope,
       params: { id: 'child-1', payload: 7 },
     });
-    await allSettled(Children.events.ageChanged, {
+    await allSettled(Children.ageChanged, {
       scope,
       params: { id: 'child-1', payload: Number.NaN },
     });
 
-    expect(scope.getState(Children.$instances)['child-1']?.age).toBe(7);
+    expect(scope.getState(Children.instances.$state)['child-1']?.age).toBe(7);
     expect(scope.getState($total)).toBe(180);
   });
 });
@@ -97,7 +101,10 @@ describe('tickets booking model', () => {
 test('a passenger created outside the booking does not join it', async () => {
   const scope = await seed();
 
-  await allSettled(Adults.add, { scope, params: { name: 'Stranger' } });
+  await allSettled(Adults.instances.addFx, {
+    scope,
+    params: { payload: { name: 'Stranger' } },
+  });
   await allSettled(passengerAdded, { scope, params: 'adult' });
 
   expect(scope.getState($booking)!.passengers).toEqual([
@@ -122,4 +129,47 @@ test('a passenger id is not given twice, also after a removal', async () => {
   // Every kind counts on its own; a removed id is not given again.
   expect(ids).toEqual(['adult-1', 'child-2', 'adult-2']);
   expect(new Set(ids).size).toBe(ids.length);
+});
+
+test('overlapping requests keep their own generated ids and input order', async () => {
+  const scope = fork();
+  await allSettled(appStarted, { scope, params: { passengers: [] } });
+  const [, outside] = await Promise.all([
+    allSettled(passengersAdded, { scope, params: ['child', 'adult', 'child'] }),
+    allSettled(Adults.instances.addFx, {
+      scope,
+      params: { payload: { name: 'outside' } },
+    }),
+    allSettled(passengersAdded, { scope, params: ['adult', 'child', 'adult'] }),
+  ]);
+  expect(outside).toEqual({ status: 'done', value: ['adult-2'] });
+  expect(scope.getState($booking)?.passengers).toEqual([
+    { kind: 'child', id: 'child-1' },
+    { kind: 'adult', id: 'adult-1' },
+    { kind: 'child', id: 'child-2' },
+    { kind: 'adult', id: 'adult-3' },
+    { kind: 'child', id: 'child-3' },
+    { kind: 'adult', id: 'adult-4' },
+  ]);
+  expect(scope.getState($total)).toBe(540);
+});
+
+test('same id in two models counts separately, deleting the booking keeps passengers alive', async () => {
+  const scope = await seed();
+  await allSettled(Children.instances.rename, {
+    scope,
+    params: { from: 'child-1', to: 'adult-1' },
+  });
+  expect(scope.getState($total)).toBe(180);
+  await allSettled(passengerRemoved, {
+    scope,
+    params: { kind: 'adult', id: 'adult-1' },
+  });
+  expect(scope.getState($booking)?.passengers).toEqual([
+    { kind: 'child', id: 'adult-1' },
+  ]);
+  expect(scope.getState($total)).toBe(60);
+  await allSettled(Bookings.instances.clear, { scope });
+  expect(scope.getState($booking)).toBeNull();
+  expect(scope.getState(Children.instances.$ids)).toEqual(['adult-1']);
 });

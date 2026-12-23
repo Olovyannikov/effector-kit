@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Forms and the React, Solid and Vue bindings work without `@effector-tools/models`.
+- Read instances by id from `form.$state`. The previous `form.model.$instances` path remains available, as do the existing snapshot format and sid.
+- **Breaking change.** `form.model` no longer exposes a full `Collection`. Replace direct collection writes with form events such as `change`, `patch`, `reset` and `delete`. Use canonical form ids. Aliases in old snapshots are no longer resolved. The compatibility layer retains snapshot access, `seed`, `restore` and `clear`.
+
 ## 0.4.2
 
 ### Changed

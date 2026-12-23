@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import { useUnit } from 'effector-react';
+import { useList, useUnit } from 'effector-react';
 import {
   $counters,
   $draft,
@@ -20,7 +20,6 @@ export function App() {
   const {
     draft,
     filter,
-    visibleIds,
     counters,
     onDraftChange,
     onDraftSubmit,
@@ -30,13 +29,17 @@ export function App() {
   } = useUnit({
     draft: $draft,
     filter: $filter,
-    visibleIds: $visibleIds,
     counters: $counters,
     onDraftChange: draftChanged,
     onDraftSubmit: draftSubmitted,
     onFilterChange: filterChanged,
     onAllToggle: allToggled,
     onCompletedClear: completedCleared,
+  });
+
+  const items = useList($visibleIds, {
+    getKey: id => id,
+    fn: id => <TodoItem id={id} />,
   });
 
   const handleSubmit = (event: FormEvent) => {
@@ -69,12 +72,7 @@ export function App() {
         </label>
       )}
 
-      <ul className="todos">
-        {/* The list knows only ids: every item subscribes to its own instance. */}
-        {visibleIds.map(id => (
-          <TodoItem key={id} id={id} />
-        ))}
-      </ul>
+      <ul className="todos">{items}</ul>
 
       <footer className="footer">
         <span data-testid="counter">

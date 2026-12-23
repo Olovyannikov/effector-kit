@@ -5,8 +5,8 @@ import { Provider } from 'effector-react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { collection, ref, type StateOf, union } from '../lib';
-import { useReferrerIds } from '../lib/react';
+import { collection, ref, type StateOf, union } from './compat';
+import { useReferrerIds } from './compat/react';
 
 afterEach(cleanup);
 

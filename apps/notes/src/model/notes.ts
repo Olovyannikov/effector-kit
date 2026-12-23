@@ -14,8 +14,7 @@ export const appStarted = createEvent<{
 export const $selectedId = createStore<string | null>(null, {
   sid: 'notes/selected',
 });
-// A model has no `createId`/`add` (a collection has): the draft ids come from a
-// counter here.
+// Keep draft numbering in the saved editor state for this scope.
 const $lastDraft = createStore(0, { sid: 'notes/lastDraft' });
 
 sample({

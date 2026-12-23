@@ -12,13 +12,10 @@ example of a form is on [its own page](./forms-examples).
 
 A todo list with subtasks.
 
-- a todo is a collection row, an instance event is a pure reducer
-- subtasks are a [`child`](./collections#child) relation: they are
-  deleted together with their todo
-- filters, counters, "mark all" and "clear completed" are
-  [lenses](./lenses)
-- every item is one [`useCollection`](./collections#react) and subscribes
-  to its own instance
+- Tasks and subtasks use the [object form of `model`](./api#object-model).
+- A `child` relation on `todoId` removes subtasks when their parent is deleted.
+- `instances.filter` drives the visible list and counters. `completed.delete` removes tasks that are complete at write time.
+- `useList` keys each row by id and `useModel` subscribes it to its own instance.
 
 <Demo app="todo" title="Todo list · @effector-tools/models" :height="560" />
 
@@ -29,32 +26,22 @@ it. The interface repeats the
 [food-order](https://github.com/effector/model/tree/main/apps/food-order)
 reference application.
 
-The menu is plain data from a backend, so it is kept in
-[collections](./collections#collection); what has behaviour is a
-[model](./models#setup).
+Both forms of [`model`](./api#model) use the same binding. Read the selected dish through `Dishes.instances.at($dishId).instance.$state` and the order through `Orders.instances.at($restaurantName).instance.$state`.
 
-- the menu comes from the backend as one nested document; `normalize` puts
-  it into two collections — restaurants and their dishes, a `child` relation
-- an order is a model: one instance per restaurant with its lines, its total,
-  and how it is placed. Its lines join what was chosen with the prices from
-  the menu
-- placing an order is a [long transaction](./transactions#long-transaction):
-  every dish is reserved in parallel, then the payment — a transaction of its
-  own — and the confirmation. A failed step undoes what was done before it in
-  the reverse order. Both transactions are
-  [effects that own an instance](./models#setup-effect): their steps are
-  temporary state that is gone when they end. Open the app with `?fail=reserve`,
-  and the kitchen has run out of the duck breast: an order with it shows the
-  rollback
-- an order that is being placed is closed for changes: the transaction is not
-  aborted on purpose — the money may have been taken already, and placing the
-  changed order again would make a second one
+- Restaurants and dishes use [object models](./api#object-model). [`normalize`](./api#normalize) builds each dish id from the restaurant and dish names. The `child` relation fills the `restaurant` field.
+- Reloading the menu preserves references to unchanged dishes. `useList` renders cards in server order and `useModel` subscribes each card to its own data.
+- Each restaurant gets an instance of the functional order model. Price changes update its total. When `Dishes.instances.deleted` fires, the order drops the dish from both the cart and the request to the kitchen.
+- [Order placement](./transactions#long-transaction) reserves dishes in parallel, takes payment and confirms the order. Placement and payment each use [`spawn`](./models#setup-effect) to track progress in a temporary instance for the lifetime of the effect.
+- If a step fails, the app undoes the completed steps in reverse order. To see the rollback, open the app with `?fail=reserve` and order duck breast.
+- The order stays locked until the restaurant responds. Payment may already have gone through, so submitting changes could place a second order.
 
 <Demo app="food" title="Food order · @effector-tools/models" :height="720" />
 
-:::: details Order placement and payment
+:::: details Menu, order placement and payment
 
 ::: code-group
+
+<<< ../../apps/food/src/model/restaurants.ts
 
 <<< ../../apps/food/src/model/placement.ts
 
@@ -68,13 +55,10 @@ The menu is plain data from a backend, so it is kept in
 
 A booking with adults and children that have different documents.
 
-- two collections share one interface through
-  [`union`](./collections#union)
-- the booking keeps `{ kind, id }` references in a field kept consistent by
-  [`ref`](./collections#ref): a deleted passenger disappears from it
-  by itself
-- a passenger card is one `useCollection(union, ref)`: `kind` narrows the state
-  and the events
+- Adults and children use separate object models. [`union`](./api#union) addresses a passenger by `{ kind, id }`, so an adult and a child can share an id.
+- Each `instances.addFx` call returns the ids it generated. The booking restores the requested passenger order when combining the two batches.
+- [`ref`](./api#ref) keeps the booking's passenger list in sync. Removing a passenger drops only the matching reference. Removing the booking leaves its passengers alive.
+- Each card calls `useModel(Passengers, passenger)`. The `view.kind` check narrows both the document fields and their editing commands.
 
 <Demo app="booking" title="Booking · @effector-tools/models" :height="820" />
 
@@ -85,15 +69,12 @@ subtasks. The interface repeats the
 [tree-todo-list](https://github.com/effector/model/tree/main/apps/tree-todo-list)
 reference application.
 
-- a collection is a `child` of itself: deleting a todo deletes its whole branch
-- "clear completed" and "toggle all" are [lenses](./lenses): one declaration
-  each, for the whole tree at once
-- editing is instance events over a draft kept in the todo
-- the counters of a todo depend on its branch and on the filter: a
-  [computed value](./collections#computed-values) that reads the values of
-  the subtasks
-- the initial tree is a nested document loaded into the collection with
-  `normalize`: the level of subtasks is `recursive`
+- A task can be a `child` of another task in the same model. Deleting it removes its whole branch.
+- [`normalize`](./api#normalize) uses `recursive: true` to load all levels with one rule.
+- The “toggle all” and “clear completed” actions update or delete a selection from `Todos.instances.filter`.
+- [`computed`](./api#computed) reads each child's counters with `get` to count all descendants and those visible under the current filter.
+- `useList` renders root tasks by id. Turn on title sorting to reorder the roots with `sortBy`. Subtasks stay in their original order.
+- Each task uses `useModel` for editing and `useStoreMap` for its counters and child ids.
 
 <Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 
@@ -114,8 +95,6 @@ start typing before it is saved; pin it and let the server refuse.
 - the dialog uses the note id. When the user answers,
   [`perform`](./transactions#with-perform) closes the dialog and removes the
   original note on confirmation, even if the selection has changed
-- the same scenario on a collection — `rename` and an alias — is a
-  [recipe](./recipes#create-before-the-server-answers)
 
 <Demo app="notes" title="Notes · @effector-tools/models" :height="560" />
 

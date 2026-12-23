@@ -5,12 +5,13 @@ export {
   Bookings,
   documentsCleared,
   passengerAdded,
+  passengersAdded,
   passengerRemoved,
 } from './booking';
 export {
   Adults,
   Children,
-  passengers,
+  Passengers,
   type PassengerKind,
   type Adult,
   type Child,

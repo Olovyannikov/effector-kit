@@ -1,17 +1,16 @@
 import { useUnit } from 'effector-react';
-import { useCollection, type UnionView } from '@effector-tools/models/react';
+import { useModel, type UnionView } from '@effector-tools/models/react';
 import {
   passengerRemoved,
   priceOf,
-  passengers,
+  Passengers,
   type PassengerRef,
 } from '../model';
 
-type Passenger = UnionView<typeof passengers.models>;
+type Passenger = UnionView<typeof Passengers.models>;
 
 export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
-  // One hook for a passenger of any kind: `kind` narrows `state` and `events`.
-  const view = useCollection(passengers, passenger);
+  const view = useModel(Passengers, passenger);
   const onRemove = useUnit(passengerRemoved);
 
   if (!view) {
@@ -31,7 +30,7 @@ export function PassengerCard({ passenger }: { passenger: PassengerRef }) {
         <span>${price}</span>
         <button
           type="button"
-          aria-label={`Remove ${view.id}`}
+          aria-label={`Remove ${view.kind} ${view.instance.id}`}
           onClick={() => onRemove(passenger)}
         >
           Remove
@@ -46,8 +45,11 @@ interface AdultProps {
 }
 
 function AdultFields({ passenger }: AdultProps) {
-  const { id, state: adult, events } = passenger;
-  const { nameChanged, passportChanged } = events;
+  const {
+    instance: { id },
+    nameChanged,
+    passportChanged,
+  } = passenger;
 
   return (
     <fieldset>
@@ -55,8 +57,8 @@ function AdultFields({ passenger }: AdultProps) {
       <label>
         Name
         <input
-          aria-label={`Name of ${id}`}
-          value={adult.name}
+          aria-label={`Name of ${passenger.kind} ${id}`}
+          value={passenger.name}
           onChange={event => nameChanged(event.target.value)}
         />
       </label>
@@ -66,7 +68,7 @@ function AdultFields({ passenger }: AdultProps) {
           aria-label={`Passport of ${id}`}
           inputMode="numeric"
           placeholder="10 digits"
-          value={adult.passport}
+          value={passenger.passport}
           onChange={event => passportChanged(event.target.value)}
         />
       </label>
@@ -79,8 +81,12 @@ interface ChildProps {
 }
 
 function ChildFields({ passenger }: ChildProps) {
-  const { id, state: child, events } = passenger;
-  const { nameChanged, birthCertificateChanged, ageChanged } = events;
+  const {
+    instance: { id },
+    nameChanged,
+    birthCertificateChanged,
+    ageChanged,
+  } = passenger;
 
   return (
     <fieldset>
@@ -88,8 +94,8 @@ function ChildFields({ passenger }: ChildProps) {
       <label>
         Name
         <input
-          aria-label={`Name of ${id}`}
-          value={child.name}
+          aria-label={`Name of ${passenger.kind} ${id}`}
+          value={passenger.name}
           onChange={event => nameChanged(event.target.value)}
         />
       </label>
@@ -97,7 +103,7 @@ function ChildFields({ passenger }: ChildProps) {
         Birth certificate
         <input
           aria-label={`Birth certificate of ${id}`}
-          value={child.birthCertificate}
+          value={passenger.birthCertificate}
           onChange={event => birthCertificateChanged(event.target.value)}
         />
       </label>
@@ -108,7 +114,7 @@ function ChildFields({ passenger }: ChildProps) {
           type="number"
           min={0}
           max={17}
-          value={child.age}
+          value={passenger.age}
           onChange={event => ageChanged(event.target.valueAsNumber)}
         />
       </label>

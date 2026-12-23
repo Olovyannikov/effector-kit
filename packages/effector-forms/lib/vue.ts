@@ -1,7 +1,12 @@
-import { useInstance } from '@effector-tools/models/vue';
 import { useUnit } from 'effector-vue/composition';
-import { type ComputedRef, type MaybeRefOrGetter, toValue } from 'vue';
+import {
+  computed,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  toValue,
+} from 'vue';
 
+import { own } from './state';
 import {
   DEFAULT_FORM_ID,
   type Form,
@@ -31,12 +36,11 @@ function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   select: (state: FormState<V, L>) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean,
 ): ComputedRef<Selected> {
-  return useInstance(
-    form.model,
-    id,
-    state => select(state ?? form.initialState),
-    isEqual,
-  );
+  const instances = useUnit(form.$state);
+  return computed<Selected>(previous => {
+    const next = select(own(instances.value, toValue(id)) ?? form.initialState);
+    return previous !== undefined && isEqual(next, previous) ? previous : next;
+  });
 }
 
 // Представление: значения читаются свойствами и отслеживаются при чтении, как у `props`.

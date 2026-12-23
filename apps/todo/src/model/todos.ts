@@ -1,40 +1,30 @@
-import { child, collection } from '@effector-tools/models';
+import { child, model, type StateOf } from '@effector-tools/models';
 
-export interface Todo {
-  title: string;
-  completed: boolean;
-}
+export const Todos = model(
+  { title: '', completed: false },
+  { toggled: todo => ({ ...todo, completed: !todo.completed }) },
+  { name: 'todos', createId: index => `todo-${index}` },
+);
 
-export interface Subtask {
-  todoId: string;
-  title: string;
-  completed: boolean;
-}
+export const Subtasks = model(
+  { todoId: '', title: '', completed: false },
+  { toggled: subtask => ({ ...subtask, completed: !subtask.completed }) },
+  { name: 'subtasks', createId: index => `subtask-${index}` },
+);
 
-// An instance is plain immutable data, an instance event is a pure reducer.
-export const Todos = collection({
-  name: 'todos',
-  defaults: { title: '', completed: false } as Todo,
-  // `add` makes ids from a counter in the state of the collection: they work
-  // in any scope and do not repeat.
-  createId: index => `todo-${index}`,
-  events: {
-    toggled: todo => ({ ...todo, completed: !todo.completed }),
-  },
-});
+export type Todo = StateOf<typeof Todos>;
+export type Subtask = StateOf<typeof Subtasks>;
 
-export const Subtasks = collection({
-  name: 'subtasks',
-  defaults: { todoId: '', title: '', completed: false } as Subtask,
-  createId: index => `subtask-${index}`,
-  events: {
-    toggled: subtask => ({ ...subtask, completed: !subtask.completed }),
-  },
-});
-
-// Subtasks belong to a todo: they are deleted together with it.
 export const subtasks = child({
   parent: Todos,
   children: Subtasks,
-  key: 'todoId',
+  field: 'todoId',
+});
+
+export const $doneByTodo = Subtasks.instances.$items.map(items => {
+  const counts = new Map<string, number>();
+  for (const { todoId, completed } of items) {
+    if (completed) counts.set(todoId, (counts.get(todoId) ?? 0) + 1);
+  }
+  return counts;
 });

@@ -1,10 +1,8 @@
 # Forms
 
-`@effector-tools/forms` is a form library on top of
-[collections](./collections). A form is a collection, the state of a form is one
-immutable object, and every action is a pure reducer. Ordinary rules are
-synchronous, so a `sample` in the same tick already sees the errors; server
-checks go into [`validateAsync`](#async).
+`@effector-tools/forms` stores each form instance by id in `form.$state`.
+Ordinary rules run synchronously, so `sample` sees errors in the same tick.
+Use [`validateAsync`](#async) for server checks.
 
 <Demo app="form" title="Order form · @effector-tools/forms" :height="640" />
 
@@ -14,8 +12,10 @@ this form step by step. Every export with its signature is listed in the
 
 ## Installation
 
+The development version needs only Effector for the core package. Forms 0.4.2 also requires `@effector-tools/models@0.13`.
+
 ```bash
-pnpm add @effector-tools/forms @effector-tools/models effector
+pnpm add @effector-tools/forms effector
 # React bindings
 pnpm add effector-react react
 # Solid bindings
@@ -602,10 +602,10 @@ order.delete(cardId); // forget the instance
 const customer = useField(order, 'customer', cardId);
 ```
 
-An instance appears on the first write and needs no creation; `order.$ids`
-lists the instances that exist. Their state lives in `form.model`, an
-ordinary [collection](./collections): it is serialized and hydrated like any
-other.
+The first change creates an instance. `order.$ids` lists ids in creation
+order and `order.$state` holds the state by id. Use `serialize(scope)` and
+`fork({ values })` to transfer state from server to client. Existing Forms
+0.4.2 snapshots still work with the same form name.
 
 ## Tests
 
@@ -622,7 +622,7 @@ test('an invalid form is not sent', async () => {
 
   await allSettled(order.submit, { scope, params: {} });
 
-  const state = scope.getState(order.model.$instances).default;
+  const state = scope.getState(order.$state).default;
 
   expect(state?.errors).toEqual({ customer: 'Enter a name' });
   expect(sent).toEqual([]);

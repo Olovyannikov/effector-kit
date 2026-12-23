@@ -48,8 +48,7 @@ function setup(validateOn: 'submit' | 'change' = 'submit') {
   });
   const scope = fork();
   const stateOf = () =>
-    scope.getState(order.model.$instances)[DEFAULT_FORM_ID] ??
-    order.initialState;
+    scope.getState(order.$state)[DEFAULT_FORM_ID] ?? order.initialState;
 
   return { order, scope, stateOf };
 }
@@ -223,9 +222,10 @@ describe('группы полей', () => {
     });
     await allSettled(profile.submit, { scope, params: {} });
 
-    expect(
-      scope.getState(profile.model.$instances)[DEFAULT_FORM_ID]?.errors,
-    ).toEqual({ 'address.city': 'Enter a city', 'address.zip': 'Digits only' });
+    expect(scope.getState(profile.$state)[DEFAULT_FORM_ID]?.errors).toEqual({
+      'address.city': 'Enter a city',
+      'address.zip': 'Digits only',
+    });
 
     await allSettled(profile.change, {
       scope,
@@ -258,9 +258,9 @@ describe('группы полей', () => {
       params: { field: 'address.zip', value: '000000' },
     });
 
-    expect(
-      scope.getState(delivery.model.$instances)[DEFAULT_FORM_ID]?.errors,
-    ).toEqual({ 'address.zip': 'Unknown' });
+    expect(scope.getState(delivery.$state)[DEFAULT_FORM_ID]?.errors).toEqual({
+      'address.zip': 'Unknown',
+    });
   });
 
   test('состояние сериализуется и поднимается в другом scope', async () => {
@@ -274,9 +274,8 @@ describe('группы полей', () => {
     const restored = fork({ values: serialize(scope) });
 
     expect(
-      order.getValues(
-        restored.getState(order.model.$instances)[DEFAULT_FORM_ID]!,
-      ).address.city,
+      order.getValues(restored.getState(order.$state)[DEFAULT_FORM_ID]!).address
+        .city,
     ).toBe('Tver');
   });
 

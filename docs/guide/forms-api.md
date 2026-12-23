@@ -94,13 +94,15 @@ id — `r1`, `r2`, … — which is given by the form and never reused.
 
 ### State
 
-The state of every instance lives in `form.model` — an ordinary
-[collection](./api#collection) with the name `form:<name>`. Read it from
-`form.model.$instances`; an instance nobody wrote to yet is absent, and
-`form.initialState` stands for it.
+In the development version, read each instance by id from `form.$state`.
+Use `form.initialState` before the first change. The Forms 0.4.2 path
+`form.model.$instances` still points to this store during migration.
+`form.model` no longer exposes the full `Collection` API. Use form events
+such as `change`, `patch` and `reset` to write values. If you used collection
+aliases, switch to the underlying instance ids before upgrading.
 
 ```ts
-const $order = order.model.$instances.map(
+const $order = order.$state.map(
   instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
 );
 
@@ -113,7 +115,8 @@ const $values = $order.map(order.getValues);
 | `name` | `string` | the name from the config |
 | `$ids` | `Store<string[]>` | the ids of the instances that were written to, in the order they appeared |
 | `delete` | `EventCallable<string \| readonly string[]>` | forgets instances: their state is gone, and the next write starts from `initialState` |
-| `model` | `Collection<FormState<V, L>, {}>` | low-level access to the collection with the instances: read `$instances`, `serialize`, `fork`. Do not write into it: such a write bypasses validation |
+| `$state` | `Store<Record<string, FormState<V, L>>>` | instance state by id |
+| `model` | `FormStorage<FormState<V, L>>` | deprecated access to the snapshot, `seed`, `restore` and `clear` |
 | `initialState` | `FormState<V, L>` | the state of an instance nobody wrote to yet |
 | `getValues` | `(state) => FormValues<V, L>` | all the values: the fields and the rows of the lists as arrays |
 | `isValid` | `(state) => boolean` | no errors: of fields, of rows, of lists and of the form |

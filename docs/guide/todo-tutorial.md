@@ -1,266 +1,102 @@
-# Tutorial: a todo list on collections
-
-We will build the todo list with subtasks from the
-[examples](./examples): collections, a relation, derived data, React. The
-finished application is
-[`apps/todo`](https://github.com/Olovyannikov/effector-kit/tree/main/apps/todo).
+# Build a todo list
 
 <Demo app="todo" title="Todo list · @effector-tools/models" :height="560" />
 
-## 1. Collections {#_1-models}
+## Describe tasks and steps {#_1-models}
 
-An instance is plain immutable data. An instance event is a pure reducer:
-it receives the instance and a payload and returns the next instance.
+Create the models outside the component. Each task has a title and a completion flag. The child relation owns cleanup.
 
 ```ts
-// model/todos.ts
-import { child, collection } from '@effector-tools/models';
+import { createEvent, sample } from 'effector'
+import { model, child } from '@effector-tools/models'
 
-export interface Todo {
-  title: string;
-  completed: boolean;
-}
-
-export interface Subtask {
-  todoId: string;
-  title: string;
-  completed: boolean;
-}
-
-export const Todos = collection({
-  name: 'todos',
-  defaults: { title: '', completed: false } as Todo,
-  createId: index => `todo-${index}`,
-  events: {
-    toggled: todo => ({ ...todo, completed: !todo.completed }),
-  },
-});
-
-export const Subtasks = collection({
-  name: 'subtasks',
-  defaults: { todoId: '', title: '', completed: false } as Subtask,
-  events: {
-    toggled: subtask => ({ ...subtask, completed: !subtask.completed }),
-  },
-});
+const Todos = model(
+  { title: '', done: false },
+  { toggled: todo => ({ ...todo, done: !todo.done }) },
+)
+const Steps = model({ todoId: '', title: '' })
+const steps = child({ parent: Todos, children: Steps, field: 'todoId' })
 ```
 
-## 2. A relation
 
-A subtask stores the id of its todo in `todoId`. Declaring the relation makes
-it an ownership: deleting a todo deletes its subtasks.
 
-```ts
-export const subtasks = child({
-  parent: Todos,
-  children: Subtasks,
-  key: 'todoId',
-});
-```
+## Add tasks and clear completed ones
 
-## 3. Creating instances
 
-`add` takes the data of a new todo and makes its id with `createId` from the
-config. The counter lives in the state of the collection, so ids work in any
-scope and do not repeat after a delete.
 
 ```ts
-// model/list.ts
-import { createEvent, createStore, sample } from 'effector';
-
-export const draftChanged = createEvent<string>();
-export const draftSubmitted = createEvent();
-
-export const $draft = createStore('');
-
-sample({ clock: draftChanged, target: $draft });
-
+const entered = createEvent<string>()
 sample({
-  clock: draftSubmitted,
-  source: $draft,
-  filter: draft => draft.trim().length > 0,
-  fn: draft => ({ title: draft.trim() }),
-  // The draft is cleared on the path that used it.
-  target: [Todos.add, $draft.reinit],
-});
+  clock: entered,
+  filter: title => title.trim().length > 0,
+  fn: title => ({ payload: { title: title.trim() } }),
+  target: Todos.instances.addFx,
+})
+const completed = Todos.instances.filter(task => task.done)
+const $remaining = Todos.instances.filter(task => !task.done).$count
 ```
 
-The draft is cleared together with the command, not on `Todos.created`: that
-fact fires for every new todo — also one that came from a server while the
-user was typing. Facts are for reactions to whatever changed the collection;
-step 7 has one.
+Use `create({ id, payload })` when you have an id. Otherwise `addFx` generates ids and returns an array, even for one task. Each new task also produces its own `instances.created` event.
 
-Fields that are not passed are taken from `defaults`. When the id comes from
-outside — a server, a route — use `create` with `{ id, data }`.
+## Render by id in React {#react}
 
-## 4. Derived data and bulk actions
 
-"All todos", "completed", "active" are selections with a meaning of their
-own. A [lens](./lenses) names such a selection once and gives its stores and
-events.
-
-```ts
-import { collection, lens } from '@effector-tools/models';
-
-export type Filter = 'all' | 'active' | 'completed';
-
-export const filterChanged = createEvent<Filter>();
-export const allToggled = createEvent<boolean>();
-export const completedCleared = createEvent();
-
-export const $filter = createStore<Filter>('all');
-
-const all = lens(Todos);
-const completed = all.where(todo => todo.completed);
-const active = all.where(todo => !todo.completed);
-
-export const $visibleIds = combine(
-  {
-    filter: $filter,
-    all: all.$ids,
-    active: active.$ids,
-    completed: completed.$ids,
-  },
-  ({ filter, ...ids }) => ids[filter],
-);
-
-sample({ clock: filterChanged, target: $filter });
-
-// Set `completed` on every todo.
-sample({ clock: allToggled, target: all.field('completed').set });
-
-// Delete what the lens selects at the moment of the write.
-sample({ clock: completedCleared, target: completed.delete });
-```
-
-Deleting the completed todos also deletes their subtasks: that is the
-relation from step 2.
-
-## 5. React
-
-The list renders ids. Every item subscribes to its own instance, so toggling
-one todo rerenders one component.
 
 ```tsx
-import { useUnit } from 'effector-react';
-import { childrenOf, useCollection } from '@effector-tools/models/react';
+import { useList, useUnit, useStoreMap } from 'effector-react'
+import { useModel } from '@effector-tools/models/react'
 
-export function TodoList() {
-  const visibleIds = useUnit($visibleIds);
-
-  return (
-    <ul>
-      {visibleIds.map(id => (
-        <TodoItem key={id} id={id} />
-      ))}
-    </ul>
-  );
+function Task({ id }: { id: string }) {
+  const task = useModel(Todos, id)
+  const count = useStoreMap({
+    store: steps.$idsByParent, keys: [id],
+    fn: (index, [key]) => index[key!]?.length ?? 0,
+  })
+  if (!task) return null
+  return <li><button onClick={() => task.toggled()}>
+    {task.done ? '✓ ' : ''}{task.title} ({count})
+  </button></li>
 }
 
-function TodoItem({ id }: { id: string }) {
-  // One hook for one todo: its state, events and what is needed from the children.
-  // `done` is an aggregate: it rerenders only when the number changes.
-  const { state: todo, events, subtaskIds, done } = useCollection(Todos, id, {
-    subtaskIds: subtasks,
-    done: childrenOf(subtasks, countCompleted),
-  });
-
-  if (!todo) return null;
-
-  return (
-    <li>
-      <label>
-        <input
-          type="checkbox"
-          checked={todo.completed}
-          onChange={() => events.toggled()}
-        />
-        {todo.title}
-      </label>
-      {subtaskIds.length > 0 && (
-        <span>
-          {done}/{subtaskIds.length}
-        </span>
-      )}
-    </li>
-  );
-}
-
-function countCompleted(children: Subtask[]): number {
-  return children.filter(subtask => subtask.completed).length;
+function List() {
+  const [add, clear, remaining] = useUnit([entered, completed.delete, $remaining])
+  const tasks = useList(Todos.instances.$ids, {
+    getKey: id => id,
+    fn: id => <Task id={id} />,
+  })
+  return <>
+    <form onSubmit={event => {
+      event.preventDefault()
+      add(String(new FormData(event.currentTarget).get('title') ?? ''))
+      event.currentTarget.reset()
+    }}>
+      <input name="title" /><button>Add</button>
+    </form>
+    <ul>{tasks}</ul>
+    <button onClick={() => clear()}>Clear completed</button>
+    <span>{remaining}</span>
+  </>
 }
 ```
 
-## 6. Tests
+The list subscribes to ids, each task to its own state and step count. The id key keeps the local input draft with its task when the order changes.
 
-The model is tested without React: fire events in a scope, read stores.
+## Check cascading deletion
 
-```ts
-import { allSettled, fork } from 'effector';
-import { expect, test } from 'vitest';
 
-test('subtasks are deleted with their todo', async () => {
-  const scope = fork();
-
-  await allSettled(Todos.create, { scope, params: { id: 'a' } });
-  await allSettled(Subtasks.create, {
-    scope,
-    params: { id: 'a1', data: { todoId: 'a', title: 'First' } },
-  });
-
-  await allSettled(Todos.delete, { scope, params: 'a' });
-
-  expect(scope.getState(Subtasks.$instances)).toEqual({});
-});
-```
-
-State can also be seeded directly — `seed` of a collection builds an
-initial state from a dictionary of instances:
 
 ```ts
-const scope = fork({
-  values: [Todos.seed({ a: { title: 'A', completed: true } })],
-});
+import { allSettled, fork } from 'effector'
+import { expect, test } from 'vitest'
+
+test('clearing a task removes its steps', async () => {
+  const scope = fork()
+  await allSettled(Todos.instances.create, { scope, params: { id: 'a' } })
+  await allSettled(Steps.instances.create, {
+    scope, params: { id: 'step', payload: { todoId: 'a' } },
+  })
+  await allSettled(Todos.toggled, { scope, params: { id: 'a' } })
+  await allSettled(completed.delete, { scope })
+  expect(scope.getState(Steps.instances.$ids)).toEqual([])
+})
 ```
-
-## 7. Server ids
-
-So far ids are made in the browser. When the server assigns its own id, the
-todo is created at once under a draft id and moved when the answer comes:
-
-```ts
-export const saveTodoFx = createEffect(
-  async (params: { draftId: string; title: string }) => {
-    const { id } = await api.createTodo(params.title);
-
-    return { draftId: params.draftId, id };
-  },
-);
-
-// The todo moves to the server id in one step, subtasks follow it.
-sample({
-  clock: saveTodoFx.doneData,
-  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
-  target: Todos.rename,
-});
-
-// The draft id stays as an alias.
-sample({
-  clock: Todos.renamed,
-  fn: ({ from, to }) => ({ alias: from, id: to }),
-  target: Todos.alias,
-});
-```
-
-`renamed` is a fact: it fires only when the instance was really moved — not
-when the draft was deleted before the answer. With the alias, a component or
-a request that still holds the draft id keeps reading and writing the same
-todo: `useInstance(Todos, draftId)` and
-`Todos.events.toggled({ id: draftId })` work as before.
-
-## What next
-
-- [Notes](./examples#notes-optimistic-creation) saves a draft in the background. The model keeps its original id and stores the server id in a field.
-- [Food](./examples#food-order) uses `normalize` for the menu and `spawn` for order placement and payment.
-- [Booking](./examples#booking) combines two collections with `union` and links them to the booking through `ref`.
-- [Collections](./collections) covers `upsert`, `rename`, `missed` and aliases.

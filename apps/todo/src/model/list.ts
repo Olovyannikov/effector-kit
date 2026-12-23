@@ -1,4 +1,3 @@
-import { lens } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 import { Subtasks, Todos } from './todos';
 
@@ -14,14 +13,11 @@ export const subtaskAdded = createEvent<{ todoId: string; title: string }>();
 export const $filter = createStore<Filter>('all');
 export const $draft = createStore('');
 
-// A lens describes a selection of todos. It gives stores (what is selected
-// now) and events (what to do with the selected) — nothing has to be looped.
-const all = lens(Todos);
-const completed = all.where(todo => todo.completed);
-const active = all.where(todo => !todo.completed);
+const all = Todos.instances;
+const completed = all.filter(todo => todo.completed);
+const active = all.filter(todo => !todo.completed);
 
-// A predicate with a source reads another store: the selection follows the filter.
-const visible = all.where(
+const visible = all.filter(
   $filter,
   (todo, filter) =>
     filter === 'all' || todo.completed === (filter === 'completed'),
@@ -37,27 +33,29 @@ export const $counters = combine({
 sample({ clock: filterChanged, target: $filter });
 sample({ clock: draftChanged, target: $draft });
 
-// The draft is cleared on the path that used it: `Todos.created` would also
-// clear it for a todo created by anything else.
+// Creating a todo elsewhere must leave the current draft intact.
 sample({
   clock: draftSubmitted,
   source: $draft,
   filter: isFilled,
-  fn: draft => ({ title: draft.trim() }),
-  target: [Todos.add, $draft.reinit],
+  fn: draft => ({ payload: { title: draft.trim() } }),
+  target: [all.addFx, $draft.reinit],
 });
 
-// Set `completed` on every todo: a lens on a field of all instances.
-sample({ clock: allToggled, target: all.field('completed').set });
+sample({
+  clock: allToggled,
+  source: all.$ids,
+  fn: (id, completed) => ({ id, payload: { completed } }),
+  target: all.update,
+});
 
-// Delete what the lens selects at the moment of the write.
 sample({ clock: completedCleared, target: completed.delete });
 
 sample({
   clock: subtaskAdded,
   filter: ({ title }) => isFilled(title),
-  fn: ({ todoId, title }) => ({ todoId, title: title.trim() }),
-  target: Subtasks.add,
+  fn: ({ todoId, title }) => ({ payload: { todoId, title: title.trim() } }),
+  target: Subtasks.instances.addFx,
 });
 
 function isFilled(value: string): boolean {

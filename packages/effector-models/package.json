@@ -2,13 +2,13 @@
   "name": "@effector-tools/models",
   "version": "0.13.0",
   "private": false,
-  "description": "Models for Effector: units per instance, created and deleted at run time, plus collections of plain data with relations and lenses; scope-safe",
+  "description": "Scope-safe Effector models for data and processes with selections, relations and React, Solid and Vue bindings",
   "keywords": [
     "effector",
     "instances",
-    "keyed",
     "models",
     "react",
+    "relations",
     "solid",
     "vue"
   ],

@@ -1,7 +1,13 @@
 import { createEvent, type EventCallable } from 'effector';
 
 import { internal, type CreateParams } from './model';
-import type { Child, CollectionLike } from './relations';
+import {
+  rowsOf,
+  type Child,
+  type CollectionLike,
+  type DataModel,
+  type ModelChild,
+} from './relations';
 
 /** Где находится элемент вложенного документа. */
 export interface NormalizeContext {
@@ -63,8 +69,41 @@ export interface Normalizer<Input> {
   readonly upsert: EventCallable<Input | Input[]>;
 }
 
-type AnySpec = NormalizeSpec<any, any, any>;
+export interface ModelSpec<
+  Input,
+  State,
+  Context extends NormalizeContext = NormalizeContext,
+> {
+  id: (item: Input, context: Context) => string;
+  data?: (item: Input, context: Context) => Partial<State>;
+  nested?: {
+    [Key in ListKeys<Input>]?: ModelNested<ItemOf<NonNullable<Input[Key]>>>;
+  };
+}
+export type ModelNested<Input> =
+  | (Input extends { id: string } ? ModelChild<any> : never)
+  | { relation: ModelChild<any>; recursive: true }
+  | ({ relation: ModelChild<any>; recursive?: false } & ModelSpec<
+      Input,
+      any,
+      NestedContext
+    >);
+
+type Relations = Record<string, ModelChild<any>>;
+type DocumentRow<S> = { id: string } & Partial<Omit<S, 'id'>>;
+type Document<S, R extends Relations> = DocumentRow<S> & {
+  [K in keyof R]?: R[K] extends ModelChild<infer Row>
+    ? readonly DocumentRow<Row>[]
+    : never;
+};
+
 type AnyModel = CollectionLike<any>;
+type Level = {
+  target: AnyModel;
+  id?: (item: unknown, context: NormalizeContext) => string;
+  data?: (item: unknown, context: NormalizeContext) => object;
+  nested: Map<string, { key: string; level: Level }>;
+};
 
 /**
  * Раскладывает вложенный документ — ответ бэкенда, где дети лежат внутри родителей, —
@@ -75,7 +114,7 @@ type AnyModel = CollectionLike<any>;
  *   id: (restaurant: RestaurantDto) => restaurant.name,
  *   nested: {
  *     dishes: {
- *       relation: dishes, // child({ parent: Restaurants, children: Dishes, key: 'restaurant' })
+ *       relation: dishes, // child({ parent: Restaurants, children: Dishes, field: 'restaurant' })
  *       id: (dish, { parentId }) => `${parentId}/${dish.name}`,
  *     },
  *   },
@@ -88,108 +127,111 @@ type AnyModel = CollectionLike<any>;
  * без вложенных списков.
  */
 export function normalize<Input, State extends object>(
-  collection: CollectionLike<State>,
-  spec: NormalizeSpec<Input, State>,
+  model: DataModel<State>,
+  spec: ModelSpec<Input, State>,
+): Normalizer<Input>;
+export function normalize<
+  State extends object,
+  R extends Relations = Record<never, never>,
+>(
+  model: DataModel<State>,
+  spec: { nested?: R; id?: never; data?: never },
+): Normalizer<Document<State, R>>;
+export function normalize<Input>(
+  model: DataModel<any>,
+  spec: ModelSpec<any, any, any> | { nested?: Relations },
+): Normalizer<Input> {
+  return normalizeRows(rowsOf(model), spec);
+}
+
+export function normalizeRows<Input>(
+  root: AnyModel,
+  spec:
+    | NormalizeSpec<any, any, any>
+    | ModelSpec<any, any, any>
+    | { nested?: Relations },
 ): Normalizer<Input> {
   const models = new Set<AnyModel>();
 
-  // Какие модели затрагивает документ: корневая и дочерние модели всех связей.
-  const visit = (target: AnyModel, level: AnySpec): void => {
+  // Resolve the public relation handles once. Recursive children reuse
+  // the mappers and nested relations of their parent level.
+  function prepare(target: AnyModel, config: typeof spec): Level {
     models.add(target);
-
-    for (const inner of Object.values(level.nested ?? {})) {
-      const nested = inner as NestedSpec<unknown>;
-
-      if (nested.recursive) {
-        models.add(nested.relation.children);
-      } else {
-        visit(nested.relation.children, nested);
-      }
+    const level: Level = { target, nested: new Map() };
+    if ('id' in config) level.id = config.id;
+    if ('data' in config) level.data = config.data;
+    for (const [name, nested] of Object.entries(config.nested ?? {})) {
+      if (!nested) continue;
+      const handle = 'relation' in nested ? nested.relation : nested;
+      const relation =
+        internal in handle ? (handle[internal] as Child<any>) : handle;
+      const child = relation.children;
+      const recursive = 'recursive' in nested && nested.recursive;
+      if (recursive) models.add(child);
+      level.nested.set(name, {
+        key: relation.key,
+        level: recursive
+          ? { ...level, target: child }
+          : prepare(child, 'id' in nested ? nested : {}),
+      });
     }
-  };
+    return level;
+  }
+  const plan = prepare(root, spec);
 
-  visit(collection, spec);
-
-  const collect = (input: Input[]): Map<AnyModel, CreateParams<object>[]> => {
-    const items = new Map<AnyModel, CreateParams<object>[]>();
-
-    for (const target of models) {
-      items.set(target, []);
-    }
-
-    const walk = (
+  function collect(input: readonly unknown[]) {
+    const groups = new Map<AnyModel, CreateParams<object>[]>();
+    for (const target of models) groups.set(target, []);
+    function walk(
       list: readonly unknown[],
-      target: AnyModel,
-      level: AnySpec,
+      level: Level,
       parent: { id: string; key: string } | null,
-    ): void => {
-      const nestedKeys = Object.keys(level.nested ?? {});
-
-      list.forEach((item, index) => {
-        const context: NormalizeContext = {
-          parentId: parent?.id ?? null,
-          index,
-        };
-        const id = level.id(item, context);
+    ) {
+      list.forEach((value, index) => {
+        const item = value as Record<string, unknown>;
+        const context = { parentId: parent?.id ?? null, index };
+        const id = level.id ? level.id(item, context) : item.id;
+        if (typeof id !== 'string') throw new TypeError('Expected a string id');
         const data: Record<string, unknown> = level.data
           ? { ...level.data(item, context) }
           : Object.fromEntries(
-              Object.entries(item as object).filter(
-                ([name]) => !nestedKeys.includes(name),
+              Object.entries(item).filter(
+                ([key]) =>
+                  !level.nested.has(key) &&
+                  (key !== 'id' || level.id !== undefined),
               ),
             );
-
-        if (parent !== null) {
-          data[parent.key] = parent.id;
-        }
-
-        // Документ обходится в глубину: родитель, затем его дети.
-        items.get(target)!.push({ id, data });
-
-        for (const name of nestedKeys) {
-          const nested = (level.nested as Record<string, NestedSpec<unknown>>)[
-            name
-          ]!;
-          const children = (item as Record<string, unknown>)[name];
-
-          if (Array.isArray(children)) {
-            walk(
-              children,
-              nested.relation.children,
-              nested.recursive ? level : nested,
-              { id, key: nested.relation.key },
-            );
-          }
+        if (parent) data[parent.key] = parent.id;
+        groups.get(level.target)!.push({ id, data });
+        for (const [name, child] of level.nested) {
+          const children = item[name];
+          if (Array.isArray(children))
+            walk(children, child.level, { id, key: child.key });
         }
       });
-    };
-
-    walk(input, collection, spec, null);
-
-    return items;
-  };
-
-  const set = createEvent<Input[]>();
-  const upsert = createEvent<Input | Input[]>();
-
-  // У каждой модели своя запись по тому же событию. Дерево — одна модель на всех
-  // уровнях: её экземпляры собраны в один список, иначе `set` уровня стёр бы соседний.
-  for (const target of models) {
-    target[internal].link(set, {
-      to: 'set',
-      fn: input => collect(input).get(target)!,
-    });
-    target[internal].link(upsert, {
-      to: 'upsert',
-      fn: input => {
-        const own = collect(Array.isArray(input) ? input : [input]).get(
-          target,
-        )!;
-
-        return own.length > 0 ? own : undefined;
-      },
-    });
+    }
+    walk(input, plan, null);
+    return groups;
   }
 
+  // Traverse each document once, even when it feeds several models.
+  const set = createEvent<Input[]>();
+  const upsert = createEvent<Input | Input[]>();
+  const replace = set.map(collect);
+  const merge = upsert.map(input =>
+    collect(Array.isArray(input) ? input : [input]),
+  );
+  for (const target of models) {
+    target[internal].link(
+      replace,
+      { to: 'set', fn: groups => groups.get(target)! },
+      true,
+    );
+    target[internal].link(
+      merge,
+      { to: 'upsert', fn: groups => groups.get(target)! },
+      true,
+    );
+  }
   return { set, upsert };
 }

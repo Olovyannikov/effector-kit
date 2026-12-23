@@ -1,6 +1,44 @@
-# Переход с 0.12 на 0.13
+# Обновление Models
 
-Это руководство для `@effector-tools/models`. В 0.13 функция [`model`](./api#model) сразу возвращает готовую модель. Команды доступны по именам из описания, управление экземплярами собрано в `instances`. API [коллекций](./collections) остался прежним.
+## С версии 0.13 на единый API {#object-migration}
+
+Этот раздел описывает текущую ветку разработки. Оставайтесь на 0.13, пока не перенесёте всех потребителей коллекций. Вход `/legacy` поддерживает только API процессов из 0.12.
+
+| 0.13 | Замена |
+| --- | --- |
+| `collection({ name, defaults, events })` | `model(defaults, events, { name })` |
+| `Todos.events.toggled`, `Todos.at(id).events.toggled` | `Todos.toggled`, `Todos.instances.at(id).toggled` |
+| `Todos.create({ id, data })`, `Todos.add(data)` | `Todos.instances.create({ id, payload: data })`, `Todos.instances.addFx({ payload: data })` |
+| `Todos.$instances`, `Todos.$ids`, `Todos.$state` | `Todos.instances.$state`, `Todos.instances.$ids`, `Todos.instances.$snapshot` |
+| `lens(Todos).where(fn)` | `Todos.instances.filter(fn)` |
+| `child({ parent, children, key })` | `child({ parent, children, field: key })` |
+| `useInstance`, `useCollection`, `useUnionInstance` | `useModel` |
+| `useChildIds`, `useReferrerIds`, `useComputed` | `useStoreMap`, `useUnit` |
+| `Collection`, `CollectionState`, `Lens` | `ObjectModel`, `ObjectSnapshot`, `Selection` |
+
+Повторный `create` пропускает существующий id. Для изменения используйте `upsert` или передайте полное новое значение. События `created` и `deleted` приходят отдельно на каждый id. Весь массив сгенерированных id доступен в `addFx.doneData`. Замените `autoCreate` явным `upsert`, а `applied` и `missed` при необходимости — событиями приложения. При `renamed` обновляйте выбранный id. Перед переходом замените алиасы в сохранённых ссылках на реальные id. После переименования старый id перестаёт работать.
+
+## Перенос снимков {#snapshots}
+
+Используйте одинаковые сборки на сервере и клиенте. У коллекции с именем `todos` был SID `effector-models:todos`. Для гидратации из старых данных укажите этот SID целиком как новое имя. При чтении алиасы игнорируются, пропущенный счётчик начинается с нуля. Для явного восстановления преобразуйте снимок.
+
+```ts
+import { model as defineModel } from '@effector-tools/models'
+
+const Tasks = defineModel({ title: '' }, {}, { name: 'effector-models:todos' })
+function restoreTasks(old: {
+  ids: string[]
+  instances: Record<string, { title: string }>
+  lastId?: number
+}) {
+  const { ids, instances, lastId = 0 } = old
+  Tasks.instances.restore({ ids, instances, lastId })
+}
+```
+
+Если клиенту 0.13 нужно прочитать новый снимок объектной модели, передайте `{ ...snapshot, aliases: {} }` под старым SID. Сохраните счётчик и порядок id. Для функциональных моделей сохраните SID корня и имена полей, затем вызовите `instances.activate` перед гидратацией UI. Проверяйте версии отдельно.
+
+## С версии 0.12 на 0.13
 
 ## Чем заменить `single` {#single}
 

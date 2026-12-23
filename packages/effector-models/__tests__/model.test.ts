@@ -10,7 +10,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { collection } from '../lib';
+import { collection } from './compat';
 
 interface Document {
   title: string;

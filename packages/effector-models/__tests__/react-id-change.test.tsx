@@ -6,7 +6,7 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, collection } from '../lib';
+import { child, collection } from './compat';
 import {
   childrenOf,
   useChildIds,
@@ -14,7 +14,7 @@ import {
   useCollection,
   useInstance,
   useResolvedId,
-} from '../lib/react';
+} from './compat/react';
 
 afterEach(cleanup);
 

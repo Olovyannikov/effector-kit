@@ -9,7 +9,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { collection } from '../lib';
+import { collection } from './compat';
 import { model } from '../lib/legacy';
 
 let counter = 0;

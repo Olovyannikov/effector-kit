@@ -6,8 +6,8 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, union } from '../lib';
-import { childrenOf, useCollection } from '../lib/react';
+import { child, collection, union } from './compat';
+import { childrenOf, useCollection } from './compat/react';
 
 interface Subtask {
   todoId: string;

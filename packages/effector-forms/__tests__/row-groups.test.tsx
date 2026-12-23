@@ -39,8 +39,7 @@ function setup(validateOn: 'submit' | 'change' = 'submit') {
   });
   const scope = fork();
   const stateOf = () =>
-    scope.getState(order.model.$instances)[DEFAULT_FORM_ID] ??
-    order.initialState;
+    scope.getState(order.$state)[DEFAULT_FORM_ID] ?? order.initialState;
   const append = (
     values?: Parameters<typeof order.lists.passengers.append>[0],
   ) =>
@@ -185,8 +184,7 @@ describe('группы в строках списка', () => {
       }),
     });
     const scope = fork();
-    const stateOf = () =>
-      scope.getState(trip.model.$instances)[DEFAULT_FORM_ID]!;
+    const stateOf = () => scope.getState(trip.$state)[DEFAULT_FORM_ID]!;
 
     await allSettled(trip.submit, { scope, params: {} });
     expect(stateOf().lists.passengers.error).toBe('Add a passenger');
@@ -230,8 +228,8 @@ describe('группы в строках списка', () => {
     });
 
     expect(
-      scope.getState(trip.model.$instances)[DEFAULT_FORM_ID]?.lists.passengers
-        .rows.r1?.errors,
+      scope.getState(trip.$state)[DEFAULT_FORM_ID]?.lists.passengers.rows.r1
+        ?.errors,
     ).toEqual({ 'document.number': 'Unknown document' });
     expect(seen).toEqual([{ document: { number: '0' } }]);
   });

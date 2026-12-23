@@ -1,7 +1,7 @@
 import { allSettled, fork, serialize, type Scope } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, collectionState, ref, union } from '../lib';
+import { child, collection, collectionState, ref, union } from './compat';
 
 interface Todo {
   title: string;

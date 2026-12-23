@@ -94,13 +94,15 @@ const order = form({
 
 ### Состояние
 
-Состояние каждого экземпляра живёт в `form.model` — обычной
-[коллекции](./api#collection) с именем `form:<name>`. Читается оно из
-`form.model.$instances`; экземпляра, в который ещё не писали, там нет —
-вместо него берётся `form.initialState`.
+В версии для разработки читайте состояние из `form.$state` по id.
+До первого изменения используйте `form.initialState`. В Forms 0.4.2
+этот стор доступен как `form.model.$instances`. Старый путь чтения сохранён
+для перехода. Если вы использовали псевдонимы коллекции, перед обновлением
+замените их на id экземпляров. `form.model` больше не предоставляет полный API `Collection`.
+Для записи используйте события формы, например `change`, `patch` и `reset`.
 
 ```ts
-const $order = order.model.$instances.map(
+const $order = order.$state.map(
   instances => instances[DEFAULT_FORM_ID] ?? order.initialState,
 );
 
@@ -113,7 +115,8 @@ const $values = $order.map(order.getValues);
 | `name` | `string` | имя из конфигурации |
 | `$ids` | `Store<string[]>` | id экземпляров, в которые уже писали, в порядке появления |
 | `delete` | `EventCallable<string \| readonly string[]>` | забывает экземпляры: их состояние уходит, следующая запись начнёт с `initialState` |
-| `model` | `Collection<FormState<V, L>, {}>` | низкоуровневый доступ к коллекции с экземплярами: чтение `$instances`, `serialize`, `fork`. Писать в неё не стоит: такая запись идёт в обход проверки |
+| `$state` | `Store<Record<string, FormState<V, L>>>` | состояние экземпляров по id |
+| `model` | `FormStorage<FormState<V, L>>` | устаревший доступ к снимку и операциям `seed`, `restore`, `clear` |
 | `initialState` | `FormState<V, L>` | состояние экземпляра, в который ещё ничего не записали |
 | `getValues` | `(state) => FormValues<V, L>` | все значения: поля и строки списков в виде массивов |
 | `isValid` | `(state) => boolean` | ошибок нет: ни у полей, ни у строк, ни у списков, ни у формы |

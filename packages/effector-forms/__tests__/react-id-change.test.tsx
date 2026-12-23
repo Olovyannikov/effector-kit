@@ -24,7 +24,7 @@ const wrapperFor =
     <Provider value={scope}>{children}</Provider>
   );
 
-const instances = (scope: Scope) => scope.getState(order.model.$instances);
+const instances = (scope: Scope) => scope.getState(order.$state);
 
 describe('React-хуки форм при смене id', () => {
   test('useField и useForm читают и пишут новый экземпляр', async () => {

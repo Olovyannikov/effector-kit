@@ -1,7 +1,7 @@
 import { allSettled, createEffect, createEvent, fork, sample } from 'effector';
 import { expect, test } from 'vitest';
 
-import { collection } from '../lib';
+import { model } from '../lib';
 
 // Код из рассуждения о транзакциях (docs/guide/transactions.md, «Через sample»):
 // тот же, что на странице. Тест фиксирует и то, чем этот способ неудобен.
@@ -18,14 +18,16 @@ interface Move {
 }
 
 const setup = (name: string) => {
-  const Columns = collection({
-    name: `${name}-columns`,
-    defaults: { title: '', cardIds: [] } as Column,
-  });
-  const Cards = collection({
-    name: `${name}-cards`,
-    defaults: { title: '', columnId: '' },
-  });
+  const Columns = model(
+    { title: '', cardIds: [] } as Column,
+    {},
+    { name: `${name}-columns` },
+  );
+  const Cards = model(
+    { title: '', columnId: '' },
+    {},
+    { name: `${name}-cards` },
+  );
 
   const cardMoved = createEvent<Move>();
   const moveCardFx = createEffect<Move, void>(() => {});
@@ -42,18 +44,18 @@ const setup = (name: string) => {
   // Запись: три изменения в двух моделях.
   sample({
     clock: cardMoved,
-    fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
-    target: Cards.update,
+    fn: ({ card, to }) => ({ id: card, payload: { columnId: to } }),
+    target: Cards.instances.update,
   });
   sample({
     clock: cardMoved,
-    fn: ({ card, from }) => ({ id: from, data: without(card) }),
-    target: Columns.update,
+    fn: ({ card, from }) => ({ id: from, payload: without(card) }),
+    target: Columns.instances.update,
   });
   sample({
     clock: cardMoved,
-    fn: ({ card, to }) => ({ id: to, data: withCard(card) }),
-    target: Columns.update,
+    fn: ({ card, to }) => ({ id: to, payload: withCard(card) }),
+    target: Columns.instances.update,
   });
   sample({ clock: cardMoved, target: moveCardFx });
 
@@ -62,29 +64,29 @@ const setup = (name: string) => {
     clock: moveCardFx.fail,
     fn: ({ params: { card, from } }) => ({
       id: card,
-      data: { columnId: from },
+      payload: { columnId: from },
     }),
-    target: Cards.update,
+    target: Cards.instances.update,
   });
   sample({
     clock: moveCardFx.fail,
-    fn: ({ params: { card, to } }) => ({ id: to, data: without(card) }),
-    target: Columns.update,
+    fn: ({ params: { card, to } }) => ({ id: to, payload: without(card) }),
+    target: Columns.instances.update,
   });
   sample({
     clock: moveCardFx.fail,
-    fn: ({ params: { card, from } }) => ({ id: from, data: withCard(card) }),
-    target: Columns.update,
+    fn: ({ params: { card, from } }) => ({ id: from, payload: withCard(card) }),
+    target: Columns.instances.update,
   });
 
   const scopeWith = (handler: () => Promise<void>) =>
     fork({
       values: [
-        Columns.seed({
+        Columns.instances.seed({
           todo: { title: 'To do', cardIds: ['a', 'b', 'c'] },
           done: { title: 'Done', cardIds: [] },
         }),
-        Cards.seed({
+        Cards.instances.seed({
           a: { title: 'A', columnId: 'todo' },
           b: { title: 'B', columnId: 'todo' },
           c: { title: 'C', columnId: 'todo' },
@@ -109,8 +111,8 @@ test('перенос карточки пишется в обе модели и �
   });
   await new Promise(resolve => setTimeout(resolve, 0));
 
-  expect(scope.getState(Cards.$instances)['a']?.columnId).toBe('done');
-  expect(scope.getState(Columns.$instances)).toMatchObject({
+  expect(scope.getState(Cards.instances.$state)['a']?.columnId).toBe('done');
+  expect(scope.getState(Columns.instances.$state)).toMatchObject({
     todo: { cardIds: ['b', 'c'] },
     done: { cardIds: ['a'] },
   });
@@ -118,9 +120,9 @@ test('перенос карточки пишется в обе модели и �
   reject();
   await allSettled(scope);
 
-  expect(scope.getState(Cards.$instances)['a']?.columnId).toBe('todo');
+  expect(scope.getState(Cards.instances.$state)['a']?.columnId).toBe('todo');
   // Откат вернул карточку в колонку, но не на её место: она была первой.
-  expect(scope.getState(Columns.$instances)).toMatchObject({
+  expect(scope.getState(Columns.instances.$state)).toMatchObject({
     todo: { cardIds: ['b', 'c', 'a'] },
     done: { cardIds: [] },
   });
@@ -136,8 +138,8 @@ test('запись применяется частично, если одног�
   });
 
   // Карточки нет, а колонка уже ссылается на неё.
-  expect(scope.getState(Cards.$instances)['nobody']).toBeUndefined();
-  expect(scope.getState(Columns.$instances)['done']?.cardIds).toEqual([
+  expect(scope.getState(Cards.instances.$state)['nobody']).toBeUndefined();
+  expect(scope.getState(Columns.instances.$state)['done']?.cardIds).toEqual([
     'nobody',
   ]);
 });

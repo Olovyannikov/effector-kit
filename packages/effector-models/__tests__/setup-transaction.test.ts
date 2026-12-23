@@ -12,7 +12,7 @@ import {
 import { createAsyncAction } from 'effector-action';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { collection } from '../lib';
+import { collection } from './compat';
 import { model } from '../lib/legacy';
 
 // Примеры из руководства («Долгая транзакция»): код тот же, что на странице.
