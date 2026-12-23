@@ -1,5 +1,10 @@
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
-import { orderCommand, projectionFactory, reconcile } from './runtime/graph';
+import {
+  orderCommand,
+  projectionFactory,
+  reconcile,
+  registerCascade,
+} from './runtime/graph';
 
 import {
   type Instances,
@@ -13,6 +18,7 @@ import {
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type CollectionLike<State extends object> = Pick<
   Collection<State, Record<never, unknown>>,
+  | '$state'
   | '$instances'
   | '$ids'
   | '$aliases'
@@ -145,12 +151,14 @@ export function union<M extends ModelMembers>(
 export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
+  const writers: AnyModel[] = [];
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
       throw new TypeError('Expected object models in union');
     const rows = rowsOf(member);
     if (Object.hasOwn(rows.defaults, 'kind') || Object.hasOwn(member, 'kind'))
       throw new TypeError('Union member conflicts with kind: ' + kind);
+    writers.push(rows);
     setOwn(stores, kind, rows.$instances);
     rows[internal].link(remove, {
       to: 'delete',
@@ -164,7 +172,7 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   return {
     '~kind': 'union',
     models,
-    instances: { $state, delete: orderCommand(remove) },
+    instances: { $state, delete: orderCommand(remove, ...writers) },
   };
 }
 
@@ -306,11 +314,10 @@ export type ModelChild<S extends object> = {
 export function child<Parent extends object, State extends object>(
   config: ModelChildConfig<Parent, State>,
 ): ModelChild<State> {
-  const relation = collectionChild({
-    parent: rowsOf(config.parent),
-    children: rowsOf(config.children),
-    key: config.field,
-  });
+  const parent = rowsOf(config.parent);
+  const children = rowsOf(config.children);
+  const relation = collectionChild({ parent, children, key: config.field });
+  registerCascade(parent, children);
   return { $idsByParent: relation.$idsByParent, [internal]: relation };
 }
 

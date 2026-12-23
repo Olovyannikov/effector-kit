@@ -12,7 +12,6 @@ import {
   type Store,
   type Scope,
   type StateRef,
-  type Stack,
   type Unit,
 } from 'effector';
 import type { Shape } from './types';
@@ -291,46 +290,83 @@ export function dispose(region: Node, owner?: Scope): void {
   }
 }
 
-// A command and any nested unbatched samples share the originating launch.
-// Keep sibling targets in delivery order regardless of model declaration order.
-type Delivery = {
-  root: Stack;
-  start: () => void;
-  next?: Delivery;
-  barrier?: Node;
+// A single Effector launch can have several root stacks. Serialize commands
+// as they arrive, including nested samples, until the synchronous queue drains.
+type Writer = { readonly $state: Store<unknown> };
+type Command = { target: Node; params: unknown; writers: readonly Writer[] };
+type Queue = {
+  commands: Command[];
+  cursor: number;
+  pending: Map<Writer, Node>;
 };
-const tails = new WeakMap<Stack, Delivery>();
-const active = new WeakMap<Stack, Delivery>();
+const globalScope = {};
+const queues = new WeakMap<object, Queue>();
 const boundRoutes = new WeakSet<Node>();
 
-function rootOf(stack: Stack): Stack {
-  while (stack.parent) stack = stack.parent;
-  return stack;
+// A parent command can delete descendants in the same write. Let the relation's
+// region own this edge so clearing the region also removes it from traversal.
+const cascades = new WeakMap<Node, Writer>();
+export function registerCascade(parent: Writer, child: Writer): void {
+  if (parent === child) return;
+  const edge = createNode({
+    regional: true,
+    family: { owners: [parent.$state] },
+  });
+  cascades.set(edge, child);
 }
 
-// An id derived through combine must settle between consecutive writes.
-// Only the models actually written participate, including through union and
-// normalize. Both nodes are owned by the binding and disappear on disposal.
-export function followSelection(applying: Unit<unknown>): void {
+function affected(writers: readonly Writer[]) {
+  const result = new Set(writers);
+  for (const writer of result) {
+    for (const edge of nodeOf(writer.$state).family.links) {
+      const child = cascades.get(edge);
+      if (child) result.add(child);
+    }
+  }
+  return result;
+}
+
+function deliver(scope: object) {
+  const queue = queues.get(scope)!;
+  const command = queue.commands[queue.cursor];
+  if (!command) {
+    queues.delete(scope);
+    return;
+  }
+  // Wait only for selections on models that this command can change.
+  if (queue.pending.size) {
+    for (const writer of affected(command.writers)) {
+      const barrier = queue.pending.get(writer);
+      if (barrier) {
+        queue.pending.delete(writer);
+        launch({ target: barrier, params: scope, defer: true });
+        return;
+      }
+    }
+  }
+  queue.cursor++;
+  launch({ target: command.target, params: command.params, defer: true });
+}
+
+// Register after the id's derived stores. A write invalidates only this model's
+// selection, including restore, nested normalization and union members.
+export function followSelection(
+  writer: Writer,
+  $id: Store<string | null>,
+): void {
+  if (!nodeOf($id).meta.derived) return;
   const barrier = createNode({
     regional: true,
-    node: [
-      step.compute({
-        priority: 'sampler',
-        batch: true,
-        fn: (next: Delivery) => next.start(),
-      }),
-    ],
+    node: [step.compute({ priority: 'sampler', batch: true, fn: deliver })],
   });
   createNode({
-    parent: [applying],
+    parent: [writer.$state],
     regional: true,
-    family: { owners: [applying] },
+    family: { owners: [writer.$state] },
     node: [
       step.compute({
         fn: (_, __, stack) => {
-          const job = active.get(rootOf(stack));
-          if (job) job.barrier = barrier;
+          queues.get(stack.scope ?? globalScope)?.pending.set(writer, barrier);
         },
       }),
     ],
@@ -339,62 +375,51 @@ export function followSelection(applying: Unit<unknown>): void {
 
 export function orderCommands<
   Commands extends Record<keyof Commands, EventCallable<any>>,
->(commands: Commands): Commands {
+>(commands: Commands, ...writers: Writer[]): Commands {
   for (const key in commands)
-    if (Object.hasOwn(commands, key)) orderCommand(commands[key]);
+    if (Object.hasOwn(commands, key)) orderCommand(commands[key], ...writers);
   return commands;
 }
 
-// Wait for reducers and their synchronous links before advancing the queue.
+// Reducers and their synchronous links run before the next delivery.
 const advance = createNode({
   node: [
     step.compute({
       priority: 'barrier',
-      fn: (_, __, stack) => {
-        const job = active.get(stack.parent!)!;
-        if (!job.next) tails.delete(job.root);
-        else if (job.barrier)
-          launch({ target: job.barrier, params: job.next, defer: true });
-        else job.next.start();
-      },
+      fn: (_, __, stack) => deliver(stack.scope ?? globalScope),
     }),
   ],
 });
 
-export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
-  // Allocate the sampler once, after its sources and before downstream samples.
-  // Only the head reaches this barrier, so repeated targets cannot coalesce.
+export function orderCommand<T>(
+  event: EventCallable<T>,
+  ...writers: Writer[]
+): EventCallable<T> {
   const resume = createNode({
     child: [event, advance],
     regional: true,
     node: [
-      step.compute({
-        priority: 'sampler',
-        batch: true,
-        fn: ({ job, params }: { job: Delivery; params: T }, _, stack) => {
-          active.set(stack, job);
-          return params;
-        },
-      }),
+      step.compute({ priority: 'sampler', batch: true, fn: value => value }),
     ],
   });
   nodeOf(event).seq.unshift(
     step.filter({
       fn: (params, _, stack) => {
         const parent = stack.parent?.node;
-        if (parent && (parent === resume || boundRoutes.has(parent)))
+        if (parent === resume || (parent && boundRoutes.has(parent)))
           return true;
-        const frame = rootOf(stack);
-        const root = active.get(frame)?.root ?? frame;
-        const job: Delivery = {
-          root,
-          start: () =>
-            launch({ target: resume, params: { job, params }, defer: true }),
-        };
-        const previous = tails.get(root);
-        tails.set(root, job);
-        if (previous) previous.next = job;
-        else job.start();
+        const scope = stack.scope ?? globalScope;
+        const command = { target: resume, params, writers };
+        const queue = queues.get(scope);
+        if (queue) queue.commands.push(command);
+        else {
+          queues.set(scope, {
+            commands: [command],
+            cursor: 0,
+            pending: new Map(),
+          });
+          deliver(scope);
+        }
         return false;
       },
     }),

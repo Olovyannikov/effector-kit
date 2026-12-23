@@ -1,4 +1,4 @@
-import { allSettled, createStore, fork } from 'effector';
+import { allSettled, createEffect, createStore, fork, sample } from 'effector';
 import { expect, test } from 'vitest';
 import { child, model, ref, union } from '../lib';
 
@@ -129,4 +129,48 @@ test('first access from a seeded fork keeps global projections in the declaring 
   expect(rows.$items.getState()).toEqual([{ n: 1 }]);
   expect(rows.$count.getState()).toBe(1);
   expect(selected.$state.getState()).toEqual({ public: { n: 1 } });
+});
+
+test('a functional list first read in a fork keeps the global values of its model', async () => {
+  const rows = model(({ id }) => ({ key: createStore(id) })).instances;
+  const readFx = createEffect(() => [rows.$items, rows.$count]);
+  rows.create({ id: 'public' });
+  const scope = fork();
+  await allSettled(rows.create, {
+    scope,
+    params: [{ id: 'secret' }, { id: 'other' }],
+  });
+  await allSettled(readFx, { scope });
+  expect(scope.getState(rows.$items)).toEqual([
+    { key: 'secret' },
+    { key: 'other' },
+  ]);
+  expect(scope.getState(rows.$count)).toBe(2);
+  expect(rows.$items.getState()).toEqual([{ key: 'public' }]);
+  expect(rows.$count.getState()).toBe(1);
+});
+
+test('first access to a nested model in a fork leaves its global projection empty', async () => {
+  const Parents = model(({ created }) => {
+    const Children = model(({ id }) => ({ key: createStore(id) }));
+    sample({
+      clock: created,
+      fn: () => ({ id: 'secret' }),
+      target: Children.instances.create,
+    });
+    return { Children };
+  });
+  const parent = Parents.instances.at('p');
+  const scope = fork();
+  await allSettled(Parents.instances.create, { scope, params: { id: 'p' } });
+  const readFx = createEffect(() => {
+    const children = parent.Children.instances;
+    return [children.$items, children.$count];
+  });
+  await allSettled(readFx, { scope });
+  const children = parent.Children.instances;
+
+  expect(scope.getState(children.$items)).toEqual([{ key: 'secret' }]);
+  expect(children.$items.getState()).toEqual([]);
+  expect(children.$count.getState()).toBe(0);
 });
