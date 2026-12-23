@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 import { act, renderHook, cleanup } from '@testing-library/react';
 import { allSettled, createEvent, createStore, fork } from 'effector';
-import { Provider } from 'effector-react';
+import { Provider, useStoreMap } from 'effector-react';
 import { afterEach, expect, test } from 'vitest';
-import { model } from '../lib';
+import { model, child, ref, union, type UnionRef } from '../lib';
 import { useModel } from '../lib/react';
 
 afterEach(cleanup);
@@ -59,4 +59,212 @@ test('a React hook can use a nested binding made before either model exists', as
   });
   act(() => result.current!.rename('A'));
   expect(result.current?.title).toBe('A');
+});
+
+test('object commands follow the interface, provider and selected id', async () => {
+  const Base = model({ title: '' });
+  const Edit = Base.api({
+    renamed: (row, title: string) => ({ ...row, title }),
+  });
+  const scope = fork({
+    values: [Base.instances.seed({ a: { title: 'A' }, b: { title: 'B' } })],
+  });
+  const { result, rerender } = renderHook(
+    ({ id }: { id: string | null }) => useModel(Edit, id),
+    {
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+      initialProps: { id: 'a' } as { id: string | null },
+    },
+  );
+  const rename = result.current!.renamed;
+  act(() => rename('first'));
+  expect(result.current!.renamed).toBe(rename);
+  expect(result.current!.title).toBe('first');
+  rerender({ id: null });
+  expect(result.current).toBeNull();
+  rerender({ id: 'b' });
+  expect(result.current!.instance.id).toBe('b');
+  act(() => result.current!.instance.update({ title: 'edit' }));
+  expect(result.current!.title).toBe('edit');
+  act(() => result.current!.instance.reset());
+  expect(result.current!.title).toBe('');
+  act(() => result.current!.instance.rename('c'));
+  expect(result.current).toBeNull();
+  rerender({ id: 'c' });
+  act(() => result.current!.instance.delete());
+  expect(result.current).toBeNull();
+  expect(scope.getState(Base.instances.$state)).toEqual({
+    a: { title: 'first' },
+  });
+  expect(fork().getState(Edit.instances.$ids)).toEqual([]);
+});
+
+test('a child id subscription only rerenders when its own list changes', async () => {
+  const Parents = model({ name: '' });
+  const Rows = model({ parent: '', text: '' });
+  const relation = child({ parent: Parents, children: Rows, field: 'parent' });
+  const scope = fork({
+    values: [Rows.instances.seed({ a: { parent: 'p', text: '' } })],
+  });
+  let renders = 0;
+  const { result } = renderHook(
+    () => {
+      renders++;
+      return useStoreMap(relation.$idsByParent, index => index.p);
+    },
+    {
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+    },
+  );
+  expect(result.current).toEqual(['a']);
+  await act(async () => {
+    await allSettled(Rows.instances.update, {
+      scope,
+      params: { id: 'a', payload: { text: 'update' } },
+    });
+  });
+  await act(async () => {
+    await allSettled(Rows.instances.create, {
+      scope,
+      params: { id: 'b', payload: { parent: 'q' } },
+    });
+  });
+  expect(renders).toBe(1);
+  await act(async () => {
+    await allSettled(Rows.instances.create, {
+      scope,
+      params: { id: 'c', payload: { parent: 'p' } },
+    });
+  });
+  expect(result.current).toEqual(['a', 'c']);
+  expect(renders).toBe(2);
+});
+
+test('a union hook follows the kind and id, binds commands to the provider and skips unrelated changes', async () => {
+  const A = model({ title: '' }).api({
+    rename: (row, title: string) => ({ ...row, title }),
+  });
+  const B = model({ n: 1 }, { increment: row => ({ n: row.n + 1 }) });
+  const Rows = union({ a: A, b: B });
+  type Address = UnionRef<typeof Rows.models> | null;
+  const scope = fork({
+    values: [
+      A.instances.seed({ x: { title: 'X' } }),
+      B.instances.seed({ x: { n: 2 }, y: { n: 3 } }),
+    ],
+  });
+  const { result, rerender } = renderHook(
+    (address: Address) => useModel(Rows, address),
+    {
+      initialProps: null as Address,
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+    },
+  );
+  expect(result.current).toBeNull();
+  rerender({ kind: 'a', id: 'x' });
+  if (result.current?.kind !== 'a') throw Error('Expected a');
+  const rename = result.current.rename;
+  act(() => rename('A'));
+  expect(result.current).toMatchObject({
+    title: 'A',
+    kind: 'a',
+    instance: { id: 'x' },
+  });
+  rerender({ kind: 'b', id: 'x' });
+  const selected = result.current;
+  expect(selected).toMatchObject({ n: 2, kind: 'b' });
+  expect(selected).not.toHaveProperty('rename');
+  act(() => rename('another title'));
+  expect(result.current).toBe(selected);
+  act(() => {
+    const row = result.current;
+    if (row?.kind === 'b') row.increment();
+  });
+  expect(scope.getState(B.instances.$state).x?.n).toBe(3);
+  expect(B.instances.$ids.getState()).toEqual([]);
+  rerender({ kind: 'b', id: 'y' });
+  expect(result.current?.instance.id).toBe('y');
+  act(() => result.current?.instance.delete());
+  expect(result.current).toBeNull();
+  expect(scope.getState(B.instances.$ids)).toEqual(['x']);
+  rerender({ kind: 'a', id: 'missing' });
+  expect(result.current).toBeNull();
+});
+
+test('functional lifecycle commands are bound to an existing id and its provider', async () => {
+  const Rows = model(({ reset }) => {
+    const edit = createEvent<string>();
+    const $title = createStore('')
+      .on(edit, (_, value) => value)
+      .reset(reset);
+    return { title: $title, edit };
+  });
+  const scope = fork();
+  await allSettled(Rows.instances.create, {
+    scope,
+    params: [{ id: 'a' }, { id: 'b' }],
+  });
+  const { result, rerender } = renderHook((id: string) => useModel(Rows, id), {
+    initialProps: 'a',
+    wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+  });
+  const first = result.current!;
+  expect(first.instance.id).toBe('a');
+  expect(first.instance).not.toHaveProperty('update');
+  act(() => first.edit('first'));
+  expect(result.current!.instance).toBe(first.instance);
+  rerender('b');
+  act(() => result.current!.edit('second'));
+  act(() => first.instance.reset());
+  expect(scope.getState(Rows.instances.$state)).toEqual({
+    a: { title: '' },
+    b: { title: 'second' },
+  });
+  act(() => result.current!.instance.delete());
+  expect(result.current).toBeNull();
+  expect(scope.getState(Rows.instances.$ids)).toEqual(['a']);
+});
+
+test('a reference list rerenders only when the selected target gains or loses a link', async () => {
+  const Items = model({ name: '' });
+  const Lists = model({ items: [] as string[], title: '' });
+  const links = ref({ from: Lists, to: Items, field: 'items' });
+  const scope = fork({
+    values: [Lists.instances.seed({ a: { items: ['x'], title: '' } })],
+  });
+  let renders = 0;
+  const { result } = renderHook(
+    () => {
+      renders++;
+      return useStoreMap(links.$idsByTarget, rows => rows.x ?? null);
+    },
+    {
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+    },
+  );
+  expect(result.current).toEqual(['a']);
+  await act(async () => {
+    await allSettled(Lists.instances.update, {
+      scope,
+      params: { id: 'a', payload: { title: 'edit' } },
+    });
+    await allSettled(Lists.instances.create, {
+      scope,
+      params: { id: 'b', payload: { items: ['y'] } },
+    });
+  });
+  expect(renders).toBe(1);
+  await act(async () => {
+    await allSettled(Lists.instances.update, {
+      scope,
+      params: { id: 'b', payload: { items: ['x'] } },
+    });
+  });
+  expect(result.current).toEqual(['a', 'b']);
+  expect(renders).toBe(2);
+  await act(async () => {
+    await allSettled(Lists.instances.clear, { scope });
+  });
+  expect(result.current).toBeNull();
+  expect(renders).toBe(3);
 });

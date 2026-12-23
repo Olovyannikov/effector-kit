@@ -50,30 +50,13 @@ https://olovyannikov.github.io/effector-kit/llms-full.txt
 - Declare root models at module scope. Declare child models inside the parent description.
 - Create a model instance with `Notes.instances.create({ id, payload })`. Use `Notes.edit` for commands and `Notes.instances.deleted` for deletion facts.
 - Read one model instance with `useModel(Notes, id)`. Use `spawn` for temporary instances.
-- For collections use `Todos.create({ id, data })` and `Todos.events.toggled`. Listen to `Todos.deleted` and `Todos.renamed`.
-- Render collection ids and subscribe per row with `useCollection(Todos, id)`.
+- For data use `model(initial, reducers, options)`. Extend commands with `.api(reducers)`.
+- Render `Todos.instances.$ids` and bind each task with `useModel(Todos, id)`.
 ```
 
-## What to check after an agent
+## Review checklist
 
-The skill lists these as rules, but they are the mistakes worth looking for
-in a review:
-
-- **A model or a relation is created inside a component or a function called
-  on render.** Declare roots at module scope.
-- **A reducer does something besides returning the next instance**: a
-  request, a timer, a random id, a read of another store.
-- **Integrity is maintained by hand**: a `sample` that deletes children on
-  the parent's delete, or removes an id from a list in another collection. That is
-  what `child` and `ref` are for.
-- **A list item reads the whole `$instances`** with `useUnit` — every write
-  rerenders every item. One instance is `useCollection(collection, id)`.
-- **A selector is an inline arrow**: `useInstance`, `useChildren` and
-  `childrenOf` re-subscribe when the function changes.
-- **`collection.create` is used to patch**: it replaces the instance with defaults. A
-  patch is `update` or `upsert`.
-- **Two models have the same `name`**: their state collides in `serialize`.
-
-Ask the agent to cover the model with tests on `fork` and `allSettled` — the
-[tutorial](./todo-tutorial#_6-tests) shows the shape. Such tests need no
-React and catch most of the above.
+- Keep root models, relations, selections and bindings outside render functions. Use the framework provider for the current scope.
+- For ownership use `child`. For references use `ref`. Check deletion and rename from both directions.
+- Use `update` for existing ids and `upsert` when missing ids should be created. Check a duplicate `create` and two writes in one tick.
+- Test with `fork` and `allSettled`. For SSR use stable names and activate saved functional instances before rendering.

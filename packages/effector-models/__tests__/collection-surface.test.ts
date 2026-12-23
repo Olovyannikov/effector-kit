@@ -1,7 +1,7 @@
 import { allSettled, fork, serialize } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { collection, model } from '../lib';
+import { collection, model } from './compat';
 
 const Todos = collection({
   name: 'surface-todos',

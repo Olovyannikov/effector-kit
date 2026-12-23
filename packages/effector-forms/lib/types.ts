@@ -1,5 +1,4 @@
-import type { Collection } from '@effector-tools/models';
-import type { Event, EventCallable, Store } from 'effector';
+import type { Event, EventCallable, Store, StoreWritable } from 'effector';
 
 import type { FieldsOf, ResetValues, ValuesIn } from './group';
 import type {
@@ -203,18 +202,36 @@ export interface FormList<Row extends Values> {
   readonly initial: FieldsOf<Row>;
 }
 
+export interface FormSnapshot<S> {
+  ids: string[];
+  instances: Record<string, S>;
+  aliases: Record<string, string>;
+}
+
+export interface FormStorage<S> {
+  readonly name: string;
+  readonly defaults: S;
+  readonly $instances: Store<Record<string, S>>;
+  readonly $ids: Store<string[]>;
+  readonly $state: Store<FormSnapshot<S>>;
+  readonly delete: EventCallable<string | readonly string[]>;
+  readonly clear: EventCallable<void>;
+  readonly restore: EventCallable<FormSnapshot<S>>;
+  readonly seed: (
+    instances: Record<string, S>,
+  ) => [StoreWritable<FormSnapshot<S>>, FormSnapshot<S>];
+}
+
 export interface Form<
   V extends Values,
   L extends ListsShape<L>,
   Output = FormValues<V, L>,
 > {
   readonly name: string;
-  /**
-   * Коллекция, в которой живут экземпляры формы, — низкоуровневый доступ: чтение
-   * `$instances`, `serialize` и `fork`. Писать в неё напрямую не стоит: такая запись
-   * идёт в обход проверки. Экземпляр убирают через `delete` формы.
-   */
-  readonly model: Collection<FormState<V, L>, Record<never, unknown>>;
+  /** Состояние форм по id. До первой записи используется initialState. */
+  readonly $state: Store<Record<string, FormState<V, L>>>;
+  /** @deprecated Для чтения используйте $state и $ids формы. */
+  readonly model: FormStorage<FormState<V, L>>;
   /** Id экземпляров, в которые уже писали, в порядке появления. */
   readonly $ids: Store<string[]>;
   /** Забывает экземпляры: их состояние уходит, следующая запись начнёт с начального. */

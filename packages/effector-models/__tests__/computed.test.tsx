@@ -5,8 +5,8 @@ import { allSettled, createEvent, createStore, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, computed } from '../lib';
-import { useComputed, useCollection } from '../lib/react';
+import { child, collection, computed } from './compat';
+import { useComputed, useCollection } from './compat/react';
 
 afterEach(cleanup);
 

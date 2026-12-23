@@ -5,32 +5,26 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { useCollection } from '@effector-tools/models/react';
-import { useUnit } from 'effector-react';
-import {
-  subtaskAdded,
-  Todos,
-  todos,
-  todoStats,
-  type TodoStats,
-} from '../model';
+import { useModel } from '@effector-tools/models/react';
+import { useUnit, useStoreMap } from 'effector-react';
+import { subtaskAdded, Todos, todos, $todoStats } from '../model';
 
-const noStats: TodoStats = {
-  visible: true,
-  subtasksTotal: 0,
-  subtasksVisible: 0,
-};
+const noChildren: string[] = [];
 
 // The component renders itself for every subtask: the tree has no depth limit.
 export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
-  // The todo, its actions, the ids of its subtasks and its counters — in one hook.
-  const {
-    state: todo,
-    events,
-    remove,
-    subtaskIds,
-    stats = noStats,
-  } = useCollection(Todos, id, { subtaskIds: todos, stats: todoStats });
+  const todo = useModel(Todos, id);
+  const subtaskIds = useStoreMap({
+    store: todos.$idsByParent,
+    keys: [id] as const,
+    fn: (index, [key]) =>
+      Object.hasOwn(index, key) ? index[key]! : noChildren,
+  });
+  const stats = useStoreMap({
+    store: $todoStats,
+    keys: [id] as const,
+    fn: (values, [key]) => values[key] ?? null,
+  });
   const onSubtaskAdd = useUnit(subtaskAdded);
   const editInput = useRef<HTMLInputElement>(null);
   const editing = todo?.editing ?? false;
@@ -42,16 +36,16 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
     }
   }, [editing]);
 
-  if (!todo || !stats.visible) {
+  if (!todo || !stats?.visible) {
     return null;
   }
 
   const onConfirm = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') events.draftSaved();
-    else if (event.key === 'Escape') events.editCancelled();
+    if (event.key === 'Enter') todo.draftSaved();
+    else if (event.key === 'Escape') todo.editCancelled();
   };
   const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-    events.draftChanged(event.target.value);
+    todo.draftChanged(event.target.value);
   };
 
   return (
@@ -66,9 +60,9 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
             type="checkbox"
             aria-label={`Complete ${todo.title}`}
             checked={todo.completed}
-            onChange={() => events.toggled()}
+            onChange={() => todo.toggled()}
           />
-          <label onDoubleClick={() => events.editStarted()}>
+          <label onDoubleClick={() => todo.editStarted()}>
             <span data-item-title>{todo.title}</span>
             {stats.subtasksTotal > 0 && (
               <span data-item-stats>
@@ -86,7 +80,7 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
           <button
             type="button"
             aria-label={`Remove ${todo.title}`}
-            onClick={() => remove()}
+            onClick={() => todo.instance.delete()}
             data-item-button="×"
           />
         </div>
@@ -94,7 +88,7 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
           ref={editInput}
           className="edit"
           aria-label={`Edit ${todo.title}`}
-          onBlur={() => events.draftSaved()}
+          onBlur={() => todo.draftSaved()}
           onKeyDown={onConfirm}
           onChange={onChange}
           value={todo.titleDraft}

@@ -1,8 +1,10 @@
 import type { ChangeEvent, KeyboardEvent } from 'react';
-import { useUnit } from 'effector-react';
+import { useList, useUnit } from 'effector-react';
 import {
   $allCompleted,
   $rootIds,
+  $sortByTitle,
+  sortChanged,
   $todoDraft,
   allToggled,
   completedRemoved,
@@ -16,7 +18,8 @@ import './main.css';
 
 export const App = () => {
   const {
-    rootIds,
+    sorted,
+    onSort,
     todoDraft,
     allCompleted,
     onDraftEdit,
@@ -24,13 +27,18 @@ export const App = () => {
     onCompletedRemove,
     onAllToggle,
   } = useUnit({
-    rootIds: $rootIds,
+    sorted: $sortByTitle,
+    onSort: sortChanged,
     todoDraft: $todoDraft,
     allCompleted: $allCompleted,
     onDraftEdit: draftEdited,
     onTodoAdd: todoAdded,
     onCompletedRemove: completedRemoved,
     onAllToggle: allToggled,
+  });
+  const roots = useList($rootIds, {
+    getKey: id => id,
+    fn: id => <TodoItem id={id} nesting={0} />,
   });
   const onChangeDraft = (event: ChangeEvent<HTMLInputElement>) => {
     onDraftEdit(event.target.value);
@@ -65,9 +73,15 @@ export const App = () => {
             onChange={() => onAllToggle()}
           />
           <label htmlFor="toggle-all" />
-          {rootIds.map(id => (
-            <TodoItem key={id} id={id} nesting={0} />
-          ))}
+          <label className="root-order">
+            <input
+              type="checkbox"
+              checked={sorted}
+              onChange={event => onSort(event.target.checked)}
+            />
+            Sort root tasks by title
+          </label>
+          {roots}
         </section>
         <footer className="footer">
           <TodoCount />

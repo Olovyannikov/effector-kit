@@ -110,7 +110,7 @@ describe('результат схемы формы', () => {
     });
     await allSettled(order.submit, { scope, params: {} });
 
-    expect(scope.getState(order.model.$instances).default?.values).toEqual({
+    expect(scope.getState(order.$state).default?.values).toEqual({
       customer: '  Ann ',
       age: '30',
     });
@@ -187,7 +187,7 @@ describe('настоящие библиотеки схем', () => {
     await allSettled(signup.submit, { scope, params: {} });
 
     expect(outputs).toEqual([]);
-    expect(scope.getState(signup.model.$instances).default?.errors).toEqual({
+    expect(scope.getState(signup.$state).default?.errors).toEqual({
       age: 'Adults only',
     });
 

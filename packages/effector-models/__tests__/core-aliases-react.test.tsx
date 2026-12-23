@@ -6,14 +6,14 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, collection, union } from '../lib';
+import { child, collection, union } from './compat';
 import {
   useChildIds,
   useChildren,
   useInstance,
   useCollection,
   useUnionInstance,
-} from '../lib/react';
+} from './compat/react';
 
 const Chats = collection({
   name: 'car-chats',

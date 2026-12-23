@@ -2,6 +2,7 @@ import { combine, is, type Store } from 'effector';
 
 import type { LensSource, LensSourceValue } from './lens';
 import type { Instances } from './model';
+import { rowsOf, type DataModel } from './relations';
 
 /** Часть модели, нужная вычисляемым значениям: подходит модель и другое вычисляемое значение. */
 export interface ComputedTarget<State> {
@@ -62,31 +63,36 @@ function sameResult(next: unknown, prev: unknown): boolean {
   return false;
 }
 
-/**
- * Значение, вычисленное для каждого экземпляра модели: цена строки заказа, ошибки
- * пассажира, счётчики задачи.
- *
- * ```ts
- * const rows = computed(OrderLines, Dishes.$instances, (line, menu) => ({
- *   total: (menu[line.dish]?.price ?? 0) * line.amount,
- * }));
- *
- * rows.$instances; // Store<Record<id, { total: number }>>
- * useCollection(OrderLines, id, { row: rows }); // row — значение этого экземпляра
- * ```
- *
- * Источник — стор или объект со сторами, как в `combine`: так значение видит другие
- * модели. Функция вызывается заново только для экземпляров, которые изменились;
- * результат с теми же полями сохраняет ссылку, и подписчики не перерисовываются.
- *
- * Последний аргумент функции, `get`, даёт значение другого экземпляра того же
- * вычисления — так считаются величины по ветке дерева.
- */
-export function computed<State, Result>(
+export function computed<State extends object, Result>(
+  target: DataModel<State>,
+  fn: (state: State, id: string, get: ComputedGet<Result>) => Result,
+): Store<Instances<Result>>;
+export function computed<
+  State extends object,
+  Source extends LensSource,
+  Result,
+>(
+  target: DataModel<State>,
+  source: Source,
+  fn: (
+    state: State,
+    source: LensSourceValue<Source>,
+    id: string,
+    get: ComputedGet<Result>,
+  ) => Result,
+): Store<Instances<Result>>;
+export function computed(
+  model: DataModel<any>,
+  ...args: unknown[]
+): Store<Instances<unknown>> {
+  return computeRows(rowsOf(model), args);
+}
+
+export function collectionComputed<State, Result>(
   target: ComputedTarget<State>,
   fn: (state: State, id: string, get: ComputedGet<Result>) => Result,
 ): Computed<Result>;
-export function computed<State, Source extends LensSource, Result>(
+export function collectionComputed<State, Source extends LensSource, Result>(
   target: ComputedTarget<State>,
   source: Source,
   fn: (
@@ -96,10 +102,22 @@ export function computed<State, Source extends LensSource, Result>(
     get: ComputedGet<Result>,
   ) => Result,
 ): Computed<Result>;
-export function computed(
+export function collectionComputed(
   target: ComputedTarget<unknown>,
   ...args: unknown[]
 ): Computed<unknown> {
+  return {
+    '~kind': 'computed',
+    $instances: computeRows(target, args),
+    $ids: target.$ids,
+    $aliases: target.$aliases,
+  };
+}
+
+function computeRows(
+  target: ComputedTarget<unknown>,
+  args: unknown[],
+): Store<Instances<unknown>> {
   const withSource = args.length === 2;
   const fn = args.at(-1) as (...params: unknown[]) => unknown;
   const call = (
@@ -223,10 +241,5 @@ export function computed(
       ? target.$instances.map(instances => compute(instances, undefined))
       : combine(target.$instances, $source, compute);
 
-  return {
-    '~kind': 'computed',
-    $instances,
-    $ids: target.$ids,
-    $aliases: target.$aliases,
-  };
+  return $instances;
 }

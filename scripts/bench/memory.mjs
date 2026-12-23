@@ -115,3 +115,35 @@ for (const [label, describe] of Object.entries(descriptions)) {
 
   console.log(`${label}: ${perInstance.toFixed(0)} KB per instance`);
 }
+
+// Compare the cost of storing the same data without creating any bindings.
+const { inspectGraph } = require('effector/inspect');
+const defaults = { value: 0 };
+const events = { set: (_, value) => ({ value }) };
+const batch = Array.from({ length: 1000 }, (_, i) => ({ id: String(i) }));
+const lists = {
+  object: model(defaults, events).instances,
+  functional: model(descriptions['a store with an event'], {
+    serialize: 'ignore',
+  }).instances,
+};
+
+for (const [label, rows] of Object.entries(lists)) {
+  const scope = fork();
+  await allSettled(rows.create, { scope, params: { id: 'warmup' } });
+  let units = 0;
+  const stop = inspectGraph({
+    fn(event) {
+      if (event.type === 'unit') units += 1;
+    },
+  });
+  const before = await heap();
+  await allSettled(rows.create, { scope, params: batch });
+  const growth = (await heap()) - before;
+  stop();
+  if (scope.getState(rows.$ids).length !== batch.length + 1)
+    throw Error('Failed to build ' + label);
+  console.log(
+    `${label}, ${batch.length} rows: ${Math.round(growth / 1024)} KiB, ${units} new units`,
+  );
+}

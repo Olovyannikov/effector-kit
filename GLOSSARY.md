@@ -1,39 +1,58 @@
 # effector-tools
 
-Libraries for building effector applications out of models: units created
-dynamically, grouped by meaning, with collections of plain data as an add-on
-for normalized data.
+Libraries for building Effector applications from models of data and processes.
 
 ## Language
 
 ### Models
 
-**Model**:
-A description of effector units that belong together by meaning, from which
-**Instances** are created at run time.
+**Model**
+
+A description shared by **Instances** of the same kind. An **Object model**
+describes plain data and a **Functional model** describes a process.
 _Avoid_: keyed model, setup model, factory
 
-**Instance**:
-What lives under one id: in a **Model** a set of units, in a **Collection** a
-plain value.
+**Object model**
+
+A **Model** whose **Instances** are values with the same fields and initial
+state. Its **Commands** describe changes to those values.
+
+**Functional model**
+
+A **Model** whose **Instances** each own their Effector units and may own
+nested **Models**.
+
+**Instance**
+
+The state and behaviour associated with one id in a **Model** for one
+lifetime.
 _Avoid_: item, entry, record, copy
 
-**Interface**:
-The local units and nested **Models** returned by the description of an
-**Instance**.
+**Interface**
+
+The fields, **Commands**, events and nested **Models** exposed to a caller.
+Different interfaces can address the same **Instances**.
 _Avoid_: API object, shape
 
-**Command**:
-An attempt to invoke a callable event or effect on selected **Instances**.
-A derived event reports what occurred inside an **Instance**.
+**Command**
 
-**Activation**:
+An attempt to perform an operation on selected **Instances**. A derived
+event can report what occurred inside an **Instance**.
+
+**Activation**
+
 Restoring saved **Instances** in a scope, explicitly or on an addressed command.
 
-**Collection**:
-An add-on for plain data: many **Instances** of one shape kept as values, with
-reducers, relations and lenses over them, without units per instance.
+**Collection**
+
+An ordered set of plain values addressed by id. Each value represents
+one **Instance** of an **Object model**.
 _Avoid_: data model, store of models, keyed store
+
+**Selection**
+
+An ordered subset of **Instances** that follows its source and current
+criteria. Changes to selected **Instances** affect the original **Model**.
 
 ### Food example
 

@@ -1,7 +1,7 @@
 import { allSettled, createEvent, createWatch, fork, sample } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, ref } from '../lib';
+import { child, collection, ref } from './compat';
 
 let counter = 0;
 const uniq = (name: string) => `cs-${name}-${counter++}`;

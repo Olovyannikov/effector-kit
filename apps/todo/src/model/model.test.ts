@@ -1,4 +1,11 @@
-import { allSettled, fork, type Scope } from 'effector';
+import {
+  allSettled,
+  createEvent,
+  createStore,
+  fork,
+  sample,
+  type Scope,
+} from 'effector';
 import { describe, expect, test } from 'vitest';
 import {
   $counters,
@@ -28,7 +35,7 @@ describe('todo list model', () => {
     await addTodo(scope, '  Write docs ');
     await addTodo(scope, '   ');
 
-    expect(scope.getState(Todos.$instances)).toEqual({
+    expect(scope.getState(Todos.instances.$state)).toEqual({
       'todo-1': { title: 'Write docs', completed: false },
     });
     expect(scope.getState($draft)).toBe('   ');
@@ -39,7 +46,7 @@ describe('todo list model', () => {
 
     await addTodo(scope, 'A');
     await addTodo(scope, 'B');
-    await allSettled(Todos.events.toggled, { scope, params: { id: 'todo-1' } });
+    await allSettled(Todos.toggled, { scope, params: { id: 'todo-1' } });
 
     expect(scope.getState($counters)).toEqual({
       total: 2,
@@ -53,7 +60,7 @@ describe('todo list model', () => {
     await allSettled(completedCleared, { scope });
     await allSettled(allToggled, { scope, params: true });
 
-    expect(scope.getState(Todos.$instances)).toEqual({
+    expect(scope.getState(Todos.instances.$state)).toEqual({
       'todo-2': { title: 'B', completed: true },
     });
   });
@@ -81,9 +88,9 @@ describe('todo list model', () => {
       'todo-2': ['subtask-2'],
     });
 
-    await allSettled(Todos.delete, { scope, params: 'todo-1' });
+    await allSettled(Todos.instances.delete, { scope, params: 'todo-1' });
 
-    expect(Object.keys(scope.getState(Subtasks.$instances))).toEqual([
+    expect(Object.keys(scope.getState(Subtasks.instances.$state))).toEqual([
       'subtask-2',
     ]);
   });
@@ -98,7 +105,7 @@ describe('filters, the draft and the seed', () => {
     await allSettled(filterChanged, { scope, params: 'completed' });
     expect(scope.getState($visibleIds)).toEqual([]);
 
-    await allSettled(Todos.events.toggled, { scope, params: { id: 'todo-2' } });
+    await allSettled(Todos.toggled, { scope, params: { id: 'todo-2' } });
     expect(scope.getState($visibleIds)).toEqual(['todo-2']);
 
     await allSettled(filterChanged, { scope, params: 'active' });
@@ -112,9 +119,9 @@ describe('filters, the draft and the seed', () => {
     const scope = fork();
 
     await allSettled(draftChanged, { scope, params: 'Half-typed' });
-    await allSettled(Todos.create, {
+    await allSettled(Todos.instances.create, {
       scope,
-      params: { id: 'from-server', data: { title: 'Synced' } },
+      params: { id: 'from-server', payload: { title: 'Synced' } },
     });
 
     expect(scope.getState($draft)).toBe('Half-typed');
@@ -123,14 +130,18 @@ describe('filters, the draft and the seed', () => {
   test('the seed is the initial state; added todos get fresh ids', async () => {
     const scope = fork({ values: seedValues });
 
-    expect(scope.getState(Todos.$ids)).toEqual(['seed-1', 'seed-2', 'seed-3']);
+    expect(scope.getState(Todos.instances.$ids)).toEqual([
+      'seed-1',
+      'seed-2',
+      'seed-3',
+    ]);
     expect(scope.getState(subtasks.$idsByParent)['seed-2']).toEqual([
       'seed-2-1',
       'seed-2-2',
     ]);
 
     await addTodo(scope, 'New');
-    expect(scope.getState(Todos.$ids)).toEqual([
+    expect(scope.getState(Todos.instances.$ids)).toEqual([
       'seed-1',
       'seed-2',
       'seed-3',
@@ -138,4 +149,24 @@ describe('filters, the draft and the seed', () => {
     ]);
     expect(scope.getState($draft)).toBe('');
   });
+});
+
+test('seed is silent and a toggle followed by clearing in one tick removes the correct children', async () => {
+  const $creates = createStore(0, { serialize: 'ignore' })
+    .on(Todos.instances.created, n => n + 1)
+    .on(Subtasks.instances.created, n => n + 1);
+  const run = createEvent<boolean>();
+  sample({ clock: run, target: [allToggled, completedCleared] });
+  const scope = fork({ values: seedValues });
+  expect(scope.getState(Todos.instances.$count)).toBe(3);
+  expect(scope.getState($creates)).toBe(0);
+  await allSettled(run, { scope, params: false });
+  expect(scope.getState(Todos.instances.$count)).toBe(3);
+  await allSettled(Todos.toggled, { scope, params: { id: 'seed-1' } });
+  await allSettled(completedCleared, { scope });
+  expect(scope.getState(Subtasks.instances.$count)).toBe(2);
+  await allSettled(run, { scope, params: true });
+  expect(scope.getState(Todos.instances.$ids)).toEqual([]);
+  expect(scope.getState(Subtasks.instances.$ids)).toEqual([]);
+  expect(scope.getState(subtasks.$idsByParent)).toEqual({});
 });

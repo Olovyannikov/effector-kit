@@ -2,7 +2,7 @@
   "name": "@effector-tools/forms",
   "version": "0.4.2",
   "private": false,
-  "description": "Forms for Effector on top of @effector-tools/models: validation (rules and Standard Schema), field lists, several instances of one form; scope-safe",
+  "description": "Scope-safe forms for Effector with validation, field lists and multiple instances",
   "keywords": [
     "effector",
     "form",
@@ -76,7 +76,6 @@
     "prepublishOnly": "pnpm build"
   },
   "devDependencies": {
-    "@effector-tools/models": "workspace:^",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -94,7 +93,6 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@effector-tools/models": "workspace:^",
     "effector": ">=23.4.4 <24",
     "effector-react": ">=23.3.0 <24",
     "effector-solid": ">=0.23.0 <1",

@@ -1,19 +1,20 @@
 ---
 name: effector-forms
-description: Use when writing, reviewing or refactoring forms built with @effector-tools/forms — forms for Effector on top of @effector-tools/models. Covers describing a form (form, initial, validate, lists, schema, validateOn), validation with rule functions and Standard Schema (zod, valibot, arktype), submitting through an effect, server errors (setErrors), lists of rows, several instances of one form, the React hooks (useForm, useField, useList, useListField, useFormValues) and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring forms built with @effector-tools/forms. Covers describing a form (form, initial, validate, lists, schema, validateOn), validation with rule functions and Standard Schema (zod, valibot, arktype), submitting through an effect, server errors (setErrors), lists of rows, several instances of one form, the React hooks (useForm, useField, useList, useListField, useFormValues) and tests with fork/allSettled.
 ---
 
 # @effector-tools/forms
 
-Forms for [Effector](https://effector.dev) on top of
-`@effector-tools/models`. A form is a collection: the state of a form
-is one immutable object, every action is a pure reducer, ordinary rules are
-synchronous, and server checks go into `validateAsync`.
+Forms for [Effector](https://effector.dev). Each instance has its own state
+in `form.$state`, keyed by id. Ordinary rules run synchronously. Use
+`validateAsync` for server checks.
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
+The development version needs only Effector for the core package. Forms 0.4.2 also requires `@effector-tools/models@0.13`.
+
 ```bash
-pnpm add @effector-tools/forms @effector-tools/models effector
+pnpm add @effector-tools/forms effector
 pnpm add effector-react react   # for the React hooks
 ```
 
@@ -41,9 +42,9 @@ Entry points: `@effector-tools/forms` (core),
    `useFormValues` to render inputs — every keystroke would rerender all of
    them.
 7. **Do not copy form values into `useState` or another store.** The form is
-   the source of truth; derive from `form.model.$instances` if needed.
-8. **Do not write to `form.model` directly** (`update`, `create`): such a
-   write bypasses validation. Forget an instance with `form.delete(id)`.
+   the source of truth. Derive from `form.$state` if needed.
+8. **Write through form events** so validation runs. Use `form.change`
+   or `form.patch` to edit fields and `form.delete(id)` to forget an instance.
 9. **A list name must differ from the field names**: `form(...)` throws
    otherwise.
 10. **Row ids come from the form** (`r1`, `r2`, …). Use them as React keys;
@@ -269,8 +270,7 @@ test('an invalid form is not sent', async () => {
   // Events without a payload need `params: {}` in allSettled.
   await allSettled(order.submit, { scope, params: {} });
 
-  const state =
-    scope.getState(order.model.$instances).default ?? order.initialState;
+  const state = scope.getState(order.$state).default ?? order.initialState;
 
   expect(state.errors).toEqual({
     customer: 'Enter a name',

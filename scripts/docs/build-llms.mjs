@@ -24,9 +24,9 @@ const pages = [
   {
     file: 'docs/guide/collections.md',
     url: `${site}/guide/collections`,
-    title: 'Collections',
+    title: 'Object models',
     about:
-      'the add-on for plain data: when to use it, reducers, relations, lenses, computed values, aliases, hooks',
+      'plain data, reducers, extensions, relations, computed values and useModel',
   },
   {
     file: 'docs/guide/api.md',
@@ -64,8 +64,8 @@ const pages = [
   {
     file: 'docs/guide/lenses.md',
     url: `${site}/guide/lenses`,
-    title: 'Tutorial: lenses',
-    about: 'selections of instances with lens: reading, writing, composition',
+    title: 'Selections',
+    about: 'filtering, sorting and updating selected instances',
   },
   {
     file: 'docs/guide/recipes.md',
@@ -79,7 +79,7 @@ const pages = [
     url: `${site}/guide/design`,
     title: 'How it works: concepts and decisions',
     about:
-      'why the models are built this way: normalized state, facts, relations, lenses',
+      'why the models are built this way: normalized state, lifecycle events, relations and selections',
   },
   {
     file: 'docs/guide/agents.md',
@@ -90,11 +90,9 @@ const pages = [
 ];
 
 const summary =
-  'Models for Effector: a model is Effector units that belong together by meaning, ' +
-  'described once by a function and created at run time — every instance gets its ' +
-  'own units and lives under an id. Collections are an add-on for plain data: values ' +
-  'without units per instance, with relations (child, ref, union), lenses and aliases. ' +
-  'Use model.instances for lifecycle operations and spawn for temporary instances.';
+  'Use model(initial, reducers, options) for shared data and model(describe, options) for independent Effector graphs. ' +
+  'Address instances through model.instances and bind views with useModel. ' +
+  'Use spawn for temporary processes, child for ownership and ref for references.';
 
 // Turns a documentation page into plain Markdown an agent can read on its own.
 function clean(markdown) {

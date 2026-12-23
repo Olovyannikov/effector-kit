@@ -1,20 +1,29 @@
 import { StrictMode } from 'react';
-import { fork } from 'effector';
+import { fork, allSettled } from 'effector';
 import { Provider } from 'effector-react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
+import { Todos } from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
 
 function setup() {
+  const scope = fork();
   render(
     <StrictMode>
-      <Provider value={fork()}>
+      <Provider value={scope}>
         <App />
       </Provider>
     </StrictMode>,
   );
+  return scope;
 }
 
 function addTodo(title: string) {
@@ -77,4 +86,24 @@ test('keeps subtasks isolated between todos', async () => {
   await screen.findByText('1/1');
   expect(screen.getByText('Cake')).toBeTruthy();
   expect(screen.getByText('Tickets')).toBeTruthy();
+});
+
+test('keeps the unfinished subtask draft with its todo when tasks move', async () => {
+  const scope = setup();
+  addTodo('Trip');
+  addTodo('Party');
+  const field = (todo: string) =>
+    screen.getByLabelText<HTMLInputElement>(`New subtask for ${todo}`);
+  fireEvent.change(field('Trip'), { target: { value: 'Book hotel' } });
+  await act(async () => {
+    await allSettled(Todos.instances.move, {
+      scope,
+      params: { id: 'todo-2', to: 0 },
+    });
+  });
+  expect(screen.getAllByPlaceholderText('Add a subtask')[0]).toBe(
+    field('Party'),
+  );
+  expect(field('Party').value).toBe('');
+  expect(field('Trip').value).toBe('Book hotel');
 });

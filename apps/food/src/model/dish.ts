@@ -8,17 +8,8 @@ import { $dishName, $restaurantName, dishOpened } from './route';
 
 const noAdditives: Additive[] = [];
 
-/** The dish of the current route. */
-export const $dish = combine(
-  Dishes.$instances,
-  $restaurantName,
-  $dishName,
-  (instances, restaurant, dish) => {
-    const id = dishId(restaurant, dish);
-
-    return Object.hasOwn(instances, id) ? instances[id]! : null;
-  },
-);
+const $dishId = combine($restaurantName, $dishName, dishId);
+export const $dish = Dishes.instances.at($dishId).instance.$state;
 
 export const $dishAdditives = $dish.map(dish => dish?.additives ?? noAdditives);
 

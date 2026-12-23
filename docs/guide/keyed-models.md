@@ -1,11 +1,11 @@
 ---
-title: Models and collections
+title: Functional and object models
 search: false
 ---
 
-# Models and collections
+# Functional and object models
 
-The overview is now two pages: [Models](./models) and [Collections](./collections). This page sends you to the right one.
+The overview is now two pages: [Models](./models) and [Object models](./collections). This page sends you to the right one.
 
 <script setup>
 import { onMounted } from 'vue';

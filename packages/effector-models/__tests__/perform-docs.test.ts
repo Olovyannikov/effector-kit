@@ -1,7 +1,7 @@
 import { allSettled, createEffect, fork, perform } from 'effector';
 import { expect, test } from 'vitest';
 
-import { collection } from '../lib';
+import { model } from '../lib';
 
 // Код из рассуждения о транзакциях (docs/guide/transactions.md, «Через perform»):
 // тот же, что на странице.
@@ -23,33 +23,42 @@ interface Request extends Move {
 }
 
 const setup = (name: string) => {
-  const Columns = collection({
-    name: `${name}-columns`,
-    defaults: { title: '', cardIds: [] } as Column,
-  });
-  const Cards = collection({
-    name: `${name}-cards`,
-    defaults: { title: '', columnId: '' },
-  });
+  const Columns = model(
+    { title: '', cardIds: [] } as Column,
+    {},
+    { name: `${name}-columns` },
+  );
+  const Cards = model(
+    { title: '', columnId: '' },
+    {},
+    { name: `${name}-cards` },
+  );
   const moveCardFx = createEffect<Request, void>(() => {});
 
   // Запись: всё или ничего. Чего-то нет — действие не делает ничего.
   const cardMoved = perform({
-    source: { cards: Cards.$instances, columns: Columns.$instances },
-    target: { card: Cards.update, columns: Columns.upsert, moveCardFx },
+    source: {
+      cards: Cards.instances.$state,
+      columns: Columns.instances.$state,
+    },
+    target: {
+      card: Cards.instances.update,
+      columns: Columns.instances.upsert,
+      moveCardFx,
+    },
     action: (target, { cards, columns }, { card, from, to }: Move) => {
       const source = columns[from];
       const destination = columns[to];
 
       if (!cards[card] || !source || !destination) return;
 
-      target.card({ id: card, data: { columnId: to } });
+      target.card({ id: card, payload: { columnId: to } });
       target.columns([
         {
           id: from,
-          data: { cardIds: source.cardIds.filter(id => id !== card) },
+          payload: { cardIds: source.cardIds.filter(id => id !== card) },
         },
-        { id: to, data: { cardIds: [...destination.cardIds, card] } },
+        { id: to, payload: { cardIds: [...destination.cardIds, card] } },
       ]);
       target.moveCardFx({
         card,
@@ -63,17 +72,20 @@ const setup = (name: string) => {
   // Откат: прежние списки возвращаются как были.
   perform({
     clock: moveCardFx.fail,
-    source: { cards: Cards.$instances, columns: Columns.$instances },
-    target: { card: Cards.update, columns: Columns.upsert },
+    source: {
+      cards: Cards.instances.$state,
+      columns: Columns.instances.$state,
+    },
+    target: { card: Cards.instances.update, columns: Columns.instances.upsert },
     action: (target, { cards, columns }, { params }) => {
       const { card, from, to, before } = params;
 
-      if (cards[card]) target.card({ id: card, data: { columnId: from } });
+      if (cards[card]) target.card({ id: card, payload: { columnId: from } });
 
       target.columns(
         [
-          { id: from, data: { cardIds: before.from } },
-          { id: to, data: { cardIds: before.to } },
+          { id: from, payload: { cardIds: before.from } },
+          { id: to, payload: { cardIds: before.to } },
         ].filter(({ id }) => columns[id] !== undefined),
       );
     },
@@ -82,11 +94,11 @@ const setup = (name: string) => {
   const scopeWith = (handler: () => Promise<void>) =>
     fork({
       values: [
-        Columns.seed({
+        Columns.instances.seed({
           todo: { title: 'To do', cardIds: ['a', 'b', 'c'] },
           done: { title: 'Done', cardIds: [] },
         }),
-        Cards.seed({
+        Cards.instances.seed({
           a: { title: 'A', columnId: 'todo' },
           b: { title: 'B', columnId: 'todo' },
           c: { title: 'C', columnId: 'todo' },
@@ -111,8 +123,8 @@ test('perform: запись в обе модели и точный откат п
   });
   await new Promise(resolve => setTimeout(resolve, 0));
 
-  expect(scope.getState(Cards.$instances)['a']?.columnId).toBe('done');
-  expect(scope.getState(Columns.$instances)).toMatchObject({
+  expect(scope.getState(Cards.instances.$state)['a']?.columnId).toBe('done');
+  expect(scope.getState(Columns.instances.$state)).toMatchObject({
     todo: { cardIds: ['b', 'c'] },
     done: { cardIds: ['a'] },
   });
@@ -121,8 +133,8 @@ test('perform: запись в обе модели и точный откат п
   await allSettled(scope);
 
   // Карточка вернулась на своё место.
-  expect(scope.getState(Cards.$instances)['a']?.columnId).toBe('todo');
-  expect(scope.getState(Columns.$instances)).toMatchObject({
+  expect(scope.getState(Cards.instances.$state)['a']?.columnId).toBe('todo');
+  expect(scope.getState(Columns.instances.$state)).toMatchObject({
     todo: { cardIds: ['a', 'b', 'c'] },
     done: { cardIds: [] },
   });
@@ -134,13 +146,13 @@ test('perform: если экземпляра нет, не пишется нич�
   const scope = scopeWith(async () => {
     calls += 1;
   });
-  const before = scope.getState(Columns.$instances);
+  const before = scope.getState(Columns.instances.$state);
 
   await allSettled(cardMoved, {
     scope,
     params: { card: 'nobody', from: 'todo', to: 'done' },
   });
 
-  expect(scope.getState(Columns.$instances)).toBe(before);
+  expect(scope.getState(Columns.instances.$state)).toBe(before);
   expect(calls).toBe(0);
 });

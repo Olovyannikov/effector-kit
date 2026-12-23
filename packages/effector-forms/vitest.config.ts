@@ -1,34 +1,15 @@
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 
-const fromRoot = (path: string): string =>
-  decodeURIComponent(new URL(`../../${path}`, import.meta.url).pathname);
-
 const config: ViteUserConfig = defineConfig({
   resolve: {
-    // The core package is resolved from sources: nothing has to be built first.
+    // Solid's Node entry has no client reactivity.
     alias: [
       {
-        find: '@effector-tools/models/vue',
-        replacement: fromRoot('packages/effector-models/lib/vue.ts'),
-      },
-      {
-        find: '@effector-tools/models/solid',
-        replacement: fromRoot('packages/effector-models/lib/solid.ts'),
-      },
-      {
-        // Для Node у Solid серверная сборка без реактивности; тестам нужна клиентская.
         find: /^solid-js$/,
-        replacement: fromRoot(
-          'packages/effector-forms/node_modules/solid-js/dist/solid.js',
-        ),
-      },
-      {
-        find: '@effector-tools/models/react',
-        replacement: fromRoot('packages/effector-models/lib/react.ts'),
-      },
-      {
-        find: '@effector-tools/models',
-        replacement: fromRoot('packages/effector-models/lib/index.ts'),
+        replacement: new URL(
+          './node_modules/solid-js/dist/solid.js',
+          import.meta.url,
+        ).pathname,
       },
     ],
   },

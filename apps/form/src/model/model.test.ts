@@ -10,7 +10,7 @@ import {
 } from './index';
 
 const stateOf = (scope: ReturnType<typeof fork>) =>
-  scope.getState(order.model.$instances).default ?? order.initialState;
+  scope.getState(order.$state).default ?? order.initialState;
 
 const answering = (result: OrderResult, emailError: string | null = null) => {
   const sent: OrderValues[] = [];

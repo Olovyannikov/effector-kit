@@ -1,11 +1,23 @@
 import { StrictMode } from 'react';
 import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { backend } from '../api/backend';
+import { restaurants } from '../api/mocks';
 import type { PlacedOrder } from '../types';
-import { appStarted, confirmOrderFx, reserveFx } from '../model';
+import {
+  appStarted,
+  confirmOrderFx,
+  loadRestaurantsFx,
+  reserveFx,
+} from '../model';
 import { App } from './App';
 
 afterEach(cleanup);
@@ -17,11 +29,13 @@ const open = (text: string) => fireEvent.click(screen.getByText(text));
 async function setup(
   confirm: (order: PlacedOrder) => PlacedOrder | Promise<PlacedOrder> = order =>
     order,
+  load = () => restaurants,
 ) {
   const scope = fork({
     handlers: backend(
       new Map<any, (params: any) => unknown>([
         [confirmOrderFx, confirm],
+        [loadRestaurantsFx, load],
         // The kitchen of the mocks: this dish has run out.
         [
           reserveFx,
@@ -43,7 +57,30 @@ async function setup(
       </Provider>
     </StrictMode>,
   );
+  return scope;
 }
+
+test('открытое меню обновляет цены, порядок и доступность блюд после загрузки', async () => {
+  let response = restaurants;
+  const scope = await setup(undefined, () => response);
+  open('Кафе у дома');
+  const latte = screen.getByText('Латте');
+  const cafe = restaurants[0]!;
+  response = [
+    { ...cafe, dishes: [cafe.dishes[2]!, { ...cafe.dishes[0]!, price: 970 }] },
+  ];
+  await act(async () => {
+    await allSettled(appStarted, { scope });
+  });
+  expect(screen.getByText('Латте')).toBe(latte);
+  expect(screen.getByText('970₸')).toBeTruthy();
+  expect(screen.queryByText('Утиная грудка')).toBeNull();
+  const items = screen.getAllByRole('button', { name: /сорбет|Латте/ });
+  expect(items[0]?.textContent).toContain('Лимонный сорбет');
+  expect(items[1]?.textContent).toContain('Латте');
+  open('Латте');
+  expect(screen.getByText('970₸')).toBeTruthy();
+});
 
 test('блюдо с добавками попадает в заказ, заказ оформляется', async () => {
   await setup();

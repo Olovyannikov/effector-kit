@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, lens, type MoveParams } from '../lib';
+import { child, collection, lens, type MoveParams } from './compat';
 
 let counter = 0;
 const uniq = (name: string) => `order-${name}-${counter++}`;

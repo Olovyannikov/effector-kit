@@ -1,15 +1,13 @@
 ---
 name: effector-models
-description: Use when writing, reviewing or refactoring code that uses @effector-tools/models — models for Effector (model(() => ...) with its own units per instance, effects that own an instance; collection with child, ref, union, lenses, aliases) and its React hooks (useModel, useCollection, childrenOf, useInstance, useInstanceIds). Covers lists of independent instances created and deleted at runtime (cards, rows, tabs, chats, tree nodes), optimistic creation with server ids, relations between collections, and tests with fork/allSettled.
+description: Use when writing, reviewing or refactoring @effector-tools/models code. Covers object and functional models, extensions, scope isolation, lifecycle events, selections, relations, spawn, SSR, useModel in React, Solid and Vue and tests with fork and allSettled.
 ---
 
 # @effector-tools/models
 
-Models for [Effector](https://effector.dev). A [model](#model) is Effector
-units that belong together by meaning, described once by a function and
-created at run time: every instance gets its own units and lives under an id.
-A [collection](#collection) is an add-on for plain data: immutable values by
-id, instance events as pure reducers, relations, lenses and aliases.
+Use `model(initial, reducers, options)` for data that shares a store, such as tasks in a list. Use `model(describe, options)` when each instance owns its Effector units, effects or cleanup. Both forms share the same addressing and lifecycle conventions.
+
+This branch targets the next breaking release. [Migrating from 0.13](https://olovyannikov.github.io/effector-kit/guide/migration-0-13#object-migration) covers command names, per-id events and saved data.
 
 Full reference for agents: <https://olovyannikov.github.io/effector-kit/llms-full.txt>
 
@@ -23,17 +21,6 @@ Entry points: `@effector-tools/models` (core),
 `@effector-tools/models/solid` and `@effector-tools/models/vue`
 (experimental). Requires `effector` 23.4.4+
 (23.x), React 18+.
-
-## When to use it
-
-Use a model when the same logic is needed many times and the instances appear
-and disappear with data: list items, form rows, tabs, chats, tree nodes.
-A single screen-level piece of state is an ordinary store, not a model.
-
-Choose the form by what an instance is. Logic or a process of its own, in
-tens or hundreds of instances — a model (`model(() => { ... })`), the default.
-Plain data with synchronous rules, lists that may grow large, nested data
-from a backend — a collection (`collection({ name, defaults })`).
 
 ## Model
 
@@ -74,348 +61,49 @@ const exportFx = spawn(Exports.runFx);
 
 Define the workflow as a local effect inside `model`. Pass the effect command to `spawn`. Track progress with local stores and pass `$signal` to external requests via `attach`. Use `{ key: params => params.id }` for a stable key. A busy key fails with `KeyTakenError`. When creation data differs from input, map it with `payload`.
 
-## Collection
-
-A collection has its own lifecycle API. Use `Todos.create({ id, data })` and `Todos.at(id).events.toggled()` for a collection. A dynamic model uses `Notes.instances.create({ id, payload })` and `Notes.instances.at(id).edit(text)`.
-
-For plain data — lists that may grow large, a normalized answer of a
-backend — a collection keeps values of one shape by id, without units per
-instance. An instance is plain immutable data; an instance event is a pure
-reducer.
+## Object models
 
 ```ts
-import { collection } from '@effector-tools/models';
+import { model, child } from '@effector-tools/models';
 
-interface Todo {
-  title: string;
-  completed: boolean;
-}
-
-export const Todos = collection({
-  name: 'todos',
-  defaults: { title: '', completed: false } as Todo,
-  events: {
-    toggled: todo => ({ ...todo, completed: !todo.completed }),
-    renamed: (todo, title: string) => ({ ...todo, title }),
-  },
+const Todos = model(
+  { title: '', done: false },
+  { toggled: todo => ({ ...todo, done: !todo.done }) },
+  { name: 'todos' },
+);
+const Editable = Todos.api({
+  titled: (todo, title: string) => ({ ...todo, title }),
 });
+const Steps = model({ todoId: '', title: '' });
+const steps = child({ parent: Todos, children: Steps, field: 'todoId' });
+const completed = Todos.instances.filter(todo => todo.done);
+const task = Editable.instances.at('a');
+
+Todos.instances.create({ id: 'a', payload: { title: 'Milk' } });
+task.titled('Tea');
+task.toggled();
+completed.delete();
 ```
 
-| Unit                           | Payload                         | Behaviour                                                                                             |
-| ------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `$state`                       | —                               | `{ ids, instances, aliases }`: read-only, has a sid                                                   |
-| `seed(instances)`              | —                               | `[store, state]` for `fork({ values: [Todos.seed({ a: {...} })] })`                                   |
-| `restore`                      | `CollectionState`               | replaces the whole state without facts: persistence, undo                                             |
-| `$instances`                   | —                               | `Record<id, State>`, derived from `$state`                                                            |
-| `$ids`                         | —                               | `string[]` in creation order, changed by `move` and `set`; updates only when the set or order changes |
-| `create`                       | `{ id, data? }` or an array     | creates with defaults, replaces an existing id                                                        |
-| `upsert`                       | `{ id, data? }` or an array     | merges into an existing instance or creates                                                           |
-| `set`                          | an array of `{ id, data? }`     | replaces the collection: deletes the missing, creates the new, replaces the rest                      |
-| `update`                       | `{ id \| id[], data }`          | `data` is a patch or `(state) => state`; existing instances only                                      |
-| `delete`                       | `id` or `id[]`                  |                                                                                                       |
-| `rename`                       | `{ from, to }`                  | moves an instance to a new id in one step                                                             |
-| `move`                         | `{ id, to \| before \| after }` | moves an instance in the order of the collection; a lens has `sortBy(compare)` for a computed order   |
-| `clear`                        | —                               | deletes everything; the ids are reported in `deleted`                                                 |
-| `events.<name>`                | `{ id \| id[], payload }`       | applies the reducer synchronously                                                                     |
-| `created`                      | `string[]`                      | fact: ids of the instances that did not exist before the write                                        |
-| `deleted`                      | `string[]`                      | fact: real ids of deleted instances, then their aliases                                               |
-| `renamed`                      | `{ from, to }`                  | fact: the instance moved, `from` is the real id                                                       |
-| `missed`                       | `{ action, ids }`               | writes addressed to missing instances; nothing is created                                             |
-| `applied`                      | `{ action, changes }`           | fact: an instance event or `update` changed instances; `changes` holds `{ id, prev, next }`           |
-| `$aliases`, `alias`, `unalias` | see Aliases                     |                                                                                                       |
+The example shows direct calls in order. In an application, connect commands with `sample` or call them through a scoped UI binding. `Editable` shares state with `Todos` and adds a command available through the extension. For a small model declare all commands together in the second argument. To specify options without commands pass `{}` second.
 
-Writes are synchronous: a `sample` in the same tick already sees the result. Every
-write is a reducer of `$state`, so commands launched one after another in the
-same tick are applied in order and none is lost.
-`$instances` is an ordinary store — derived data is a plain `map` / `combine`.
+- Address a known id with `instances.create({ id, payload })`. Existing ids are skipped. Use `update` for existing instances, `upsert` to create missing ones and `set` to replace the ordered list.
+- `instances.addFx({ payload })` generates ids and returns an array. A successful batch publishes before `instances.created` fires once for each new id.
+- Bind once with `instances.at(id)` or `instances.at($selectedId)`. A null id suppresses calls. A binding follows the supplied id. Update your selection on `instances.renamed`.
+- Read `$ids`, `$items`, `$count` and `$state` on `instances` or a selection. Chain `filter` and `sortBy`. Selection writes use membership at delivery time.
+- `instances.reset(id)` returns a value to its initial state. `instances.clear()` deletes all instances. `instances.restore(snapshot)` silently restores order and data and keeps the larger id counter. Use `$snapshot` for persistence and `seed(values)` for a fork.
 
-With `autoCreate: true` an instance is created on the first write: `update`
-and instance events addressed to a missing id are applied to `defaults`
-instead of going to `missed`.
+## Relations and rendering
 
-To react to an instance event with the resulting state, use `applied` — it
-fires for every call. A `sample` with `source: Todos.$instances` keeps only
-the last call of a tick.
+Use `child` for ownership. Deleting a task removes its steps. Use `ref` when deletion should only clear references. A `union` uses `{ kind, id }` to distinguish equal ids across models. Load nested responses with `normalize`. Use `computed` for per-instance results that depend on related data.
 
-Forms are a separate package on this core, `@effector-tools/forms`:
-<https://olovyannikov.github.io/effector-kit/guide/forms>.
+Render `Todos.instances.$ids` with a stable id key. Import `useModel` from the framework entry. In React, `useModel(Editable, id)` returns values, bound commands and `instance`, or null for a missing id. Solid returns an accessor, Vue a computed ref. Read the current view in handlers when the id can change.
 
-```ts
-export const $counters = Todos.$instances.map(countTodos);
+See the [object model guide](https://olovyannikov.github.io/effector-kit/guide/collections), [Todo tutorial](https://olovyannikov.github.io/effector-kit/guide/todo-tutorial) and [API reference](https://olovyannikov.github.io/effector-kit/guide/api).
 
-sample({
-  clock: allToggled,
-  source: Todos.$ids,
-  fn: (ids, completed) => ({ id: ids, data: { completed } }),
-  target: Todos.update,
-});
-```
+## Verification
 
-### Rules of a collection
-
-1. **Create collections, relations and every Effector unit at module level.** Never
-   inside a component, a hook, an effect handler or a reducer.
-2. **Reducers are pure and synchronous.** They return a new instance, or the
-   same reference when nothing changed. No side effects, no `Date.now()`, no
-   random ids, no reading other stores.
-3. **Side effects live outside the collection**: an ordinary effect plus `sample`
-   that writes the result back with `update`, `upsert` or `rename`.
-4. **`name` is unique per collection.** The sid of the store is built from it
-   (`effector-models:<name>`), so `serialize` / `fork({ values })` work without
-   a Babel/SWC plugin.
-5. **Never mutate an instance or write to `$state` directly.** Write through `create`,
-   `upsert`, `update`, `delete`, `rename`, `clear` and `events.<name>`.
-6. **Ids are strings and come from the caller.** Generate them outside the
-   reducer (a counter store, `crypto.randomUUID()` in an effect, a server id).
-7. **A link between collections is a plain field with an id.** Declare `child` or
-   `ref` so the library keeps such fields consistent; do not clean them up by
-   hand.
-8. **React to facts, not commands**: subscribe to `Todos.deleted` and
-   `Todos.renamed` (real ids, fire only when something really happened), not
-   to `Todos.delete` and `Todos.rename`.
-9. **In React use `useCollection` for one instance** and render lists by ids, so
-   every item subscribes to its own instance. Do not read `$instances` with
-   `useUnit` in a list item.
-10. **Pass stable selectors** (module-level functions) to `useInstance`,
-    `useChildren` and `childrenOf`.
-
-## Relations
-
-```ts
-import { child, collection, ref, union } from '@effector-tools/models';
-
-// Children store the parent id in `key`; they are deleted with the parent
-// and follow its rename. `subtasks.$idsByParent` is the index.
-export const subtasks = child({
-  parent: Todos,
-  children: Subtasks,
-  key: 'todoId',
-});
-
-// A tree: a collection is a child of itself, the key is `string | null`.
-// Deleting a node deletes its whole branch.
-export const nodes = child({ parent: Nodes, children: Nodes, key: 'parentId' });
-
-// A field with one id (`string | null`) or a list (`string[]`).
-// Deleted targets disappear from it, renamed ones are renamed.
-ref({ from: Boards, field: 'activeList', to: Lists });
-
-// Several collections under one interface addressed by `{ kind, id }`.
-// `create`, `upsert`, `delete` are routed to the collection of the kind.
-export const passengers = union({ adult: Adults, kid: Kids });
-ref({ from: Bookings, field: 'passengers', to: passengers });
-```
-
-## Lenses
-
-A lens names a selection of instances once. Use it when a selection has a
-meaning of its own ("completed", "overdue"); with an id in hand, plain
-`update({ id })` is shorter.
-
-```ts
-import { collection, lens } from '@effector-tools/models';
-
-const all = lens(Todos);
-const completed = all.where(todo => todo.completed);
-
-export const $counters = combine({
-  total: all.$count,
-  completed: completed.$count,
-});
-
-sample({ clock: completedCleared, target: completed.delete });
-sample({ clock: allToggled, target: all.field('completed').set });
-```
-
-- narrowing: `where((state, id) => boolean)`, `only(ids)`, `first()`, `last()`
-- stores: `$ids`, `$items`, `$count`, `field(key).$values`
-- events: `update`, `delete`, `events.<name>`, `field(key).set`, `field(key).over`
-- the selection is computed at the moment of the write — no `source` needed
-- declare lenses at module level
-- a predicate that needs another store takes it as a source:
-  `lens(Todos).where($filter, (todo, filter) => ...)`; the source may be an
-  object of stores. Writes through such a lens behave like a `sample` with
-  `source`
-
-## Aliases
-
-One instance reachable by several ids. Everything that takes an id takes an
-alias: `update`, `upsert`, `delete`, `rename`, instance events and all hooks.
-`create` does not — an instance created with the id of an alias displaces the
-alias.
-
-```ts
-Chats.alias({ alias: 'route-id', id: 'server-id' });
-Chats.events.renamed({ id: 'route-id', payload: 'New title' });
-Chats.unalias('route-id'); // the instance stays
-```
-
-Use `rename` when an instance simply moves to a new id; add an alias when
-both ids must keep working. Keep real ids in data when you can:
-`resolveAlias(aliases, id)` in a `sample`, `useResolvedId(collection, id)` in React.
-
-### Optimistic creation with a server id
-
-```ts
-sample({
-  clock: draftRequested,
-  fn: id => ({ id, data: { title: 'New note' } }),
-  target: Notes.create,
-});
-sample({
-  clock: draftRequested,
-  fn: draftId => ({ draftId }),
-  target: saveNoteFx,
-});
-
-// The instance moves to the server id together with what was typed meanwhile.
-sample({
-  clock: saveNoteFx.doneData,
-  fn: ({ draftId, id }) => ({ from: draftId, to: id }),
-  target: Notes.rename,
-});
-
-// The draft id stays valid for everything that still holds it.
-sample({
-  clock: Notes.renamed,
-  fn: ({ from, to }) => ({ alias: from, id: to }),
-  target: Notes.alias,
-});
-```
-
-## React
-
-One instance of a model is `useModel(Model, id)`: the values of its stores and
-its events under their names, `null` for an id that is not in the model.
-
-```tsx
-const note = useModel(Notes, id);
-
-if (!note) return null;
-
-note.title; // a value
-note.renamed('Groceries'); // goes to this instance
-```
-
-The hooks below are for collections.
-
-```tsx
-import {
-  childrenOf,
-  useInstanceIds,
-  useCollection,
-} from '@effector-tools/models/react';
-
-function TodoItem({ id }: { id: string }) {
-  const todo = useCollection(Todos, id, {
-    subtaskIds: subtasks, // ids of the children
-    done: childrenOf(subtasks, countCompleted), // a value selected from them
-  });
-
-  if (!todo.state) return null;
-
-  return (
-    <li>
-      <input
-        type="checkbox"
-        checked={todo.state.completed}
-        onChange={() => todo.events.toggled()}
-      />
-      {todo.state.title} ({todo.done}/{todo.subtaskIds.length})
-      <button onClick={() => todo.remove()}>×</button>
-    </li>
-  );
-}
-
-function TodoList() {
-  return useInstanceIds(Todos).map(id => <TodoItem key={id} id={id} />);
-}
-
-function countCompleted(items: Subtask[]): number {
-  return items.filter(item => item.completed).length;
-}
-```
-
-`useCollection(collection, id, related?)` returns `state`, `exists`, the real `id`,
-`events`, `update(data)`, `remove()` and your keys from `related`. The keys
-`id`, `exists`, `state`, `events`, `update`, `remove` are reserved, and the
-set of keys must not change between renders.
-
-`useCollection(union, { kind, id })` returns the same narrowed by `kind`, or
-`undefined` when there is no such instance.
-
-Lower-level hooks, for a component that needs one thing only:
-
-| Hook                                                   | Returns                                        |
-| ------------------------------------------------------ | ---------------------------------------------- |
-| `useInstance(collection, id, selector?, isEqual?)`     | the instance or a selected value               |
-| `useInstanceIds(collection)`                           | ids; rerenders when their set or order changes |
-| `useChildIds(relation, parentId)`                      | ids of the children of one parent              |
-| `useChildren(relation, parentId, selector?, isEqual?)` | the children or a value selected from them     |
-| `useUnionInstance(union, ref)`                         | `{ kind, id, state }` or `undefined`           |
-| `useReferrerIds(ref, targetId)`                        | who refers to a target of a `ref`              |
-| `useComputed(computed, id)`                            | the value of a `computed` for one instance     |
-| `useResolvedId(collection, id)`                        | the real id for an id that may be an alias     |
-
-Collection commands that are not tied to one instance (`Todos.create`, your
-own events) are bound with `useUnit` as usual.
-
-## Tests and SSR
-
-```ts
-import { allSettled, fork, serialize } from 'effector';
-import { collection } from '@effector-tools/models';
-
-test('subtasks are deleted with their todo', async () => {
-  const scope = fork();
-
-  await allSettled(Todos.create, { scope, params: { id: 'a' } });
-  await allSettled(Subtasks.create, {
-    scope,
-    params: { id: 'a1', data: { todoId: 'a' } },
-  });
-  await allSettled(Todos.delete, { scope, params: 'a' });
-
-  expect(scope.getState(Subtasks.$instances)).toEqual({});
-});
-
-// Seed and hydrate like any store.
-const scope = fork({
-  values: [Todos.seed({ a: { title: 'A', completed: true } })],
-});
-const values = serialize(scope);
-// { 'effector-models:todos': { ids, instances, aliases } }
-```
-
-Mock effects with `fork({ handlers: [[saveNoteFx, handler]] })`. In React
-tests wrap the tree in `<Provider value={scope}>`.
-
-## Common mistakes
-
-| Mistake                                                                                                                  | Do instead                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `model(...)` or `child(...)` inside a component or a factory called on render                                            | declare at module level                                                                           |
-| a fetch, a timer or `Math.random()` inside a reducer                                                                     | an effect plus `sample` into `update`                                                             |
-| a `sample` with `source: Todos.$instances` that filters ids to delete or update them                                     | `lens(Todos).where(...)` and its `delete` / `update`                                              |
-| `sample({ clock: Todos.delete, ... })` to react to a deletion                                                            | `clock: Todos.deleted`                                                                            |
-| removing ids of deleted instances from another collection by hand                                                        | `ref({ from, field, to })`                                                                        |
-| scanning `$instances` of another collection to find who refers to an instance                                            | `ref(...).$idsByTarget` or `useReferrerIds(ref, id)`                                              |
-| `flatMap` over a nested answer of a backend and a `sample` per collection to store it                                    | `normalize(Todos, { id, nested: { key: { relation, id } } })` and its `set`                       |
-| a counter store and a `sample` to make ids for new instances                                                             | `collection({ createId: index => 'todo-' + index })` and `Todos.add(data)`                        |
-| reading `created` to learn the ids your own `add` gave                                                                   | `attach({ effect: Todos.addFx })`: its `doneData` is the ids of its own calls                     |
-| scanning `instances.$state` of a model for the run of one restaurant                                                     | `spawn(Model.runFx, { key })` and `Model.instances.at(id).instance.$state`                        |
-| `combine(Collection.$instances, $id, ...)` to read one instance, and a `sample` with `{ id: $id }` to send it events     | `Collection.at($id)`: `$state` and `events` without an id                                         |
-| an instance event followed by a `delete` of what became empty                                                            | return `null` from the reducer: the instance is deleted                                           |
-| a `combine` over the whole collection to derive something for every instance, and a second subscription in the component | `computed(collection, source?, fn)` and `useCollection(collection, id, { value: computedValue })` |
-| `typeof Todos.defaults` or a separately declared interface for the state                                                 | `StateOf<typeof Todos>`                                                                           |
-| deleting children in a `sample` on the parent's delete                                                                   | `child({ parent, children, key })`                                                                |
-| `useUnit(Todos.$instances)` in every list item                                                                           | `useCollection(Todos, id)`                                                                        |
-| an inline arrow as a selector on every render                                                                            | a module-level function                                                                           |
-| `collection.update` to create an instance                                                                                | `create` or `upsert`; `update` only reports `missed`                                              |
-| `clear` and `create` to load a fresh list from a server                                                                  | `set`: only what is gone is deleted, references survive                                           |
-| `collection.create` to patch an existing instance                                                                        | `update` or `upsert`; `create` replaces it with defaults                                          |
-| deleting and creating to change an id                                                                                    | `rename`, plus `alias` if the old id is still held somewhere                                      |
-| two models with the same `name`                                                                                          | unique names: the sid is built from the name                                                      |
-| a collection plus a pile of `sample` and effects for a process of one instance                                           | `model(() => { ... })`: the process lives inside the description                                  |
-| `model(() => { ... })` for a list of thousands of rows                                                                   | use a collection for large lists of plain data                                                    |
-| filtering an external event manually for scope isolation                                                                 | scope isolation is automatic. Use addressed commands to select one id                             |
+- Use `fork` for each test. Drive events and effects with `allSettled` and read results with `scope.getState`. Check two independent scopes when state or handlers could leak.
+- Verify deletion and recreation, same-tick writes, duplicate creation and the order in `$ids`. For processes, verify cancellation and rejection of stale effect results.
+- Use `sample` for orchestration. Keep `watch` and `createWatch` out of business logic. Keep calls after awaits bound to their scope.
+- For saved data, test the server and client round trip with `serialize` and `fork({ values })`. Object names are literal SIDs. Functional models need activation before hydration. Ensure that restored instances do not replay requests intended for new instances.

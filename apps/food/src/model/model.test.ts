@@ -18,6 +18,7 @@ import {
   captureFx,
   confirmOrderFx,
   dishAddedToOrder,
+  dishId,
   dishes,
   Dishes,
   dishOpened,
@@ -72,7 +73,7 @@ describe('меню с бэкенда', () => {
   test('вложенный ответ раскладывается на рестораны и их блюда', async () => {
     const { scope } = await start();
 
-    expect(scope.getState(Restaurants.$ids)).toEqual([
+    expect(scope.getState(Restaurants.instances.$ids)).toEqual([
       CAFE,
       BELLA,
       'Green & Fit',
@@ -83,7 +84,53 @@ describe('меню с бэкенда', () => {
       `${CAFE}/Лимонный сорбет`,
       `${CAFE}/Утиная грудка`,
     ]);
-    expect(scope.getState(Dishes.$instances)[`${CAFE}/Латте`]?.price).toBe(900);
+    expect(
+      scope.getState(Dishes.instances.$state)[`${CAFE}/Латте`]?.price,
+    ).toBe(900);
+  });
+
+  test('разделитель в названии ресторана или блюда не создаёт одинаковых id', () => {
+    expect(dishId('A/B', 'C')).not.toBe(dishId('A', 'B/C'));
+    expect(dishId('A/B', 'C')).not.toBe(dishId('A~1B', 'C'));
+  });
+
+  test('свежий ответ сохраняет ссылки на блюда и задаёт порядок меню', async () => {
+    const { scope, answer } = await start();
+    const before = scope.getState(Dishes.instances.$state);
+    const cafe = scope.getState(Restaurants.instances.$state)[CAFE];
+    const ids = scope.getState(dishes.$idsByParent)[CAFE]!;
+    answer.restaurants = structuredClone(restaurants);
+    answer.restaurants[0]!.dishes.reverse();
+    await allSettled(appStarted, { scope });
+    expect(scope.getState(dishes.$idsByParent)[CAFE]).toEqual(
+      [...ids].reverse(),
+    );
+    expect(scope.getState(Restaurants.instances.$state)[CAFE]).toBe(cafe);
+    for (const id of ids)
+      expect(scope.getState(Dishes.instances.$state)[id]).toBe(before[id]);
+  });
+
+  test('удаление блюда затрагивает только заказ его ресторана, пустой заказ не отправляется', async () => {
+    const reserve = vi.fn();
+    const { scope, answer } = await start(new Map([[reserveFx, reserve]]));
+    const dish = { name: 'Суп', description: '', price: 300, additives: [] };
+    answer.restaurants = restaurants.map((restaurant, index) => ({
+      ...restaurant,
+      dishes: [{ ...dish, price: 300 + index }],
+    }));
+    await allSettled(appStarted, { scope });
+    for (const restaurant of [CAFE, BELLA]) {
+      await open(scope, restaurant, dish.name);
+      await allSettled(dishAddedToOrder, { scope });
+    }
+    expect(orderOf(scope, CAFE)?.total).toBe(300);
+    expect(orderOf(scope, BELLA)?.total).toBe(301);
+    answer.restaurants[1] = { ...answer.restaurants[1]!, dishes: [] };
+    await allSettled(appStarted, { scope });
+    await allSettled(orderSubmitted, { scope });
+    expect(reserve).not.toHaveBeenCalled();
+    expect(orderOf(scope, BELLA)?.dishes).toEqual([]);
+    expect(orderOf(scope, CAFE)?.total).toBe(300);
   });
 
   test('блюдо, которого нет в меню, в заказ не попадает', async () => {
@@ -96,28 +143,36 @@ describe('меню с бэкенда', () => {
   });
 
   test('повторная загрузка сохраняет заказ; блюдо, пропавшее из меню, уходит из заказа', async () => {
-    const { scope, answer } = await start();
+    const reserve = vi.fn();
+    const { scope, answer } = await start(new Map([[reserveFx, reserve]]));
     await open(scope, BELLA, 'Панна Котта');
     await allSettled(dishAddedToOrder, { scope });
     await allSettled(dishOpened, { scope, params: 'Салат Цезарь' });
     await allSettled(dishAddedToOrder, { scope });
-    const before = scope.getState(Restaurants.$instances)[CAFE];
+    const before = scope.getState(Restaurants.instances.$state)[CAFE];
 
     answer.restaurants = restaurants.map(restaurant =>
       restaurant.name === BELLA
         ? {
             ...restaurant,
-            dishes: restaurant.dishes.filter(
-              dish => dish.name !== 'Панна Котта',
-            ),
+            dishes: restaurant.dishes
+              .filter(dish => dish.name !== 'Панна Котта')
+              .map(dish =>
+                dish.name === 'Салат Цезарь' ? { ...dish, price: 3100 } : dish,
+              ),
           }
         : restaurant,
     );
     await allSettled(appStarted, { scope });
 
-    expect(scope.getState(Restaurants.$instances)[CAFE]).toBe(before);
+    expect(scope.getState(Restaurants.instances.$state)[CAFE]).toBe(before);
     expect(orderOf(scope, BELLA)?.lines.map(line => line.dish)).toEqual([
       'Салат Цезарь',
+    ]);
+    expect(orderOf(scope, BELLA)?.total).toBe(3100);
+    await allSettled(orderSubmitted, { scope });
+    expect(reserve.mock.calls).toEqual([
+      [{ restaurant: BELLA, dish: 'Салат Цезарь' }],
     ]);
   });
 });
@@ -185,6 +240,21 @@ describe('заказ', () => {
 
     return context;
   }
+
+  test('изменение цены добавки пересчитывает заказ и сохраняет выбор', async () => {
+    const { scope, answer } = await withLatte();
+    const before = orderOf(scope, CAFE)!.dishes;
+    answer.restaurants = structuredClone(restaurants);
+    const latte = answer.restaurants[0]!.dishes.find(
+      dish => dish.name === 'Латте',
+    )!;
+    latte.additives = latte.additives.map(item =>
+      item.name === 'Сахар' ? { ...item, price: 75 } : item,
+    );
+    await allSettled(appStarted, { scope });
+    expect(orderOf(scope, CAFE)?.dishes).toBe(before);
+    expect(orderOf(scope, CAFE)?.total).toBe(1200);
+  });
 
   test('строки заказа: цены из меню, количество — только у добавок «много»', async () => {
     const { scope } = await withLatte();

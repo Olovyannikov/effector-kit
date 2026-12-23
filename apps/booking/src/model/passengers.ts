@@ -1,5 +1,5 @@
 import {
-  collection,
+  model,
   type StateOf,
   union,
   type UnionRef,
@@ -8,24 +8,21 @@ import {
 // Two passenger kinds with different documents and different rules. The
 // state of each is inferred from its defaults: no interface, no cast.
 
-export const Adults = collection({
-  name: 'adults',
-  createId: index => `adult-${index}`,
-  defaults: { name: '', passport: '' },
-  events: {
+export const Adults = model(
+  { name: '', passport: '' },
+  {
     nameChanged: (adult, name: string) => ({ ...adult, name }),
     passportChanged: (adult, passport: string) => ({
       ...adult,
       passport: onlyDigits(passport),
     }),
   },
-});
+  { name: 'adults', createId: index => `adult-${index}` },
+);
 
-export const Children = collection({
-  name: 'children',
-  createId: index => `child-${index}`,
-  defaults: { name: '', birthCertificate: '', age: 5 },
-  events: {
+export const Children = model(
+  { name: '', birthCertificate: '', age: 5 },
+  {
     nameChanged: (child, name: string) => ({ ...child, name }),
     birthCertificateChanged: (child, birthCertificate: string) => ({
       ...child,
@@ -35,15 +32,16 @@ export const Children = collection({
     ageChanged: (child, age: number) =>
       Number.isFinite(age) ? { ...child, age: clampAge(age) } : child,
   },
-});
+  { name: 'children', createId: index => `child-${index}` },
+);
 
 export type Adult = StateOf<typeof Adults>;
 export type Child = StateOf<typeof Children>;
 
-// The union addresses passengers in both collections by `{ kind, id }`.
-export const passengers = union({ adult: Adults, child: Children });
+// The union addresses passengers in both models by `{ kind, id }`.
+export const Passengers = union({ adult: Adults, child: Children });
 
-export type PassengerRef = UnionRef<typeof passengers.models>;
+export type PassengerRef = UnionRef<typeof Passengers.models>;
 export type PassengerKind = PassengerRef['kind'];
 
 function onlyDigits(value: string): string {

@@ -17,14 +17,6 @@ export default defineConfig({
         find: '@effector-tools/forms',
         replacement: fromRoot('packages/effector-forms/lib/index.ts'),
       },
-      {
-        find: '@effector-tools/models/react',
-        replacement: fromRoot('packages/effector-models/lib/react.ts'),
-      },
-      {
-        find: '@effector-tools/models',
-        replacement: fromRoot('packages/effector-models/lib/index.ts'),
-      },
     ],
   },
   test: {

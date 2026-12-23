@@ -12,10 +12,6 @@ const config: UserConfig = defineConfig({
   format: ['esm', 'cjs'],
   deps: {
     neverBundle: [
-      '@effector-tools/models',
-      '@effector-tools/models/react',
-      '@effector-tools/models/solid',
-      '@effector-tools/models/vue',
       'effector',
       'effector-react',
       'effector-solid',

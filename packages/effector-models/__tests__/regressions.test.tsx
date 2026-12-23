@@ -13,8 +13,8 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { child, collection, ref, union } from '../lib';
-import { childrenOf, useChildren, useCollection } from '../lib/react';
+import { child, collection, ref, union } from './compat';
+import { childrenOf, useChildren, useCollection } from './compat/react';
 
 afterEach(cleanup);
 

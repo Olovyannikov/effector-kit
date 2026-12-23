@@ -1,6 +1,6 @@
-import { collection } from '@effector-tools/models';
 import { createEffect, sample } from 'effector';
 
+import { createFormStore } from './storage';
 import {
   flatten,
   isAbsent,
@@ -600,12 +600,10 @@ export function form<
     return awaiting === state.awaiting ? state : { ...state, awaiting };
   };
 
-  const forms = collection({
-    name: `form:${config.name}`,
-    defaults: initialState,
-    // Экземпляр формы появляется при первой записи: создавать его заранее не нужно.
-    autoCreate: true,
-    events: {
+  const forms = createFormStore({
+    name: config.name,
+    initialState,
+    reducers: {
       changed: (state, { field, value }: { field: string; value: unknown }) =>
         then(
           state,
@@ -988,7 +986,7 @@ export function form<
     },
   );
 
-  // Исход отправки — факт модели: он срабатывает на каждую отправку, даже если
+  // У каждой отправки свой результат, даже если
   // в одном такте отправили несколько экземпляров.
   // Отправка, которая ждёт асинхронных проверок, завершается вместе с последней из них.
   const submissions = forms.applied.filterMap(({ action, changes }) => {
@@ -1050,7 +1048,7 @@ export function form<
     // Экземпляры, которым не хватает проверок, отмечают их запущенными...
     sample({
       clock: forms.applied,
-      source: forms.$instances,
+      source: forms.$state,
       filter: instances =>
         Object.values(instances).some(state => missingChecks(state).length > 0),
       fn: instances => ({
@@ -1171,7 +1169,8 @@ export function form<
   // Снаружи форма типизирована по своим полям, внутри — единообразно.
   return {
     name: config.name,
-    model: forms,
+    model: forms.model,
+    $state: forms.$state,
     $ids: forms.$ids,
     delete: forms.delete,
     initialState,

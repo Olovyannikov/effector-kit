@@ -19,9 +19,7 @@ export const initialTodos: InputTodo[] = [
   },
 ];
 
-// A nested document becomes a flat collection where every todo gets an id made of its
-// position, and `parentId` is filled by the relation. The level of subtasks
-// is described as "the same as this one", so the depth is not limited.
+// Each level reuses the same positional id function. The relation supplies parentId.
 export const outline = normalize(Todos, {
   id: (_: InputTodo, { parentId, index }) =>
     parentId === null ? `seed-${index + 1}` : `${parentId}.${index + 1}`,

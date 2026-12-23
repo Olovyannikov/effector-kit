@@ -8,6 +8,7 @@ import {
   type EventCallable,
   type Node,
   type Store,
+  type StoreWritable,
   type Scope,
   type StateRef,
   type Unit,
@@ -36,12 +37,16 @@ const probe = createNode({
 // Start the job in the probe step itself. Waiting for launch to return would
 // let a second spawn from the same clock claim the key before the first.
 export function inScope<T>(
-  start: (scope: Scope | undefined) => Promise<T>,
+  start: (
+    scope: Scope | undefined,
+    resolve: (value: T) => void,
+    reject: (error: unknown) => void,
+  ) => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     launch(probe, (scope: Scope | undefined) => {
       try {
-        resolve(start(scope));
+        start(scope, resolve, reject);
       } catch (error) {
         reject(error);
       }
@@ -341,4 +346,52 @@ export function setSnapshotSid($store: Store<unknown>, sid: string): void {
   Object.assign($store, { sid });
   meta.sid = sid;
   meta.stateRef.sid = sid;
+}
+
+// A sample before the writer inserts a second event. Other commands on the
+// same clock can then overtake it. Read the dependencies in the same step
+// sequence as a store.on reducer and keep the context on this launch only.
+export function onWithSources<S, P>(
+  $store: StoreWritable<S>,
+  clock: Unit<P>,
+  sources: readonly Store<unknown>[],
+  reduce: (state: S, call: { payload: P; context: readonly unknown[] }) => S,
+): void {
+  // Effector 23 uses 'read' for store.on but omits it from the public union.
+  const priority = 'read' as NonNullable<
+    Parameters<typeof step.mov>[0]['priority']
+  >;
+  createNode({
+    parent: [clock],
+    child: [$store],
+    regional: true,
+    family: { owners: [$store, clock, ...sources] },
+    node: [
+      step.mov({
+        from: 'store',
+        store: nodeOf($store).meta.stateRef,
+        to: 'a',
+        priority,
+      }),
+      step.compute({ pure: true, fn: payload => ({ payload, context: [] }) }),
+      ...sources.flatMap($source => [
+        step.mov({
+          from: 'store',
+          store: nodeOf($source).meta.stateRef,
+          to: 'b',
+        }),
+        step.compute({
+          pure: true,
+          fn: (call, _, stack) => {
+            call.context.push(stack.b);
+            return call;
+          },
+        }),
+      ]),
+      step.compute({
+        pure: true,
+        fn: (call, _, stack) => reduce(stack.a, call),
+      }),
+    ],
+  });
 }

@@ -8,7 +8,7 @@ import {
 } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, computed, lens, ref } from '../lib';
+import { child, collection, computed, lens, ref } from './compat';
 import { model } from '../lib/legacy';
 
 const counter = () => {

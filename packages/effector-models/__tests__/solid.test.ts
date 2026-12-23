@@ -1,3 +1,5 @@
+import { model, union } from '../lib';
+import { useModel } from '../lib/solid';
 import {
   allSettled,
   createEvent,
@@ -15,7 +17,14 @@ import {
 } from 'solid-js';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { child, collection, computed, model, ref, union } from '../lib';
+import {
+  child,
+  collection,
+  computed,
+  ref,
+  union as collectionUnion,
+  type UnionRef,
+} from './compat';
 import {
   childrenOf,
   useChildIds,
@@ -24,11 +33,10 @@ import {
   useInstance,
   useInstanceIds,
   useCollection,
-  useModel,
   useReferrerIds,
   useResolvedId,
   useUnionInstance,
-} from '../lib/solid';
+} from './compat/solid';
 
 interface Subtask {
   todoId: string;
@@ -63,7 +71,7 @@ const Kids = collection({
   defaults: { name: '', age: 0 },
   events: { grown: (kid, years: number) => ({ ...kid, age: kid.age + years }) },
 });
-const passengers = union({ adult: Adults, kid: Kids });
+const passengers = collectionUnion({ adult: Adults, kid: Kids });
 
 const Notes = model(
   () => {
@@ -480,4 +488,82 @@ describe('useModel в Solid', () => {
     expectTypeOf<View['title']>().toEqualTypeOf<string>();
     expectTypeOf<View['renamed']>().toEqualTypeOf<(payload: string) => void>();
   });
+});
+
+test('useModel binds just the object extension and tracks selection changes', () => {
+  const Base = model({ title: '' });
+  const Edit = Base.api({
+    rename: (row, title: string) => ({ ...row, title }),
+  });
+  const seed = Base.instances.seed({ a: { title: 'A' }, b: { title: 'B' } });
+  const scope = fork({ values: [seed] });
+  const other = fork({ values: [seed] });
+  const [id, setId] = createSignal<string | null>('a');
+  const { view, base } = mount(scope, () => ({
+    view: useModel(Edit, id),
+    base: useModel(Base, 'a'),
+  }));
+  expect(base()).not.toHaveProperty('rename');
+  const first = view()!;
+  first.rename('saved');
+  expect(base()?.title).toBe('saved');
+  expect(view()?.rename).toBe(first.rename);
+  expect(other.getState(Base.instances.$state).a?.title).toBe('A');
+  setId('b');
+  expect(view()?.instance.id).toBe('b');
+  view()!.instance.update({ title: 'draft' });
+  first.instance.reset();
+  expect(base()?.title).toBe('');
+  expect(view()?.title).toBe('draft');
+  view()!.instance.rename('new');
+  expect(view()).toBeNull();
+  setId('new');
+  expect(view()?.title).toBe('draft');
+  view()!.instance.delete();
+  expect(view()).toBeNull();
+  setId(null);
+  expect(view()).toBeNull();
+});
+
+test('useModel switches union members with the same id and skips unrelated updates', () => {
+  const A = model({ title: '' }).api({
+    rename: (row, title: string) => ({ ...row, title }),
+  });
+  const B = model({ n: 1 }, { increment: row => ({ n: row.n + 1 }) });
+  const Rows = union({ a: A, b: B });
+  type Address = UnionRef<typeof Rows.models> | null;
+  const scope = fork({
+    values: [
+      A.instances.seed({ x: { title: 'X' } }),
+      B.instances.seed({ x: { n: 2 }, y: { n: 5 } }),
+    ],
+  });
+  const [address, setAddress] = createSignal<Address>(null);
+  const view = mount(scope, () => useModel(Rows, address));
+  expect(view()).toBeNull();
+  setAddress({ kind: 'a', id: 'x' });
+  const first = view();
+  if (first?.kind !== 'a') throw Error('Missing a');
+  first.rename('A');
+  expect(view()).toMatchObject({ title: 'A', kind: 'a' });
+  setAddress({ kind: 'b', id: 'x' });
+  const second = view();
+  if (second?.kind !== 'b') throw Error('Missing b');
+  expect(second).not.toHaveProperty('rename');
+  const runs = track(scope, view);
+  const before = runs();
+  first.rename('other');
+  setAddress({ kind: 'b', id: 'x' });
+  expect(runs()).toBe(before);
+  expect(view()).toBe(second);
+  second.increment();
+  expect(view()).toMatchObject({ n: 3, kind: 'b' });
+  expect(view()?.instance).toBe(second.instance);
+  setAddress({ kind: 'b', id: 'y' });
+  expect(view()).toMatchObject({ n: 5, instance: { id: 'y' } });
+  view()!.instance.delete();
+  expect(view()).toBeNull();
+  expect(scope.getState(B.instances.$ids)).toEqual(['x']);
+  setAddress(null);
+  expect(view()).toBeNull();
 });

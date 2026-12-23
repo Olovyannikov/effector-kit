@@ -27,10 +27,8 @@ function setup() {
   });
   const scope = fork();
   const list = () =>
-    (
-      scope.getState(order.model.$instances)[DEFAULT_FORM_ID] ??
-      order.initialState
-    ).lists.items;
+    (scope.getState(order.$state)[DEFAULT_FORM_ID] ?? order.initialState).lists
+      .items;
 
   return { order, scope, list };
 }

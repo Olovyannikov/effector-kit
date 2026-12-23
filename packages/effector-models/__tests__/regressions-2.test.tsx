@@ -1,7 +1,7 @@
 import { allSettled, createEvent, createWatch, fork, sample } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { child, collection, ref, union } from '../lib';
+import { child, collection, ref, union } from './compat';
 
 // Регрессионные тесты второго ревью ядра: названия описывают ошибку до исправления.
 

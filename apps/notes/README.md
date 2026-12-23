@@ -11,8 +11,7 @@
 - The model tests restore the selection, notes and draft counter in a new
   fork without repeating the save.
 
-The same scenario on a collection, with `rename` and an alias, is a
-recipe in the documentation.
+For an object model, use `instances.rename` and update the selected id on `instances.renamed`.
 
 ```bash
 pnpm --filter @examples/notes dev

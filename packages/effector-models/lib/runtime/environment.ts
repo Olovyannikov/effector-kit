@@ -44,6 +44,7 @@ export type Environment = {
   order: string[];
   snapshot: Snapshot;
   nextId: number;
+  lastId: number;
 };
 export type Definition = {
   describe: (ctx: Context<unknown>) => Shape;
@@ -52,6 +53,7 @@ export type Definition = {
   notify: EventCallable<Notice>;
   name: string | undefined;
   ignore: boolean;
+  createId: ((index: number) => string) | undefined;
   storage: Persistence | undefined;
   forks: WeakMap<Scope, Environment>;
   global?: Environment;
@@ -95,6 +97,7 @@ export function attachScope(
     slots: new Map(),
     snapshot: empty,
     nextId: 0,
+    lastId: book?.lastId ?? 0,
   };
   if (scope) definition.forks.set(scope, env);
   else definition.global = env;
@@ -141,7 +144,9 @@ function bookFor(env: Environment): Book {
       return [id, record(env.scope!, slot.inputs, children)];
     }),
   );
-  return { ids, instances };
+  return env.lastId
+    ? { ids, instances, lastId: env.lastId }
+    : { ids, instances };
 }
 export function save(env: Environment): void {
   if (!env.persistent || !env.scope) return;

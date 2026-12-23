@@ -32,25 +32,25 @@ const createLogin = (validateOn?: 'submit' | 'blur' | 'change') =>
 const stateOf = <State>(
   scope: ReturnType<typeof fork>,
   target: {
-    model: { $instances: Store<Record<string, State>> };
+    $state: Store<Record<string, State>>;
     initialState: State;
   },
   id = DEFAULT_FORM_ID,
-): State => scope.getState(target.model.$instances)[id] ?? target.initialState;
+): State => scope.getState(target.$state)[id] ?? target.initialState;
 
 describe('form', () => {
   test('экземпляр появляется при первой записи; значения типизированы', async () => {
     const login = createLogin();
     const scope = fork();
 
-    expect(scope.getState(login.model.$ids)).toEqual([]);
+    expect(scope.getState(login.$ids)).toEqual([]);
 
     await allSettled(login.change, {
       scope,
       params: { field: 'email', value: 'a@b.c' },
     });
 
-    expect(scope.getState(login.model.$ids)).toEqual([DEFAULT_FORM_ID]);
+    expect(scope.getState(login.$ids)).toEqual([DEFAULT_FORM_ID]);
     expect(stateOf(scope, login).values).toEqual({
       email: 'a@b.c',
       password: '',
@@ -233,8 +233,8 @@ describe('form', () => {
     expect(rejected).toEqual(['b']);
     expect(stateOf(scope, login, 'a').errors).toEqual({});
 
-    await allSettled(login.model.delete, { scope, params: 'b' });
-    expect(scope.getState(login.model.$ids)).toEqual(['a']);
+    await allSettled(login.delete, { scope, params: 'b' });
+    expect(scope.getState(login.$ids)).toEqual(['a']);
   });
 
   test('правило видит остальные значения формы', async () => {

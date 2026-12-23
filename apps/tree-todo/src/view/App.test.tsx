@@ -122,3 +122,22 @@ test('«отметить все» и удаление задачи с ветко
   fireEvent.click(screen.getByLabelText('Remove Example task'));
   expect(count()).toBe('2 items');
 });
+
+test('сортирует корни по названию и возвращает исходный порядок вместе с ветками', async () => {
+  await setup();
+  const original = shown();
+  type('Alpha');
+  fireEvent.keyDown(draft(), { key: 'Enter' });
+  type('Zulu');
+  fireEvent.keyDown(draft(), { key: 'Enter' });
+  const sort = screen.getByLabelText('Sort root tasks by title');
+  fireEvent.click(sort);
+  const sorted = shown();
+  expect(sorted.indexOf('Alpha')).toBeLessThan(
+    sorted.indexOf('Effector models'),
+  );
+  const start = sorted.indexOf('Example task');
+  expect(sorted.slice(start, start + 5)).toEqual(original.slice(2));
+  fireEvent.click(sort);
+  expect(shown()).toEqual([...original, 'Alpha', 'Zulu']);
+});

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Replace `collection` with `model(initial, reducers, options)`. Extend object models with `.api(reducers)`. Functional models still accept options second.
+- Address both forms through `instances`, use `payload` and call commands directly. Duplicate creation skips existing ids. Lifecycle events are per id. Use `addFx` for generated ids and `reset` for initial values.
+- Replace `lens` with `filter` and `sortBy`, relation `key` with `field`, and the old adapter hooks with `useModel` or store subscriptions. Use canonical ids after renaming.
+- For object snapshots keep the original SID including any `effector-models:` prefix. Resolve aliases before migration. See [the upgrade guide](https://olovyannikov.github.io/effector-kit/guide/migration-0-13#object-migration). The process compatibility entry remains available at `/legacy`.
+
 ## 0.13.0
 
 ### Breaking changes

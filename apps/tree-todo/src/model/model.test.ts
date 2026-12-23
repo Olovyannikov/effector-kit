@@ -15,7 +15,8 @@ import {
   todoAdded,
   todos,
   Todos,
-  todoStats,
+  $todoStats,
+  sortChanged,
 } from './index';
 
 // seed-1  🖱 Double-click to edit
@@ -34,11 +35,9 @@ const seeded = async () => {
 };
 
 const titles = (scope: Scope) =>
-  scope
-    .getState(Todos.$ids)
-    .map(id => scope.getState(Todos.$instances)[id]!.title);
+  scope.getState(Todos.instances.$items).map(todo => todo.title);
 const toggle = (scope: Scope, id: string) =>
-  allSettled(Todos.events.toggled, { scope, params: { id } });
+  allSettled(Todos.toggled, { scope, params: { id } });
 const add = async (scope: Scope, title: string, parentId?: string) => {
   await allSettled(draftEdited, { scope, params: title });
 
@@ -66,7 +65,7 @@ describe('дерево', () => {
     await add(scope, 'Leaf', 'seed-3.1.1');
     await add(scope, '   ');
 
-    const instances = scope.getState(Todos.$instances);
+    const instances = scope.getState(Todos.instances.$state);
     expect(instances['todo-1']).toMatchObject({
       parentId: null,
       title: 'Root',
@@ -82,9 +81,9 @@ describe('дерево', () => {
   test('удаление задачи удаляет всю её ветку', async () => {
     const scope = await seeded();
 
-    await allSettled(Todos.delete, { scope, params: 'seed-3.1' });
+    await allSettled(Todos.instances.delete, { scope, params: 'seed-3.1' });
 
-    expect(scope.getState(Todos.$ids)).toEqual([
+    expect(scope.getState(Todos.instances.$ids)).toEqual([
       'seed-1',
       'seed-2',
       'seed-3',
@@ -109,11 +108,11 @@ describe('дерево', () => {
   test('id не используются повторно', async () => {
     const scope = await seeded();
     await add(scope, 'First');
-    await allSettled(Todos.delete, { scope, params: 'todo-1' });
+    await allSettled(Todos.instances.delete, { scope, params: 'todo-1' });
 
     await add(scope, 'Second');
 
-    expect(scope.getState(Todos.$ids).at(-1)).toBe('todo-2');
+    expect(scope.getState(Todos.instances.$ids).at(-1)).toBe('todo-2');
   });
 });
 
@@ -127,7 +126,7 @@ describe('отметить все', () => {
 
     await allSettled(allToggled, { scope });
     expect(
-      Object.values(scope.getState(Todos.$instances)).some(
+      Object.values(scope.getState(Todos.instances.$state)).some(
         todo => todo.completed,
       ),
     ).toBe(false);
@@ -136,15 +135,16 @@ describe('отметить все', () => {
 
 describe('редактирование', () => {
   const edit = (scope: Scope, payload: string) =>
-    allSettled(Todos.events.draftChanged, {
+    allSettled(Todos.draftChanged, {
       scope,
       params: { id: 'seed-2', payload },
     });
   const event = (
     scope: Scope,
     name: 'editStarted' | 'editCancelled' | 'draftSaved',
-  ) => allSettled(Todos.events[name], { scope, params: { id: 'seed-2' } });
-  const todo = (scope: Scope) => scope.getState(Todos.$instances)['seed-2']!;
+  ) => allSettled(Todos[name], { scope, params: { id: 'seed-2' } });
+  const todo = (scope: Scope) =>
+    scope.getState(Todos.instances.$state)['seed-2']!;
 
   test('черновик начинается с заголовка и сохраняется без пробелов по краям', async () => {
     const scope = await seeded();
@@ -208,12 +208,12 @@ describe('фильтр и счётчики подзадач', () => {
   test('без фильтра показаны все подзадачи любой глубины', async () => {
     const scope = await seeded();
 
-    expect(scope.getState(todoStats.$instances)['seed-3']).toEqual({
+    expect(scope.getState($todoStats)['seed-3']).toEqual({
       visible: true,
       subtasksTotal: 4,
       subtasksVisible: 4,
     });
-    expect(scope.getState(todoStats.$instances)['seed-3.1']).toMatchObject({
+    expect(scope.getState($todoStats)['seed-3.1']).toMatchObject({
       subtasksTotal: 2,
       subtasksVisible: 2,
     });
@@ -225,7 +225,7 @@ describe('фильтр и счётчики подзадач', () => {
 
     await allSettled(filterModeChanged, { scope, params: 'active' });
 
-    const stats = scope.getState(todoStats.$instances);
+    const stats = scope.getState($todoStats);
     // subtask #1 выполнена и скрыта вместе с Foo и Bar: видна только subtask #2.
     expect(stats['seed-3.1']).toEqual({
       visible: false,
@@ -239,6 +239,57 @@ describe('фильтр и счётчики подзадач', () => {
     });
 
     await allSettled(filterModeChanged, { scope, params: 'completed' });
-    expect(scope.getState(todoStats.$instances)['seed-3']?.visible).toBe(false);
+    expect(scope.getState($todoStats)['seed-3']?.visible).toBe(false);
   });
+});
+
+test('переключение листа меняет счётчики предков и сохраняет результаты соседних веток', async () => {
+  const scope = await seeded();
+  await allSettled(filterModeChanged, { scope, params: 'active' });
+  const before = scope.getState($todoStats);
+  await toggle(scope, 'seed-3.1.1');
+  const after = scope.getState($todoStats);
+  expect(after['seed-3.1']).toMatchObject({
+    subtasksVisible: 1,
+    subtasksTotal: 2,
+  });
+  expect(after['seed-3']).toMatchObject({
+    subtasksVisible: 3,
+    subtasksTotal: 4,
+  });
+  for (const id of ['seed-1', 'seed-2', 'seed-3.2', 'seed-3.1.2'])
+    expect(after[id]).toBe(before[id]);
+});
+
+test('повторная загрузка сохраняет неизменённые задачи, удаление родителя убирает всю ветку', async () => {
+  const scope = await seeded();
+  const before = scope.getState(Todos.instances.$state);
+  await allSettled(outline.set, { scope, params: initialTodos });
+  expect(scope.getState(Todos.instances.$state)['seed-3.1.1']).toBe(
+    before['seed-3.1.1'],
+  );
+  await allSettled(Todos.instances.delete, { scope, params: 'seed-3' });
+  expect(scope.getState(todos.$idsByParent)).toEqual({});
+  expect(Object.keys(scope.getState($todoStats))).toEqual(['seed-1', 'seed-2']);
+});
+
+test('сортировка корней сохраняет порядок подзадач и исходный порядок модели', async () => {
+  const scope = fork();
+  await allSettled(outline.set, {
+    scope,
+    params: [
+      { title: 'Z', subtasks: [{ title: 'B' }, { title: 'A' }] },
+      { title: 'A' },
+    ],
+  });
+  const before = scope.getState(Todos.instances.$ids);
+  await allSettled(sortChanged, { scope, params: true });
+  expect(scope.getState($rootIds)).toEqual(['seed-2', 'seed-1']);
+  expect(scope.getState(todos.$idsByParent)['seed-1']).toEqual([
+    'seed-1.1',
+    'seed-1.2',
+  ]);
+  expect(scope.getState(Todos.instances.$ids)).toBe(before);
+  await allSettled(sortChanged, { scope, params: false });
+  expect(scope.getState($rootIds)).toEqual(['seed-1', 'seed-2']);
 });

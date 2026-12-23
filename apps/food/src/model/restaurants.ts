@@ -1,51 +1,49 @@
-import {
-  child,
-  collection,
-  normalize,
-  type StateOf,
-} from '@effector-tools/models';
-import { createEvent, sample } from 'effector';
+import { child, model, normalize, type StateOf } from '@effector-tools/models';
+import { dequal } from 'dequal/lite';
+import { combine, createEvent, sample } from 'effector';
 import { loadRestaurantsFx } from '../api';
 import type { Additive, Restaurant } from '../types';
+import { $restaurantName } from './route';
 
-// The backend returns restaurants with their menus nested inside. In the
-// application they are two collections, a restaurant and a dish that belongs to it.
-export const Restaurants = collection({
-  name: 'restaurants',
-  defaults: { name: '', description: '', category: [] as string[] },
-});
+export const Restaurants = model(
+  { name: '', description: '', category: [] as string[] },
+  {},
+  { name: 'restaurants' },
+);
 
-export const Dishes = collection({
-  name: 'dishes',
-  defaults: {
+export const Dishes = model(
+  {
     restaurant: '',
     name: '',
     description: '',
     price: 0,
     additives: [] as Additive[],
   },
-});
+  {},
+  { name: 'dishes' },
+);
 
 export type DishState = StateOf<typeof Dishes>;
 
 export const dishes = child({
   parent: Restaurants,
   children: Dishes,
-  key: 'restaurant',
+  field: 'restaurant',
 });
 
-// A dish name is unique only inside its restaurant.
+const noDishes: string[] = [];
+export const $menuIds = combine(
+  dishes.$idsByParent,
+  $restaurantName,
+  (ids, name) => (Object.hasOwn(ids, name) ? ids[name]! : noDishes),
+);
+
+// Escape each segment so 'A/B' + 'C' and 'A' + 'B/C' stay distinct.
+const segment = (name: string) =>
+  name.replaceAll('~', '~0').replaceAll('/', '~1');
 export const dishId = (restaurant: string, dish: string): string =>
-  `${restaurant}/${dish}`;
+  `${segment(restaurant)}/${segment(dish)}`;
 
-export const appStarted = createEvent();
-
-sample({ clock: appStarted, target: loadRestaurantsFx });
-
-// The answer is one nested document. `normalize` describes how it maps to
-// the collections and puts both of them in with one event; the field of the
-// relation (`restaurant`) is filled by itself. A repeated load keeps what
-// did not change and deletes only what is really gone.
 const menu = normalize(Restaurants, {
   id: (restaurant: Restaurant) => restaurant.name,
   nested: {
@@ -56,4 +54,35 @@ const menu = normalize(Restaurants, {
   },
 });
 
-sample({ clock: loadRestaurantsFx.doneData, target: menu.set });
+export const appStarted = createEvent();
+sample({ clock: appStarted, target: loadRestaurantsFx });
+
+// A fresh JSON response allocates new arrays. Reuse unchanged categories and
+// additives so the shallow comparison in menu.set can keep the whole row.
+function reuse<T>(previous: T[] | undefined, next: T[]): T[] {
+  return previous && dequal(previous, next) ? previous : next;
+}
+
+sample({
+  clock: loadRestaurantsFx.doneData,
+  source: {
+    restaurants: Restaurants.instances.$state,
+    menuItems: Dishes.instances.$state,
+  },
+  fn: ({ restaurants, menuItems }, response) =>
+    response.map(({ name, description, category, dishes }) => ({
+      name,
+      description,
+      category: reuse(restaurants[name]?.category, category),
+      dishes: dishes.map(dish => ({
+        name: dish.name,
+        description: dish.description,
+        price: dish.price,
+        additives: reuse(
+          menuItems[dishId(name, dish.name)]?.additives,
+          dish.additives,
+        ),
+      })),
+    })),
+  target: menu.set,
+});

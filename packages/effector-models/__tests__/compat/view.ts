@@ -1,13 +1,16 @@
 import { createStore, type EventCallable, type Store } from 'effector';
 
-import type { Computed } from './computed';
-import type { InstanceEventParams, Instances } from './model';
+import type { ObjectModel } from '../../lib/object';
+import type { ObjectView } from '../../lib/runtime/view';
+import type { Computed } from '../../lib/computed';
+import type { InstanceEventParams, Instances } from '../../lib/model';
 import type {
   Child,
   CollectionLike,
   UnionInstances,
   UnionModels,
-} from './relations';
+  ModelMembers,
+} from '../../lib/relations';
 
 // Общее для привязок к UI-библиотекам: типы представлений и чистые сравнения.
 
@@ -153,24 +156,28 @@ export type BoundFrom<Events> = {
 export type MemberState<Member> =
   Member extends CollectionLike<infer State> ? State : never;
 
-/** Экземпляр объединения со всем, что нужно компоненту; по `kind` сужаются `state` и `events`. */
-export type UnionView<Models extends UnionModels> = {
-  [K in keyof Models & string]: {
-    readonly kind: K;
-    /** Настоящий id экземпляра. */
-    readonly id: string;
-    readonly state: MemberState<Models[K]>;
-    /** События модели этого вида, привязанные к id. */
-    readonly events: Models[K] extends { readonly events: infer Events }
-      ? BoundFrom<Events>
-      : Record<never, never>;
-    readonly update: (
-      data:
-        | Partial<MemberState<Models[K]>>
-        | ((state: MemberState<Models[K]>) => MemberState<Models[K]>),
-    ) => void;
-    readonly remove: () => void;
-  };
+/** По `kind` компонент определяет доступные поля и команды экземпляра. */
+export type UnionView<Models extends UnionModels | ModelMembers> = {
+  [K in keyof Models & string]: Models[K] extends ObjectModel<infer S, infer P>
+    ? { readonly kind: K } & ObjectView<S, P>
+    : CollectionMemberView<Models[K], K>;
 }[keyof Models & string];
+
+type CollectionMemberView<Member, K> = {
+  readonly kind: K;
+  /** Настоящий id экземпляра. */
+  readonly id: string;
+  readonly state: MemberState<Member>;
+  /** События модели этого вида, привязанные к id. */
+  readonly events: Member extends { readonly events: infer Events }
+    ? BoundFrom<Events>
+    : Record<never, never>;
+  readonly update: (
+    data:
+      | Partial<MemberState<Member>>
+      | ((state: MemberState<Member>) => MemberState<Member>),
+  ) => void;
+  readonly remove: () => void;
+};
 
 export const separator: string = '\u0000';

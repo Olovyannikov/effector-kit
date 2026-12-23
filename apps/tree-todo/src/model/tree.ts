@@ -1,18 +1,10 @@
-import {
-  child,
-  collection,
-  computed,
-  lens,
-  type StateOf,
-} from '@effector-tools/models';
+import { child, model, computed, type StateOf } from '@effector-tools/models';
 import { combine, createEvent, createStore, sample } from 'effector';
 
 export type FilterMode = 'all' | 'active' | 'completed';
 
-export const Todos = collection({
-  name: 'tree-todos',
-  createId: index => `todo-${index}`,
-  defaults: {
+export const Todos = model(
+  {
     /** `null` for a root todo. */
     parentId: null as string | null,
     title: '',
@@ -20,7 +12,7 @@ export const Todos = collection({
     editing: false,
     titleDraft: '',
   },
-  events: {
+  {
     toggled: todo => ({ ...todo, completed: !todo.completed }),
     // Editing starts from the current title and works on a draft.
     editStarted: todo => ({ ...todo, editing: true, titleDraft: todo.title }),
@@ -37,21 +29,25 @@ export const Todos = collection({
           }
         : todo,
   },
-});
+  { name: 'tree-todos', createId: index => `todo-${index}` },
+);
 
 export type Todo = StateOf<typeof Todos>;
 
-// A collection can be its own child in a tree of any depth.
+// Each task can own a list of tasks.
 // Deleting a todo deletes its whole branch.
-export const todos = child({ parent: Todos, children: Todos, key: 'parentId' });
+export const todos = child({
+  parent: Todos,
+  children: Todos,
+  field: 'parentId',
+});
 
 export const filterModeChanged = createEvent<FilterMode>();
 export const draftEdited = createEvent<string>();
 /** Adds the text of the draft as a root todo. */
 export const todoAdded = createEvent();
 /**
- * Adds the text of the draft as a subtask of the given todo. With an empty
- * draft the subtask appears empty and ready to type in.
+ * Adds a subtask when the draft contains a title.
  */
 export const subtaskAdded = createEvent<string>();
 export const completedRemoved = createEvent();
@@ -63,10 +59,18 @@ export const $todoDraft = createStore('');
 sample({ clock: filterModeChanged, target: $filterMode });
 sample({ clock: draftEdited, target: $todoDraft });
 
-const all = lens(Todos);
-const completed = all.where(todo => todo.completed);
-
-export const $rootIds = all.where(todo => todo.parentId === null).$ids;
+const all = Todos.instances;
+const completed = all.filter(todo => todo.completed);
+export const sortChanged = createEvent<boolean>();
+export const $sortByTitle = createStore(false).on(
+  sortChanged,
+  (_, enabled) => enabled,
+);
+export const $rootIds = all
+  .filter(todo => todo.parentId === null)
+  .sortBy($sortByTitle, (a, b, enabled) =>
+    enabled ? a.title.localeCompare(b.title) : 0,
+  ).$ids;
 /** Every todo of the tree, at any depth. */
 export const $totalSize = all.$count;
 export const $allCompleted = combine(
@@ -75,27 +79,26 @@ export const $allCompleted = combine(
   (total, done) => total > 0 && total === done,
 );
 
-// The collection assigns an id when `add` receives the todo data.
-const added = sample({
+sample({
   clock: [todoAdded.map(() => null), subtaskAdded],
   source: $todoDraft,
   filter: draft => draft.trim().length > 0,
-  fn: (draft, parentId) => ({ parentId, title: draft.trim() }),
+  fn: (draft, parentId) => ({ payload: { parentId, title: draft.trim() } }),
+  target: [all.addFx, $todoDraft.reinit],
 });
 
-sample({ clock: added, target: Todos.add });
-sample({ clock: added, target: $todoDraft.reinit });
-
-// Completed todos go together with their branches: `child` cascades.
 sample({ clock: completedRemoved, target: completed.delete });
 
-// As in TodoMVC: complete everything, or — when everything is completed —
-// make everything active again. A lens on a field writes to every todo.
+// Complete unfinished tasks. If every task is complete, reopen them all.
+const toToggle = all.filter(
+  $allCompleted,
+  (todo, allDone) => todo.completed === allDone,
+);
 sample({
   clock: allToggled,
   source: $allCompleted,
-  fn: allCompleted => !allCompleted,
-  target: all.field('completed').set,
+  fn: allDone => ({ completed: !allDone }),
+  target: toToggle.update,
 });
 
 export interface TodoStats {
@@ -112,7 +115,7 @@ const isVisible = (todo: Todo, mode: FilterMode): boolean =>
 
 // Numbers of a todo depend on its whole branch and on the filter: a computed
 // value reads the values of the subtasks through `get`, from the leaves up.
-export const todoStats = computed(
+export const $todoStats = computed(
   Todos,
   { idsByParent: todos.$idsByParent, mode: $filterMode },
   (todo, { idsByParent, mode }, id, get): TodoStats => {

@@ -1,12 +1,12 @@
 # Several models in one action
 
 ::: tip Choose an action
-Use [`perform`](#with-perform) for a synchronous update across collections in Effector 23.5+. For a sequence of requests see [`createAsyncAction`](#long-transaction). When each run needs its own visible state, use [`spawn`](./models#setup-effect) to create a temporary model instance.
+Use [`perform`](#with-perform) for a synchronous update across object models in Effector 23.5+. For a sequence of requests see [`createAsyncAction`](#long-transaction). When each run needs its own visible state, use [`spawn`](./models#setup-effect) to create a temporary model instance.
 :::
 
 ## The problem
 
-One action of a user often changes several collections at once and is then
+One action of a user often changes several object models at once and is then
 confirmed by a server. A card of a board is dragged to another column: the
 card gets a new column, the old column loses the card, the new one gains
 it. The interface should change at once and return to what it was if the
@@ -30,39 +30,39 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// The write: three changes in two collections.
+// The write: three changes in two object models.
 sample({
   clock: cardMoved,
-  fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
-  target: Cards.update,
+  fn: ({ card, to }) => ({ id: card, payload: { columnId: to } }),
+  target: Cards.instances.update,
 });
 sample({
   clock: cardMoved,
-  fn: ({ card, from }) => ({ id: from, data: without(card) }),
-  target: Columns.update,
+  fn: ({ card, from }) => ({ id: from, payload: without(card) }),
+  target: Columns.instances.update,
 });
 sample({
   clock: cardMoved,
-  fn: ({ card, to }) => ({ id: to, data: withCard(card) }),
-  target: Columns.update,
+  fn: ({ card, to }) => ({ id: to, payload: withCard(card) }),
+  target: Columns.instances.update,
 });
 sample({ clock: cardMoved, target: moveCardFx });
 
 // The rollback: the same three changes backwards.
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, from } }) => ({ id: card, data: { columnId: from } }),
-  target: Cards.update,
+  fn: ({ params: { card, from } }) => ({ id: card, payload: { columnId: from } }),
+  target: Cards.instances.update,
 });
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, to } }) => ({ id: to, data: without(card) }),
-  target: Columns.update,
+  fn: ({ params: { card, to } }) => ({ id: to, payload: without(card) }),
+  target: Columns.instances.update,
 });
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, from } }) => ({ id: from, data: withCard(card) }),
-  target: Columns.update,
+  fn: ({ params: { card, from } }) => ({ id: from, payload: withCard(card) }),
+  target: Columns.instances.update,
 });
 ```
 
@@ -72,7 +72,7 @@ inconvenient about it:
 - **The rollback is not exact.** It mirrors the write, so the card comes
   back to its column but not to its place: it was first and returns last.
 - **The write can be applied partly.** If the card no longer exists,
-  `Cards.update` reports `missed`, and both columns change anyway: a column
+  `Cards.instances.update` skips the write, and both columns change anyway: a column
   now refers to a card that is not there.
 - **Seven `sample` for one action**, and the write and the rollback have to
   be kept in sync by hand.
@@ -94,18 +94,18 @@ const moveCardFx = createEffect<Request, void>(/* ... */);
 
 // The write: all or nothing. If something is missing, the action does nothing.
 const cardMoved = perform({
-  source: { cards: Cards.$instances, columns: Columns.$instances },
-  target: { card: Cards.update, columns: Columns.upsert, moveCardFx },
+  source: { cards: Cards.instances.$state, columns: Columns.instances.$state },
+  target: { card: Cards.instances.update, columns: Columns.instances.upsert, moveCardFx },
   action: (target, { cards, columns }, { card, from, to }: Move) => {
     const source = columns[from];
     const destination = columns[to];
 
     if (!cards[card] || !source || !destination) return;
 
-    target.card({ id: card, data: { columnId: to } });
+    target.card({ id: card, payload: { columnId: to } });
     target.columns([
-      { id: from, data: { cardIds: source.cardIds.filter(id => id !== card) } },
-      { id: to, data: { cardIds: [...destination.cardIds, card] } },
+      { id: from, payload: { cardIds: source.cardIds.filter(id => id !== card) } },
+      { id: to, payload: { cardIds: [...destination.cardIds, card] } },
     ]);
     target.moveCardFx({
       card,
@@ -119,17 +119,17 @@ const cardMoved = perform({
 // The rollback: the previous lists return as they were.
 perform({
   clock: moveCardFx.fail,
-  source: { cards: Cards.$instances, columns: Columns.$instances },
-  target: { card: Cards.update, columns: Columns.upsert },
+  source: { cards: Cards.instances.$state, columns: Columns.instances.$state },
+  target: { card: Cards.instances.update, columns: Columns.instances.upsert },
   action: (target, { cards, columns }, { params }) => {
     const { card, from, to, before } = params;
 
-    if (cards[card]) target.card({ id: card, data: { columnId: from } });
+    if (cards[card]) target.card({ id: card, payload: { columnId: from } });
 
     target.columns(
       [
-        { id: from, data: { cardIds: before.from } },
-        { id: to, data: { cardIds: before.to } },
+        { id: from, payload: { cardIds: before.from } },
+        { id: to, payload: { cardIds: before.to } },
       ].filter(({ id }) => columns[id] !== undefined),
     );
   },
@@ -206,13 +206,13 @@ const payFx = createAsyncAction({
 }) as Effect<number, string>;
 
 const checkoutFx = createAsyncAction({
-  source: { stock: Stock.$instances },
+  source: { stock: Stock.instances.$state },
   target: {
     reserveFx,
     releaseFx,
     payFx,
-    stockUpdated: Stock.update,
-    orderCreated: Orders.create,
+    stockUpdated: Stock.instances.update,
+    orderCreated: Orders.instances.create,
   },
   fn: async (target, getSource, cart: Cart) => {
     // What to undo if a later step fails.
@@ -229,10 +229,10 @@ const checkoutFx = createAsyncAction({
       for (const item of cart.items) {
         await target.reserveFx(item);
         // A change in a model of data is a step of the transaction too, with its undo.
-        target.stockUpdated({ id: item, data: reserved(+1) });
+        target.stockUpdated({ id: item, payload: reserved(+1) });
         undo.push(async () => {
           await target.releaseFx(item);
-          target.stockUpdated({ id: item, data: reserved(-1) });
+          target.stockUpdated({ id: item, payload: reserved(-1) });
         });
       }
 
@@ -241,7 +241,7 @@ const checkoutFx = createAsyncAction({
 
       target.orderCreated({
         id: payment,
-        data: { items: cart.items, payment },
+        payload: { items: cart.items, payment },
       });
 
       return payment;

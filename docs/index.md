@@ -28,13 +28,13 @@ features:
     link: /guide/models#setup-effect
   - title: Server rendering
     details: Save the model tree under one SID and activate it before hydration.
-  - title: Collections for plain data
-    details: Thousands of rows or a normalized answer of a backend — values without units per instance, with child, ref, union, lenses and aliases.
+  - title: Object models
+    details: Model large lists with shared storage, selections and relations.
     link: /guide/collections
   - title: Scope first
     details: Works with fork, allSettled and Provider, so models are tested without a UI.
   - title: Forms
-    details: A form library on the same core. Fields, synchronous validation with functions or Standard Schema, lists of rows, per-field subscriptions.
+    details: Forms for Effector. Fields, synchronous validation with functions or Standard Schema, lists of rows, per-field subscriptions.
     link: /guide/forms
   - title: Ready for AI agents
     details: An agent skill and llms-full.txt teach coding agents the rules of the library.

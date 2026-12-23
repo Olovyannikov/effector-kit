@@ -5,12 +5,11 @@ import { DEFAULT_FORM_ID, form, required, variants } from '../lib';
 const stateOf = <State>(
   scope: ReturnType<typeof fork>,
   target: {
-    model: { $instances: Store<Record<string, State>> };
+    $state: Store<Record<string, State>>;
     initialState: State;
   },
 ): State =>
-  scope.getState(target.model.$instances)[DEFAULT_FORM_ID] ??
-  target.initialState;
+  scope.getState(target.$state)[DEFAULT_FORM_ID] ?? target.initialState;
 
 describe('patch', () => {
   const create = () =>
@@ -49,7 +48,7 @@ describe('patch', () => {
     const scope = fork();
     let updates = 0;
 
-    const unwatch = order.model.$instances.watch(() => {
+    const unwatch = order.$state.watch(() => {
       updates += 1;
     });
 

@@ -60,8 +60,7 @@ function setup(validateOn: 'submit' | 'change' = 'submit') {
   });
   const scope = fork();
   const stateOf = () =>
-    scope.getState(order.model.$instances)[DEFAULT_FORM_ID] ??
-    order.initialState;
+    scope.getState(order.$state)[DEFAULT_FORM_ID] ?? order.initialState;
   const change = (
     params: Parameters<typeof order.lists.passengers.change>[0],
   ) => allSettled(order.lists.passengers.change, { scope, params });
@@ -180,9 +179,7 @@ describe('варианты группы', () => {
     });
 
     expect(row().errors).toEqual({});
-    expect(order.isValid(scope.getState(order.model.$instances).default!)).toBe(
-      true,
-    );
+    expect(order.isValid(scope.getState(order.$state).default!)).toBe(true);
   });
 
   test('правило читает вложенную строку с текущим вариантом', async () => {

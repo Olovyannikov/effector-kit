@@ -1,12 +1,12 @@
 # Несколько моделей в одном действии
 
 ::: tip Как выбрать действие
-Для синхронного изменения нескольких коллекций в Effector 23.5+ подходит [`perform`](#через-perform). Для цепочки запросов см. [`createAsyncAction`](#long-transaction). Если у каждого запуска должно быть своё состояние на экране, создайте временный экземпляр модели через [`spawn`](./models#setup-effect).
+Для синхронного изменения нескольких моделей в Effector 23.5+ подходит [`perform`](#через-perform). Для цепочки запросов см. [`createAsyncAction`](#long-transaction). Если у каждого запуска должно быть своё состояние на экране, создайте временный экземпляр модели через [`spawn`](./models#setup-effect).
 :::
 
 ## Задача
 
-Одно действие пользователя часто меняет сразу несколько коллекций, а потом
+Одно действие пользователя часто меняет сразу несколько моделей, а потом
 подтверждается сервером. Карточку доски перетащили в другую колонку: у
 карточки новая колонка, старая колонка потеряла карточку, новая её получила.
 Интерфейс должен поменяться сразу и вернуться к прежнему, если сервер
@@ -30,39 +30,39 @@ const withCard = (card: string) => (column: Column) => ({
   cardIds: [...column.cardIds, card],
 });
 
-// Запись: три изменения в двух коллекциях.
+// Запись: три изменения в двух моделях.
 sample({
   clock: cardMoved,
-  fn: ({ card, to }) => ({ id: card, data: { columnId: to } }),
-  target: Cards.update,
+  fn: ({ card, to }) => ({ id: card, payload: { columnId: to } }),
+  target: Cards.instances.update,
 });
 sample({
   clock: cardMoved,
-  fn: ({ card, from }) => ({ id: from, data: without(card) }),
-  target: Columns.update,
+  fn: ({ card, from }) => ({ id: from, payload: without(card) }),
+  target: Columns.instances.update,
 });
 sample({
   clock: cardMoved,
-  fn: ({ card, to }) => ({ id: to, data: withCard(card) }),
-  target: Columns.update,
+  fn: ({ card, to }) => ({ id: to, payload: withCard(card) }),
+  target: Columns.instances.update,
 });
 sample({ clock: cardMoved, target: moveCardFx });
 
 // Откат: те же три изменения в обратную сторону.
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, from } }) => ({ id: card, data: { columnId: from } }),
-  target: Cards.update,
+  fn: ({ params: { card, from } }) => ({ id: card, payload: { columnId: from } }),
+  target: Cards.instances.update,
 });
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, to } }) => ({ id: to, data: without(card) }),
-  target: Columns.update,
+  fn: ({ params: { card, to } }) => ({ id: to, payload: without(card) }),
+  target: Columns.instances.update,
 });
 sample({
   clock: moveCardFx.fail,
-  fn: ({ params: { card, from } }) => ({ id: from, data: withCard(card) }),
-  target: Columns.update,
+  fn: ({ params: { card, from } }) => ({ id: from, payload: withCard(card) }),
+  target: Columns.instances.update,
 });
 ```
 
@@ -72,7 +72,7 @@ sample({
 - **Откат неточен.** Он зеркалит запись, поэтому карточка возвращается в
   свою колонку, но не на своё место: была первой, вернулась последней.
 - **Запись может примениться частично.** Если карточки уже нет,
-  `Cards.update` сообщает `missed`, а обе колонки всё равно меняются: колонка
+  `Cards.instances.update` пропускает запись, а обе колонки всё равно меняются: колонка
   теперь ссылается на карточку, которой нет.
 - **Семь `sample` на одно действие**, а запись и откат приходится держать
   согласованными вручную.
@@ -94,18 +94,18 @@ const moveCardFx = createEffect<Request, void>(/* ... */);
 
 // Запись: всё или ничего. Чего-то нет — действие не делает ничего.
 const cardMoved = perform({
-  source: { cards: Cards.$instances, columns: Columns.$instances },
-  target: { card: Cards.update, columns: Columns.upsert, moveCardFx },
+  source: { cards: Cards.instances.$state, columns: Columns.instances.$state },
+  target: { card: Cards.instances.update, columns: Columns.instances.upsert, moveCardFx },
   action: (target, { cards, columns }, { card, from, to }: Move) => {
     const source = columns[from];
     const destination = columns[to];
 
     if (!cards[card] || !source || !destination) return;
 
-    target.card({ id: card, data: { columnId: to } });
+    target.card({ id: card, payload: { columnId: to } });
     target.columns([
-      { id: from, data: { cardIds: source.cardIds.filter(id => id !== card) } },
-      { id: to, data: { cardIds: [...destination.cardIds, card] } },
+      { id: from, payload: { cardIds: source.cardIds.filter(id => id !== card) } },
+      { id: to, payload: { cardIds: [...destination.cardIds, card] } },
     ]);
     target.moveCardFx({
       card,
@@ -119,17 +119,17 @@ const cardMoved = perform({
 // Откат: прежние списки возвращаются как были.
 perform({
   clock: moveCardFx.fail,
-  source: { cards: Cards.$instances, columns: Columns.$instances },
-  target: { card: Cards.update, columns: Columns.upsert },
+  source: { cards: Cards.instances.$state, columns: Columns.instances.$state },
+  target: { card: Cards.instances.update, columns: Columns.instances.upsert },
   action: (target, { cards, columns }, { params }) => {
     const { card, from, to, before } = params;
 
-    if (cards[card]) target.card({ id: card, data: { columnId: from } });
+    if (cards[card]) target.card({ id: card, payload: { columnId: from } });
 
     target.columns(
       [
-        { id: from, data: { cardIds: before.from } },
-        { id: to, data: { cardIds: before.to } },
+        { id: from, payload: { cardIds: before.from } },
+        { id: to, payload: { cardIds: before.to } },
       ].filter(({ id }) => columns[id] !== undefined),
     );
   },
@@ -204,13 +204,13 @@ const payFx = createAsyncAction({
 }) as Effect<number, string>;
 
 const checkoutFx = createAsyncAction({
-  source: { stock: Stock.$instances },
+  source: { stock: Stock.instances.$state },
   target: {
     reserveFx,
     releaseFx,
     payFx,
-    stockUpdated: Stock.update,
-    orderCreated: Orders.create,
+    stockUpdated: Stock.instances.update,
+    orderCreated: Orders.instances.create,
   },
   fn: async (target, getSource, cart: Cart) => {
     // Что отменить, если следующий шаг не удастся.
@@ -227,10 +227,10 @@ const checkoutFx = createAsyncAction({
       for (const item of cart.items) {
         await target.reserveFx(item);
         // Изменение в модели данных — тоже шаг транзакции со своей отменой.
-        target.stockUpdated({ id: item, data: reserved(+1) });
+        target.stockUpdated({ id: item, payload: reserved(+1) });
         undo.push(async () => {
           await target.releaseFx(item);
-          target.stockUpdated({ id: item, data: reserved(-1) });
+          target.stockUpdated({ id: item, payload: reserved(-1) });
         });
       }
 
@@ -239,7 +239,7 @@ const checkoutFx = createAsyncAction({
 
       target.orderCreated({
         id: payment,
-        data: { items: cart.items, payment },
+        payload: { items: cart.items, payment },
       });
 
       return payment;

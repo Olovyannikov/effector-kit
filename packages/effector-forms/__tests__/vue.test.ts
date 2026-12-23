@@ -186,7 +186,7 @@ describe('привязки формы к Vue', () => {
     title.change('Pie');
     await allSettled(scope);
     expect(
-      order.getValues(scope.getState(order.model.$instances)['default']!),
+      order.getValues(scope.getState(order.$state)['default']!),
     ).toMatchObject({
       items: [
         { title: 'Green tea', qty: 3 },

@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@effector-tools/forms": "workspace:*",
-    "@effector-tools/models": "workspace:*",
     "@mantine/code-highlight": "^7.17.8",
     "@mantine/core": "^7.17.8",
     "@mantine/dates": "^7.17.8",

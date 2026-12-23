@@ -15,25 +15,34 @@ import { useModel as useVueModel } from '../lib/vue';
 import { useModel as useSolidModel } from '../lib/solid';
 
 function notes() {
-  return model(() => {
+  return model(({ reset }) => {
     const edit = createEvent<string>();
-    const $title = createStore('').on(edit, (_, v) => v);
+    const $title = createStore('')
+      .on(edit, (_, v) => v)
+      .reset(reset);
     return { title: $title, edit, edited: edit.map(v => v) };
   });
 }
 function verify(
   Notes: ReturnType<typeof notes>,
   scope: Scope,
-  current: () => { title: string; edit: (v: string) => void } | null,
+  current: () => {
+    title: string;
+    edit: (v: string) => void;
+    instance: { id: string; reset(): void; delete(): void };
+  } | null,
   choose: (id: string) => void,
 ) {
   expect(current()).toBeNull();
   scopeBind(Notes.instances.create, { scope })([{ id: 'a' }, { id: 'b' }]);
   expect(current()).not.toHaveProperty('edited');
-  const edit = current()!.edit;
+  const { edit, instance } = current()!;
+  expect(instance.id).toBe('a');
+  expect(instance).not.toHaveProperty('update');
   edit('A');
   expect(current()?.title).toBe('A');
   expect(current()?.edit).toBe(edit);
+  expect(current()?.instance).toBe(instance);
   choose('b');
   current()!.edit('B');
   expect(scope.getState(Notes.instances.$state)).toEqual({
@@ -41,7 +50,11 @@ function verify(
     b: { title: 'B' },
   });
   expect(Notes.instances.$ids.getState()).toEqual([]);
-  scopeBind(Notes.instances.delete, { scope })('b');
+  instance.reset();
+  expect(scope.getState(Notes.instances.$state).a?.title).toBe('');
+  expect(current()?.title).toBe('B');
+  current()!.instance.delete();
+  expect(scope.getState(Notes.instances.$ids)).toEqual(['a']);
   expect(current()).toBeNull();
 }
 test('Vue follows a reactive id in the provider from a cold mount', () => {

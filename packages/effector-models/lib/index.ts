@@ -1,5 +1,5 @@
+export { model, type ObjectModel, type ObjectModelOptions } from './object';
 export {
-  model,
   spawn,
   KeyTakenError,
   type Context,
@@ -8,62 +8,36 @@ export {
   type Row,
   type ModelOptions,
 } from './runtime';
-export { type At, type AtId } from './at';
-export {
-  computed,
-  type Computed,
-  type ComputedGet,
-  type ComputedTarget,
-} from './computed';
-export {
-  type FieldLens,
-  lens,
-  type Lens,
-  type LensSource,
-  type LensSourceValue,
-} from './lens';
-export {
-  type AliasParams,
-  type Applied,
-  type CreateParams,
-  type Ids,
-  type InstanceEventParams,
-  type Instances,
-  collection,
-  type Collection,
-  type CollectionConfig,
-  type CollectionState,
-  collectionState,
-  type Missed,
-  type MoveParams,
-  type Reducer,
-  type Reducers,
-  type RenameParams,
-  resolveAlias,
-  type UpdateParams,
+export type { AtId } from './at';
+export { computed, type ComputedGet } from './computed';
+export type { Selection } from './lens';
+export type {
+  Ids,
+  Instances,
+  MoveParams,
+  ObjectSnapshot,
+  RenameParams,
 } from './model';
 export {
-  type NestedContext,
-  type NestedSpec,
   normalize,
+  type NestedContext,
+  type ModelNested as NestedSpec,
   type NormalizeContext,
   type Normalizer,
-  type NormalizeSpec,
+  type ModelSpec as NormalizeSpec,
 } from './normalize';
 export {
   child,
-  type Child,
-  type ChildConfig,
-  type CollectionLike,
+  type ModelChild as Child,
+  type ModelChildConfig as ChildConfig,
   ref,
   type Ref,
-  type RefConfig,
+  type ModelRefConfig as RefConfig,
   type Referrers,
   type StateOf,
   union,
-  type Union,
-  type UnionCreateParams,
+  type ModelUnion as Union,
   type UnionInstances,
-  type UnionModels,
+  type ModelMembers as UnionModels,
   type UnionRef,
 } from './relations';

@@ -11,7 +11,7 @@ import { createMutation, createQuery, invalidate } from 'effector-refetch';
 import { persist } from 'effector-storage';
 import { describe, expect, test } from 'vitest';
 
-import { collection, ref } from '../lib';
+import { collection, ref } from './compat';
 
 // Тесты рецептов из документации (docs/guide/recipes.md): код в них тот же, что на странице.
 

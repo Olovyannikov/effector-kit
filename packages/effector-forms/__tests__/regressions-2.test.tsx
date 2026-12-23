@@ -23,11 +23,11 @@ const uniq = (name: string) => `review2-${name}-${counter++}`;
 const stateOf = <State,>(
   scope: Scope,
   target: {
-    model: { $instances: Store<Record<string, State>> };
+    $state: Store<Record<string, State>>;
     initialState: State;
   },
   id = DEFAULT_FORM_ID,
-): State => scope.getState(target.model.$instances)[id] ?? target.initialState;
+): State => scope.getState(target.$state)[id] ?? target.initialState;
 
 const wrapperFor =
   (scope: Scope) =>
