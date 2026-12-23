@@ -4,13 +4,15 @@ import {
   createNode,
   is,
   launch,
+  scopeBind,
   step,
+  withRegion,
   type EventCallable,
   type Node,
   type Store,
-  type StoreWritable,
   type Scope,
   type StateRef,
+  type Stack,
   type Unit,
 } from 'effector';
 import type { Shape } from './types';
@@ -48,31 +50,13 @@ export function reconcile<T>(
   return $store;
 }
 
-// A selector may derive from the very store being written. Capture the matching
-// fact before the write, including when a seeded fork has never read the selector.
-export function selectedBefore<T, Row extends { id: string }>(
-  $store: Store<T>,
-  $id: Store<string | null>,
-  removed: (value: T) => Row[] | undefined,
-): (row: Row) => boolean {
-  const matches = new WeakSet<Row>();
-  const ref: StateRef = nodeOf($id).meta.stateRef;
-  nodeOf($store).seq.unshift(
-    step.compute({
-      pure: true,
-      fn: (next, _, stack) => {
-        const rows = removed(next);
-        if (rows?.length) {
-          const id = stack.scope ? stack.scope.getState($id) : ref.current;
-
-          const match = rows.find(row => row.id === id);
-          if (match) matches.add(match);
-        }
-        return next;
-      },
-    }),
-  );
-  return row => matches.has(row);
+// A lazy unit belongs to the region and scope of its declaration. In particular,
+// map/combine read their initial values from the current scope during construction.
+export function projectionFactory(): <T>(create: () => T) => T {
+  const home = createNode({ regional: true });
+  return scopeBind(<T>(create: () => T) => withRegion(home, create), {
+    safe: true,
+  });
 }
 
 const probe = createNode({
@@ -307,45 +291,110 @@ export function dispose(region: Node, owner?: Scope): void {
   }
 }
 
-// Commands dispatched through at() already passed the delivery point.
+// A command and any nested unbatched samples share the originating launch.
+// Keep sibling targets in delivery order regardless of model declaration order.
+type Delivery = {
+  root: Stack;
+  start: () => void;
+  next?: Delivery;
+  barrier?: Node;
+};
+const tails = new WeakMap<Stack, Delivery>();
+const active = new WeakMap<Stack, Delivery>();
 const boundRoutes = new WeakSet<Node>();
-const pending = new WeakMap<object, Node>();
-const root = {};
 
-// Start every object write at the same depth, before address resolution or
-// normalization. A reactive selection must first let map/combine settle.
-// Give each such delivery its own sampler barrier so siblings cannot coalesce.
-export function orderCommand<T>(
-  event: EventCallable<T>,
-  reactive = false,
-): EventCallable<T> {
-  const node = nodeOf(event);
-  const resume = createNode({ child: [event], regional: true });
-  node.seq.unshift(
+function rootOf(stack: Stack): Stack {
+  while (stack.parent) stack = stack.parent;
+  return stack;
+}
+
+// An id derived through combine must settle between consecutive writes.
+// Only the models actually written participate, including through union and
+// normalize. Both nodes are owned by the binding and disappear on disposal.
+export function followSelection(applying: Unit<unknown>): void {
+  const barrier = createNode({
+    regional: true,
+    node: [
+      step.compute({
+        priority: 'sampler',
+        batch: true,
+        fn: (next: Delivery) => next.start(),
+      }),
+    ],
+  });
+  createNode({
+    parent: [applying],
+    regional: true,
+    family: { owners: [applying] },
+    node: [
+      step.compute({
+        fn: (_, __, stack) => {
+          const job = active.get(rootOf(stack));
+          if (job) job.barrier = barrier;
+        },
+      }),
+    ],
+  });
+}
+
+export function orderCommands<
+  Commands extends Record<keyof Commands, EventCallable<any>>,
+>(commands: Commands): Commands {
+  for (const key in commands)
+    if (Object.hasOwn(commands, key)) orderCommand(commands[key]);
+  return commands;
+}
+
+// Wait for reducers and their synchronous links before advancing the queue.
+const advance = createNode({
+  node: [
+    step.compute({
+      priority: 'barrier',
+      fn: (_, __, stack) => {
+        const job = active.get(stack.parent!)!;
+        if (!job.next) tails.delete(job.root);
+        else if (job.barrier)
+          launch({ target: job.barrier, params: job.next, defer: true });
+        else job.next.start();
+      },
+    }),
+  ],
+});
+
+export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
+  // Allocate the sampler once, after its sources and before downstream samples.
+  // Only the head reaches this barrier, so repeated targets cannot coalesce.
+  const resume = createNode({
+    child: [event, advance],
+    regional: true,
+    node: [
+      step.compute({
+        priority: 'sampler',
+        batch: true,
+        fn: ({ job, params }: { job: Delivery; params: T }, _, stack) => {
+          active.set(stack, job);
+          return params;
+        },
+      }),
+    ],
+  });
+  nodeOf(event).seq.unshift(
     step.filter({
       fn: (params, _, stack) => {
         const parent = stack.parent?.node;
         if (parent && (parent === resume || boundRoutes.has(parent)))
           return true;
-        const owner = stack.scope ?? root;
-        let target = resume;
-        if (reactive || pending.has(owner)) {
-          target = createNode({
-            child: [resume],
-            node: [
-              step.compute({
-                priority: 'sampler',
-                batch: true,
-                fn: value => {
-                  if (pending.get(owner) === target) pending.delete(owner);
-                  return value;
-                },
-              }),
-            ],
-          });
-          pending.set(owner, target);
-        }
-        launch({ target, params, defer: true });
+        const frame = rootOf(stack);
+        const root = active.get(frame)?.root ?? frame;
+        const job: Delivery = {
+          root,
+          start: () =>
+            launch({ target: resume, params: { job, params }, defer: true }),
+        };
+        const previous = tails.get(root);
+        tails.set(root, job);
+        if (previous) previous.next = job;
+        else job.start();
         return false;
       },
     }),
@@ -445,14 +494,13 @@ export function setSnapshotSid($store: Store<unknown>, sid: string): void {
   meta.stateRef.sid = sid;
 }
 
-// A sample before the writer inserts a second event. Other commands on the
-// same clock can then overtake it. Read the dependencies in the same step
-// sequence as a store.on reducer and keep the context on this launch only.
-export function onWithSources<S, P>(
-  $store: StoreWritable<S>,
+// Match store.on's read priority. Several relations can react to one fact and
+// write the same model. Each reducer must see the previous reducer's commit.
+export function reduceTo<S, P>(
+  $store: Store<S>,
   clock: Unit<P>,
-  sources: readonly Store<unknown>[],
-  reduce: (state: S, call: { payload: P; context: readonly unknown[] }) => S,
+  reduce: (state: S, payload: P) => S,
+  target: EventCallable<S>,
 ): void {
   // Effector 23 uses 'read' for store.on but omits it from the public union.
   const priority = 'read' as NonNullable<
@@ -460,9 +508,9 @@ export function onWithSources<S, P>(
   >;
   createNode({
     parent: [clock],
-    child: [$store],
+    child: [target],
     regional: true,
-    family: { owners: [$store, clock, ...sources] },
+    family: { owners: [$store, clock] },
     node: [
       step.mov({
         from: 'store',
@@ -470,24 +518,9 @@ export function onWithSources<S, P>(
         to: 'a',
         priority,
       }),
-      step.compute({ pure: true, fn: payload => ({ payload, context: [] }) }),
-      ...sources.flatMap($source => [
-        step.mov({
-          from: 'store',
-          store: nodeOf($source).meta.stateRef,
-          to: 'b',
-        }),
-        step.compute({
-          pure: true,
-          fn: (call, _, stack) => {
-            call.context.push(stack.b);
-            return call;
-          },
-        }),
-      ]),
       step.compute({
         pure: true,
-        fn: (call, _, stack) => reduce(stack.a, call),
+        fn: (payload, _, stack) => reduce(stack.a, payload),
       }),
     ],
   });

@@ -2,6 +2,7 @@ import {
   createEffect,
   createEvent,
   createStore,
+  sample,
   type Effect,
   type Event,
   type EventCallable,
@@ -10,7 +11,7 @@ import {
 } from 'effector';
 
 import { type At, type AtId, atOf } from './at';
-import { listen, onWithSources, setSnapshotSid } from './runtime/graph';
+import { listen, reduceTo, setSnapshotSid } from './runtime/graph';
 import { generateIds } from './ids';
 
 export type Instances<State> = Record<string, State>;
@@ -275,11 +276,6 @@ export interface CollectionInternals<
    * Для связей: запись в модель по чужому событию, минуя `sample`.
    * `sample` за такт срабатывает один раз и запомнил бы только последний из нескольких вызовов.
    */
-  readonly linkWithSources: <Payload>(
-    clock: Event<Payload>,
-    sources: readonly Store<unknown>[],
-    target: ModelLink<State, { payload: Payload; context: readonly unknown[] }>,
-  ) => void;
   readonly link: <Payload>(
     clock: Event<Payload>,
     link: ModelLink<State, Payload>,
@@ -715,6 +711,7 @@ export function buildCollection<
     restore: EventCallable<ObjectSnapshot<State>>;
     created: EventCallable<Created<State>>;
     deleted: EventCallable<Deleted<State>>;
+    applying: EventCallable<CollectionState<State>>;
   },
 ): Collection<State, Payloads> {
   const { name, defaults } = config;
@@ -753,6 +750,8 @@ export function buildCollection<
 
   $state.on(restore, (_, state) => state);
   if (object) {
+    // A binding can sample its id from the preceding state on this same clock.
+    sample({ clock: object.applying, target: $state, batch: false });
     $state.on(object.restore, (current, { ids, instances, lastId }) => ({
       ids,
       instances,
@@ -875,7 +874,10 @@ export function buildCollection<
     clock: Event<Payload>,
     reducer: Write<Payload>,
   ): void => {
-    $state.on(clock, write(reducer));
+    const reduce = write(reducer);
+    if (object) {
+      reduceTo($state, clock, reduce, object.applying);
+    } else $state.on(clock, reduce);
   };
 
   // Поля, на которые опираются связи: для них запоминается момент записи.
@@ -1454,14 +1456,6 @@ export function buildCollection<
     ) => [$state, collectionState(instances, aliases, lastId)],
     [internal]: {
       allocate,
-      linkWithSources: (clock, sources, target) => {
-        onWithSources(
-          $state,
-          clock,
-          sources,
-          write((state, call) => applyLink(state, target, call)),
-        );
-      },
       link,
       react,
       reducers,
