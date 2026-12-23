@@ -1,11 +1,15 @@
 import {
   combine,
+  createNode,
+  withRegion,
+  type Node,
   createEvent,
   type EventCallable,
   is,
   sample,
   type Store,
 } from 'effector';
+import { reconcile, orderCommand } from './runtime/graph';
 
 import {
   internal,
@@ -147,40 +151,16 @@ const sameItems = (next: readonly unknown[], prev: readonly unknown[]) =>
   next.length === prev.length &&
   next.every((item, index) => Object.is(item, prev[index]));
 
-// Сколько последних результатов помнит стор линзы. Юниты общие для всех scope,
-// а effector не отдаёт `map` прежнее значение стора: прежний массив каждого scope
-// ищется среди последних результатов.
-const RECENT = 16;
-
-// Возвращает прежний массив, если новый равен ему по содержимому: производный стор
-// не обновляется, пока выборка по сути та же — и когда рядом пишут другие scope.
-function stable<Item>(compute: () => Item[], recent: Item[][]): Item[] {
-  const next = compute();
-  const index = recent.findIndex(known => sameItems(next, known));
-
-  if (index !== -1) {
-    const known = recent[index]!;
-
-    if (index > 0) {
-      recent.splice(index, 1);
-      recent.unshift(known);
-    }
-
-    return known;
-  }
-
-  recent.unshift(next);
-
-  if (recent.length > RECENT) {
-    recent.pop();
-  }
-
-  return next;
+function stable<T>($items: Store<T[]>): Store<T[]> {
+  return reconcile($items, (prev, next) =>
+    sameItems(next, prev) ? prev : next,
+  );
 }
 
 // Свойство, которое вычисляется при первом обращении: юниты линзы создаются,
 // только если они нужны, и только один раз.
 function lazy<Target extends object, Key extends string, Value>(
+  home: Node,
   target: Target,
   key: Key,
   create: () => Value,
@@ -192,7 +172,7 @@ function lazy<Target extends object, Key extends string, Value>(
     enumerable: true,
     get: () => {
       if (!created) {
-        value = create();
+        value = withRegion(home, create);
         created = true;
       }
 
@@ -211,6 +191,7 @@ function createLens<
   deps: readonly Store<unknown>[],
   mode: 'lens' | 'selection',
 ): Lens<State, Payloads> {
+  const home = createNode({ regional: true });
   const narrow = (
     next: (
       ids: string[],
@@ -246,6 +227,7 @@ function createLens<
     fn: (call: Call<Payload>) => unknown,
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
+    if (mode === 'selection') orderCommand(event, deps.length > 0);
 
     if (deps.length === 0) {
       model[internal].link(
@@ -353,23 +335,20 @@ function createLens<
           ? instance
           : { ...instance, [key]: value };
 
-      lazy(focus, '$values', () => {
-        const last: State[typeof key][][] = [];
-
-        return derive((state, context) =>
-          stable(
-            () => select(state, context).map(id => state.instances[id]![key]),
-            last,
+      lazy(home, focus, '$values', () =>
+        stable(
+          derive((state, context) =>
+            select(state, context).map(id => state.instances[id]![key]),
           ),
-        );
-      });
-      lazy(focus, 'set', () =>
+        ),
+      );
+      lazy(home, focus, 'set', () =>
         applies<State[typeof key]>(
           'update',
           value => instance => write(instance, value),
         ),
       );
-      lazy(focus, 'over', () =>
+      lazy(home, focus, 'over', () =>
         applies<(value: State[typeof key]) => State[typeof key]>(
           'update',
           change => instance => write(instance, change(instance[key])),
@@ -380,35 +359,26 @@ function createLens<
     },
   } as Lens<State, Payloads>;
 
-  lazy(lens, '$ids', () => {
-    const last: string[][] = [];
-
-    return derive((state, context) =>
-      stable(() => select(state, context), last),
-    );
-  });
-  lazy(lens, '$items', () => {
-    const last: State[][] = [];
-
-    return derive((state, context) =>
-      stable(
-        () => select(state, context).map(id => state.instances[id]!),
-        last,
+  lazy(home, lens, '$ids', () => stable(derive(select)));
+  lazy(home, lens, '$items', () =>
+    stable(
+      derive((state, context) =>
+        select(state, context).map(id => state.instances[id]!),
       ),
-    );
-  });
-  lazy(lens, '$count', () =>
+    ),
+  );
+  lazy(home, lens, '$count', () =>
     derive((state, context) => select(state, context).length),
   );
 
-  lazy(lens, 'update', () =>
+  lazy(home, lens, 'update', () =>
     applies<Partial<State> | ((state: State) => State)>(
       'update',
       data => instance =>
         typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
-  lazy(lens, 'delete', () =>
+  lazy(home, lens, 'delete', () =>
     command<void>(
       'deleteSelected',
       ({ context }) =>
@@ -416,7 +386,7 @@ function createLens<
           select(state, context),
     ),
   );
-  lazy(lens, 'events', () => {
+  lazy(home, lens, 'events', () => {
     const events: Record<string, EventCallable<unknown>> = {};
 
     for (const [action, reducer] of Object.entries(model[internal].reducers)) {
@@ -474,6 +444,7 @@ export function selection<S extends object>(
   rows: Collection<S, Record<never, unknown>>,
 ): Selection<S> {
   function project(source: DataLens<S>): Selection<S> {
+    const home = createNode({ regional: true });
     let $state: Store<Record<string, S>> | undefined;
     return {
       filter: (...args: unknown[]) =>
@@ -481,8 +452,10 @@ export function selection<S extends object>(
       sortBy: (...args: unknown[]) =>
         project(Reflect.apply(source.sortBy, source, args)),
       get $state() {
-        return ($state ??= combine(source.$ids, source.$items, (ids, items) =>
-          Object.fromEntries(ids.map((id, index) => [id, items[index]!])),
+        return ($state ??= withRegion(home, () =>
+          combine(source.$ids, source.$items, (ids, items) =>
+            Object.fromEntries(ids.map((id, index) => [id, items[index]!])),
+          ),
         ));
       },
       get $ids() {

@@ -1,4 +1,12 @@
-import { combine, createEvent, type EventCallable, type Store } from 'effector';
+import {
+  combine,
+  createNode,
+  withRegion,
+  createEvent,
+  type EventCallable,
+  type Store,
+} from 'effector';
+import { reconcile, orderCommand } from './runtime/graph';
 
 import {
   type Instances,
@@ -156,10 +164,14 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
       fn: refs => idsOfKind(refs, kind),
     });
   }
+  const kinds = Object.keys(stores);
+  const $state = combine(Object.values(stores), states =>
+    Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
+  );
   return {
     '~kind': 'union',
     models,
-    instances: { $state: combine(stores), delete: remove },
+    instances: { $state, delete: orderCommand(remove) },
   };
 }
 
@@ -240,34 +252,20 @@ function isUnion(
 }
 
 // Keep unchanged id lists stable across updates and interleaved scopes.
-function stableGroups() {
-  const recent: Record<string, string[]>[] = [];
-  return (index: Record<string, string[]>) => {
-    const groups = Object.entries(index);
-    for (const [key, list] of groups) {
-      for (const known of recent) {
-        if (!Object.hasOwn(known, key)) continue;
-        const previous = known[key]!;
-        if (
-          previous.length === list.length &&
-          list.every((id, i) => id === previous[i])
-        ) {
-          setOwn(index, key, previous);
-          break;
-        }
-      }
-    }
-    const last = recent[0];
+function stableGroups(previous: Referrers, index: Referrers): Referrers {
+  const groups = Object.entries(index);
+  let unchanged = groups.length === Object.keys(previous).length;
+  for (const [key, list] of groups) {
+    const known = Object.hasOwn(previous, key) ? previous[key] : undefined;
     if (
-      last &&
-      groups.length === Object.keys(last).length &&
-      groups.every(([key]) => index[key] === last[key])
-    )
-      return last;
-    recent.unshift(index);
-    if (recent.length > 16) recent.pop();
-    return index;
-  };
+      known &&
+      known.length === list.length &&
+      list.every((id, i) => id === known[i])
+    ) {
+      setOwn(index, key, known);
+    } else unchanged = false;
+  }
+  return unchanged ? previous : index;
 }
 
 // --- child -------------------------------------------------------------------
@@ -331,31 +329,33 @@ export function collectionChild<Parent extends object, State extends object>(
     (state as Record<string, unknown>)[key];
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
-  const stable = stableGroups();
-  const $idsByParent = combine(
-    children.$ids,
-    children.$instances,
-    parent.$aliases,
-    (ids, instances, aliases) => {
-      const index: Record<string, string[]> = {};
+  const $idsByParent = reconcile(
+    combine(
+      children.$ids,
+      children.$instances,
+      parent.$aliases,
+      (ids, instances, aliases) => {
+        const index: Record<string, string[]> = {};
 
-      for (const id of ids) {
-        const state = instances[id];
-        const parentId = state === undefined ? undefined : parentOf(state);
+        for (const id of ids) {
+          const state = instances[id];
+          const parentId = state === undefined ? undefined : parentOf(state);
 
-        if (typeof parentId === 'string') {
-          const real = resolveAlias(aliases, parentId);
+          if (typeof parentId === 'string') {
+            const real = resolveAlias(aliases, parentId);
 
-          if (!Object.hasOwn(index, real)) {
-            setOwn(index, real, []);
+            if (!Object.hasOwn(index, real)) {
+              setOwn(index, real, []);
+            }
+
+            index[real]!.push(id);
           }
-
-          index[real]!.push(id);
         }
-      }
 
-      return stable(index);
-    },
+        return index;
+      },
+    ),
+    stableGroups,
   );
 
   // В `deleted` — настоящие id и их алиасы, так что ребёнок находится и по алиасу родителя.
@@ -515,9 +515,9 @@ function connectRef<State extends object, Target extends RefDestination>(
   const targets = refTargets(to);
   from[internal].track(field);
 
+  const home = createNode({ regional: true });
   const createIndex = () => {
-    const stable = targets.map(() => stableGroups());
-    return combine(
+    const $groups = combine(
       [
         from.$ids,
         from.$instances,
@@ -562,18 +562,21 @@ function connectRef<State extends object, Target extends RefDestination>(
           }
         }
 
-        if (targets.length === 1 && targets[0]!.kind === undefined) {
-          return stable[0]!(byKind[0]!);
-        }
-
-        const result: Record<string, Referrers> = {};
-
-        targets.forEach((target, position) => {
-          setOwn(result, target.kind!, stable[position]!(byKind[position]!));
-        });
-
-        return result;
+        return byKind;
       },
+    );
+    const $stable = reconcile($groups, (previous, next) => {
+      const groups = next.map((index, i) => stableGroups(previous[i]!, index));
+      return groups.every((index, i) => index === previous[i])
+        ? previous
+        : groups;
+    });
+    if (targets.length === 1 && targets[0]!.kind === undefined)
+      return $stable.map(groups => groups[0]!);
+    return $stable.map(groups =>
+      Object.fromEntries(
+        targets.map((target, i) => [target.kind!, groups[i]!]),
+      ),
     );
   };
 
@@ -655,7 +658,7 @@ function connectRef<State extends object, Target extends RefDestination>(
   return {
     to: to,
     get $idsByTarget() {
-      $idsByTarget ??= createIndex();
+      $idsByTarget ??= withRegion(home, createIndex);
 
       return $idsByTarget as unknown as Ref<Target>['$idsByTarget'];
     },

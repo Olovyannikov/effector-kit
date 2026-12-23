@@ -9,12 +9,13 @@ import {
   type Store,
   type StoreWritable,
 } from 'effector';
-import { route } from './runtime/graph';
+import { route, orderCommand, selectedBefore } from './runtime/graph';
 import { type AtId } from './at';
 import { selection, type Selection } from './lens';
 import { factorySid } from './factory-sid';
 import {
   buildCollection,
+  deletedRows,
   internal,
   snapshotOf,
   setOwn,
@@ -212,17 +213,17 @@ function operations<S extends object>(rows: Collection<S, Empty>) {
   );
   const $snapshot = rows.$state.map(snapshotOf<S>);
   return {
-    create,
-    upsert,
-    set,
-    update,
-    reset,
+    create: orderCommand(create),
+    upsert: orderCommand(upsert),
+    set: orderCommand(set),
+    update: orderCommand(update),
+    reset: orderCommand(reset),
     addFx,
-    delete: rows.delete,
-    clear: rows.clear,
-    rename: rows.rename,
+    delete: orderCommand(rows.delete),
+    clear: orderCommand(rows.clear),
+    rename: orderCommand(rows.rename),
     renamed: rows.renamed,
-    move: rows.move,
+    move: orderCommand(rows.move),
     $state: rows.$instances,
     $ids: rows.$ids,
     $snapshot,
@@ -280,7 +281,7 @@ function register<S extends object>(
     },
     true,
   );
-  return event;
+  return orderCommand(event);
 }
 
 function objectModel<S extends object>(
@@ -313,7 +314,7 @@ function objectModel<S extends object>(
     [internal]: rows,
     filter: all.filter,
     sortBy: all.sortBy,
-    restore,
+    restore: orderCommand(restore),
     created: created.map(v => v),
     deleted: deleted.map(v => v),
   };
@@ -340,10 +341,11 @@ function objectModel<S extends object>(
       ) {
         const trigger = createEvent<P>();
         route(trigger, target, (payload, key) => address(key!, payload), {
+          bound: true,
           selector: $id,
           filter: (_, key) => key !== null,
         });
-        return trigger;
+        return orderCommand(trigger);
       }
       const bound = Object.fromEntries(
         Object.entries(commands).map(([name, target]) => [
@@ -358,8 +360,10 @@ function objectModel<S extends object>(
         filter: (v, id) => v.id === id,
       });
       route(deleted, closed, v => v.state, {
-        selector: $id,
-        filter: (v, id) => v.id === id,
+        filter:
+          typeof id === 'string'
+            ? row => row.id === id
+            : selectedBefore(rows.$state, $id, deletedRows<S>),
       });
       return {
         ...bound,

@@ -450,6 +450,12 @@ function withFacts<State>(
   return second;
 }
 
+export function deletedRows<S>(
+  state: CollectionState<S>,
+): Deleted<S>[] | undefined {
+  return factsOf.get(state)?.find(fact => fact.type === 'deleted')?.rows;
+}
+
 // Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
 // не должно сообщать о них заново.
 function takeFacts(state: object): Fact[] {

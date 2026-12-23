@@ -1,5 +1,6 @@
 import { createEvent, type EventCallable } from 'effector';
 
+import { orderCommand } from './runtime/graph';
 import { internal, type CreateParams } from './model';
 import {
   rowsOf,
@@ -141,7 +142,8 @@ export function normalize<Input>(
   model: DataModel<any>,
   spec: ModelSpec<any, any, any> | { nested?: Relations },
 ): Normalizer<Input> {
-  return normalizeRows(rowsOf(model), spec);
+  const { set, upsert } = normalizeRows<Input>(rowsOf(model), spec);
+  return { set: orderCommand(set), upsert: orderCommand(upsert) };
 }
 
 export function normalizeRows<Input>(

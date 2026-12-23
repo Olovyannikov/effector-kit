@@ -26,6 +26,55 @@ function nodeOf(unit: Unit<unknown>): Node {
   return (unit as Unit<unknown> & { graphite: Node }).graphite;
 }
 
+// A derived store has a separate previous value in each fork. Reuse it before
+// Effector compares references, without forcing a lazy fork to initialize.
+export function reconcile<T>(
+  $store: Store<T>,
+  merge: (prev: T, next: T) => T,
+): Store<T> {
+  const node = nodeOf($store);
+  const ref: StateRef = node.meta.stateRef;
+  node.seq.unshift(
+    step.compute({
+      pure: true,
+      fn: (next, _, stack) => {
+        const previous = stack.scope
+          ? ((stack.scope as Fork).reg[ref.id] as StateRef | undefined)
+          : ref;
+        return previous ? merge(previous.current, next) : next;
+      },
+    }),
+  );
+  return $store;
+}
+
+// A selector may derive from the very store being written. Capture the matching
+// fact before the write, including when a seeded fork has never read the selector.
+export function selectedBefore<T, Row extends { id: string }>(
+  $store: Store<T>,
+  $id: Store<string | null>,
+  removed: (value: T) => Row[] | undefined,
+): (row: Row) => boolean {
+  const matches = new WeakSet<Row>();
+  const ref: StateRef = nodeOf($id).meta.stateRef;
+  nodeOf($store).seq.unshift(
+    step.compute({
+      pure: true,
+      fn: (next, _, stack) => {
+        const rows = removed(next);
+        if (rows?.length) {
+          const id = stack.scope ? stack.scope.getState($id) : ref.current;
+
+          const match = rows.find(row => row.id === id);
+          if (match) matches.add(match);
+        }
+        return next;
+      },
+    }),
+  );
+  return row => matches.has(row);
+}
+
 const probe = createNode({
   node: [
     step.compute({
@@ -258,6 +307,52 @@ export function dispose(region: Node, owner?: Scope): void {
   }
 }
 
+// Commands dispatched through at() already passed the delivery point.
+const boundRoutes = new WeakSet<Node>();
+const pending = new WeakMap<object, Node>();
+const root = {};
+
+// Start every object write at the same depth, before address resolution or
+// normalization. A reactive selection must first let map/combine settle.
+// Give each such delivery its own sampler barrier so siblings cannot coalesce.
+export function orderCommand<T>(
+  event: EventCallable<T>,
+  reactive = false,
+): EventCallable<T> {
+  const node = nodeOf(event);
+  const resume = createNode({ child: [event], regional: true });
+  node.seq.unshift(
+    step.filter({
+      fn: (params, _, stack) => {
+        const parent = stack.parent?.node;
+        if (parent && (parent === resume || boundRoutes.has(parent)))
+          return true;
+        const owner = stack.scope ?? root;
+        let target = resume;
+        if (reactive || pending.has(owner)) {
+          target = createNode({
+            child: [resume],
+            node: [
+              step.compute({
+                priority: 'sampler',
+                batch: true,
+                fn: value => {
+                  if (pending.get(owner) === target) pending.delete(owner);
+                  return value;
+                },
+              }),
+            ],
+          });
+          pending.set(owner, target);
+        }
+        launch({ target, params, defer: true });
+        return false;
+      },
+    }),
+  );
+  return event;
+}
+
 // A permanent sample link keeps its last clock payload in the fork. These
 // synchronous routes need only the current stack, even for an undefined payload.
 export function route<P, T>(
@@ -266,11 +361,12 @@ export function route<P, T>(
   map: (value: P, id: string | null) => T,
   options?: {
     selector?: Store<string | null>;
+    bound?: boolean;
     filter: (value: P, id: string | null) => boolean;
   },
 ): void {
   const selector = options?.selector;
-  createNode({
+  const link = createNode({
     parent: [source],
     child: [target],
     regional: true,
@@ -289,6 +385,7 @@ export function route<P, T>(
       step.compute({ fn: (value, _, stack) => map(value, stack.a) }),
     ],
   });
+  if (options?.bound) boundRoutes.add(link);
 }
 
 export type Port = {
