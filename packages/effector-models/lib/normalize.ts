@@ -142,7 +142,7 @@ export function normalize<Input>(
   model: DataModel<any>,
   spec: ModelSpec<any, any, any> | { nested?: Relations },
 ): Normalizer<Input> {
-  return orderCommands(normalizeRows<Input>(rowsOf(model), spec));
+  return normalizeRows<Input>(rowsOf(model), spec, 'object');
 }
 
 export function normalizeRows<Input>(
@@ -151,6 +151,7 @@ export function normalizeRows<Input>(
     | NormalizeSpec<any, any, any>
     | ModelSpec<any, any, any>
     | { nested?: Relations },
+  mode: 'collection' | 'object' = 'collection',
 ): Normalizer<Input> {
   const models = new Set<AnyModel>();
 
@@ -234,5 +235,7 @@ export function normalizeRows<Input>(
       true,
     );
   }
-  return { set, upsert };
+  return mode === 'object'
+    ? orderCommands({ set, upsert }, ...models)
+    : { set, upsert };
 }

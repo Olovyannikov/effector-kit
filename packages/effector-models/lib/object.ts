@@ -14,6 +14,7 @@ import {
   followSelection,
   orderCommand,
   orderCommands,
+  projectionFactory,
   route,
 } from './runtime/graph';
 import { type AtId } from './at';
@@ -222,18 +223,21 @@ function operations<S extends object>(
   );
   const $snapshot = rows.$state.map(snapshotOf<S>);
   return {
-    ...orderCommands({
-      create,
-      upsert,
-      set,
-      update,
-      reset,
-      restore,
-      delete: rows.delete,
-      clear: rows.clear,
-      rename: rows.rename,
-      move: rows.move,
-    }),
+    ...orderCommands(
+      {
+        create,
+        upsert,
+        set,
+        update,
+        reset,
+        restore,
+        delete: rows.delete,
+        clear: rows.clear,
+        rename: rows.rename,
+        move: rows.move,
+      },
+      rows,
+    ),
     addFx,
     renamed: rows.renamed,
     $state: rows.$instances,
@@ -293,7 +297,7 @@ function register<S extends object>(
     },
     true,
   );
-  return orderCommand(event);
+  return orderCommand(event, rows);
 }
 
 function objectModel<S extends object>(
@@ -358,7 +362,7 @@ function objectModel<S extends object>(
           selector: $id,
           filter: (_, key) => key !== null,
         });
-        return orderCommand(trigger);
+        return orderCommand(trigger, rows);
       }
       const bound = Object.fromEntries(
         Object.entries(commands).map(([name, target]) => [
@@ -372,25 +376,32 @@ function objectModel<S extends object>(
         selector: $id,
         filter: (v, id) => v.id === id,
       });
-      // Capture the selected id in the binding's own region before publication.
-      if (typeof id !== 'string') followSelection(applying);
-      const closed =
-        typeof id === 'string'
-          ? deleted.filterMap(row => (row.id === id ? row.state : undefined))
-          : sample({
-              clock: applying,
-              source: $id,
-              fn: (key, next) =>
-                deletedRows(next)?.find(row => row.id === key)?.state,
-              batch: false,
-            }).filterMap(state => state);
+      const inBinding = projectionFactory();
+      let closed: Event<S> | undefined;
+      function onDelete() {
+        if (typeof id === 'string')
+          return deleted.filterMap(row =>
+            row.id === id ? row.state : undefined,
+          );
+        // Only a consumer of deleted needs the id from before each write.
+        followSelection(rows, $id);
+        return sample({
+          clock: applying,
+          source: $id,
+          fn: (key, next) =>
+            deletedRows(next)?.find(row => row.id === key)?.state,
+          batch: false,
+        }).filterMap(state => state);
+      }
       return {
         ...bound,
         instance: {
           $id,
           $state,
           created: opened.map(v => v),
-          deleted: closed,
+          get deleted() {
+            return (closed ??= inBinding(onDelete));
+          },
           create: bind(shared.create, (id, payload: Partial<S>) => ({
             id,
             payload,

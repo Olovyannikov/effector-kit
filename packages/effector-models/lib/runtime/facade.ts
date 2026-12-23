@@ -2,14 +2,19 @@ import {
   combine,
   createEvent,
   createEffect,
-  createNode,
   createStore,
   sample,
-  withRegion,
   type EventCallable,
   type Store,
 } from 'effector';
-import { route, port, setKind, type Port, type Schema } from './graph';
+import {
+  route,
+  port,
+  projectionFactory,
+  setKind,
+  type Port,
+  type Schema,
+} from './graph';
 import type { Failure } from './types';
 
 export type Entry = { id: string; payload?: unknown };
@@ -195,7 +200,7 @@ export function facade(
     createStore(empty, { serialize: 'ignore' }).on(commit, (_, next) => next);
   const $ids = $snapshot.map(s => s.ids);
   const $state = $snapshot.map(s => s.state);
-  const home = createNode({ regional: true });
+  const inModel = projectionFactory();
   const roots = new Map<string, Port>();
 
   route(create, dispatch, params => ({
@@ -238,7 +243,7 @@ export function facade(
   function root(key: string) {
     const existing = roots.get(key);
     if (existing) return existing;
-    return withRegion(home, () => {
+    return inModel(() => {
       const handle = make(key);
       roots.set(key, handle);
       register(handle.event, path, key);
@@ -260,7 +265,7 @@ export function facade(
   }
 
   function at(id: string | Store<string | null>) {
-    const region = createNode({ regional: true });
+    const inBinding = projectionFactory();
     const $id =
       typeof id === 'string'
         ? createStore<string | null>(id, { serialize: 'ignore' }).map(
@@ -362,7 +367,7 @@ export function facade(
         const existing = members.get(key);
         if (existing) return existing;
         const selectors = [...path, { model: key, $id }];
-        return withRegion(region, () => {
+        return inBinding(() => {
           if (shape.schema?.get(key) === 'model') {
             const child = project(key, selectors);
             members.set(key, child);
@@ -389,7 +394,7 @@ export function facade(
             ? local.event
             : earlyMember(
                 local,
-                () => withRegion(region, () => project(key, selectors)),
+                () => inBinding(() => project(key, selectors)),
                 (ref, field) => register(ref, selectors, field),
               );
           members.set(key, member);
@@ -419,15 +424,15 @@ export function facade(
     create,
     reset,
     get addFx() {
-      return (addFx ??= withRegion(home, makeAdd));
+      return (addFx ??= inModel(makeAdd));
     },
     get $items() {
-      return ($items ??= withRegion(home, () =>
+      return ($items ??= inModel(() =>
         $snapshot.map(({ ids, state }) => ids.map(id => state[id]!)),
       ));
     },
     get $count() {
-      return ($count ??= withRegion(home, () => $ids.map(ids => ids.length)));
+      return ($count ??= inModel(() => $ids.map(ids => ids.length)));
     },
     delete: remove,
     activate,

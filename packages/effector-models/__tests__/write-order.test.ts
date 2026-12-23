@@ -1,4 +1,12 @@
-import { allSettled, createEvent, createStore, fork, sample } from 'effector';
+import {
+  allSettled,
+  combine,
+  createEvent,
+  createStore,
+  fork,
+  launch,
+  sample,
+} from 'effector';
 import { expect, test } from 'vitest';
 import { child, model, normalize, union } from '../lib';
 
@@ -210,11 +218,16 @@ test('a command delivered both directly and by a nested unbatched sample runs tw
   expect(scope.getState(Tasks.instances.$state).a?.n).toBe(2);
 });
 
-test.each(['direct', 'union'])(
+test.each(['direct', 'union', 'multi-model union'])(
   'a %s deletion advances a reactive selection before the next write',
   async kind => {
     const Tasks = model({ n: 0 });
-    const group = union({ task: Tasks });
+    const People = model({ name: '' });
+    const group = union({ task: Tasks, person: People });
+    const person = People.instances.at(
+      combine([People.instances.$ids], ([ids]) => ids[0] ?? null),
+    ).instance;
+    const $peopleRemoved = createStore(0).on(person.deleted, n => n + 1);
     const rows = Tasks.instances;
     const visible = rows.filter(createStore(true), () => true);
     const first = rows.at(visible.$ids.map(ids => ids[0] ?? null)).instance;
@@ -226,18 +239,164 @@ test.each(['direct', 'union'])(
     sample({
       clock: go,
       target: [
-        kind === 'union'
-          ? group.instances.delete.prepend<void>(() => ({
-              kind: 'task',
-              id: 'a',
-            }))
-          : rows.delete.prepend<void>(() => 'a'),
+        kind === 'direct'
+          ? rows.delete.prepend<void>(() => 'a')
+          : group.instances.delete.prepend<void>(() =>
+              kind === 'union'
+                ? { kind: 'task', id: 'a' }
+                : [
+                    { kind: 'task', id: 'a' },
+                    { kind: 'person', id: 'p' },
+                  ],
+            ),
         rows.delete.prepend<void>(() => 'b'),
       ],
     });
-    const scope = fork({ values: [rows.seed({ a: { n: 1 }, b: { n: 2 } })] });
+    const scope = fork({
+      values: [
+        rows.seed({ a: { n: 1 }, b: { n: 2 } }),
+        People.instances.seed({ p: { name: 'Pat' } }),
+      ],
+    });
     expect(scope.getState(first.$id)).toBe('a');
     await allSettled(go, { scope });
+    expect(scope.getState($gone)).toEqual([1, 2]);
+    expect(scope.getState($peopleRemoved)).toBe(
+      kind === 'multi-model union' ? 1 : 0,
+    );
+  },
+);
+
+test.each(['plain', 'combined'])(
+  'a late %s binding cannot delay an independent write',
+  async kind => {
+    const tasks = model({ n: 1 }).instances;
+    const notes = model({ n: 1 }).instances;
+    const selected = tasks.filter(createStore(true), () => true);
+    const go = createEvent();
+    const $seen = createStore<string[][]>([]);
+    sample({ clock: go, target: [selected.delete, notes.clear] });
+    sample({ clock: go, source: [tasks.$ids, notes.$ids], target: $seen });
+    const first = tasks.at(
+      kind === 'plain'
+        ? createStore('task')
+        : combine([tasks.$ids], ([ids]) => ids[0] ?? null),
+    ).instance;
+    const $removed = createStore(0).on(first.deleted, n => n + 1);
+    const scope = fork({
+      values: [tasks.seed({ task: { n: 1 } }), notes.seed({ note: { n: 1 } })],
+    });
+    await allSettled(go, { scope });
+    expect(scope.getState($seen)).toEqual([[], []]);
+    expect(scope.getState($removed)).toBe(1);
+  },
+);
+
+test('restore is silent and the next deletion reports the restored first instance', async () => {
+  const rows = model({ n: 0 }).instances;
+  const first = rows.at(
+    combine([rows.$ids], ([ids]) => ids[0] ?? null),
+  ).instance;
+  const $removed = createStore<number[]>([]).on(first.deleted, (list, row) => [
+    ...list,
+    row.n,
+  ]);
+  const go = createEvent();
+  sample({
+    clock: go,
+    target: [
+      rows.restore.prepend<void>(() => ({
+        ids: ['b'],
+        instances: { b: { n: 2 } },
+        lastId: 0,
+      })),
+      rows.delete.prepend<void>(() => 'b'),
+    ],
+  });
+  const scope = fork({ values: [rows.seed({ a: { n: 1 } })] });
+  expect(scope.getState(first.$id)).toBe('a');
+  await allSettled(go, { scope });
+  expect(scope.getState(rows.$ids)).toEqual([]);
+  expect(scope.getState($removed)).toEqual([2]);
+});
+
+test('launch preserves each payload when the same command occurs multiple times', () => {
+  const Tasks = model(
+    { n: 0 },
+    { digit: (row, digit: number) => ({ n: 10 * row.n + digit }) },
+  );
+  const scope = fork({ values: [Tasks.instances.seed({ a: { n: 0 } })] });
+  launch({
+    target: [Tasks.digit, Tasks.digit, Tasks.digit],
+    params: [1, 2, 3].map(payload => ({ id: 'a', payload })),
+    scope,
+  });
+  expect(scope.getState(Tasks.instances.$state).a?.n).toBe(123);
+});
+
+test('declaring an unused dynamic binding cannot delay writes to the same model', async () => {
+  const rows = model({ n: 1 }).instances;
+  const go = createEvent();
+  const $seen = createStore<string[]>(['unread']);
+  sample({
+    clock: go,
+    target: [
+      rows.delete.prepend<void>(() => 'a'),
+      rows.delete.prepend<void>(() => 'b'),
+    ],
+  });
+  sample({ clock: go, source: rows.$ids, target: $seen });
+  rows.at(combine([rows.$ids], ([ids]) => ids[0] ?? null));
+  const scope = fork({ values: [rows.seed({ a: { n: 1 }, b: { n: 2 } })] });
+  await allSettled(go, { scope });
+  expect(scope.getState($seen)).toEqual([]);
+});
+
+test('created can drive a dependent command once for a new id', async () => {
+  const Tasks = model({ n: 0 }, { inc: row => ({ n: row.n + 1 }) });
+  sample({
+    clock: Tasks.instances.created,
+    fn: ({ id }) => ({ id }),
+    target: Tasks.inc,
+  });
+  const scope = fork();
+  await allSettled(Tasks.instances.create, { scope, params: { id: 'a' } });
+  await allSettled(Tasks.instances.create, { scope, params: { id: 'a' } });
+  expect(scope.getState(Tasks.instances.$state)).toEqual({ a: { n: 1 } });
+});
+
+test.each(['child then normalize', 'child then parent', 'parent twice'])(
+  '%s reports each selected child before deletion',
+  async path => {
+    const Lists = model({ title: '' });
+    const Tasks = model({ list: '', n: 0 });
+    const tasks = child({ parent: Lists, children: Tasks, field: 'list' });
+    const plan = normalize(Lists, { nested: { tasks } });
+    const rows = Tasks.instances;
+    const first = rows.at(
+      combine([rows.$ids], ([ids]) => ids[0] ?? null),
+    ).instance;
+    const $gone = createStore<number[]>([]).on(first.deleted, (list, row) => [
+      ...list,
+      row.n,
+    ]);
+    const go = createEvent();
+    const remove =
+      path === 'parent twice' ? Lists.instances.delete : rows.delete;
+    const finish =
+      path === 'child then normalize'
+        ? plan.set.prepend<void>(() => [{ id: 'b', title: 'b', tasks: [] }])
+        : Lists.instances.delete.prepend<void>(() => 'b');
+    sample({ clock: go, target: [remove.prepend<void>(() => 'a'), finish] });
+    const scope = fork({
+      values: [
+        Lists.instances.seed({ a: { title: 'a' }, b: { title: 'b' } }),
+        rows.seed({ a: { list: 'a', n: 1 }, b: { list: 'b', n: 2 } }),
+      ],
+    });
+    expect(scope.getState(first.$id)).toBe('a');
+    await allSettled(go, { scope });
+    expect(scope.getState(rows.$ids)).toEqual([]);
     expect(scope.getState($gone)).toEqual([1, 2]);
   },
 );

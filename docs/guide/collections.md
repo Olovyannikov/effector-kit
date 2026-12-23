@@ -34,6 +34,25 @@ const $completed = Todos.instances.filter(todo => todo.done).$ids
 
 Declare the binding once. For a changing selection pass a `Store<string | null>` to `at`. A null id skips bound commands. With a known id you can call `task.instance.create()` even when the state is still null. [Selections](./lenses) target multiple instances.
 
+## Command order in one tick {#command-order}
+
+Within a scope, object models process commands in the order they reach the model. Each delivery runs once and sees the previous write. For example, sending the same toggle twice flips the value twice. A direct target can reach the model before a target routed through `.prepend` or another `sample`, even if it comes last in the array.
+
+If `at($id)` selects the first row, two successive deletes can remove two rows. The binding's `instance.deleted` reports the row selected just before each write. A single batch deletion reports at most one row on that binding. `restore` emits no lifecycle events, and the next command uses the restored state.
+
+A separate `sample` on the same clock can read intermediate state. When an action depends on a new instance, use `instances.created` as its clock. Here only new tasks with an empty title get a default title.
+
+```ts
+import { sample } from 'effector'
+
+sample({
+  clock: Todos.instances.created,
+  filter: ({ state }) => state.title === '',
+  fn: ({ id }) => ({ id, payload: 'Untitled' }),
+  target: Editable.titled,
+})
+```
+
 ## Ownership and nested data {#child}
 
 ```ts

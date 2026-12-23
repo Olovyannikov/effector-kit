@@ -224,7 +224,7 @@ function createLens<
     fn: (call: Call<Payload>) => unknown,
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
-    if (mode === 'selection') orderCommand(event);
+    if (mode === 'selection') orderCommand(event, model);
 
     if (deps.length === 0) {
       model[internal].link(
