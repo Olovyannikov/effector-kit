@@ -7,6 +7,7 @@ import {
   scopeBind,
   step,
   withRegion,
+  type Event,
   type EventCallable,
   type Node,
   type Store,
@@ -290,114 +291,135 @@ export function dispose(region: Node, owner?: Scope): void {
   }
 }
 
-// A single Effector launch can have several root stacks. Serialize commands
-// as they arrive, including nested samples, until the synchronous queue drains.
-type Writer = { readonly $state: Store<unknown> };
-type Command = { target: Node; params: unknown; writers: readonly Writer[] };
+// A command can trigger several writes through union, normalization and
+// cascades. Drain those writes before delivering the next command.
+type Delivery = { target: Node; params: unknown };
+type Write = Delivery & { applying: Unit<unknown> };
 type Queue = {
-  commands: Command[];
+  scope: Scope | undefined;
+  commands: Delivery[];
+  writes: Write[];
   cursor: number;
-  pending: Map<Writer, Node>;
+  selected: Map<Store<string | null>, string | null>;
 };
-const globalScope = {};
-const queues = new WeakMap<object, Queue>();
+let active: Queue | undefined;
 const boundRoutes = new WeakSet<Node>();
 
-// A parent command can delete descendants in the same write. Let the relation's
-// region own this edge so clearing the region also removes it from traversal.
-const cascades = new WeakMap<Node, Writer>();
-export function registerCascade(parent: Writer, child: Writer): void {
-  if (parent === child) return;
-  const edge = createNode({
-    regional: true,
-    family: { owners: [parent.$state] },
+// Advance independently of the reducer so a thrown error cannot block later
+// commands. The barrier lets combine consume each update before the next write.
+const advance = createNode({
+  node: [step.compute({ priority: 'barrier', batch: true, fn: next })],
+});
+function commit({ target, params }: Write) {
+  launch({
+    target: [target, advance],
+    params: [params, undefined],
+    defer: true,
   });
-  cascades.set(edge, child);
 }
 
-function affected(writers: readonly Writer[]) {
-  const result = new Set(writers);
-  for (const writer of result) {
-    for (const edge of nodeOf(writer.$state).family.links) {
-      const child = cascades.get(edge);
-      if (child) result.add(child);
-    }
-  }
-  return result;
-}
-
-function deliver(scope: object) {
-  const queue = queues.get(scope)!;
-  const command = queue.commands[queue.cursor];
-  if (!command) {
-    queues.delete(scope);
+function next() {
+  const queue = active!;
+  const write = queue.writes.shift();
+  if (write) {
+    // The first command uses the selection at delivery. Later commands must
+    // also see selector changes caused by earlier commands in this tick.
+    const reader =
+      queue.cursor > 1 && readers.get(write.applying)?.family.links.at(-1);
+    if (reader) launch({ target: reader, params: write, defer: true });
+    else commit(write);
     return;
   }
-  // Wait only for selections on models that this command can change.
-  if (queue.pending.size) {
-    for (const writer of affected(command.writers)) {
-      const barrier = queue.pending.get(writer);
-      if (barrier) {
-        queue.pending.delete(writer);
-        launch({ target: barrier, params: scope, defer: true });
-        return;
-      }
-    }
+  const command = queue.commands[queue.cursor++];
+  if (!command) {
+    active = undefined;
+    return;
   }
-  queue.cursor++;
-  launch({ target: command.target, params: command.params, defer: true });
+  queue.selected.clear();
+  launch({ ...command, defer: true });
 }
 
-// Register after the id's derived stores. A write invalidates only this model's
-// selection, including restore, nested normalization and union members.
-export function followSelection(
-  writer: Writer,
+// Effector 23 batches sampler steps (including combine) across scopes. When
+// launches overlap, resume the other scope on its original stack once the
+// current scope's samplers have drained. No state survives the synchronous tick.
+const afterSamplers = createNode({
+  node: [step.run({ fn: (job, _, stack) => schedule(stack.scope, job) })],
+});
+function schedule(scope: Scope | undefined, job: Delivery | Write) {
+  if (active && active.scope !== scope) {
+    launch({ target: afterSamplers, params: job, defer: true });
+    return;
+  }
+  const queue: Queue = active ?? {
+    scope,
+    commands: [],
+    writes: [],
+    cursor: 0,
+    selected: new Map(),
+  };
+  if ('applying' in job) queue.writes.push(job);
+  else queue.commands.push(job);
+  if (!active) {
+    active = queue;
+    next();
+  }
+}
+
+// Each dynamic deletion reader contributes a sampler after its selector.
+// The last active reader covers the earlier ones. Effector removes its link
+// automatically when the binding's region is disposed.
+const readers = new WeakMap<Unit<unknown>, Node>();
+export function followSelection<S, R>(
+  applying: Unit<S>,
   $id: Store<string | null>,
-): void {
-  if (!nodeOf($id).meta.derived) return;
-  const barrier = createNode({
-    regional: true,
-    node: [step.compute({ priority: 'sampler', batch: true, fn: deliver })],
-  });
+  read: (id: string | null, state: S) => R | undefined,
+): Event<R> {
+  let group = readers.get(applying);
+  if (!group) {
+    group = createNode();
+    readers.set(applying, group);
+  }
   createNode({
-    parent: [writer.$state],
+    family: { owners: [group] },
     regional: true,
-    family: { owners: [writer.$state] },
     node: [
       step.compute({
-        fn: (_, __, stack) => {
-          queues.get(stack.scope ?? globalScope)?.pending.set(writer, barrier);
-        },
+        priority: 'sampler',
+        batch: true,
+        fn: commit,
       }),
     ],
   });
+  const result = createEvent<R | undefined>();
+  route(
+    applying,
+    result,
+    (state, id) => {
+      // A direct deletion and its cascade share the same initial selection.
+      const selected = active!.selected;
+      const previous = selected.get($id);
+      if (previous !== undefined) return read(previous, state);
+      selected.set($id, id);
+      return read(id, state);
+    },
+    { selector: $id, filter: () => true },
+  );
+  return result.filterMap(value => value);
 }
 
 export function orderCommands<
   Commands extends Record<keyof Commands, EventCallable<any>>,
->(commands: Commands, ...writers: Writer[]): Commands {
+>(commands: Commands): Commands {
   for (const key in commands)
-    if (Object.hasOwn(commands, key)) orderCommand(commands[key], ...writers);
+    if (Object.hasOwn(commands, key)) orderCommand(commands[key]);
   return commands;
 }
 
-// Reducers and their synchronous links run before the next delivery.
-const advance = createNode({
-  node: [
-    step.compute({
-      priority: 'barrier',
-      fn: (_, __, stack) => deliver(stack.scope ?? globalScope),
-    }),
-  ],
-});
-
-export function orderCommand<T>(
-  event: EventCallable<T>,
-  ...writers: Writer[]
-): EventCallable<T> {
+export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
+  // Only the event filter and queued deliveries hold this node. It must still
+  // advance the queue if the event's region is disposed before delivery.
   const resume = createNode({
     child: [event, advance],
-    regional: true,
     node: [
       step.compute({ priority: 'sampler', batch: true, fn: value => value }),
     ],
@@ -408,18 +430,7 @@ export function orderCommand<T>(
         const parent = stack.parent?.node;
         if (parent === resume || (parent && boundRoutes.has(parent)))
           return true;
-        const scope = stack.scope ?? globalScope;
-        const command = { target: resume, params, writers };
-        const queue = queues.get(scope);
-        if (queue) queue.commands.push(command);
-        else {
-          queues.set(scope, {
-            commands: [command],
-            cursor: 0,
-            pending: new Map(),
-          });
-          deliver(scope);
-        }
+        schedule(stack.scope, { target: resume, params });
         return false;
       },
     }),
@@ -519,20 +530,15 @@ export function setSnapshotSid($store: Store<unknown>, sid: string): void {
   meta.stateRef.sid = sid;
 }
 
-// Match store.on's read priority. Several relations can react to one fact and
-// write the same model. Each reducer must see the previous reducer's commit.
+// A single command can reach the same store both directly and through a
+// relation. Schedule the actual reducer so it reads the last committed state.
 export function reduceTo<S, P>(
   $store: Store<S>,
   clock: Unit<P>,
   reduce: (state: S, payload: P) => S,
   target: EventCallable<S>,
 ): void {
-  // Effector 23 uses 'read' for store.on but omits it from the public union.
-  const priority = 'read' as NonNullable<
-    Parameters<typeof step.mov>[0]['priority']
-  >;
-  createNode({
-    parent: [clock],
+  const write = createNode({
     child: [target],
     regional: true,
     family: { owners: [$store, clock] },
@@ -541,11 +547,23 @@ export function reduceTo<S, P>(
         from: 'store',
         store: nodeOf($store).meta.stateRef,
         to: 'a',
-        priority,
       }),
       step.compute({
         pure: true,
         fn: (payload, _, stack) => reduce(stack.a, payload),
+      }),
+    ],
+  });
+
+  createNode({
+    parent: [clock],
+    regional: true,
+    family: { owners: [$store, clock] },
+    node: [
+      step.compute({
+        fn: (params, _, stack) => {
+          schedule(stack.scope, { target: write, params, applying: target });
+        },
       }),
     ],
   });

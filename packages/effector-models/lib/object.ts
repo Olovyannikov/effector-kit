@@ -3,7 +3,6 @@ import {
   combine,
   createEvent,
   createStore,
-  sample,
   type Effect,
   type Event,
   type EventCallable,
@@ -223,21 +222,18 @@ function operations<S extends object>(
   );
   const $snapshot = rows.$state.map(snapshotOf<S>);
   return {
-    ...orderCommands(
-      {
-        create,
-        upsert,
-        set,
-        update,
-        reset,
-        restore,
-        delete: rows.delete,
-        clear: rows.clear,
-        rename: rows.rename,
-        move: rows.move,
-      },
-      rows,
-    ),
+    ...orderCommands({
+      create,
+      upsert,
+      set,
+      update,
+      reset,
+      restore,
+      delete: rows.delete,
+      clear: rows.clear,
+      rename: rows.rename,
+      move: rows.move,
+    }),
     addFx,
     renamed: rows.renamed,
     $state: rows.$instances,
@@ -297,7 +293,7 @@ function register<S extends object>(
     },
     true,
   );
-  return orderCommand(event, rows);
+  return orderCommand(event);
 }
 
 function objectModel<S extends object>(
@@ -362,7 +358,7 @@ function objectModel<S extends object>(
           selector: $id,
           filter: (_, key) => key !== null,
         });
-        return orderCommand(trigger, rows);
+        return orderCommand(trigger);
       }
       const bound = Object.fromEntries(
         Object.entries(commands).map(([name, target]) => [
@@ -384,14 +380,11 @@ function objectModel<S extends object>(
             row.id === id ? row.state : undefined,
           );
         // Only a consumer of deleted needs the id from before each write.
-        followSelection(rows, $id);
-        return sample({
-          clock: applying,
-          source: $id,
-          fn: (key, next) =>
-            deletedRows(next)?.find(row => row.id === key)?.state,
-          batch: false,
-        }).filterMap(state => state);
+        return followSelection(
+          applying,
+          $id,
+          (key, next) => deletedRows(next)?.find(row => row.id === key)?.state,
+        );
       }
       return {
         ...bound,
