@@ -1,4 +1,4 @@
-import { allSettled, fork } from 'effector';
+import { allSettled, createStore, fork } from 'effector';
 import { expect, test } from 'vitest';
 import { child, model, ref, union } from '../lib';
 
@@ -68,9 +68,9 @@ test('selection commands, state and reference indexes survive disposal of their 
   const relation = ref({ from: Rows, field: 'parent', to: Parent });
   const selected = Rows.instances.filter(row => row.parent === 'p');
   const readers = model(() => {
-    const reset = selected.delete.prepend<void>(() => undefined);
+    const deleteSelected = selected.delete.prepend<void>(() => undefined);
     return {
-      reset,
+      deleteSelected,
       state: selected.$state.map(state => Object.keys(state)),
       refs: relation.$idsByTarget.map(index => index.p ?? []),
     };
@@ -88,4 +88,45 @@ test('selection commands, state and reference indexes survive disposal of their 
   await allSettled(selected.delete, { scope: b });
   expect(b.getState(selected.$state)).toEqual({});
   expect(b.getState(relation.$idsByTarget)).toEqual({});
+});
+
+test('disposing a local binding leaves the shared writer usable in every fork', async () => {
+  const rows = model({ n: 0 }).instances;
+  const readers = model(() => {
+    const $id = createStore('a', { serialize: 'ignore' });
+    return { deleted: rows.at($id).instance.deleted };
+  }).instances;
+  const a = fork(),
+    b = fork();
+  await allSettled(readers.create, { scope: a, params: { id: 'reader' } });
+  expect(a.getState(readers.$ids)).toEqual(['reader']);
+  await allSettled(readers.delete, { scope: a, params: 'reader' });
+  for (const scope of [b, a]) {
+    await allSettled(rows.create, { scope, params: { id: 'a' } });
+    await allSettled(rows.clear, { scope });
+    expect(scope.getState(rows.$ids)).toEqual([]);
+  }
+});
+
+test('first access from a seeded fork keeps global projections in the declaring scope', async () => {
+  const rows = model({ n: 0 }).instances;
+  const selected = rows.filter(row => row.n > 0);
+  const readers = model(() => ({
+    items: rows.$items.map(items => items.length),
+    count: rows.$count.map(n => n),
+    keys: selected.$state.map(state => Object.keys(state)),
+  })).instances;
+  rows.create({ id: 'public', payload: { n: 1 } });
+  const scope = fork({
+    values: [rows.seed({ private: { n: 2 }, hidden: { n: 0 } })],
+  });
+  await allSettled(readers.create, { scope, params: { id: 'reader' } });
+  expect(scope.getState(readers.$state).reader).toEqual({
+    items: 2,
+    count: 2,
+    keys: ['private'],
+  });
+  expect(rows.$items.getState()).toEqual([{ n: 1 }]);
+  expect(rows.$count.getState()).toBe(1);
+  expect(selected.$state.getState()).toEqual({ public: { n: 1 } });
 });

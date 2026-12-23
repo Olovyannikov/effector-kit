@@ -3,13 +3,19 @@ import {
   combine,
   createEvent,
   createStore,
+  sample,
   type Effect,
   type Event,
   type EventCallable,
   type Store,
   type StoreWritable,
 } from 'effector';
-import { route, orderCommand, selectedBefore } from './runtime/graph';
+import {
+  followSelection,
+  orderCommand,
+  orderCommands,
+  route,
+} from './runtime/graph';
 import { type AtId } from './at';
 import { selection, type Selection } from './lens';
 import { factorySid } from './factory-sid';
@@ -165,7 +171,10 @@ function entries<S>(values: Batch<Entry<S>>): CreateParams<S>[] {
   );
 }
 
-function operations<S extends object>(rows: Collection<S, Empty>) {
+function operations<S extends object>(
+  rows: Collection<S, Empty>,
+  restore: EventCallable<ObjectSnapshot<S>>,
+) {
   // Connect directly to the writer, so create and commands in one tick
   // arrive at the same graph depth.
   const create = createEvent<Batch<Entry<S>>>();
@@ -213,17 +222,20 @@ function operations<S extends object>(rows: Collection<S, Empty>) {
   );
   const $snapshot = rows.$state.map(snapshotOf<S>);
   return {
-    create: orderCommand(create),
-    upsert: orderCommand(upsert),
-    set: orderCommand(set),
-    update: orderCommand(update),
-    reset: orderCommand(reset),
+    ...orderCommands({
+      create,
+      upsert,
+      set,
+      update,
+      reset,
+      restore,
+      delete: rows.delete,
+      clear: rows.clear,
+      rename: rows.rename,
+      move: rows.move,
+    }),
     addFx,
-    delete: orderCommand(rows.delete),
-    clear: orderCommand(rows.clear),
-    rename: orderCommand(rows.rename),
     renamed: rows.renamed,
-    move: orderCommand(rows.move),
     $state: rows.$instances,
     $ids: rows.$ids,
     $snapshot,
@@ -295,6 +307,7 @@ function objectModel<S extends object>(
   const restore = createEvent<ObjectSnapshot<S>>();
   const created = createEvent<Created<S>>();
   const deleted = createEvent<Deleted<S>>();
+  const applying = createEvent<CollectionState<S>>();
   const rows = buildCollection(
     {
       name: name ?? 'model',
@@ -306,15 +319,15 @@ function objectModel<S extends object>(
       restore,
       created,
       deleted,
+      applying,
     },
   );
   const all = selection(rows);
   const shared = {
-    ...operations(rows),
+    ...operations(rows, restore),
     [internal]: rows,
     filter: all.filter,
     sortBy: all.sortBy,
-    restore: orderCommand(restore),
     created: created.map(v => v),
     deleted: deleted.map(v => v),
   };
@@ -354,24 +367,30 @@ function objectModel<S extends object>(
         ]),
       );
       const opened = createEvent<Partial<S> | undefined>();
-      const closed = createEvent<S>();
+
       route(created, opened, v => v.payload, {
         selector: $id,
         filter: (v, id) => v.id === id,
       });
-      route(deleted, closed, v => v.state, {
-        filter:
-          typeof id === 'string'
-            ? row => row.id === id
-            : selectedBefore(rows.$state, $id, deletedRows<S>),
-      });
+      // Capture the selected id in the binding's own region before publication.
+      if (typeof id !== 'string') followSelection(applying);
+      const closed =
+        typeof id === 'string'
+          ? deleted.filterMap(row => (row.id === id ? row.state : undefined))
+          : sample({
+              clock: applying,
+              source: $id,
+              fn: (key, next) =>
+                deletedRows(next)?.find(row => row.id === key)?.state,
+              batch: false,
+            }).filterMap(state => state);
       return {
         ...bound,
         instance: {
           $id,
           $state,
           created: opened.map(v => v),
-          deleted: closed.map(v => v),
+          deleted: closed,
           create: bind(shared.create, (id, payload: Partial<S>) => ({
             id,
             payload,

@@ -1,12 +1,5 @@
-import {
-  combine,
-  createNode,
-  withRegion,
-  createEvent,
-  type EventCallable,
-  type Store,
-} from 'effector';
-import { reconcile, orderCommand } from './runtime/graph';
+import { combine, createEvent, type EventCallable, type Store } from 'effector';
+import { orderCommand, projectionFactory, reconcile } from './runtime/graph';
 
 import {
   type Instances,
@@ -515,7 +508,7 @@ function connectRef<State extends object, Target extends RefDestination>(
   const targets = refTargets(to);
   from[internal].track(field);
 
-  const home = createNode({ regional: true });
+  const inRegion = projectionFactory();
   const createIndex = () => {
     const $groups = combine(
       [
@@ -658,7 +651,7 @@ function connectRef<State extends object, Target extends RefDestination>(
   return {
     to: to,
     get $idsByTarget() {
-      $idsByTarget ??= withRegion(home, createIndex);
+      $idsByTarget ??= inRegion(createIndex);
 
       return $idsByTarget as unknown as Ref<Target>['$idsByTarget'];
     },

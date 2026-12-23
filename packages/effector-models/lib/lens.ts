@@ -1,15 +1,12 @@
 import {
   combine,
-  createNode,
-  withRegion,
-  type Node,
   createEvent,
   type EventCallable,
   is,
   sample,
   type Store,
 } from 'effector';
-import { reconcile, orderCommand } from './runtime/graph';
+import { orderCommand, projectionFactory, reconcile } from './runtime/graph';
 
 import {
   internal,
@@ -160,7 +157,7 @@ function stable<T>($items: Store<T[]>): Store<T[]> {
 // Свойство, которое вычисляется при первом обращении: юниты линзы создаются,
 // только если они нужны, и только один раз.
 function lazy<Target extends object, Key extends string, Value>(
-  home: Node,
+  inRegion: ReturnType<typeof projectionFactory>,
   target: Target,
   key: Key,
   create: () => Value,
@@ -172,7 +169,7 @@ function lazy<Target extends object, Key extends string, Value>(
     enumerable: true,
     get: () => {
       if (!created) {
-        value = withRegion(home, create);
+        value = inRegion(create);
         created = true;
       }
 
@@ -191,7 +188,7 @@ function createLens<
   deps: readonly Store<unknown>[],
   mode: 'lens' | 'selection',
 ): Lens<State, Payloads> {
-  const home = createNode({ regional: true });
+  const inRegion = projectionFactory();
   const narrow = (
     next: (
       ids: string[],
@@ -227,7 +224,7 @@ function createLens<
     fn: (call: Call<Payload>) => unknown,
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
-    if (mode === 'selection') orderCommand(event, deps.length > 0);
+    if (mode === 'selection') orderCommand(event);
 
     if (deps.length === 0) {
       model[internal].link(
@@ -243,11 +240,6 @@ function createLens<
     }
 
     const target = { to, fn } as ModelLink<State, Call<Payload>>;
-    if (mode === 'selection') {
-      model[internal].linkWithSources(event, deps, target);
-      return event;
-    }
-
     const called = createEvent<Call<Payload>>();
 
     sample({
@@ -255,6 +247,7 @@ function createLens<
       source: [...deps],
       fn: (context, payload) => ({ payload, context }),
       target: called,
+      batch: mode !== 'selection',
     });
     model[internal].link(called, target, true);
 
@@ -335,20 +328,20 @@ function createLens<
           ? instance
           : { ...instance, [key]: value };
 
-      lazy(home, focus, '$values', () =>
+      lazy(inRegion, focus, '$values', () =>
         stable(
           derive((state, context) =>
             select(state, context).map(id => state.instances[id]![key]),
           ),
         ),
       );
-      lazy(home, focus, 'set', () =>
+      lazy(inRegion, focus, 'set', () =>
         applies<State[typeof key]>(
           'update',
           value => instance => write(instance, value),
         ),
       );
-      lazy(home, focus, 'over', () =>
+      lazy(inRegion, focus, 'over', () =>
         applies<(value: State[typeof key]) => State[typeof key]>(
           'update',
           change => instance => write(instance, change(instance[key])),
@@ -359,26 +352,26 @@ function createLens<
     },
   } as Lens<State, Payloads>;
 
-  lazy(home, lens, '$ids', () => stable(derive(select)));
-  lazy(home, lens, '$items', () =>
+  lazy(inRegion, lens, '$ids', () => stable(derive(select)));
+  lazy(inRegion, lens, '$items', () =>
     stable(
       derive((state, context) =>
         select(state, context).map(id => state.instances[id]!),
       ),
     ),
   );
-  lazy(home, lens, '$count', () =>
+  lazy(inRegion, lens, '$count', () =>
     derive((state, context) => select(state, context).length),
   );
 
-  lazy(home, lens, 'update', () =>
+  lazy(inRegion, lens, 'update', () =>
     applies<Partial<State> | ((state: State) => State)>(
       'update',
       data => instance =>
         typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
-  lazy(home, lens, 'delete', () =>
+  lazy(inRegion, lens, 'delete', () =>
     command<void>(
       'deleteSelected',
       ({ context }) =>
@@ -386,7 +379,7 @@ function createLens<
           select(state, context),
     ),
   );
-  lazy(home, lens, 'events', () => {
+  lazy(inRegion, lens, 'events', () => {
     const events: Record<string, EventCallable<unknown>> = {};
 
     for (const [action, reducer] of Object.entries(model[internal].reducers)) {
@@ -444,7 +437,7 @@ export function selection<S extends object>(
   rows: Collection<S, Record<never, unknown>>,
 ): Selection<S> {
   function project(source: DataLens<S>): Selection<S> {
-    const home = createNode({ regional: true });
+    const inRegion = projectionFactory();
     let $state: Store<Record<string, S>> | undefined;
     return {
       filter: (...args: unknown[]) =>
@@ -452,7 +445,7 @@ export function selection<S extends object>(
       sortBy: (...args: unknown[]) =>
         project(Reflect.apply(source.sortBy, source, args)),
       get $state() {
-        return ($state ??= withRegion(home, () =>
+        return ($state ??= inRegion(() =>
           combine(source.$ids, source.$items, (ids, items) =>
             Object.fromEntries(ids.map((id, index) => [id, items[index]!])),
           ),
