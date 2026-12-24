@@ -295,6 +295,7 @@ export function dispose(region: Node, owner?: Scope): void {
 type Write = { target: Node; params: unknown; applying: Unit<unknown> };
 type Batch = {
   writes: Write[];
+  notices: { target: Unit<unknown>; params: unknown }[];
   cursor: number;
   seen: Set<Unit<unknown>>;
   selected: Map<Store<string | null>, string | null>;
@@ -347,22 +348,45 @@ const advance = createNode({
 });
 function next(batch: Batch, _: unknown, stack: Stack) {
   const write = batch.writes[batch.cursor++];
-  if (!write) {
-    batches.delete(stack.scope ?? root);
-    return;
-  }
-  launch({
-    target: [write.target, advance],
-    params: [write.params, batch],
-    defer: true,
-  });
+  if (write) {
+    launch({
+      target: [write.target, advance],
+      params: [write.params, batch],
+      defer: true,
+    });
+  } else if (batch.notices.length) {
+    // Effector 23 orders batched samplers by declaration. A fresh barrier
+    // follows even combine links added after the binding was declared.
+    const flush = createNode({
+      node: [
+        step.compute({ priority: 'sampler', batch: true, fn: flushRows }),
+        // Deletion bindings still need the old selection while rows are routed.
+        step.compute({
+          priority: 'barrier',
+          fn: (_, __, stack) => batches.delete(stack.scope ?? root),
+        }),
+      ],
+    });
+    launch({ target: flush, params: batch, defer: true });
+  } else batches.delete(stack.scope ?? root);
+}
+
+function flushRows({ notices }: Batch) {
+  for (const { target, params } of notices)
+    launch({ target, params, defer: true });
 }
 
 function schedule(scope: Scope | undefined, write: Write) {
   const key = scope ?? root;
   let batch = batches.get(key);
   if (!batch) {
-    batch = { writes: [], cursor: 0, seen: new Set(), selected: new Map() };
+    batch = {
+      writes: [],
+      notices: [],
+      cursor: 0,
+      seen: new Set(),
+      selected: new Map(),
+    };
     batches.set(key, batch);
     launch({ target: advance, params: batch, defer: true });
   }
@@ -372,11 +396,42 @@ function schedule(scope: Scope | undefined, write: Write) {
     launch({ target: clock, params: batch, defer: true });
 }
 
-export function followSelection<S, R>(
-  applying: Unit<S>,
+// Keep rows in write order, including across models in one cascade.
+export function queueRows<T, R>(
+  clock: Event<T>,
+  rows: (value: T) => readonly R[] | undefined,
+  target: EventCallable<R>,
+): void {
+  createNode({
+    parent: [clock],
+    regional: true,
+    family: { owners: [clock, target] },
+    node: [
+      step.compute({
+        fn: (value, _, stack) => {
+          const items = rows(value);
+          if (!items) return;
+          const batch = batches.get(stack.scope ?? root)!;
+          for (const params of items) batch.notices.push({ target, params });
+        },
+      }),
+    ],
+  });
+}
+
+// Give each row its own effect step so ordinary samples can consume it
+// before the next row. Calling the event here would reenter the scheduler.
+export function publish<T>(source: Event<T>): Event<T> {
+  const event = source.map(value => value);
+  nodeOf(event).seq.unshift(step.run({ fn: value => value }));
+  return event;
+}
+
+export function followSelection<S>(
+  applying: Unit<unknown>,
   $id: Store<string | null>,
-  read: (id: string | null, state: S) => R | undefined,
-): Event<R> {
+  deleted: Event<{ id: string; state: S }>,
+): Event<S> {
   const before = beforeWrite(applying);
   createNode({
     parent: [before],
@@ -391,22 +446,21 @@ export function followSelection<S, R>(
       }),
     ],
   });
-  const result = createEvent<R | undefined>();
+  const result = createEvent<S>();
   createNode({
-    parent: [applying],
+    parent: [deleted],
     child: [result],
-    family: { owners: [applying] },
+    family: { owners: [deleted] },
     regional: true,
     node: [
-      step.compute({
-        fn: (state, _, stack) => {
-          const batch = batches.get(stack.scope ?? root)!;
-          return read(batch.selected.get($id) ?? null, state);
-        },
+      step.filter({
+        fn: (row, _, stack) =>
+          batches.get(stack.scope ?? root)!.selected.get($id) === row.id,
       }),
+      step.compute({ fn: row => row.state }),
     ],
   });
-  return result.filterMap(value => value);
+  return publish(result);
 }
 
 export function orderCommands<

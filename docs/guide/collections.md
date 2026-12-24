@@ -38,7 +38,9 @@ Declare the binding once. For a changing selection pass a `Store<string | null>`
 
 Within a scope, object models process commands in the order they reach the model. Each delivery runs once and sees the previous write. For example, sending the same toggle twice flips the value twice. A direct target can reach the model before a target routed through `.prepend` or another `sample`, even if it comes last in the array.
 
-If `at($id)` selects the first instance, two successive delete commands can remove two instances. The binding's `instance.deleted` reports the instance selected just before each command. A single batch deletion reports at most one instance on that binding, even when it also deletes children through a cascade. `restore` emits no lifecycle events, and the next command uses the restored state.
+The model reports each creation and deletion in write order. If you create `a` and `b` in one batch and then delete `b` in the same tick, subscribers receive `created(a)`, `created(b)`, then `deleted(b)`. A binding uses the selection after the command for `instance.created` and the selection before it for `instance.deleted`.
+
+If `at($id)` selects the first instance, two successive delete commands can remove two instances. A single batch deletion reports at most one instance on that binding, even when it also deletes children through a cascade. `restore` emits no lifecycle events, and the next command uses the restored state.
 
 An independent `sample` or effect triggered by the same clock can see the state from before the command. If the next action depends on a successful creation or deletion, use `instances.created` or `instances.deleted` as its clock and read the id and state from the event payload. Creating an existing id emits no `created` event. For updates that can leave the state unchanged, keep dependent changes in one reducer.
 
