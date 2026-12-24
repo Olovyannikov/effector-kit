@@ -68,8 +68,9 @@ const probe = createNode({
   ],
 });
 
-// Start the job in the probe step itself. Waiting for launch to return would
-// let a second spawn from the same clock claim the key before the first.
+// Queue the probe in the current traversal so a batch of addFx or spawn
+// handlers cannot recursively drain the effect queue. Start inside the probe
+// so the first spawn still claims its key before the next handler runs.
 export function inScope<T>(
   start: (
     scope: Scope | undefined,
@@ -78,12 +79,16 @@ export function inScope<T>(
   ) => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    launch(probe, (scope: Scope | undefined) => {
-      try {
-        start(scope, resolve, reject);
-      } catch (error) {
-        reject(error);
-      }
+    launch({
+      target: probe,
+      defer: true,
+      params: (scope: Scope | undefined) => {
+        try {
+          start(scope, resolve, reject);
+        } catch (error) {
+          reject(error);
+        }
+      },
     });
   });
 }

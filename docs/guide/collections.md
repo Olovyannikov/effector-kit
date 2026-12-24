@@ -42,7 +42,9 @@ The model emits `created`, `deleted` and `renamed` in write order. If you create
 
 If an action needs the new id after a rename, use `instances.renamed` as its clock and take `to` from the event. For example, a command that runs alongside `rename` can still read the old selected id if the selection updates on `renamed`.
 
-The default `instances.addFx` handler writes the instances during the current tick. The effect completes asynchronously in a microtask. Use `addFx.doneData` for the ids allocated by that call. `addFx.pending` stays true until all calls finish.
+The default `instances.addFx` handler queues the write when it runs, during the current tick. If you trigger `addFx` and then `clear` in the same tick, `clear` can run before the handler and leave the new instances in the collection. To run a command after the write succeeds, use `addFx.doneData` as its clock or await the returned promise, even if you don't need the ids.
+
+The effect completes in a microtask. `addFx.doneData` carries the ids allocated by that call. `addFx.pending` stays true until all calls finish.
 
 If `at($id)` selects the first instance, two successive delete commands can remove two instances. A single batch deletion reports at most one instance on that binding, even when it also deletes children through a cascade. `restore` emits no lifecycle events, and the next command uses the restored state.
 
