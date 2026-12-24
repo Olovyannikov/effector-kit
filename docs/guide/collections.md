@@ -38,7 +38,11 @@ Declare the binding once. For a changing selection pass a `Store<string | null>`
 
 Within a scope, object models process commands in the order they reach the model. Each delivery runs once and sees the previous write. For example, sending the same toggle twice flips the value twice. A direct target can reach the model before a target routed through `.prepend` or another `sample`, even if it comes last in the array.
 
-The model reports each creation and deletion in write order. If you create `a` and `b` in one batch and then delete `b` in the same tick, subscribers receive `created(a)`, `created(b)`, then `deleted(b)`. A binding uses the selection after the command for `instance.created` and the selection before it for `instance.deleted`.
+The model emits `created`, `deleted` and `renamed` in write order. If you create `a` and `b` in one batch and then delete `b` in the same tick, subscribers receive `created(a)`, `created(b)`, then `deleted(b)`. When `set` replaces the selected instance, the binding reports `instance.deleted` for the old id before `instance.created` for the new id.
+
+If an action needs the new id after a rename, use `instances.renamed` as its clock and take `to` from the event. For example, a command that runs alongside `rename` can still read the old selected id if the selection updates on `renamed`.
+
+The default `instances.addFx` handler writes the instances during the current tick. The effect completes asynchronously in a microtask. Use `addFx.doneData` for the ids allocated by that call. `addFx.pending` stays true until all calls finish.
 
 If `at($id)` selects the first instance, two successive delete commands can remove two instances. A single batch deletion reports at most one instance on that binding, even when it also deletes children through a cascade. `restore` emits no lifecycle events, and the next command uses the restored state.
 

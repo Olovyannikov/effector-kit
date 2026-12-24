@@ -295,10 +295,11 @@ export function dispose(region: Node, owner?: Scope): void {
 type Write = { target: Node; params: unknown; applying: Unit<unknown> };
 type Batch = {
   writes: Write[];
-  notices: { target: Unit<unknown>; params: unknown }[];
+  notices: { target: Unit<unknown>; params: object }[];
+  creationReaders: Set<Node>;
   cursor: number;
   seen: Set<Unit<unknown>>;
-  selected: Map<Store<string | null>, string | null>;
+  bindings: Map<Unit<unknown>, Map<string, Unit<unknown>[]>>;
 };
 const boundRoutes = new WeakSet<Node>();
 const root = {};
@@ -307,6 +308,7 @@ const batches = new WeakMap<object, Batch>();
 // A parent write may change a child's selector before the cascade reaches it.
 // Visit only declared descendants, at most once even for cyclic relations.
 const preparing = new WeakMap<Unit<unknown>, Node>();
+const creationClocks = new WeakMap<Unit<unknown>, Node>();
 function beforeWrite(applying: Unit<unknown>): Node {
   let clock = preparing.get(applying);
   if (!clock) {
@@ -354,26 +356,40 @@ function next(batch: Batch, _: unknown, stack: Stack) {
       params: [write.params, batch],
       defer: true,
     });
-  } else if (batch.notices.length) {
+  } else if (batch.creationReaders.size) {
     // Effector 23 orders batched samplers by declaration. A fresh barrier
     // follows even combine links added after the binding was declared.
     const flush = createNode({
       node: [
-        step.compute({ priority: 'sampler', batch: true, fn: flushRows }),
-        // Deletion bindings still need the old selection while rows are routed.
+        step.compute({
+          priority: 'sampler',
+          batch: true,
+          fn: (batch: Batch) => {
+            for (const target of batch.creationReaders)
+              launch({ target, params: batch, defer: true });
+            return batch;
+          },
+        }),
         step.compute({
           priority: 'barrier',
-          fn: (_, __, stack) => batches.delete(stack.scope ?? root),
+          fn: (batch, _, stack) => flushRows(batch, stack.scope),
         }),
       ],
     });
     launch({ target: flush, params: batch, defer: true });
-  } else batches.delete(stack.scope ?? root);
+  } else flushRows(batch, stack.scope);
 }
 
-function flushRows({ notices }: Batch) {
-  for (const { target, params } of notices)
+function flushRows({ notices, bindings }: Batch, scope: Scope | undefined) {
+  batches.delete(scope ?? root);
+  for (const { target, params } of notices) {
     launch({ target, params, defer: true });
+    if (!('id' in params) || typeof params.id !== 'string') continue;
+    const listeners = bindings.get(target)?.get(params.id);
+    if (!listeners) continue;
+    for (const listener of listeners)
+      launch({ target: listener, params, defer: true });
+  }
 }
 
 function schedule(scope: Scope | undefined, write: Write) {
@@ -383,9 +399,10 @@ function schedule(scope: Scope | undefined, write: Write) {
     batch = {
       writes: [],
       notices: [],
+      creationReaders: new Set(),
       cursor: 0,
       seen: new Set(),
-      selected: new Map(),
+      bindings: new Map(),
     };
     batches.set(key, batch);
     launch({ target: advance, params: batch, defer: true });
@@ -397,7 +414,7 @@ function schedule(scope: Scope | undefined, write: Write) {
 }
 
 // Keep rows in write order, including across models in one cascade.
-export function queueRows<T, R>(
+export function queueRows<T, R extends object>(
   clock: Event<T>,
   rows: (value: T) => readonly R[] | undefined,
   target: EventCallable<R>,
@@ -412,6 +429,8 @@ export function queueRows<T, R>(
           const items = rows(value);
           if (!items) return;
           const batch = batches.get(stack.scope ?? root)!;
+          const readers = creationClocks.get(target);
+          if (readers) batch.creationReaders.add(readers);
           for (const params of items) batch.notices.push({ target, params });
         },
       }),
@@ -427,40 +446,45 @@ export function publish<T>(source: Event<T>): Event<T> {
   return event;
 }
 
-export function followSelection<S>(
-  applying: Unit<unknown>,
+// Each binding contributes one id to the index for this command. Deletions
+// read before the first write. Creations wait for derived selectors to settle.
+export function followSelection<R extends { id: string }, T>(
+  source: Event<R>,
   $id: Store<string | null>,
-  deleted: Event<{ id: string; state: S }>,
-): Event<S> {
-  const before = beforeWrite(applying);
+  select: (row: R) => T,
+  beforeApplying?: Unit<unknown>,
+): Event<T> {
+  let clock = beforeApplying
+    ? beforeWrite(beforeApplying)
+    : creationClocks.get(source);
+  if (!clock) {
+    clock = createNode();
+    creationClocks.set(source, clock);
+  }
+  const result = createEvent<R>();
   createNode({
-    parent: [before],
-    family: { owners: [before] },
+    parent: [clock],
+    family: { owners: [clock] },
     regional: true,
     node: [
       step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
       step.compute({
-        fn: ({ selected }: Batch, _, stack) => {
-          if (!selected.has($id)) selected.set($id, stack.a);
+        fn: ({ bindings }: Batch, _, stack) => {
+          const id = stack.a;
+          if (id === null) return;
+          let byId = bindings.get(source);
+          if (!byId) {
+            byId = new Map();
+            bindings.set(source, byId);
+          }
+          const listeners = byId.get(id);
+          if (listeners) listeners.push(result);
+          else byId.set(id, [result]);
         },
       }),
     ],
   });
-  const result = createEvent<S>();
-  createNode({
-    parent: [deleted],
-    child: [result],
-    family: { owners: [deleted] },
-    regional: true,
-    node: [
-      step.filter({
-        fn: (row, _, stack) =>
-          batches.get(stack.scope ?? root)!.selected.get($id) === row.id,
-      }),
-      step.compute({ fn: row => row.state }),
-    ],
-  });
-  return publish(result);
+  return publish(result).map(select);
 }
 
 export function orderCommands<
