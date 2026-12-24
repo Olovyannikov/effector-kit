@@ -16,6 +16,6 @@ Keep the public API small. Use Effector for orchestration, projections and list 
 
 ## Consequences
 
-The public interface can grow through `.api(reducers)` while storage and lifetime stay shared within each scope. An extension leaves its parent and siblings unchanged. Functional models compose through ordinary Effector units.
+The public interface can grow through `.api(reducers)` while storage and lifetime stay shared within each scope. An extension leaves its parent and siblings unchanged. Functional models compose through ordinary Effector units. The [command ordering decision](./0002/command-order.md) describes how object models handle multiple writes in one tick.
 
 This is a design decision. Version 0.13 still exposes `collection` and `lens`. See the [API audit](./0002/audit.md), [target examples](./0002/examples.md) and [implementation plan](./0002/plan.md).

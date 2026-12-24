@@ -12,6 +12,7 @@ import {
   type Node,
   type Store,
   type Scope,
+  type Stack,
   type StateRef,
   type Unit,
 } from 'effector';
@@ -291,119 +292,120 @@ export function dispose(region: Node, owner?: Scope): void {
   }
 }
 
-// A command can trigger several writes through union, normalization and
-// cascades. Drain those writes before delivering the next command.
-type Delivery = { target: Node; params: unknown };
-type Write = Delivery & { applying: Unit<unknown> };
-type Queue = {
-  scope: Scope | undefined;
-  commands: Delivery[];
+type Write = { target: Node; params: unknown; applying: Unit<unknown> };
+type Batch = {
   writes: Write[];
   cursor: number;
+  seen: Set<Unit<unknown>>;
   selected: Map<Store<string | null>, string | null>;
 };
-let active: Queue | undefined;
 const boundRoutes = new WeakSet<Node>();
+const root = {};
+const batches = new WeakMap<object, Batch>();
+
+// A parent write may change a child's selector before the cascade reaches it.
+// Visit only declared descendants, at most once even for cyclic relations.
+const preparing = new WeakMap<Unit<unknown>, Node>();
+function beforeWrite(applying: Unit<unknown>): Node {
+  let clock = preparing.get(applying);
+  if (!clock) {
+    clock = createNode({
+      node: [
+        step.filter({
+          fn: ({ seen }: Batch) => {
+            if (seen.has(applying)) return false;
+            seen.add(applying);
+            return true;
+          },
+        }),
+      ],
+    });
+    preparing.set(applying, clock);
+  }
+  return clock;
+}
+
+export function prepareChildren(
+  parent: Unit<unknown>,
+  child: Unit<unknown>,
+): void {
+  if (parent === child) return;
+  const from = beforeWrite(parent);
+  const to = beforeWrite(child);
+  createNode({
+    parent: [from],
+    child: [to],
+    family: { owners: [from, to] },
+    regional: true,
+  });
+}
 
 // Advance independently of the reducer so a thrown error cannot block later
-// commands. The barrier lets combine consume each update before the next write.
+// writes. The barrier lets combine consume each update before the next write.
 const advance = createNode({
   node: [step.compute({ priority: 'barrier', batch: true, fn: next })],
 });
-function commit({ target, params }: Write) {
+function next(batch: Batch, _: unknown, stack: Stack) {
+  const write = batch.writes[batch.cursor++];
+  if (!write) {
+    batches.delete(stack.scope ?? root);
+    return;
+  }
   launch({
-    target: [target, advance],
-    params: [params, undefined],
+    target: [write.target, advance],
+    params: [write.params, batch],
     defer: true,
   });
 }
 
-function next() {
-  const queue = active!;
-  const write = queue.writes.shift();
-  if (write) {
-    // The first command uses the selection at delivery. Later commands must
-    // also see selector changes caused by earlier commands in this tick.
-    const reader =
-      queue.cursor > 1 && readers.get(write.applying)?.family.links.at(-1);
-    if (reader) launch({ target: reader, params: write, defer: true });
-    else commit(write);
-    return;
+function schedule(scope: Scope | undefined, write: Write) {
+  const key = scope ?? root;
+  let batch = batches.get(key);
+  if (!batch) {
+    batch = { writes: [], cursor: 0, seen: new Set(), selected: new Map() };
+    batches.set(key, batch);
+    launch({ target: advance, params: batch, defer: true });
   }
-  const command = queue.commands[queue.cursor++];
-  if (!command) {
-    active = undefined;
-    return;
-  }
-  queue.selected.clear();
-  launch({ ...command, defer: true });
+  batch.writes.push(write);
+  const clock = preparing.get(write.applying);
+  if (clock && !batch.seen.has(write.applying))
+    launch({ target: clock, params: batch, defer: true });
 }
 
-// Effector 23 batches sampler steps (including combine) across scopes. When
-// launches overlap, resume the other scope on its original stack once the
-// current scope's samplers have drained. No state survives the synchronous tick.
-const afterSamplers = createNode({
-  node: [step.run({ fn: (job, _, stack) => schedule(stack.scope, job) })],
-});
-function schedule(scope: Scope | undefined, job: Delivery | Write) {
-  if (active && active.scope !== scope) {
-    launch({ target: afterSamplers, params: job, defer: true });
-    return;
-  }
-  const queue: Queue = active ?? {
-    scope,
-    commands: [],
-    writes: [],
-    cursor: 0,
-    selected: new Map(),
-  };
-  if ('applying' in job) queue.writes.push(job);
-  else queue.commands.push(job);
-  if (!active) {
-    active = queue;
-    next();
-  }
-}
-
-// Each dynamic deletion reader contributes a sampler after its selector.
-// The last active reader covers the earlier ones. Effector removes its link
-// automatically when the binding's region is disposed.
-const readers = new WeakMap<Unit<unknown>, Node>();
 export function followSelection<S, R>(
   applying: Unit<S>,
   $id: Store<string | null>,
   read: (id: string | null, state: S) => R | undefined,
 ): Event<R> {
-  let group = readers.get(applying);
-  if (!group) {
-    group = createNode();
-    readers.set(applying, group);
-  }
+  const before = beforeWrite(applying);
   createNode({
-    family: { owners: [group] },
+    parent: [before],
+    family: { owners: [before] },
     regional: true,
     node: [
+      step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
       step.compute({
-        priority: 'sampler',
-        batch: true,
-        fn: commit,
+        fn: ({ selected }: Batch, _, stack) => {
+          if (!selected.has($id)) selected.set($id, stack.a);
+        },
       }),
     ],
   });
   const result = createEvent<R | undefined>();
-  route(
-    applying,
-    result,
-    (state, id) => {
-      // A direct deletion and its cascade share the same initial selection.
-      const selected = active!.selected;
-      const previous = selected.get($id);
-      if (previous !== undefined) return read(previous, state);
-      selected.set($id, id);
-      return read(id, state);
-    },
-    { selector: $id, filter: () => true },
-  );
+  createNode({
+    parent: [applying],
+    child: [result],
+    family: { owners: [applying] },
+    regional: true,
+    node: [
+      step.compute({
+        fn: (state, _, stack) => {
+          const batch = batches.get(stack.scope ?? root)!;
+          return read(batch.selected.get($id) ?? null, state);
+        },
+      }),
+    ],
+  });
   return result.filterMap(value => value);
 }
 
@@ -416,13 +418,12 @@ export function orderCommands<
 }
 
 export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
-  // Only the event filter and queued deliveries hold this node. It must still
-  // advance the queue if the event's region is disposed before delivery.
+  // Run each delivery on its own Effector stack after samplers. A batched
+  // sampler here could coalesce deliveries from overlapping scopes. Bound
+  // routes already run inside the command that resolved the selected id.
   const resume = createNode({
-    child: [event, advance],
-    node: [
-      step.compute({ priority: 'sampler', batch: true, fn: value => value }),
-    ],
+    child: [event],
+    node: [step.run({ fn: value => value })],
   });
   nodeOf(event).seq.unshift(
     step.filter({
@@ -430,7 +431,7 @@ export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
         const parent = stack.parent?.node;
         if (parent === resume || (parent && boundRoutes.has(parent)))
           return true;
-        schedule(stack.scope, { target: resume, params });
+        launch({ target: resume, params, defer: true });
         return false;
       },
     }),

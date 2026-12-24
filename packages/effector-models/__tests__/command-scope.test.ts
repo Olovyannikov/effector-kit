@@ -34,7 +34,7 @@ test('deferred launches in two scopes update both projections and leave both que
       });
     });
   });
-  await dispatchFx();
+  expect((await allSettled(dispatchFx, { scope: fork() })).status).toBe('done');
 
   for (const [index, scope] of scopes.entries()) {
     await allSettled(notes.create, { scope, params: { id: 'note' } });
@@ -75,28 +75,37 @@ test.each(['delete', 'restore'])(
   },
 );
 
-test('a writable selector can still depend on combine', async () => {
-  const rows = model({ n: 0 }).instances;
-  const $first = combine([rows.$ids], ([ids]) => ids[0] ?? null);
-  const $id = createStore<string | null>('a').on($first, (_, id) => id);
-  const first = rows.at($id).instance;
-  const $gone = createStore<number[]>([]).on(first.deleted, (xs, row) => [
-    ...xs,
-    row.n,
-  ]);
-  const go = createEvent();
-  sample({
-    clock: go,
-    target: [
-      rows.delete.prepend<void>(() => 'a'),
-      rows.delete.prepend<void>(() => 'b'),
-    ],
-  });
-  const scope = fork({ values: [rows.seed(initial)] });
-  expect(scope.getState($first)).toBe('a');
-  await allSettled(go, { scope });
-  expect(scope.getState($gone)).toEqual([1, 2]);
-});
+test.each(['before', 'after'])(
+  'a writable selector can depend on combine wired %s reading deleted',
+  async when => {
+    const rows = model({ n: 0 }).instances;
+    const $id = createStore<string | null>('a');
+    function connect() {
+      const $first = combine([rows.$ids], ([ids]) => ids[0] ?? null);
+      $id.on($first, (_, id) => id);
+      return $first;
+    }
+    const early = when === 'before' ? connect() : null;
+    const first = rows.at($id).instance;
+    const $gone = createStore<number[]>([]).on(first.deleted, (xs, row) => [
+      ...xs,
+      row.n,
+    ]);
+    const $first = early ?? connect();
+    const go = createEvent();
+    sample({
+      clock: go,
+      target: [
+        rows.delete.prepend<void>(() => 'a'),
+        rows.delete.prepend<void>(() => 'b'),
+      ],
+    });
+    const scope = fork({ values: [rows.seed(initial)] });
+    expect(scope.getState($first)).toBe('a');
+    await allSettled(go, { scope });
+    expect(scope.getState($gone)).toEqual([1, 2]);
+  },
+);
 
 test.each(['combine', 'map'])(
   'union deletes and cascades share the initial %s selection',
@@ -189,7 +198,74 @@ test('disposing a binding before its deferred command resumes cannot stall the s
     launch({ scope: b, target: local.create, params: {}, defer: true });
     launch({ target: dispose, params: undefined, defer: true });
   });
-  await dispatchFx();
+  expect((await allSettled(dispatchFx, { scope: fork() })).status).toBe('done');
   await allSettled(rows.create, { scope: b, params: { id: 'after' } });
   expect(b.getState(rows.$ids)).toEqual(['after']);
 });
+
+test('a command in a second scope cannot overtake its earlier create', async () => {
+  const unrelated = model({ n: 1 }).instances;
+  const rows = model({ n: 0 }).instances;
+  const a = fork();
+  const b = fork();
+  const $deleted = createStore<string[]>([]).on(rows.deleted, (ids, row) => [
+    ...ids,
+    row.id,
+  ]);
+  const remove = createEvent<string>();
+  sample({ clock: remove, target: rows.delete });
+  const dispatchFx = createEffect(() => {
+    launch({
+      scope: a,
+      target: unrelated.create,
+      params: { id: 'a' },
+      defer: true,
+    });
+    launch({ scope: b, target: rows.create, params: { id: 'b' }, defer: true });
+    launch({ scope: b, target: remove, params: 'b', defer: true });
+  });
+  expect((await allSettled(dispatchFx, { scope: fork() })).status).toBe('done');
+  expect(a.getState(unrelated.$ids)).toEqual(['a']);
+  expect(b.getState(rows.$ids)).toEqual([]);
+  expect(b.getState($deleted)).toEqual(['b']);
+});
+
+test.each(['cascade', 'union'])(
+  '%s reads the selection from before the parent write',
+  async kind => {
+    const Lists = model({ title: '' });
+    const Tasks = model({ parent: '', n: 0 });
+    child({ parent: Lists, children: Tasks, field: 'parent' });
+    const group = union({ list: Lists, task: Tasks });
+    const $id = Lists.instances.$ids.map(ids => ids[0] ?? null);
+    const $gone = createStore<number[]>([]).on(
+      Tasks.instances.at($id).instance.deleted,
+      (list, s) => [...list, s.n],
+    );
+    const scope = fork({
+      values: [
+        Lists.instances.seed({ a: { title: 'a' }, b: { title: 'b' } }),
+        Tasks.instances.seed({
+          a: { parent: 'a', n: 1 },
+          b: { parent: 'b', n: 2 },
+        }),
+      ],
+    });
+    expect(scope.getState($id)).toBe('a');
+    if (kind === 'cascade')
+      await allSettled(Lists.instances.delete, { scope, params: 'a' });
+    else
+      await allSettled(group.instances.delete, {
+        scope,
+        params: [
+          { kind: 'list', id: 'a' },
+          { kind: 'task', id: 'b' },
+        ],
+      });
+    expect(scope.getState($id)).toBe('b');
+    expect(scope.getState(Tasks.instances.$ids)).toEqual(
+      kind === 'cascade' ? ['b'] : [],
+    );
+    expect(scope.getState($gone)).toEqual([1]);
+  },
+);

@@ -40,7 +40,9 @@ Within a scope, object models process commands in the order they reach the model
 
 If `at($id)` selects the first instance, two successive delete commands can remove two instances. The binding's `instance.deleted` reports the instance selected just before each command. A single batch deletion reports at most one instance on that binding, even when it also deletes children through a cascade. `restore` emits no lifecycle events, and the next command uses the restored state.
 
-A separate `sample` on the same clock can read intermediate state. When an action depends on a new instance, use `instances.created` as its clock. Here only new tasks with an empty title get a default title.
+An independent `sample` or effect triggered by the same clock can see the state from before the command. If the next action depends on a successful creation or deletion, use `instances.created` or `instances.deleted` as its clock and read the id and state from the event payload. Creating an existing id emits no `created` event. For updates that can leave the state unchanged, keep dependent changes in one reducer.
+
+Here only new tasks with an empty title get a default title.
 
 ```ts
 import { sample } from 'effector'

@@ -1,5 +1,10 @@
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
-import { orderCommand, projectionFactory, reconcile } from './runtime/graph';
+import {
+  prepareChildren,
+  orderCommand,
+  projectionFactory,
+  reconcile,
+} from './runtime/graph';
 
 import {
   type Instances,
@@ -355,6 +360,9 @@ export function collectionChild<Parent extends object, State extends object>(
   // В дереве удаление детей порождает новый факт, и ветка уходит уровень за уровнем;
   // когда удалять нечего, факта нет — каскад останавливается.
   children[internal].track(key);
+  const from = parent[internal].applying;
+  const to = children[internal].applying;
+  if (from && to) prepareChildren(from, to);
 
   children[internal].react(parent, 'deleted', {
     to: 'deleteWhere',
