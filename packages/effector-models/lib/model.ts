@@ -2,6 +2,7 @@ import {
   createEffect,
   createEvent,
   createStore,
+  launch,
   sample,
   type Effect,
   type Event,
@@ -289,7 +290,9 @@ export interface CollectionInternals<
   /** Для связей: запоминать момент записи поля, на которое опирается связь. */
   readonly track: (field: string) => void;
   readonly applying: Event<unknown> | undefined;
-  readonly allocate: (items: (Partial<State> | undefined)[]) => string[];
+  readonly allocate: (
+    items: (Partial<State> | undefined)[],
+  ) => Promise<string[]>;
   /** Для линз: редьюсеры событий экземпляра. */
   readonly reducers: Partial<Reducers<State, Payloads>>;
   readonly react: <Type extends 'deleted' | 'renamed'>(
@@ -706,6 +709,7 @@ export function buildCollection<
     restore: EventCallable<ObjectSnapshot<State>>;
     created: EventCallable<Created<State>>;
     deleted: EventCallable<Deleted<State>>;
+    renamed: EventCallable<RenameParams>;
     applying: EventCallable<CollectionState<State>>;
   },
 ): Collection<State, Payloads> {
@@ -772,6 +776,12 @@ export function buildCollection<
     );
 
   if (object) {
+    // A replacement closes the old binding before opening the new one.
+    queueRows(
+      facts,
+      batch => batch.find(f => f.type === 'deleted')?.rows,
+      object.deleted,
+    );
     queueRows(
       facts,
       batch => batch.find(f => f.type === 'created')?.rows,
@@ -779,8 +789,11 @@ export function buildCollection<
     );
     queueRows(
       facts,
-      batch => batch.find(f => f.type === 'deleted')?.rows,
-      object.deleted,
+      batch => {
+        const move = batch.find(f => f.type === 'renamed');
+        return move && [move.payload];
+      },
+      object.renamed,
     );
   }
   const createdFact = (ids: string[], inputs: CreateParams<State>[]): Fact[] =>
@@ -979,9 +992,7 @@ export function buildCollection<
     params === undefined ? [undefined] : toArray(params);
   on(add, (state, params) => reduceAdd(state, toItems(params))[0]);
 
-  // `addFx` пишет через то же событие-редьюсер: редьюсер идёт сразу при вызове,
-  // поэтому выданные id видны в обработчике следующей строкой, и два вызова одного
-  // такта не получат одни и те же id.
+  // Every allocation carries its own result, even when several calls share a tick.
   interface Adding {
     items: (Partial<State> | undefined)[];
     ids?: string[];
@@ -1000,18 +1011,29 @@ export function buildCollection<
     }
   });
 
-  function allocate(items: Adding['items']): string[] {
-    const adding: Adding = { items };
-    added(adding);
+  function issued(adding: Adding) {
     if ('error' in adding) throw adding.error;
-    return adding.ids ?? [];
+    if (!adding.ids) throw Error('Allocation did not run');
+    return adding.ids;
+  }
+
+  function allocate(items: Adding['items']) {
+    const adding: Adding = { items };
+    // A nested launch would run the next addFx handler recursively. The
+    // current graph drains synchronously before the promise reads the ids.
+    launch({ target: added, params: adding, defer: true });
+    return Promise.resolve(adding).then(issued);
   }
   const addFx = createEffect<
     Partial<State> | Partial<State>[] | void,
     string[]
   >({
     name: `${name}/addFx`,
-    handler: params => allocate(toItems(params)),
+    handler: params => {
+      const adding: Adding = { items: toItems(params) };
+      added(adding);
+      return issued(adding);
+    },
   });
 
   const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({

@@ -157,10 +157,8 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     if (Object.hasOwn(rows.defaults, 'kind') || Object.hasOwn(member, 'kind'))
       throw new TypeError('Union member conflicts with kind: ' + kind);
     setOwn(stores, kind, rows.$instances);
-    rows[internal].link(remove, {
-      to: 'delete',
-      fn: refs => idsOfKind(refs, kind),
-    });
+    const matching = remove.filterMap(refs => idsOfKind(refs, kind));
+    rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);
   const $state = combine(Object.values(stores), states =>

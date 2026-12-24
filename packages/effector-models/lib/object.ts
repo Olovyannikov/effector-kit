@@ -235,7 +235,6 @@ function operations<S extends object>(
       move: rows.move,
     }),
     addFx,
-    renamed: rows.renamed,
     $state: rows.$instances,
     $ids: rows.$ids,
     $snapshot,
@@ -307,6 +306,7 @@ function objectModel<S extends object>(
   const restore = createEvent<ObjectSnapshot<S>>();
   const created = createEvent<Created<S>>();
   const deleted = createEvent<Deleted<S>>();
+  const renamed = createEvent<RenameParams>();
   const applying = createEvent<CollectionState<S>>();
   const rows = buildCollection(
     {
@@ -319,6 +319,7 @@ function objectModel<S extends object>(
       restore,
       created,
       deleted,
+      renamed,
       applying,
     },
   );
@@ -330,6 +331,7 @@ function objectModel<S extends object>(
     sortBy: all.sortBy,
     created: publish(created),
     deleted: publish(deleted),
+    renamed: publish(renamed),
   };
 
   function extend(inherited: CommandsMap, extra: object): object {
@@ -366,30 +368,23 @@ function objectModel<S extends object>(
           bind(target, (id, payload) => ({ id, payload })),
         ]),
       );
-      const opened = createEvent<Partial<S> | undefined>();
-
-      route(created, opened, v => v.payload, {
-        selector: $id,
-        filter: (v, id) => v.id === id,
-      });
       const inBinding = projectionFactory();
+      let opened: Event<Partial<S> | undefined> | undefined;
       let closed: Event<S> | undefined;
-      function onDelete() {
-        if (typeof id === 'string')
-          return shared.deleted.filterMap(row =>
-            row.id === id ? row.state : undefined,
-          );
-        // Only a consumer of deleted needs the id from before each write.
-        return followSelection(applying, $id, deleted);
-      }
       return {
         ...bound,
         instance: {
           $id,
           $state,
-          created: publish(opened),
+          get created() {
+            return (opened ??= inBinding(() =>
+              followSelection(created, $id, row => row.payload),
+            ));
+          },
           get deleted() {
-            return (closed ??= inBinding(onDelete));
+            return (closed ??= inBinding(() =>
+              followSelection(deleted, $id, row => row.state, applying),
+            ));
           },
           create: bind(shared.create, (id, payload: Partial<S>) => ({
             id,
