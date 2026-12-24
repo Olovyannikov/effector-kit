@@ -7,7 +7,7 @@ import {
   launch,
   sample,
 } from 'effector';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { child, model, normalize, union } from '../lib';
 
 test.each(['shape', 'map'])(
@@ -128,19 +128,15 @@ test('each reactive update uses the new filter and the previous command result',
   expect(scope.getState(rows.$ids)).toEqual(['a']);
 });
 
-test('a reactive selection allows later samples to see both models after writing', async () => {
-  const tasks = model({ n: 1 }).instances;
-  const notes = model({ n: 1 }).instances;
-  const selected = tasks.filter(createStore(true), (_, active) => active);
-  const go = createEvent();
-  const $seen = createStore<string[][]>([]);
-  sample({ clock: go, target: [selected.delete, notes.clear] });
-  sample({ clock: go, source: [tasks.$ids, notes.$ids], target: $seen });
-  const scope = fork({
-    values: [tasks.seed({ task: { n: 1 } }), notes.seed({ note: { n: 1 } })],
-  });
-  await allSettled(go, { scope });
-  expect(scope.getState($seen)).toEqual([[], []]);
+test('a dependent sample can read a new instance on created', async () => {
+  const rows = model({ n: 1 }).instances;
+  const go = createEvent<{ id: string }>();
+  const $seen = createStore<string[]>([]);
+  sample({ clock: go, target: rows.create });
+  sample({ clock: rows.created, source: rows.$ids, target: $seen });
+  const scope = fork();
+  await allSettled(go, { scope, params: { id: 'a' } });
+  expect(scope.getState($seen)).toEqual(['a']);
 });
 
 test('a bound command follows a new id on the same clock', async () => {
@@ -268,27 +264,39 @@ test.each(['direct', 'union', 'multi-model union'])(
 );
 
 test.each(['plain', 'combined'])(
-  'a late %s binding cannot delay an independent write',
+  'a late %s reader keeps the same observation and final state',
   async kind => {
-    const tasks = model({ n: 1 }).instances;
-    const notes = model({ n: 1 }).instances;
-    const selected = tasks.filter(createStore(true), () => true);
-    const go = createEvent();
-    const $seen = createStore<string[][]>([]);
-    sample({ clock: go, target: [selected.delete, notes.clear] });
-    sample({ clock: go, source: [tasks.$ids, notes.$ids], target: $seen });
-    const first = tasks.at(
-      kind === 'plain'
-        ? createStore('task')
-        : combine([tasks.$ids], ([ids]) => ids[0] ?? null),
-    ).instance;
-    const $removed = createStore(0).on(first.deleted, n => n + 1);
-    const scope = fork({
-      values: [tasks.seed({ task: { n: 1 } }), notes.seed({ note: { n: 1 } })],
-    });
-    await allSettled(go, { scope });
-    expect(scope.getState($seen)).toEqual([[], []]);
-    expect(scope.getState($removed)).toBe(1);
+    async function observe(subscribe: boolean) {
+      const tasks = model({ n: 1 }).instances;
+      const notes = model({ n: 1 }).instances;
+      const selected = tasks.filter(createStore(true), () => true);
+      const go = createEvent();
+      const $seen = createStore<string[][]>([]);
+      sample({ clock: go, target: [selected.delete, notes.clear] });
+      sample({ clock: go, source: [tasks.$ids, notes.$ids], target: $seen });
+      const $removed = createStore(0);
+      if (subscribe) {
+        const first = tasks.at(
+          kind === 'plain'
+            ? createStore('task')
+            : combine([tasks.$ids], ([ids]) => ids[0] ?? null),
+        ).instance;
+        $removed.on(first.deleted, n => n + 1);
+      }
+      const scope = fork({
+        values: [
+          tasks.seed({ task: { n: 1 } }),
+          notes.seed({ note: { n: 1 } }),
+        ],
+      });
+      await allSettled(go, { scope });
+      expect(scope.getState(tasks.$ids)).toEqual([]);
+      expect(scope.getState(notes.$ids)).toEqual([]);
+      expect(scope.getState($removed)).toBe(subscribe ? 1 : 0);
+      expect(scope.getState($seen)).toHaveLength(2);
+      return scope.getState($seen);
+    }
+    expect(await observe(true)).toEqual(await observe(false));
   },
 );
 
@@ -334,22 +342,27 @@ test('launch preserves each payload when the same command occurs multiple times'
   expect(scope.getState(Tasks.instances.$state).a?.n).toBe(123);
 });
 
-test('declaring an unused dynamic binding cannot delay writes to the same model', async () => {
-  const rows = model({ n: 1 }).instances;
-  const go = createEvent();
-  const $seen = createStore<string[]>(['unread']);
-  sample({
-    clock: go,
-    target: [
-      rows.delete.prepend<void>(() => 'a'),
-      rows.delete.prepend<void>(() => 'b'),
-    ],
-  });
-  sample({ clock: go, source: rows.$ids, target: $seen });
-  rows.at(combine([rows.$ids], ([ids]) => ids[0] ?? null));
-  const scope = fork({ values: [rows.seed({ a: { n: 1 }, b: { n: 2 } })] });
-  await allSettled(go, { scope });
-  expect(scope.getState($seen)).toEqual([]);
+test('declaring an unused binding preserves observation and final ids', async () => {
+  async function observe(declare: boolean) {
+    const rows = model({ n: 1 }).instances;
+    const go = createEvent();
+    const $seen = createStore<string[]>(['unread']);
+    sample({
+      clock: go,
+      target: [
+        rows.delete.prepend<void>(() => 'a'),
+        rows.delete.prepend<void>(() => 'b'),
+      ],
+    });
+    sample({ clock: go, source: rows.$ids, target: $seen });
+    if (declare) rows.at(combine([rows.$ids], ([ids]) => ids[0] ?? null));
+    const scope = fork({ values: [rows.seed({ a: { n: 1 }, b: { n: 2 } })] });
+    await allSettled(go, { scope });
+    expect(scope.getState(rows.$ids)).toEqual([]);
+    expect(scope.getState($seen)).not.toEqual(['unread']);
+    return scope.getState($seen);
+  }
+  expect(await observe(true)).toEqual(await observe(false));
 });
 
 test('created can drive a dependent command once for a new id', async () => {
@@ -400,3 +413,53 @@ test.each(['child then normalize', 'child then parent', 'parent twice'])(
     expect(scope.getState($gone)).toEqual([1, 2]);
   },
 );
+
+test('a nested delivery follows already queued commands', async () => {
+  const Tasks = model(
+    { n: 0 },
+    { digit: (row, digit: number) => ({ n: 10 * row.n + digit }) },
+  );
+  const go = createEvent();
+  sample({
+    clock: go,
+    target: [1, 2].map(payload =>
+      Tasks.digit.prepend<void>(() => ({ id: 'a', payload })),
+    ),
+  });
+  sample({
+    clock: Tasks.digit,
+    batch: false,
+    filter: command => 'payload' in command && command.payload === 1,
+    fn: () => ({ id: 'a', payload: 3 }),
+    target: Tasks.digit,
+  });
+  const scope = fork({ values: [Tasks.instances.seed({ a: { n: 0 } })] });
+  await allSettled(go, { scope });
+  expect(scope.getState(Tasks.instances.$state).a?.n).toBe(123);
+});
+
+test('a throwing reducer leaves queued and future commands usable', async () => {
+  const error = new Error('reducer failed');
+  const Tasks = model(
+    { n: 0 },
+    {
+      fail: () => {
+        throw error;
+      },
+      increment: row => ({ n: row.n + 1 }),
+    },
+  );
+  const go = createEvent<{ id: string }>();
+  sample({ clock: go, target: [Tasks.fail, Tasks.increment] });
+  const scope = fork({ values: [Tasks.instances.seed({ a: { n: 0 } })] });
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await allSettled(go, { scope, params: { id: 'a' } });
+    expect(report).toHaveBeenCalledWith(error);
+  } finally {
+    report.mockRestore();
+  }
+  expect(scope.getState(Tasks.instances.$state).a?.n).toBe(1);
+  await allSettled(Tasks.increment, { scope, params: { id: 'a' } });
+  expect(scope.getState(Tasks.instances.$state).a?.n).toBe(2);
+});

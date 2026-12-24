@@ -288,6 +288,7 @@ export interface CollectionInternals<
    */
   /** Для связей: запоминать момент записи поля, на которое опирается связь. */
   readonly track: (field: string) => void;
+  readonly applying: Event<unknown> | undefined;
   readonly allocate: (items: (Partial<State> | undefined)[]) => string[];
   /** Для линз: редьюсеры событий экземпляра. */
   readonly reducers: Partial<Reducers<State, Payloads>>;
@@ -1455,6 +1456,7 @@ export function buildCollection<
       lastId?: number,
     ) => [$state, collectionState(instances, aliases, lastId)],
     [internal]: {
+      applying: object?.applying,
       allocate,
       link,
       react,
