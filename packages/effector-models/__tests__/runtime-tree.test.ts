@@ -86,6 +86,89 @@ test('nested bindings work before creation, follow the selector and survive repl
   expect(row()).toEqual({ title: 'again' });
 });
 
+test('a nested binding receives final events for the task selected before each deletion batch', async () => {
+  const Groups = model(() => ({
+    Projects: model(() => ({
+      Tasks: model(({ id, deleted }) => ({
+        title: createStore(id),
+        closed: deleted.map(() => id),
+      })),
+    })),
+  }));
+  const Projects = Groups.instances.at('g').Projects;
+  const tasks = Projects.instances.at('p').Tasks.instances;
+  const first = tasks.at(tasks.$ids.map(ids => ids[0] ?? null));
+  const $log = createStore<string[]>([])
+    .on(first.closed, (log, id) => [...log, 'closed ' + id])
+    .on(first.instance.deleted, (log, row) => [...log, 'deleted ' + row.title]);
+  const scope = fork();
+  await allSettled(Groups.instances.create, { scope, params: { id: 'g' } });
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(tasks.create, {
+    scope,
+    params: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+  });
+
+  await allSettled(tasks.delete, { scope, params: ['a', 'b'] });
+  expect(scope.getState($log)).toEqual(['closed a', 'deleted a']);
+  expect(scope.getState(first.instance.$state)).toEqual({ title: 'c' });
+  await allSettled(Projects.instances.delete, { scope, params: 'p' });
+  expect(scope.getState($log)).toEqual([
+    'closed a',
+    'deleted a',
+    'closed c',
+    'deleted c',
+  ]);
+});
+
+test('deleting the last task reports its removal even when the selected project changes', async () => {
+  const Projects = projects();
+  const $active = Projects.instances.$state.map(
+    state => Object.keys(state).find(id => state[id]!.count > 0) ?? null,
+  );
+  const tasks = Projects.instances.at($active).Tasks.instances;
+  const $removed = createStore<string[]>([]).on(tasks.deleted, (log, task) => [
+    ...log,
+    task.state.title,
+  ]);
+  const scope = fork();
+  await allSettled(Projects.instances.create, {
+    scope,
+    params: [
+      { id: 'a', payload: 'first' },
+      { id: 'b', payload: 'second' },
+    ],
+  });
+
+  await allSettled(tasks.delete, { scope, params: 't' });
+  expect(scope.getState($removed)).toEqual(['first']);
+  expect(scope.getState($active)).toBe('b');
+  await allSettled(tasks.delete, { scope, params: 't' });
+  expect(scope.getState($removed)).toEqual(['first', 'second']);
+  expect(scope.getState($active)).toBeNull();
+});
+
+test('a nested spawn reports deletion to the binding selected during the run', async () => {
+  const Projects = model(() => ({
+    Jobs: model(({ id }) => ({
+      name: createStore(id),
+      runFx: createEffect(() => 'done'),
+    })),
+  }));
+  const Jobs = Projects.instances.at('p').Jobs;
+  const runFx = spawn(Jobs.runFx, { key: () => 'export' });
+  const job = Jobs.instances.at(Jobs.instances.$ids.map(ids => ids[0] ?? null));
+  const $deleted = createStore('').on(
+    job.instance.deleted,
+    (_, row) => row.name,
+  );
+  const scope = fork();
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(runFx, { scope, params: undefined });
+  expect(scope.getState($deleted)).toBe('export');
+  expect(scope.getState(job.instance.$state)).toBeNull();
+});
+
 test('a child failure rolls back the full batch and reports the path', () => {
   const log: string[] = [];
   const Projects = model(({ id, created, deleted }) => {
