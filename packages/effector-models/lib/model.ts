@@ -11,7 +11,7 @@ import {
 } from 'effector';
 
 import { type At, type AtId, atOf } from './at';
-import { listen, reduceTo, setSnapshotSid } from './runtime/graph';
+import { queueRows, reduceTo, setSnapshotSid } from './runtime/graph';
 import { generateIds } from './ids';
 
 export type Instances<State> = Record<string, State>;
@@ -447,12 +447,6 @@ function withFacts<State>(
   return second;
 }
 
-export function deletedRows<S>(
-  state: CollectionState<S>,
-): Deleted<S>[] | undefined {
-  return factsOf.get(state)?.find(fact => fact.type === 'deleted')?.rows;
-}
-
 // Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
 // не должно сообщать о них заново.
 function takeFacts(state: object): Fact[] {
@@ -751,7 +745,6 @@ export function buildCollection<
 
   $state.on(restore, (_, state) => state);
   if (object) {
-    // A binding can sample its id from the preceding state on this same clock.
     sample({ clock: object.applying, target: $state, batch: false });
     $state.on(object.restore, (current, { ids, instances, lastId }) => ({
       ids,
@@ -779,14 +772,16 @@ export function buildCollection<
     );
 
   if (object) {
-    listen(facts, batch => {
-      for (const fact of batch) {
-        if (fact.type === 'created' && fact.rows)
-          for (const row of fact.rows) object.created(row);
-        if (fact.type === 'deleted' && fact.rows)
-          for (const row of fact.rows) object.deleted(row);
-      }
-    });
+    queueRows(
+      facts,
+      batch => batch.find(f => f.type === 'created')?.rows,
+      object.created,
+    );
+    queueRows(
+      facts,
+      batch => batch.find(f => f.type === 'deleted')?.rows,
+      object.deleted,
+    );
   }
   const createdFact = (ids: string[], inputs: CreateParams<State>[]): Fact[] =>
     ids.length

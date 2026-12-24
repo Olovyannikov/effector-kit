@@ -12,6 +12,7 @@ Guarantee the order and results of commands delivered to object models within a 
 
 - **Delivery.** Process each payload that reaches a command once, in arrival order within its scope. A launch in a different scope cannot reorder those deliveries. Effector can batch upstream samples. Paths through `.prepend` and nested samples can reach the model in different orders.
 - **Writes.** A reducer reads the previous committed state. Two toggles of one instance cancel each other. A selection evaluates membership when its command runs. A silent `restore` still affects the next command.
+- **Lifecycle.** Publish one event per created or deleted instance in write order. Finish the rows of a batch before reporting the next command. Resolve the id for a binding’s `instance.created` after the command, including updates to computed selectors. The event payload captures the write even if a later command has already changed the store.
 - **Deletion.** Capture the selected id before the command's first write, including a parent write that can change the child's selector. One batch and its cascades use that id throughout. The binding reports its removal at most once. Two separate commands resolve the selection twice. The model still reports every removed instance through `instances.deleted`.
 - **Observation.** A parallel sample can read earlier state. For successful creation or deletion, use the corresponding lifecycle event and its payload. A duplicate create emits no creation event. For an update that may be a no-op, express dependent changes together in one reducer. Store updates cannot acknowledge a no-op. Check final state after `allSettled` in tests.
 
@@ -37,8 +38,10 @@ Effector schedules each delivery on its own stack after samplers. A batched samp
 
 Before writing, capture the selection for dynamic deletion readers on affected models and their declared children. Visit each model once per command, even through cyclic relations. This bounds the work to the reachable graph. Broadcasting to every binding would initialize unrelated stores in a fresh fork.
 
+Queue lifecycle events alongside the writes that produced them. A sampler at the end of the command lets computed selectors settle before routing. Each row has its own effect step so a downstream sample can read every payload. Calling events recursively from a loop let later notifications interrupt a batch and could overflow the stack.
+
 This relies on [Effector computation priority](https://effector.dev/en/explanation/computation-priority/) and graph internals in [graph.ts](../../../packages/effector-models/lib/runtime/graph.ts). The public API and snapshot format stay unchanged.
 
 ## Verification
 
-[Command scope tests](../../../packages/effector-models/__tests__/command-scope.test.ts) cover overlapping launches, binding disposal, selectors declared in different orders and cascades. [Write order tests](../../../packages/effector-models/__tests__/write-order.test.ts) check repeated and nested deliveries, recovery after a reducer error and dependent reads on `created`. For parallel observers, compare graphs with and without a binding and assert the final state separately.
+[Command scope tests](../../../packages/effector-models/__tests__/command-scope.test.ts) cover overlapping launches, binding disposal, selectors declared in different orders and cascades. [Write order tests](../../../packages/effector-models/__tests__/write-order.test.ts) check repeated and nested deliveries, recovery after a reducer error and dependent reads on `created`. [Lifecycle tests](../../../packages/effector-models/__tests__/object-lifecycle.test.ts) cover dependent models, binding selection, cascades, overlapping scopes and long sequences of commands. For parallel observers, compare graphs with and without a binding and assert the final state separately.

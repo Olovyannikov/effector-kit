@@ -14,6 +14,7 @@ import {
   orderCommand,
   orderCommands,
   projectionFactory,
+  publish,
   route,
 } from './runtime/graph';
 import { type AtId } from './at';
@@ -21,7 +22,6 @@ import { selection, type Selection } from './lens';
 import { factorySid } from './factory-sid';
 import {
   buildCollection,
-  deletedRows,
   internal,
   snapshotOf,
   setOwn,
@@ -328,8 +328,8 @@ function objectModel<S extends object>(
     [internal]: rows,
     filter: all.filter,
     sortBy: all.sortBy,
-    created: created.map(v => v),
-    deleted: deleted.map(v => v),
+    created: publish(created),
+    deleted: publish(deleted),
   };
 
   function extend(inherited: CommandsMap, extra: object): object {
@@ -376,22 +376,18 @@ function objectModel<S extends object>(
       let closed: Event<S> | undefined;
       function onDelete() {
         if (typeof id === 'string')
-          return deleted.filterMap(row =>
+          return shared.deleted.filterMap(row =>
             row.id === id ? row.state : undefined,
           );
         // Only a consumer of deleted needs the id from before each write.
-        return followSelection(
-          applying,
-          $id,
-          (key, next) => deletedRows(next)?.find(row => row.id === key)?.state,
-        );
+        return followSelection(applying, $id, deleted);
       }
       return {
         ...bound,
         instance: {
           $id,
           $state,
-          created: opened.map(v => v),
+          created: publish(opened),
           get deleted() {
             return (closed ??= inBinding(onDelete));
           },
