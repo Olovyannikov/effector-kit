@@ -322,8 +322,17 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     if (dirty) save(env);
     return;
   }
-  const { view } = env.definition;
-  view.beginDelete();
+  // Each ancestor exposes its own bindings to this model. Capture their
+  // selections before publishing any changes. A closing parent already
+  // captured its selection and buffers the child's final events.
+  const views = [env.definition.view];
+  for (
+    let owner = env.owner;
+    owner?.key && owner.slot.published;
+    owner = owner.env.owner
+  )
+    views.push(owner.env.definition.view);
+  for (const view of views) view.beginDelete();
   if (!subtree) {
     for (const slot of batch) markClosing(slot);
     for (const slot of batch) cancelTree(slot);
@@ -350,7 +359,7 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     flush(env, slot);
     emit(env, { type: 'deleted', value: { id: slot.id, state: row } });
   }
-  view.endDelete();
+  for (const view of views) view.endDelete();
 }
 
 function resolvePath(

@@ -21,9 +21,9 @@ test('functional addFx allocates one id per row in delivery order', async () => 
     fn: ({ state }) => ({ payload: state }),
     target: mirror.addFx,
   });
-  const $ids = createStore<string[]>([]).on(
+  const $results = createStore<string[][]>([]).on(
     mirror.addFx.doneData,
-    (ids, next) => ids.concat(next),
+    (results, ids) => [...results, ids],
   );
   const $failures = createStore(0).on(mirror.addFx.fail, n => n + 1);
   const scope = fork();
@@ -31,7 +31,7 @@ test('functional addFx allocates one id per row in delivery order', async () => 
 
   expect(scope.getState($failures)).toBe(0);
   expect(scope.getState(mirror.addFx.inFlight)).toBe(0);
-  expect(scope.getState($ids)).toEqual(rows.map((_, i) => String(i + 1)));
+  expect(scope.getState($results)).toEqual(rows.map((_, i) => [String(i + 1)]));
   expect(scope.getState(mirror.$items)).toEqual(rows.map(row => row.payload));
 }, 15000);
 
@@ -40,8 +40,8 @@ test('spawn completes every call from a large batch and releases its instances',
   const Tasks = model(() => ({ runFx: createEffect((n: number) => n) }));
   const runFx = spawn(Tasks.runFx);
   sample({ clock: source.created, fn: ({ state }) => state.n, target: runFx });
-  const $results = createStore<number[]>([]).on(runFx.doneData, (xs, n) =>
-    xs.concat(n),
+  const $results = createStore<number[]>([]).on(runFx.doneData, (results, n) =>
+    results.concat(n),
   );
   const $failures = createStore(0).on(runFx.fail, n => n + 1);
   const scope = fork();
