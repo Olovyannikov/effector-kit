@@ -1,5 +1,6 @@
 import {
   allSettled,
+  attach,
   createEvent,
   createStore,
   createEffect,
@@ -146,6 +147,113 @@ test('deleting the last task reports its removal even when the selected project 
   await allSettled(tasks.delete, { scope, params: 't' });
   expect(scope.getState($removed)).toEqual(['first', 'second']);
   expect(scope.getState($active)).toBeNull();
+});
+
+test.each([null, 'b'])(
+  'local and external task bindings keep the same selection when parent deletion selects %s',
+  async next => {
+    const Projects = model(({ created, deleted }) => {
+      const Tasks = model(({ id, deleted }) => ({
+        title: createStore(id),
+        closed: deleted.map(() => id),
+      }));
+      const $id = createStore<string | null>('a').on(deleted, () => next);
+      const task = Tasks.instances.at($id);
+      sample({
+        clock: created,
+        fn: () => [{ id: 'a' }, { id: 'b' }],
+        target: Tasks.instances.create,
+      });
+      return {
+        Tasks,
+        selectedId: $id,
+        closed: task.closed.map(id => id),
+        removed: task.instance.deleted.map(row => row.title),
+      };
+    });
+    const project = Projects.instances.at('p');
+    const task = project.Tasks.instances.at(
+      project.instance.$state.map(row => row?.selectedId ?? null),
+    );
+    const $local = createStore<string[]>([])
+      .on(project.closed, (log, id) => [...log, 'closed ' + id])
+      .on(project.removed, (log, id) => [...log, 'deleted ' + id]);
+    const $external = createStore<string[]>([])
+      .on(task.closed, (log, id) => [...log, 'closed ' + id])
+      .on(task.instance.deleted, (log, row) => [
+        ...log,
+        'deleted ' + row.title,
+      ]);
+    const scope = fork();
+    await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+    await allSettled(Projects.instances.delete, { scope, params: 'p' });
+    expect(scope.getState($external)).toEqual(['closed a', 'deleted a']);
+    expect(scope.getState($local)).toEqual(scope.getState($external));
+  },
+);
+
+test.each(['selection', 'tasks'])(
+  'a sibling can supply the selected id during a cascade with %s declared first',
+  async first => {
+    const Projects = model(({ created }) => {
+      const selection = () => model(() => ({}));
+      const tasks = () => model(({ id }) => ({ title: createStore(id) }));
+      const { Selection, Tasks } =
+        first === 'selection'
+          ? { Selection: selection(), Tasks: tasks() }
+          : { Tasks: tasks(), Selection: selection() };
+      const $id = Selection.instances.$ids.map(ids => ids[0] ?? null);
+      const task = Tasks.instances.at($id);
+      sample({
+        clock: created,
+        fn: () => ({ id: 'a' }),
+        target: [Selection.instances.create, Tasks.instances.create],
+      });
+      return { removed: task.instance.deleted.map(row => row.title) };
+    });
+    const $removed = createStore<string[]>([]).on(
+      Projects.removed,
+      (log, { payload }) => [...log, payload],
+    );
+    const scope = fork();
+    await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+    await allSettled(Projects.instances.delete, { scope, params: 'p' });
+    expect(scope.getState($removed)).toEqual(['a']);
+  },
+);
+
+test('a batch captures the selection in every project before the first abort', async () => {
+  const cancelled = createEvent<Event>();
+  const $id = createStore('a').on(cancelled, () => 'b');
+  const Projects = model(({ created, $signal }) => {
+    const Tasks = model(({ id }) => ({ title: createStore(id) }));
+    const task = Tasks.instances.at($id);
+    const listenFx = attach({
+      source: $signal,
+      effect: signal => {
+        signal.addEventListener('abort', scopeBind(cancelled), { once: true });
+      },
+    });
+    sample({ clock: created, target: listenFx });
+    sample({
+      clock: created,
+      fn: () => [{ id: 'a' }, { id: 'b' }],
+      target: Tasks.instances.create,
+    });
+    return { removed: task.instance.deleted.map(row => row.title) };
+  });
+  const $removed = createStore<string[]>([]).on(
+    Projects.removed,
+    (log, { id, payload }) => [...log, id + '/' + payload],
+  );
+  const scope = fork();
+  await allSettled(Projects.instances.create, {
+    scope,
+    params: [{ id: 'p' }, { id: 'q' }],
+  });
+  await allSettled(Projects.instances.delete, { scope, params: ['p', 'q'] });
+  expect(scope.getState($id)).toBe('b');
+  expect(scope.getState($removed)).toEqual(['p/a', 'q/a']);
 });
 
 test('a nested spawn reports deletion to the binding selected during the run', async () => {
