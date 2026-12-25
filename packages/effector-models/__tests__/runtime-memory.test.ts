@@ -1,23 +1,27 @@
 import {
   attach,
+  clearNode,
   combine,
   createEffect,
   createEvent,
+  createNode,
   createStore,
   fork,
   sample,
   scopeBind,
   serialize,
+  withRegion,
   type Node,
 } from 'effector';
 import { expect, test } from 'vitest';
 import { model, type Context } from '../lib';
 
-async function collect() {
+async function collect(beforeGC?: () => void) {
   const { gc } = globalThis as { gc?: () => void };
   if (!gc) throw Error('Run with --expose-gc');
   for (let i = 0; i < 10; i++) {
     await new Promise(resolve => setTimeout(resolve, 5));
+    beforeGC?.();
     gc();
   }
 }
@@ -286,4 +290,41 @@ test('manual unsubscription during deletion leaves no stale clock links', () => 
   expect(links()).toBe(before);
   scopeBind(tick, { scope })();
   expect(scope.getState(Rows.instances.$state).live?.count).toBe(1);
+});
+
+test('a busy shared clock does not keep abandoned forks alive', async () => {
+  const tick = createEvent();
+  const Rows = model(() => ({ count: createStore(0).on(tick, n => n + 1) }));
+  const open = () => {
+    const scope = fork();
+    scopeBind(Rows.instances.create, { scope })({ id: 'row' });
+    return scope;
+  };
+  const live = open();
+  const refs = Array.from({ length: 10 }, () => new WeakRef(open()));
+  await collect(scopeBind(tick, { scope: live }));
+  expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+  expect(live.getState(Rows.instances.$state).row?.count).toBe(10);
+});
+
+test('clearing an external clock before deletion releases the sample payload', async () => {
+  const scope = fork();
+  const sink = createEvent<number>();
+  const run = () => {
+    const region = createNode();
+    const tick = withRegion(region, () => createEvent<object>());
+    const Rows = model(() => {
+      sample({ clock: tick, fn: () => 1, target: sink });
+      return {};
+    });
+    scopeBind(Rows.instances.create, { scope })({ id: 'row' });
+    const data = {};
+    scopeBind(tick, { scope })(data);
+    clearNode(region, { deep: true });
+    scopeBind(Rows.instances.delete, { scope })('row');
+    return new WeakRef(data);
+  };
+  const refs = Array.from({ length: 10 }, run);
+  await collect();
+  expect(refs.filter(ref => ref.deref())).toHaveLength(0);
 });

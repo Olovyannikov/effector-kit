@@ -81,6 +81,28 @@ Notes.edit([{ id: 'a', payload: 'A' }, { id: 'b', payload: 'B' }])
 
 Вызываемое событие или эффект становится командой. Подписчик `Notes.edit` увидит попытку даже для отсутствующего id. Для наблюдения за доставкой верните производное событие, как `edited`. Каждое локальное срабатывание попадёт в `Notes.edited` с `{ id, payload }`. В `note.edited` придёт только текст. На оба события можно подписаться до первого создания.
 
+### Общие события и сторы {#shared-units}
+
+Экземпляр владеет юнитами, созданными в его описании. Общие редьюсеры приложения объявляйте вне модели. Если на общее событие должен отреагировать каждый активный экземпляр, создайте локальное событие через `sample`.
+
+```ts
+const reportRequested = createEvent()
+const $openIds = createStore<string[]>([]).on(reportRequested, () => [])
+
+const Editors = model(({ id }) => {
+  const reported = sample({ clock: reportRequested, fn: () => id })
+  $openIds.on(reported, (ids, editorId) => [...ids, editorId])
+  return {}
+})
+
+Editors.instances.create([{ id: 'a' }, { id: 'b' }])
+reportRequested() // ['a', 'b']
+Editors.instances.delete('a')
+reportRequested() // ['b']
+```
+
+Здесь `reportRequested` очищает предыдущий отчёт. Каждый открытый редактор добавляет свой id через собственное событие `reported`. При удалении редактора его подписка снимается. Повторный вызов `$openIds.on(reportRequested, ...)` внутри описания заменил бы общий редьюсер ещё до того, как рантайм смог бы изолировать подписку.
+
 ### В компоненте {#setup-component}
 
 ```tsx

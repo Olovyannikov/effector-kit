@@ -49,12 +49,19 @@ an accessor and Vue returns a computed ref.
   ignores the abort signal can keep `allSettled` pending.
 - Keep manual subscriptions and external resources tied to the deletion
   event or abort signal.
-- Shared clocks and targets keep their original links so Effector can
-  unsubscribe them with `off` or `clearNode` and preserve declaration order
-  for unbatched samples. Each fork owns the callbacks and local graph behind
-  its links. Deletion clears the region immediately. If an SSR request drops
-  its fork, the links become inert and a finalizer removes them from shared
-  units. Lazy projections hold a weak reference to the fork.
+- Keep application reducers outside the model. Use `sample({ clock: tick })`
+  to create an instance event before attaching a reducer to a shared store.
+  Effector calls `off(tick)` during `on(tick, reducer)`. Repeating the same
+  shared store and clock pair can remove an application reducer while the
+  description is still running.
+- Shared clocks keep positions in declaration order. Each fork maps a position
+  to its own listener. Consecutive listeners in different forks can share a
+  position without changing the order of unbatched samples. Dispatch still
+  visits unused positions when one fork has many more listeners than another.
+- A region records its subscriptions when built. Deletion releases them
+  before clearing the region, even if a clock was cleared earlier. Collecting
+  an abandoned fork releases its positions through a finalizer. Lazy
+  projections hold a weak reference to the fork.
 
 ## Serialization and restoration
 

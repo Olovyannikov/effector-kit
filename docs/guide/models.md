@@ -81,6 +81,28 @@ Notes.edit([{ id: 'a', payload: 'A' }, { id: 'b', payload: 'B' }])
 
 A callable event or effect becomes a command. `Notes.edit` reports the attempt, even if an id is missing. Return a derived event such as `edited` to observe actual delivery. `Notes.edited` fires once per local emission with `{ id, payload }`. `note.edited` carries just the text. These subscriptions work before the first creation.
 
+### Shared events and stores {#shared-units}
+
+An instance owns the units created in its description. Keep application-wide reducers outside the model. To react to a shared event once per active instance, use `sample` to create a local event.
+
+```ts
+const reportRequested = createEvent()
+const $openIds = createStore<string[]>([]).on(reportRequested, () => [])
+
+const Editors = model(({ id }) => {
+  const reported = sample({ clock: reportRequested, fn: () => id })
+  $openIds.on(reported, (ids, editorId) => [...ids, editorId])
+  return {}
+})
+
+Editors.instances.create([{ id: 'a' }, { id: 'b' }])
+reportRequested() // ['a', 'b']
+Editors.instances.delete('a')
+reportRequested() // ['b']
+```
+
+Here `reportRequested` clears the previous report. Each active editor adds its id through its own `reported` event. Deleting the editor removes its subscription. Calling `$openIds.on(reportRequested, ...)` again inside the description would replace the application's reducer for that event before the runtime could isolate it.
+
 ### In a component {#setup-component}
 
 ```tsx
