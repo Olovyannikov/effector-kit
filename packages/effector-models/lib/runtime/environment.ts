@@ -1,4 +1,4 @@
-import type { EventCallable, Scope, Node } from 'effector';
+import type { EventCallable, Scope } from 'effector';
 import {
   branch,
   empty,
@@ -8,13 +8,13 @@ import {
   type Packet,
   type Snapshot,
 } from './facade';
-import { dispose, type Schema } from './graph';
+import type { Schema } from './graph';
 import { read, type Instance, type Notice } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
 import type { Context, Failure, Shape } from './types';
 
 // A definition is shared by forks. An environment holds the instances of
-// one definition in one fork. Children share the root's queues and regions.
+// one definition in one fork. Children share the root's queues.
 type Job = () => void;
 export type Slot = Instance & {
   children: Map<string, Environment>;
@@ -36,7 +36,6 @@ export type Environment = {
   owner: Owner | undefined;
   layouts: Layout[];
   persistent: boolean;
-  regions: Set<Node>;
   jobs: Job[];
   notices: Job[];
   slots: Map<string, Slot>;
@@ -58,9 +57,6 @@ export type Definition = {
   forks: WeakMap<Scope, Environment>;
   global?: Environment;
 };
-const abandoned = new FinalizationRegistry<Set<Node>>(regions => {
-  for (const region of regions) dispose(region);
-});
 
 export function attachScope(
   definition: Definition,
@@ -69,8 +65,6 @@ export function attachScope(
   book?: Book,
 ): Environment {
   const parent = owner?.env;
-  const regions = parent?.regions ?? new Set<Node>();
-  if (!parent && scope) abandoned.register(scope, regions);
   const layouts = [definition.shape];
   if (owner?.key)
     for (const shape of owner.env.layouts)
@@ -81,7 +75,6 @@ export function attachScope(
     scope,
     owner,
     layouts,
-    regions,
     persistent: parent
       ? !!(
           parent.persistent &&

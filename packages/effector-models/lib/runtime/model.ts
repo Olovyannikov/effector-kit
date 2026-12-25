@@ -45,7 +45,6 @@ function list<T>(values: T | readonly T[]): readonly T[] {
 }
 function release(env: Environment, slot: Slot) {
   env.slots.delete(slot.id);
-  env.regions.delete(slot.region);
   dispose(slot.region, env.scope);
 }
 function rollback(env: Environment, slot: Slot) {
@@ -67,6 +66,11 @@ function validate(schema: Schema, expected: Schema | undefined) {
   ) {
     throw Error('Inconsistent instance interface');
   }
+}
+// A closure over the slot here would also retain its child environments
+// through the description callback passed to build().
+function childKey(fields: Shape, api: object) {
+  return Object.keys(fields).find(key => fields[key] === api);
 }
 function construct(
   env: Environment,
@@ -105,13 +109,10 @@ function construct(
     temporary,
   };
   env.slots.set(id, slot);
-  env.regions.add(slot.region);
   try {
     const names = new Set<string>();
     for (const [api, child] of children) {
-      const key = Object.keys(slot.fields).find(
-        key => slot.fields[key] === api,
-      );
+      const key = childKey(slot.fields, api);
       const name = key ?? child.name;
       if (name && names.has(name))
         throw Error('Duplicate child model name: ' + name);

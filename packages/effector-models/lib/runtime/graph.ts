@@ -2,6 +2,7 @@ import {
   clearNode,
   createEvent,
   createNode,
+  createStore,
   is,
   launch,
   scopeBind,
@@ -51,13 +52,34 @@ export function reconcile<T>(
   return $store;
 }
 
-// A lazy unit belongs to the region and scope of its declaration. In particular,
-// map/combine read their initial values from the current scope during construction.
+// Lazy projections created inside an instance inherit its fork. External
+// clocks can keep graph nodes alive, so keep only a weak link to that fork.
+let projectionOwner: WeakRef<Scope> | undefined;
+
+export function withModelRegion<T>(
+  region: Node,
+  owner: WeakRef<Scope> | undefined,
+  create: () => T,
+): T {
+  const previous = projectionOwner;
+  projectionOwner = owner;
+  try {
+    return withRegion(region, create);
+  } finally {
+    projectionOwner = previous;
+  }
+}
+
 export function projectionFactory(): <T>(create: () => T) => T {
   const home = createNode({ regional: true });
-  return scopeBind(<T>(create: () => T) => withRegion(home, create), {
-    safe: true,
-  });
+  const owner = projectionOwner;
+  const run = <T>(create: () => T) => withModelRegion(home, owner, create);
+  if (!owner) return scopeBind(run, { safe: true });
+  return create => {
+    const scope = owner.deref();
+    if (!scope) throw Error('Model scope has been released');
+    return scopeBind(run, { scope })(create);
+  };
 }
 
 const probe = createNode({
@@ -131,6 +153,31 @@ export type Input = {
 };
 function readRef(scope: Scope, ref: StateRef) {
   return (scope.getState as unknown as (ref: StateRef) => unknown)(ref);
+}
+
+function identitySignal(signal: AbortSignal) {
+  return signal;
+}
+
+// Abort listeners can retain the fork. Keep the live signal in the fork
+// instead of the graph's default state. The override survives seed() and
+// dispose() removes it along with the instance's other local state.
+export function signalStore(
+  scope: Scope | undefined,
+  signal: AbortSignal,
+): Store<AbortSignal> {
+  const $source = createStore(scope ? AbortSignal.abort(null) : signal, {
+    serialize: 'ignore',
+  });
+  const $signal = $source.map(identitySignal);
+  if (scope) {
+    const fork = scope as Fork;
+    const id = nodeOf($source).meta.stateRef.id;
+    fork.values.idMap[id] = signal;
+    delete fork.reg[id];
+    delete fork.reg[nodeOf($signal).meta.stateRef.id];
+  }
+  return $signal;
 }
 
 export function seed(
@@ -284,8 +331,20 @@ function localRefs(region: Node) {
   return { members, ids };
 }
 
+// A region may contain user callbacks bound to the fork. Only regions still
+// reachable from an external graph need cleanup once the fork is gone.
+const abandoned = new FinalizationRegistry<WeakRef<Node>>(ref => {
+  const region = ref.deref();
+  if (region) dispose(region);
+});
+
+export function trackRegion(region: Node, scope: Scope): void {
+  abandoned.register(scope, new WeakRef(region), region);
+}
+
 export function dispose(region: Node, owner?: Scope): void {
   if (!owner) return clearNode(region, { deep: true });
+  abandoned.unregister(region);
   const scope = owner as Fork;
   const { members, ids } = localRefs(region);
   clearNode(region, { deep: true });
