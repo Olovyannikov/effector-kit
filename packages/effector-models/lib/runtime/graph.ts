@@ -22,7 +22,6 @@ import type { Saved } from './snapshot';
 
 // Effector 23. Keep all assumptions about node ownership, steps and fork tables here.
 type Fork = Scope & {
-  additionalLinks: Record<string, Node[]>;
   reg: Record<string, unknown>;
   values: { idMap: Record<string, unknown> };
   warnSerializeNodes: Set<Node>;
@@ -242,27 +241,70 @@ function collectInputs(members: Set<Node>, fields: Shape): Input[] {
   return inputs;
 }
 
-function removeLink(links: Node[], node: Node) {
-  const index = links.indexOf(node);
-  if (index < 0) return false;
-  links.splice(index, 1);
-  return true;
+// A shared unit must retain the original node in its original position.
+// Effector uses that identity for off(), clearNode() and unbatched samples.
+// Only the owning fork keeps the node's callbacks and local graph alive.
+const scopedNodes = new WeakMap<Scope, WeakMap<Node, Node>>();
+type SharedLink = {
+  node: WeakRef<Node>;
+  lists: WeakRef<Node[]>[];
+};
+
+function keepInScope(scope: Scope, node: Node) {
+  let nodes = scopedNodes.get(scope);
+  if (!nodes) {
+    nodes = new WeakMap();
+    scopedNodes.set(scope, nodes);
+  }
+  const state = { ...node };
+  nodes.set(node, state);
+  exposeLink(node, new WeakRef(state));
 }
 
-// A scope filter alone leaves shared units pointing at the whole region.
-// Keep the incoming edges in Effector's fork-local dispatch table instead.
-// External targets also hold back-references to their local sample links.
-function scopeLinks(node: Node, members: Set<Node>, fork: Fork) {
+// Shared clocks may still fire between collection and finalization.
+// An empty node makes such a link inert until the finalizer detaches it.
+function exposeLink(node: Node, ref: WeakRef<Node>) {
+  let empty: Node | undefined;
+  const read = () => ref.deref() ?? (empty ??= createNode());
+  for (const key of ['seq', 'next', 'scope', 'meta', 'family'] as const) {
+    Object.defineProperty(node, key, {
+      get: () => read()[key],
+      set(value) {
+        read()[key] = value;
+      },
+    });
+  }
+}
+
+function sharedLists(
+  node: Node,
+  members: Set<Node>,
+  gate: ReturnType<typeof step.filter>,
+) {
+  const lists: Node[][] = [];
+  let incoming = false;
   for (const parent of node.family.owners) {
     if (members.has(parent)) continue;
-    removeLink(parent.family.links, node);
-    if (removeLink(parent.next, node)) {
-      (fork.additionalLinks[parent.id] ??= []).push(node);
+    lists.push(parent.family.links);
+    if (parent.next.includes(node)) {
+      incoming = true;
+      lists.push(parent.next);
     }
   }
   for (const target of node.family.links) {
-    if (!members.has(target)) removeLink(target.family.owners, node);
+    if (!members.has(target)) lists.push(target.family.owners);
   }
+  if (incoming) node.seq.unshift(gate);
+  return lists;
+}
+
+function scopeGate(owner?: WeakRef<Scope>) {
+  return step.filter({
+    fn: (_, __, stack) =>
+      owner
+        ? stack.scope != null && stack.scope === owner.deref()
+        : stack.scope == null,
+  });
 }
 
 export function prepare(
@@ -274,17 +316,18 @@ export function prepare(
 ): { schema: Schema; inputs: Input[] } {
   const { members, containers } = owned(region);
   const inputs = persist ? collectInputs(members, fields) : [];
-  const globalOnly = step.filter({ fn: (_, __, stack) => stack.scope == null });
+  const gate = scopeGate(scope && new WeakRef(scope));
+  const links: SharedLink[] = [];
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;
-    if (scope) scopeLinks(node, members, scope as Fork);
-    else if (
-      node.family.owners.some(
-        parent => !members.has(parent) && parent.next.includes(node),
-      )
-    ) {
-      node.seq.unshift(globalOnly);
+    const lists = sharedLists(node, members, gate);
+    if (scope && lists.length) {
+      keepInScope(scope, node);
+      links.push({
+        node: new WeakRef(node),
+        lists: lists.map(list => new WeakRef(list)),
+      });
     }
     // Per-lifetime state is transient. A user SID must not overwrite a neighbour.
     if (node.meta.op === 'store') {
@@ -319,6 +362,8 @@ export function prepare(
             : 'output',
     );
   }
+  if (scope)
+    abandoned.register(scope, { region: new WeakRef(region), links }, region);
   return { schema, inputs };
 }
 
@@ -345,31 +390,31 @@ function localRefs(region: Node) {
   return { members, ids };
 }
 
-// A region may contain user callbacks bound to the fork. Only regions still
-// reachable from an external graph need cleanup once the fork is gone.
-const abandoned = new FinalizationRegistry<WeakRef<Node>>(ref => {
-  const region = ref.deref();
-  if (region) dispose(region);
+// The local family may already be gone. Remember which shared lists need
+// cleanup without keeping the lists, their nodes or the region alive.
+const abandoned = new FinalizationRegistry<{
+  region: WeakRef<Node>;
+  links: SharedLink[];
+}>(({ region, links }) => {
+  for (const link of links) {
+    const node = link.node.deref();
+    if (!node) continue;
+    for (const list of link.lists) {
+      const nodes = list.deref();
+      if (!nodes) continue;
+      const index = nodes.indexOf(node);
+      if (index >= 0) nodes.splice(index, 1);
+    }
+  }
+  const root = region.deref();
+  if (root) dispose(root);
 });
-
-export function trackRegion(region: Node, scope: Scope): void {
-  abandoned.register(scope, new WeakRef(region), region);
-}
 
 export function dispose(region: Node, owner?: Scope): void {
   if (!owner) return clearNode(region, { deep: true });
   abandoned.unregister(region);
   const scope = owner as Fork;
   const { members, ids } = localRefs(region);
-  // clearNode drops the owner list and cannot see fork-local links.
-  for (const node of members) {
-    for (const parent of node.family.owners) {
-      if (members.has(parent)) continue;
-      const links = scope.additionalLinks[parent.id];
-      if (links && removeLink(links, node) && !links.length)
-        delete scope.additionalLinks[parent.id];
-    }
-  }
   clearNode(region, { deep: true });
   // Never diff the entire scope. Initializers can also update unrelated stores.
   for (const node of members) scope.warnSerializeNodes.delete(node);

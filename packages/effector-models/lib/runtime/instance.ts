@@ -13,7 +13,6 @@ import {
   route,
   seed,
   signalStore,
-  trackRegion,
   withModelRegion,
   type Input,
   type Schema,
@@ -103,7 +102,6 @@ export function build(
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),
     );
-    if (scope) trackRegion(region, scope);
     return {
       id,
       region,

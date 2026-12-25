@@ -239,3 +239,64 @@ test('an external clock triggered by public created updates the published state'
   expect(Rows.instances.$state.getState().a).toEqual({ $n: 1 });
   Rows.instances.delete('a');
 });
+
+test('a shared store can unsubscribe from an instance event', () => {
+  const $count = createStore(0);
+  const Rows = model(() => {
+    const click = createEvent();
+    const disconnect = createEvent();
+    $count.on(click, n => n + 1);
+    const disconnectFx = createEffect(() => {
+      $count.off(click);
+    });
+    sample({ clock: disconnect, target: disconnectFx });
+    return { click, disconnect };
+  });
+  const scope = fork();
+  scopeBind(Rows.instances.create, { scope })([{ id: 'a' }, { id: 'b' }]);
+  const a = Rows.instances.at('a');
+  const click = scopeBind(a.click, { scope });
+  click();
+  expect(scope.getState($count)).toBe(1);
+  scopeBind(a.disconnect, { scope })();
+  click();
+  expect(scope.getState($count)).toBe(1);
+  scopeBind(Rows.instances.at('b').click, { scope })();
+  expect(scope.getState($count)).toBe(2);
+});
+
+test('unbatched samples preserve declaration order across a model boundary', () => {
+  const tick = createEvent();
+  const record = createEvent<string>();
+  const $log = createStore<string[]>([]).on(record, (log, value) => [
+    ...log,
+    value,
+  ]);
+  function subscribe(value: string) {
+    sample({ clock: tick, fn: () => value, target: record, batch: false });
+  }
+  const Rows = model(({ id }) => {
+    subscribe(id);
+    return {};
+  });
+  const scope = fork();
+  const create = scopeBind(Rows.instances.create, { scope });
+  create({ id: 'a' });
+  subscribe('outside');
+  create({ id: 'b' });
+  scopeBind(tick, { scope })();
+  expect(scope.getState($log)).toEqual(['a', 'outside', 'b']);
+});
+
+test('clearing a shared clock region disconnects scoped reducers', () => {
+  const region = createNode();
+  const tick = withRegion(region, () => createEvent());
+  const Rows = model(() => ({ count: createStore(0).on(tick, n => n + 1) }));
+  const scope = fork();
+  scopeBind(Rows.instances.create, { scope })({ id: 'a' });
+  const pulse = scopeBind(tick, { scope });
+  pulse();
+  clearNode(region, { deep: true });
+  pulse();
+  expect(scope.getState(Rows.instances.$state).a?.count).toBe(1);
+});

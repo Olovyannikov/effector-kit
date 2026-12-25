@@ -1,12 +1,14 @@
 import {
   attach,
   combine,
+  createEffect,
   createEvent,
   createStore,
   fork,
   sample,
   scopeBind,
   serialize,
+  type Node,
 } from 'effector';
 import { expect, test } from 'vitest';
 import { model, type Context } from '../lib';
@@ -254,4 +256,34 @@ test('a persisted child releases its payload on parent deletion', async () => {
   await collect();
   expect(refs.filter(ref => ref.deref())).toHaveLength(0);
   expect(serialize(scope)).toEqual({ groups: { ids: [], instances: {} } });
+});
+
+test('manual unsubscription during deletion leaves no stale clock links', () => {
+  const tick = createEvent();
+  const Rows = model(({ deleted }) => {
+    const $count = createStore(0).on(tick, n => n + 1);
+    const unsubscribeFx = createEffect(() => {
+      $count.off(tick);
+    });
+    sample({ clock: deleted, target: unsubscribeFx });
+    return { count: $count };
+  });
+  const scope = fork();
+  const create = scopeBind(Rows.instances.create, { scope });
+  const remove = scopeBind(Rows.instances.delete, { scope });
+  const clock = (tick as typeof tick & { graphite: Node }).graphite;
+  const { additionalLinks } = scope as typeof scope & {
+    additionalLinks: Record<string, Node[]>;
+  };
+  const links = () =>
+    clock.next.length + (additionalLinks[clock.id]?.length ?? 0);
+  create({ id: 'live' });
+  const before = links();
+  for (let i = 0; i < 32; i++) {
+    create({ id: 'temporary' });
+    remove('temporary');
+  }
+  expect(links()).toBe(before);
+  scopeBind(tick, { scope })();
+  expect(scope.getState(Rows.instances.$state).live?.count).toBe(1);
 });
