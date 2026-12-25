@@ -281,11 +281,20 @@ test('unbatched samples preserve declaration order across a model boundary', () 
   });
   const scope = fork();
   const create = scopeBind(Rows.instances.create, { scope });
+  const other = fork();
   create({ id: 'a' });
+  scopeBind(Rows.instances.create, { scope: other })({ id: 'x' });
   subscribe('outside');
   create({ id: 'b' });
+  scopeBind(Rows.instances.create, { scope: other })({ id: 'y' });
   scopeBind(tick, { scope })();
   expect(scope.getState($log)).toEqual(['a', 'outside', 'b']);
+  scopeBind(Rows.instances.delete, { scope })('a');
+  create({ id: 'c' });
+  scopeBind(tick, { scope })();
+  scopeBind(tick, { scope: other })();
+  expect(scope.getState($log).slice(3)).toEqual(['outside', 'b', 'c']);
+  expect(other.getState($log)).toEqual(['x', 'outside', 'y']);
 });
 
 test('clearing a shared clock region disconnects scoped reducers', () => {
@@ -299,4 +308,68 @@ test('clearing a shared clock region disconnects scoped reducers', () => {
   clearNode(region, { deep: true });
   pulse();
   expect(scope.getState(Rows.instances.$state).a?.count).toBe(1);
+});
+
+test('a local sample keeps the application reducer and follows the instance lifetime', () => {
+  const tick = createEvent();
+  const $count = createStore(0).on(tick, n => n + 10);
+  const Rows = model(() => {
+    const incremented = sample({ clock: tick });
+    $count.on(incremented, n => n + 1);
+    return {};
+  });
+  const a = fork();
+  const b = fork();
+  const pulse = scopeBind(tick, { scope: a });
+  scopeBind(Rows.instances.create, { scope: a })([{ id: 'a' }, { id: 'b' }]);
+  pulse();
+  expect(a.getState($count)).toBe(12);
+  scopeBind(Rows.instances.delete, { scope: a })('a');
+  pulse();
+  expect(a.getState($count)).toBe(23);
+  scopeBind(Rows.instances.delete, { scope: a })('b');
+  pulse();
+  expect(a.getState($count)).toBe(33);
+  scopeBind(tick, { scope: b })();
+  expect(b.getState($count)).toBe(10);
+});
+
+test('registering a reducer in another fork cannot disconnect the first fork', () => {
+  const tick = createEvent();
+  const $count = createStore(0);
+  const Rows = model(() => {
+    $count.on(tick, n => n + 1);
+    return {};
+  });
+  const a = fork();
+  const b = fork();
+  const pulse = scopeBind(tick, { scope: a });
+  scopeBind(Rows.instances.create, { scope: a })({ id: 'same' });
+  pulse();
+  scopeBind(Rows.instances.create, { scope: b })({ id: 'same' });
+  pulse();
+  expect(a.getState($count)).toBe(2);
+  scopeBind(tick, { scope: b })();
+  expect(b.getState($count)).toBe(1);
+  scopeBind(Rows.instances.delete, { scope: b })('same');
+  pulse();
+  expect(a.getState($count)).toBe(3);
+});
+
+test('clearing an external source stops a sample inside an instance', () => {
+  const $source = createStore(1);
+  const received = createEvent<number>();
+  const $sum = createStore(0).on(received, (sum, n) => sum + n);
+  const Rows = model(() => {
+    const read = createEvent();
+    sample({ clock: read, source: $source, target: received });
+    return { read };
+  });
+  const scope = fork();
+  scopeBind(Rows.instances.create, { scope })({ id: 'a' });
+  const read = scopeBind(Rows.instances.at('a').read, { scope });
+  read();
+  clearNode($source);
+  read();
+  expect(scope.getState($sum)).toBe(1);
 });
