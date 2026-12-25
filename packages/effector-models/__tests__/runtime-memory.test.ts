@@ -1,4 +1,6 @@
+import * as effector from 'effector';
 import {
+  allSettled,
   attach,
   clearNode,
   combine,
@@ -335,7 +337,7 @@ test.each(['local', 'shared'] as const)(
     const tick = createEvent();
     const $total = createStore(0);
     const refs: WeakRef<object>[] = [];
-    function reducer() {
+    function createTrackedReducer() {
       const data = { increment: 1 };
       refs.push(new WeakRef(data));
       return (value: number) => value + data.increment;
@@ -343,7 +345,7 @@ test.each(['local', 'shared'] as const)(
     const Rows = model(() => {
       const trigger = kind === 'local' ? sample({ clock: tick }) : tick;
       const stop = createEvent();
-      $total.on(trigger, reducer());
+      $total.on(trigger, createTrackedReducer());
       const stopFx = createEffect(() => {
         $total.off(trigger);
       });
@@ -356,7 +358,7 @@ test.each(['local', 'shared'] as const)(
       scopeBind(Rows.instances.create, { scope })({ id: 'row' });
     const pulse = scopeBind(tick, { scope: live });
     pulse();
-    scopeBind(Rows.instances.at('row').stop, { scope: live })();
+    await allSettled(Rows.instances.at('row').stop, { scope: live });
     await collect();
     expect(refs[0]!.deref()).toBeUndefined();
     expect(refs[1]!.deref()).toBeDefined();
@@ -369,9 +371,66 @@ test.each(['local', 'shared'] as const)(
     scopeBind(tick, { scope: other })();
     expect(other.getState($total)).toBe(2);
     if (kind === 'shared') {
-      scopeBind(Rows.instances.at('row').stop, { scope: other })();
+      await allSettled(Rows.instances.at('row').stop, { scope: other });
       const clock = (tick as typeof tick & { graphite: Node }).graphite;
       expect(clock.next).toHaveLength(0);
     }
   },
 );
+
+test('off on a local store releases its shared clock before deletion', async () => {
+  const tick = createEvent();
+  const clock = (tick as typeof tick & { graphite: Node }).graphite;
+  const Rows = model(() => {
+    const $count = createStore(0).on(tick, n => n + 1);
+    const stop = createEvent();
+    const stopFx = createEffect(() => {
+      $count.off(tick);
+    });
+    sample({ clock: stop, target: stopFx });
+    return { count: $count, stop };
+  });
+  const a = fork();
+  const b = fork();
+  const row = Rows.instances.at('row');
+  for (const scope of [a, b])
+    await allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+  await allSettled(row.stop, { scope: a });
+  await allSettled(tick, { scope: a });
+  await allSettled(tick, { scope: b });
+  expect(a.getState(Rows.instances.$state).row?.count).toBe(0);
+  expect(b.getState(Rows.instances.$state).row?.count).toBe(1);
+  await allSettled(row.stop, { scope: b });
+  expect(clock.next).toHaveLength(0);
+});
+
+// perform is available starting with Effector 23.5.
+if ('perform' in effector && typeof effector.perform === 'function') {
+  const { perform } = effector;
+  test('deletion releases the last perform clock payload in a live fork', async () => {
+    const Rows = model(() => {
+      const tick = createEvent<object>();
+      const received = createEvent<number>();
+      perform({
+        clock: tick,
+        target: received,
+        action: (send: (n: number) => void) => send(1),
+      });
+      return { tick };
+    });
+    const scope = fork();
+    const row = Rows.instances.at('row');
+    async function cycle() {
+      const data = {};
+      await allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+      await allSettled(row.tick, { scope, params: data });
+      await allSettled(Rows.instances.delete, { scope, params: 'row' });
+      return new WeakRef(data);
+    }
+    const refs = [];
+    for (let i = 0; i < 10; i++) refs.push(await cycle());
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+  });
+}
