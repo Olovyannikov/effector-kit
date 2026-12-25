@@ -208,7 +208,9 @@ Projects.instances.delete('p')
 
 Each project owns the models declared synchronously inside it, including private ones. Deleting a project disposes of its tasks. A sibling project can have its own task `t`.
 
-If a binding selects the first task, deleting that task can move the selection to the next one. The binding still receives `instance.deleted` and events derived from the deleted task's `deleted` event. A batch uses the selection from before deletion, even if removing the last task also changes the selected project.
+If a binding selects the first task, deleting that task can move the selection to the next one. The binding still receives `instance.deleted` and events derived from the deleted task's `deleted` event.
+
+A batch uses the selection from before deletion throughout the model tree. For example, if a project clears its selected task on `deleted`, bindings inside and outside the project still report the same task. This also applies when an abort handler changes the selection or a sibling model supplies the selected id.
 
 <a id="tests-and-ssr"></a>
 <a id="server-rendering"></a>

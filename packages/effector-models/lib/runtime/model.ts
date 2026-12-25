@@ -296,16 +296,24 @@ function activate(env: Environment, ids: readonly string[]) {
   for (const value of errors) emit(env, { type: 'restoreFailed', value });
 }
 
-function markClosing(slot: Slot) {
-  slot.published = false;
-  slot.buffer = [];
-  for (const child of slot.owned)
-    for (const item of child.slots.values()) markClosing(item);
-}
-function cancelTree(slot: Slot) {
-  slot.controller.abort();
-  for (const child of slot.owned)
-    for (const item of child.slots.values()) cancelTree(item);
+function beginCascade(batch: Slot[]) {
+  // A local binding can depend on its parent or a sibling. Capture every
+  // selection before any abort or deleted handler can change those stores.
+  const closing: Slot[] = [];
+  function collect(slot: Slot) {
+    closing.push(slot);
+    for (const child of slot.owned) {
+      if (!child.slots.size) continue;
+      child.definition.view.beginDelete();
+      for (const item of child.slots.values()) collect(item);
+    }
+  }
+  for (const slot of batch) collect(slot);
+  for (const slot of closing) {
+    slot.published = false;
+    slot.buffer = [];
+  }
+  for (const slot of closing) slot.controller.abort();
 }
 
 function close(env: Environment, ids: readonly string[], subtree = false) {
@@ -322,20 +330,18 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     if (dirty) save(env);
     return;
   }
-  // Each ancestor exposes its own bindings to this model. Capture their
-  // selections before publishing any changes. A closing parent already
-  // captured its selection and buffers the child's final events.
+  // A recursive close uses the selection captured by beginCascade and
+  // releases it here while the child view still belongs to a live region.
   const views = [env.definition.view];
-  for (
-    let owner = env.owner;
-    owner?.key && owner.slot.published;
-    owner = owner.env.owner
-  )
-    views.push(owner.env.definition.view);
-  for (const view of views) view.beginDelete();
   if (!subtree) {
-    for (const slot of batch) markClosing(slot);
-    for (const slot of batch) cancelTree(slot);
+    for (
+      let owner = env.owner;
+      owner?.key && owner.slot.published;
+      owner = owner.env.owner
+    )
+      views.push(owner.env.definition.view);
+    for (const view of views) view.beginDelete();
+    beginCascade(batch);
   }
   for (const slot of batch) {
     stop(slot);
