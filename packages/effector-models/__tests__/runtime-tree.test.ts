@@ -256,6 +256,49 @@ test('a batch captures the selection in every project before the first abort', a
   expect(scope.getState($removed)).toEqual(['p/a', 'q/a']);
 });
 
+test('an abort cannot restart deletion in another closing project', async () => {
+  const cancelled = createEvent<Event>();
+  const Projects = model(({ created, $signal }) => {
+    const Tasks = model(({ id }) => ({ title: createStore(id) }));
+    const first = Tasks.instances.at(
+      Tasks.instances.$ids.map(ids => ids[0] ?? null),
+    );
+    const listenFx = attach({
+      source: $signal,
+      effect: signal => {
+        signal.addEventListener('abort', scopeBind(cancelled), { once: true });
+      },
+    });
+    sample({ clock: created, target: listenFx });
+    sample({
+      clock: created,
+      fn: () => [{ id: 'a' }, { id: 'b' }],
+      target: Tasks.instances.create,
+    });
+    sample({ clock: cancelled, fn: () => 'b', target: Tasks.instances.delete });
+    return { Tasks, removed: first.instance.deleted.map(row => row.title) };
+  });
+  const $removed = createStore<string[]>([]).on(
+    Projects.removed,
+    (log, { id, payload }) => [...log, id + '/' + payload],
+  );
+  const second = Projects.instances.at('q').Tasks.instances;
+  const $children = createStore<string[]>([]).on(
+    second.deleted,
+    (log, { id }) => [...log, id],
+  );
+  const survivor = Projects.instances.at('r').Tasks.instances;
+  const scope = fork();
+  await allSettled(Projects.instances.create, {
+    scope,
+    params: [{ id: 'p' }, { id: 'q' }, { id: 'r' }],
+  });
+  await allSettled(Projects.instances.delete, { scope, params: ['p', 'q'] });
+  expect(scope.getState($removed)).toEqual(['p/a', 'q/a']);
+  expect(scope.getState($children)).toEqual(['a', 'b']);
+  expect(scope.getState(survivor.$ids)).toEqual(['a']);
+});
+
 test('a nested spawn reports deletion to the binding selected during the run', async () => {
   const Projects = model(() => ({
     Jobs: model(({ id }) => ({
