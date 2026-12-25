@@ -49,11 +49,12 @@ an accessor and Vue returns a computed ref.
   ignores the abort signal can keep `allSettled` pending.
 - Keep manual subscriptions and external resources tied to the deletion
   event or abort signal.
-- In a fork, subscriptions to shared clocks live in the fork's
-  `additionalLinks` table. Shared sources and targets release their references
-  to local nodes so a derived store holding an abort listener can be collected
-  with the request. Deletion removes the instance's subscriptions before
-  clearing its region. Lazy projections hold a weak reference to the fork.
+- Shared clocks and targets keep their original links so Effector can
+  unsubscribe them with `off` or `clearNode` and preserve declaration order
+  for unbatched samples. Each fork owns the callbacks and local graph behind
+  its links. Deletion clears the region immediately. If an SSR request drops
+  its fork, the links become inert and a finalizer removes them from shared
+  units. Lazy projections hold a weak reference to the fork.
 
 ## Serialization and restoration
 
