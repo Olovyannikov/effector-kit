@@ -10,7 +10,9 @@ import {
   sample,
   scopeBind,
   serialize,
+  split,
   withRegion,
+  type UnitTargetable,
 } from 'effector';
 import { expect, test } from 'vitest';
 import { model, type Context } from '../lib';
@@ -373,3 +375,72 @@ test('clearing an external source stops a sample inside an instance', () => {
   read();
   expect(scope.getState($sum)).toBe(1);
 });
+
+test.each(['event', 'effect'] as const)(
+  'clearing a shared %s source stops delivery of its last value',
+  async kind => {
+    const source: UnitTargetable<number> =
+      kind === 'event' ? createEvent<number>() : createEffect((n: number) => n);
+    const received = createEvent<number>();
+    const $sum = createStore(0).on(received, (sum, n) => sum + n);
+    const Rows = model(() => {
+      const read = createEvent();
+      sample({ clock: read, source, target: received });
+      return { read };
+    });
+    const scope = fork();
+    scopeBind(Rows.instances.create, { scope })({ id: 'a' });
+    const read = scopeBind(Rows.instances.at('a').read, { scope });
+    await allSettled(source, { scope, params: 7 });
+    read();
+    expect(scope.getState($sum)).toBe(7);
+    clearNode(source);
+    read();
+    expect(scope.getState($sum)).toBe(7);
+  },
+);
+
+test('clearing one external target disconnects the entire sample', () => {
+  const tick = createEvent();
+  const first = createEvent();
+  const second = createEvent();
+  const $count = createStore(0).on(second, n => n + 1);
+  const Rows = model(() => {
+    sample({ clock: tick, target: [first, second] });
+    return {};
+  });
+  const scope = fork();
+  scopeBind(Rows.instances.create, { scope })({ id: 'a' });
+  const pulse = scopeBind(tick, { scope });
+  pulse();
+  expect(scope.getState($count)).toBe(1);
+  clearNode(first);
+  pulse();
+  expect(scope.getState($count)).toBe(1);
+});
+
+test.each(['sample', 'split'] as const)(
+  'clearing an external %s target keeps subsequent allSettled calls usable',
+  async op => {
+    const region = createNode();
+    const workFx = withRegion(region, () => createEffect(() => 1));
+    const tick = createEvent();
+    const next = createEvent();
+    const $count = createStore(0)
+      .on(workFx.done, n => n + 1)
+      .on(next, n => n + 1);
+    const Rows = model(() => {
+      if (op === 'sample') sample({ clock: tick, target: workFx });
+      else split({ source: tick, match: () => 'run', cases: { run: workFx } });
+      return {};
+    });
+    const scope = fork();
+    await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+    await allSettled(tick, { scope });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(region, { deep: true });
+    await allSettled(tick, { scope });
+    await allSettled(next, { scope });
+    expect(scope.getState($count)).toBe(2);
+  },
+);

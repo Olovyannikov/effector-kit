@@ -328,3 +328,50 @@ test('clearing an external clock before deletion releases the sample payload', a
   await collect();
   expect(refs.filter(ref => ref.deref())).toHaveLength(0);
 });
+
+test.each(['local', 'shared'] as const)(
+  'off releases a %s trigger reducer while the instance stays active',
+  async kind => {
+    const tick = createEvent();
+    const $total = createStore(0);
+    const refs: WeakRef<object>[] = [];
+    function reducer() {
+      const data = { increment: 1 };
+      refs.push(new WeakRef(data));
+      return (value: number) => value + data.increment;
+    }
+    const Rows = model(() => {
+      const trigger = kind === 'local' ? sample({ clock: tick }) : tick;
+      const stop = createEvent();
+      $total.on(trigger, reducer());
+      const stopFx = createEffect(() => {
+        $total.off(trigger);
+      });
+      sample({ clock: stop, target: stopFx });
+      return { stop };
+    });
+    const live = fork();
+    const other = fork();
+    for (const scope of [live, other])
+      scopeBind(Rows.instances.create, { scope })({ id: 'row' });
+    const pulse = scopeBind(tick, { scope: live });
+    pulse();
+    scopeBind(Rows.instances.at('row').stop, { scope: live })();
+    await collect();
+    expect(refs[0]!.deref()).toBeUndefined();
+    expect(refs[1]!.deref()).toBeDefined();
+    pulse();
+    scopeBind(tick, { scope: other })();
+    expect(live.getState(Rows.instances.$ids)).toEqual(['row']);
+    expect(live.getState($total)).toBe(1);
+    expect(other.getState($total)).toBe(1);
+    scopeBind(Rows.instances.delete, { scope: live })('row');
+    scopeBind(tick, { scope: other })();
+    expect(other.getState($total)).toBe(2);
+    if (kind === 'shared') {
+      scopeBind(Rows.instances.at('row').stop, { scope: other })();
+      const clock = (tick as typeof tick & { graphite: Node }).graphite;
+      expect(clock.next).toHaveLength(0);
+    }
+  },
+);
