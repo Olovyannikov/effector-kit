@@ -249,7 +249,9 @@ const $routes = createStore(null, { serialize: 'ignore' }).map(
   (): Routes => new WeakMap(),
 );
 const positions = new WeakMap<Node, { next: Node[]; users: number }>();
-const subscriptions = new WeakMap<Node, Node[]>();
+type Subscriptions = { routes: Routes; links: WeakRef<Node>[] };
+const subscriptions = new WeakMap<Node, Subscriptions>();
+const samplingOps = new Set(['sample', 'perform', 'split', 'guard']);
 
 function routesFor(scope?: Scope) {
   // Effector selects the current fork before reading a node's steps.
@@ -301,7 +303,7 @@ function subscribe(next: Node[], index: number, routes: Routes): Node {
 
 // Store.off finds a reducer by trigger id in family.links. Keep its lookup
 // local to the fork, without retaining the instance through the shared store.
-function reducerMarker(store: Node): Node {
+function reducerMarker(store: Node, owner: WeakRef<Subscriptions>): Node {
   const marker = createNode({
     meta: {
       get onTrigger() {
@@ -310,13 +312,38 @@ function reducerMarker(store: Node): Node {
     },
     family: { owners: [store] },
   });
+  // Effector 23 clears the marker's scope on .off(). Detach the real reducer
+  // then, including its position on a shared trigger, even if the row lives on.
+  let state = marker.scope;
+  Object.defineProperty(marker, 'scope', {
+    get: () => state,
+    set(value) {
+      state = value;
+      const bindings = owner.deref();
+      if (value === null && bindings) detachReducer(bindings, marker);
+    },
+  });
   return marker;
+}
+
+function detachReducer({ routes, links }: Subscriptions, marker: Node) {
+  const reducer = routes.get(marker);
+  if (!reducer) return;
+  for (let i = links.length - 1; i >= 0; i--) {
+    const link = links[i]!.deref();
+    if (!link || routes.get(link) !== reducer) continue;
+    links.splice(i, 1);
+    routes.delete(link);
+    if (link !== marker) release(link);
+  }
+  clearNode(reducer);
 }
 
 function bindSubscriptions(region: Node, members: Set<Node>, scope?: Scope) {
   const routes = routesFor(scope);
-  const links: Node[] = [];
-  subscriptions.set(region, links);
+  const links: WeakRef<Node>[] = [];
+  const bindings = { routes, links };
+  subscriptions.set(region, bindings);
   for (const node of members) {
     if (node === region) continue;
     for (const parent of node.family.owners) {
@@ -325,17 +352,20 @@ function bindSubscriptions(region: Node, members: Set<Node>, scope?: Scope) {
       if (index >= 0) {
         const position = subscribe(parent.next, index, routes);
         routes.set(position, node);
-        links.push(position);
+        links.push(new WeakRef(position));
       }
       remove(parent.family.links, node);
-      if (parent.meta.op !== 'store') continue;
-      if (node.meta.onTrigger && node.family.links.includes(parent)) {
-        const marker = reducerMarker(parent);
+      if (
+        parent.meta.op === 'store' &&
+        node.meta.onTrigger &&
+        node.family.links.includes(parent)
+      ) {
+        const marker = reducerMarker(parent, new WeakRef(bindings));
         routes.set(marker, node);
-        links.push(marker);
-        node.seq.unshift(step.filter({ fn: () => marker.scope !== null }));
-      } else if (index < 0 && node.meta.op === 'sample') {
-        // A cleared external source can no longer supply a sample.
+        links.push(new WeakRef(marker));
+      } else if (index < 0 && samplingOps.has(node.meta.op)) {
+        // A cleared source or target would normally disconnect this link.
+        // Sending to a cleared effect leaves the fork's effect counter pending.
         node.seq.unshift(step.filter({ fn: () => parent.scope !== null }));
       }
     }
@@ -343,13 +373,7 @@ function bindSubscriptions(region: Node, members: Set<Node>, scope?: Scope) {
       if (!members.has(target)) remove(target.family.owners, node);
     }
   }
-  if (scope && links.length) {
-    abandoned.register(
-      scope,
-      links.map(link => new WeakRef(link)),
-      region,
-    );
-  }
+  if (scope && links.length) abandoned.register(scope, links, region);
 }
 
 function release(link: Node) {
@@ -360,23 +384,23 @@ function release(link: Node) {
   positions.delete(link);
 }
 
-const abandoned = new FinalizationRegistry<WeakRef<Node>[]>(links => {
-  for (const ref of links) {
-    const link = ref.deref();
-    if (link) release(link);
-  }
-});
-
-function unbindSubscriptions(region: Node, scope?: Scope) {
-  const links = subscriptions.get(region);
-  if (!links) return;
-  abandoned.unregister(region);
-  subscriptions.delete(region);
-  const routes = routesFor(scope);
-  for (const link of links) {
-    routes.delete(link);
+function releaseAll(links: WeakRef<Node>[], routes?: Routes) {
+  while (links.length) {
+    const link = links.pop()!.deref();
+    if (!link) continue;
+    routes?.delete(link);
     release(link);
   }
+}
+
+const abandoned = new FinalizationRegistry<WeakRef<Node>[]>(releaseAll);
+
+function unbindSubscriptions(region: Node) {
+  const bindings = subscriptions.get(region);
+  if (!bindings) return;
+  abandoned.unregister(region);
+  subscriptions.delete(region);
+  releaseAll(bindings.links, bindings.routes);
 }
 
 export function prepare(
@@ -453,7 +477,7 @@ function localRefs(region: Node) {
 }
 
 export function dispose(region: Node, owner?: Scope): void {
-  unbindSubscriptions(region, owner);
+  unbindSubscriptions(region);
   if (!owner) return clearNode(region, { deep: true });
 
   const scope = owner as Fork;
