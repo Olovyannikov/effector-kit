@@ -64,7 +64,6 @@ export function build(
   inputs: Input[];
   created: (payload: unknown) => void;
   deleted: () => void;
-  published: boolean;
   buffer: Packet[] | null;
   cancel?: (reason: Error) => void;
 } {
@@ -110,7 +109,6 @@ export function build(
       fields,
       created,
       deleted,
-      published: false,
       buffer: [],
     };
   } catch (error) {

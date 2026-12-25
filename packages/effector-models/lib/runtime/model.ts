@@ -49,8 +49,9 @@ function release(env: Environment, slot: Slot) {
   dispose(slot.region, env.scope);
 }
 function rollback(env: Environment, slot: Slot) {
-  slot.published = false;
-  if (slot.started) stop(slot);
+  const started = slot.phase !== 'constructed';
+  slot.phase = 'closing';
+  if (started) stop(slot);
   else slot.controller.abort();
   for (const child of slot.owned) {
     for (const item of child.slots.values()) rollback(child, item);
@@ -99,7 +100,7 @@ function construct(
     ...instance,
     children: new Map(),
     owned: [],
-    started: false,
+    phase: 'constructed',
     pending: new Map(),
     temporary,
   };
@@ -189,7 +190,7 @@ function prepareBatch(
           commit(child, staged);
         }
       }
-      slot.started = true;
+      slot.phase = 'started';
       if (restoring) slot.restored();
       else slot.created(payload);
       if (slot.failure) {
@@ -218,7 +219,7 @@ function commit(env: Environment, batch: Prepared[]) {
   function expose(shape: Layout, schema: Schema) {
     if (
       env.owner &&
-      !env.owner.slot.published &&
+      env.owner.slot.phase !== 'active' &&
       shape !== env.definition.shape
     ) {
       env.owner.slot.pending.set(shape, schema);
@@ -232,7 +233,7 @@ function commit(env: Environment, batch: Prepared[]) {
   const state = { ...env.snapshot.state };
   const children = { ...env.snapshot.children };
   for (const { slot, restoring } of batch) {
-    slot.published = true;
+    slot.phase = 'active';
     if (restoring) env.cold.delete(slot.id);
     else env.order.push(slot.id);
     Object.defineProperty(state, slot.id, {
@@ -272,7 +273,7 @@ function open(
     commit(env, batch);
     return undefined;
   }
-  if (env.owner && !env.owner.slot.published)
+  if (env.owner && env.owner.slot.phase !== 'active')
     env.owner.slot.failure ??= nestedFailure(env.owner, batch);
   else
     emit(env, {
@@ -310,7 +311,7 @@ function beginCascade(batch: Slot[]) {
   }
   for (const slot of batch) collect(slot);
   for (const slot of closing) {
-    slot.published = false;
+    slot.phase = 'closing';
     slot.buffer = [];
   }
   for (const slot of closing) slot.controller.abort();
@@ -336,7 +337,7 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
   if (!subtree) {
     for (
       let owner = env.owner;
-      owner?.key && owner.slot.published;
+      owner?.key && owner.slot.phase === 'active';
       owner = owner.env.owner
     )
       views.push(owner.env.definition.view);
@@ -412,7 +413,7 @@ function apply(env: Environment, action: Action) {
       if (env.cold.size) activate(env, ids);
       for (const id of ids) {
         const slot = env.slots.get(id);
-        if (slot && !slot.controller.signal.aborted) slot.reset();
+        if (slot && slot.phase !== 'closing') slot.reset();
       }
       return;
     }
@@ -429,7 +430,7 @@ function apply(env: Environment, action: Action) {
           const kind = slot?.schema.get(action.key);
           if (
             !slot ||
-            slot.controller.signal.aborted ||
+            slot.phase === 'closing' ||
             (kind !== 'command' && kind !== 'effect')
           )
             continue;
@@ -462,7 +463,7 @@ function schedule<T>(
     enqueue(env.jobs, () => {
       try {
         const local = resolvePath(env, path);
-        if (!local || local.owner?.slot.controller.signal.aborted)
+        if (!local || local.owner?.slot.phase === 'closing')
           return reject(abortError());
         run(local, resolve, reject);
       } catch (error) {
@@ -588,11 +589,13 @@ export function model<A extends object, C = void>(
   listen(view.dispatch, ({ path, action }, scope) => {
     const env = active(definition, scope);
     const execute = () => {
-      if (env.owner?.slot.controller.signal.aborted) return;
+      if (env.owner?.slot.phase === 'closing') return;
       const local = resolvePath(env, path, action);
       if (local) apply(local, action);
     };
-    if (env.owner && !env.owner.slot.published) execute();
+    // Child commands run inline during initialization. A whole batch enters
+    // closing before its first abort, even if this owner's signal is still live.
+    if (env.owner && env.owner.slot.phase !== 'active') execute();
     else enqueue(env.jobs, execute);
   });
   return view.api as Model<C, A>;

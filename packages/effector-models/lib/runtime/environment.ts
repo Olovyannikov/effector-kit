@@ -19,7 +19,7 @@ type Job = () => void;
 export type Slot = Instance & {
   children: Map<string, Environment>;
   owned: Environment[];
-  started: boolean;
+  phase: 'constructed' | 'started' | 'active' | 'closing';
   temporary: boolean;
   pending: Map<Layout, Schema>;
   failure?: Failure;
@@ -135,7 +135,7 @@ function bookFor(env: Environment): Book {
   const instances = Object.fromEntries(
     ids.map(id => {
       const slot = env.slots.get(id);
-      if (!slot?.published) return [id, env.cold.get(id)!];
+      if (slot?.phase !== 'active') return [id, env.cold.get(id)!];
       const children = Object.fromEntries(
         slot.owned
           .filter(child => child.persistent)
@@ -151,7 +151,7 @@ function bookFor(env: Environment): Book {
 export function save(env: Environment): void {
   if (!env.persistent || !env.scope) return;
   if (env.owner) {
-    if (env.owner.slot.published) save(env.owner.env);
+    if (env.owner.slot.phase === 'active') save(env.owner.env);
   } else env.definition.storage!.commit(bookFor(env));
 }
 
@@ -168,7 +168,7 @@ export function publish(
   env.snapshot = next;
   env.definition.view.commit(next);
   const owner = env.owner;
-  if (owner?.key && owner.slot.published) {
+  if (owner?.key && owner.slot.phase === 'active') {
     refresh(owner.env, owner.slot, persist && env.persistent);
   } else if (persist) save(env);
 }
@@ -221,7 +221,7 @@ export function report(
   const slot = env.slots.get(id);
   if (!slot || slot.token !== token) return;
   if (key === null) {
-    if (slot.published && !slot.temporary) save(env);
+    if (slot.phase === 'active' && !slot.temporary) save(env);
     return;
   }
   const kind = slot.schema.get(key);
@@ -234,7 +234,7 @@ export function report(
     slot.buffer.push({ path: [], message: output });
     return;
   }
-  if (!slot.published) return;
+  if (slot.phase !== 'active') return;
   refresh(env, slot, true);
   if (kind === 'output') emit(env, output);
 }
