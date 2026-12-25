@@ -22,6 +22,7 @@ import type { Saved } from './snapshot';
 
 // Effector 23. Keep all assumptions about node ownership, steps and fork tables here.
 type Fork = Scope & {
+  additionalLinks: Record<string, Node[]>;
   reg: Record<string, unknown>;
   values: { idMap: Record<string, unknown> };
   warnSerializeNodes: Set<Node>;
@@ -130,16 +131,6 @@ function owned(region: Node) {
 
 export type Kind = 'model' | 'store' | 'command' | 'effect' | 'output';
 export type Schema = Map<string, Kind>;
-
-function scopeFilter(scope?: Scope) {
-  const owner = scope && new WeakRef(scope);
-  return step.filter({
-    fn: (_, __, stack) =>
-      owner
-        ? stack.scope != null && stack.scope === owner.deref()
-        : stack.scope == null,
-  });
-}
 
 export type Input = {
   key: string;
@@ -251,6 +242,29 @@ function collectInputs(members: Set<Node>, fields: Shape): Input[] {
   return inputs;
 }
 
+function removeLink(links: Node[], node: Node) {
+  const index = links.indexOf(node);
+  if (index < 0) return false;
+  links.splice(index, 1);
+  return true;
+}
+
+// A scope filter alone leaves shared units pointing at the whole region.
+// Keep the incoming edges in Effector's fork-local dispatch table instead.
+// External targets also hold back-references to their local sample links.
+function scopeLinks(node: Node, members: Set<Node>, fork: Fork) {
+  for (const parent of node.family.owners) {
+    if (members.has(parent)) continue;
+    removeLink(parent.family.links, node);
+    if (removeLink(parent.next, node)) {
+      (fork.additionalLinks[parent.id] ??= []).push(node);
+    }
+  }
+  for (const target of node.family.links) {
+    if (!members.has(target)) removeLink(target.family.owners, node);
+  }
+}
+
 export function prepare(
   region: Node,
   scope: Scope | undefined,
@@ -260,17 +274,17 @@ export function prepare(
 ): { schema: Schema; inputs: Input[] } {
   const { members, containers } = owned(region);
   const inputs = persist ? collectInputs(members, fields) : [];
-  const gate = scopeFilter(scope);
+  const globalOnly = step.filter({ fn: (_, __, stack) => stack.scope == null });
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;
-    // Gate at the first edge, before sample, reducers or effects see foreign data.
-    if (
+    if (scope) scopeLinks(node, members, scope as Fork);
+    else if (
       node.family.owners.some(
         parent => !members.has(parent) && parent.next.includes(node),
       )
     ) {
-      node.seq.unshift(gate);
+      node.seq.unshift(globalOnly);
     }
     // Per-lifetime state is transient. A user SID must not overwrite a neighbour.
     if (node.meta.op === 'store') {
@@ -347,6 +361,15 @@ export function dispose(region: Node, owner?: Scope): void {
   abandoned.unregister(region);
   const scope = owner as Fork;
   const { members, ids } = localRefs(region);
+  // clearNode drops the owner list and cannot see fork-local links.
+  for (const node of members) {
+    for (const parent of node.family.owners) {
+      if (members.has(parent)) continue;
+      const links = scope.additionalLinks[parent.id];
+      if (links && removeLink(links, node) && !links.length)
+        delete scope.additionalLinks[parent.id];
+    }
+  }
   clearNode(region, { deep: true });
   // Never diff the entire scope. Initializers can also update unrelated stores.
   for (const node of members) scope.warnSerializeNodes.delete(node);

@@ -124,38 +124,103 @@ test('external clocks release abandoned nested bindings and still update a live 
   expect(live.getState(project.Tasks.instances.$items)).toEqual([{ count: 1 }]);
 });
 
-test('a scoped abort listener does not retain its fork through a shared clock', async () => {
-  const tick = createEvent();
-  const cancelled = createEvent<Event>();
-  const $count = createStore(0).on(cancelled, n => n + 1);
-  const Projects = model(
-    ({ created, restored, $signal }) => {
-      const listenFx = attach({
-        source: $signal,
-        effect: signal => {
+test.each(['direct', 'object', 'combine', 'map'] as const)(
+  'abort listeners release fresh and restored forks with source type %s',
+  async kind => {
+    const tick = createEvent();
+    const cancelled = createEvent<Event>();
+    const $count = createStore(0).on(cancelled, n => n + 1);
+    const Projects = model(
+      ({ created, restored, $signal }) => {
+        const $ticks = createStore(0).on(tick, n => n + 1);
+        const listen = (signal: AbortSignal) => {
           signal.addEventListener('abort', scopeBind(cancelled), {
             once: true,
           });
+        };
+        const source = { signal: $signal, ticks: $ticks };
+        const effect = ({ signal }: { signal: AbortSignal }) => listen(signal);
+        const listenFx = {
+          direct: () => attach({ source: $signal, effect: listen }),
+          object: () => attach({ source, effect }),
+          combine: () => attach({ source: combine(source), effect }),
+          map: () =>
+            attach({ source: $signal.map(signal => ({ signal })), effect }),
+        }[kind]();
+        sample({ clock: [created, restored], target: listenFx });
+        return { ticks: $ticks };
+      },
+      { name: 'projects' },
+    );
+    const render = () => {
+      const scope = fork();
+      scopeBind(Projects.instances.create, { scope })({ id: 'p' });
+      const values = JSON.parse(JSON.stringify(serialize(scope)));
+      return { values, ref: new WeakRef(scope) };
+    };
+    const { values, ref } = render();
+    const restore = () => {
+      const scope = fork({ values });
+      scopeBind(Projects.instances.activate, { scope })();
+      return scope;
+    };
+    const abandoned = new WeakRef(restore());
+    const live = restore();
+    await collect();
+    expect(ref.deref()).toBeUndefined();
+    expect(abandoned.deref()).toBeUndefined();
+    scopeBind(tick, { scope: live })();
+    expect(live.getState(Projects.instances.$state).p?.ticks).toBe(1);
+    scopeBind(Projects.instances.delete, { scope: live })('p');
+    expect(live.getState($count)).toBe(1);
+  },
+);
+
+test('a child can use a parent signal and a scoped callback with shared units', async () => {
+  const tick = createEvent();
+  const received = createEvent<string>();
+  const cancelled = createEvent<Event>();
+  const $log = createStore<string[]>([]).on(received, (log, id) => [
+    ...log,
+    id,
+  ]);
+  const $count = createStore(0).on(cancelled, n => n + 1);
+  const Projects = model(({ id, created, $signal }) => {
+    const $parent = combine({ signal: $signal });
+    const Tasks = model(({ created }) => {
+      const onAbort = scopeBind(cancelled);
+      const listenFx = attach({
+        source: { parent: $parent },
+        effect: ({ parent }) => {
+          parent.signal.addEventListener('abort', onAbort, { once: true });
         },
       });
-      sample({ clock: [created, restored], target: listenFx });
-      return { ticks: createStore(0).on(tick, n => n + 1) };
-    },
-    { name: 'projects' },
-  );
-  const render = () => {
+      sample({ clock: created, target: listenFx });
+      sample({ clock: tick, fn: () => id, target: received });
+      return {};
+    });
+    sample({
+      clock: created,
+      fn: () => ({ id: 't' }),
+      target: Tasks.instances.create,
+    });
+    return { Tasks };
+  });
+  const open = () => {
     const scope = fork();
-    scopeBind(Projects.instances.create, { scope })({ id: 'p' });
-    const values = JSON.parse(JSON.stringify(serialize(scope)));
-    return { values, ref: new WeakRef(scope) };
+    scopeBind(Projects.instances.create, { scope })([{ id: 'a' }, { id: 'b' }]);
+    return scope;
   };
-  const { values, ref } = render();
-  const live = fork({ values });
-  scopeBind(Projects.instances.activate, { scope: live })();
+  const abandoned = new WeakRef(open());
+  const live = open();
   await collect();
-  expect(ref.deref()).toBeUndefined();
-  scopeBind(Projects.instances.delete, { scope: live })('p');
+  expect(abandoned.deref()).toBeUndefined();
+  const pulse = scopeBind(tick, { scope: live });
+  pulse();
+  scopeBind(Projects.instances.delete, { scope: live })('a');
+  pulse();
   expect(live.getState($count)).toBe(1);
+  expect(live.getState($log)).toEqual(['a', 'b', 'b']);
 });
 
 test('a persisted child releases its payload on parent deletion', async () => {
