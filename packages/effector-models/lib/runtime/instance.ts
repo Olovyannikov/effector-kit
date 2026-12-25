@@ -1,7 +1,6 @@
 import {
   createEvent,
   createNode,
-  createStore,
   is,
   withRegion,
   type Node,
@@ -13,6 +12,9 @@ import {
   prepare,
   route,
   seed,
+  signalStore,
+  trackRegion,
+  withModelRegion,
   type Input,
   type Schema,
 } from './graph';
@@ -44,6 +46,12 @@ function connect(
   }
 }
 
+// Keep callbacks stored in the graph independent of build's scope and controller.
+function lifecycle<T>() {
+  const event = createEvent<T>();
+  return [event, event.map(value => value)] as const;
+}
+
 export function build(
   describe: (context: Context<unknown>) => Shape,
   id: string,
@@ -72,23 +80,21 @@ export function build(
   const controller = new AbortController();
   const token = Symbol(id);
   try {
-    const { fields, created, restored, reset, deleted } = withRegion(
+    const { fields, created, restored, reset, deleted } = withModelRegion(
       region,
+      scope && new WeakRef(scope),
       () => {
-        const created = createEvent<unknown>();
-        const restored = createEvent();
-        const reset = createEvent();
-        const deleted = createEvent();
-        const $signal = createStore(controller.signal, {
-          serialize: 'ignore',
-        }).map(signal => signal);
+        const [created, onCreate] = lifecycle<unknown>();
+        const [restored, onRestore] = lifecycle<void>();
+        const [reset, onReset] = lifecycle<void>();
+        const [deleted, onDelete] = lifecycle<void>();
         const fields = describe({
           id,
-          created: created.map(v => v),
-          reset: reset.map(() => undefined),
-          restored: restored.map(() => undefined),
-          deleted: deleted.map(() => undefined),
-          $signal,
+          created: onCreate,
+          reset: onReset,
+          restored: onRestore,
+          deleted: onDelete,
+          $signal: signalStore(scope, controller.signal),
         });
         return { fields, created, restored, reset, deleted };
       },
@@ -98,6 +104,7 @@ export function build(
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),
     );
+    if (scope) trackRegion(region, scope);
     return {
       id,
       region,
