@@ -7,10 +7,12 @@ import {
   createStore,
   fork,
   is,
+  merge,
   sample,
   scopeBind,
   serialize,
   split,
+  step,
   withRegion,
   type UnitTargetable,
 } from 'effector';
@@ -441,6 +443,55 @@ test.each(['sample', 'split'] as const)(
     clearNode(region, { deep: true });
     await allSettled(tick, { scope });
     await allSettled(next, { scope });
+    expect(scope.getState($count)).toBe(2);
+  },
+);
+
+test('clearing an effect while a sample is batched keeps the fork usable', async () => {
+  const tick = createEvent();
+  const workFx = createEffect(() => 1);
+  const next = createEvent();
+  const $count = createStore(0).on(next, n => n + 1);
+  const Rows = model(() => {
+    sample({ clock: tick, target: workFx });
+    return {};
+  });
+  const scope = fork();
+  await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+  // This sibling runs after sample reads the clock but before it resumes.
+  createNode({
+    parent: [tick],
+    node: [step.compute({ fn: () => clearNode(workFx) })],
+  });
+  await allSettled(tick, { scope });
+  await allSettled(next, { scope });
+  expect(scope.getState($count)).toBe(1);
+});
+
+test.each(['array', 'merge'] as const)(
+  'a shared %s link survives region cleanup but stops on direct clock cleanup',
+  async kind => {
+    const region = createNode();
+    const removed = withRegion(region, () => createEvent());
+    const first = createEvent();
+    const second = createEvent();
+    const received = createEvent();
+    const $count = createStore(0).on(received, n => n + 1);
+    const Rows = model(() => {
+      const clocks = [removed, first, second];
+      if (kind === 'array') sample({ clock: clocks, target: received });
+      else sample({ clock: merge(clocks), target: received });
+      return {};
+    });
+    const scope = fork();
+    await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+    await allSettled(second, { scope });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(region, { deep: true });
+    await allSettled(second, { scope });
+    expect(scope.getState($count)).toBe(2);
+    clearNode(first);
+    await allSettled(second, { scope });
     expect(scope.getState($count)).toBe(2);
   },
 );
