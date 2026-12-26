@@ -18,19 +18,10 @@ import {
 } from 'effector';
 import { expect, test } from 'vitest';
 import { model, type Context } from '../lib';
+import { collect } from './collect';
 
 function nodeOf(unit: effector.Unit<unknown>) {
   return (unit as typeof unit & { graphite: Node }).graphite;
-}
-
-async function collect(beforeGC?: () => void) {
-  const { gc } = globalThis as { gc?: () => void };
-  if (!gc) throw Error('Run with --expose-gc');
-  for (let i = 0; i < 10; i++) {
-    await new Promise(resolve => setTimeout(resolve, 5));
-    beforeGC?.();
-    gc();
-  }
 }
 
 test('repeated disposal frees local data while preserving neighbouring state', async () => {

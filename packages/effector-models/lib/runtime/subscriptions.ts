@@ -1,0 +1,216 @@
+import {
+  clearNode,
+  createNode,
+  createStore,
+  type Node,
+  type Scope,
+} from 'effector';
+
+// Effector 23 enqueues clock.next in declaration order. Moving a listener to
+// additionalLinks would put it after every unbatched sample on that clock.
+// Keep a position in next and let each fork own the actual subscription.
+type Routes = WeakMap<Node, Node>;
+const $routes = createStore(null, { serialize: 'ignore' }).map(
+  (): Routes => new WeakMap(),
+);
+const positions = new WeakMap<Node, { next: Node[]; users: number }>();
+
+function routesFor(scope?: Scope) {
+  // Effector selects the current fork before reading a node's steps.
+  // eslint-disable-next-line effector/no-getState
+  return scope ? scope.getState($routes) : $routes.getState();
+}
+
+function createPosition(next: Node[]): Node {
+  const empty = createNode();
+  const position: Node = {
+    ...empty,
+    get seq() {
+      return routesFor().get(position)?.seq ?? empty.seq;
+    },
+    get scope() {
+      return routesFor().get(position)?.scope ?? empty.scope;
+    },
+    get next() {
+      return routesFor().get(position)?.next ?? empty.next;
+    },
+    get meta() {
+      return routesFor().get(position)?.meta ?? empty.meta;
+    },
+  };
+  positions.set(position, { next, users: 0 });
+  return position;
+}
+
+function remove(nodes: Node[], node: Node) {
+  const index = nodes.indexOf(node);
+  if (index >= 0) nodes.splice(index, 1);
+}
+
+// Reuse only consecutive positions after the last listener of this fork.
+// Crossing a regular listener would change the order of batch: false.
+function subscribe(next: Node[], index: number, routes: Routes): Node {
+  let start = index;
+  while (start > 0) {
+    const previous = next[start - 1]!;
+    if (!positions.has(previous) || routes.has(previous)) break;
+    start--;
+  }
+  const position = start < index ? next[start]! : createPosition(next);
+  if (start < index) next.splice(index, 1);
+  else next[index] = position;
+  positions.get(position)!.users++;
+  return position;
+}
+
+// Only the instance owns the executable node. Its owners need access to the
+// same edges during clearNode, but a shared owner must not retain an SSR fork.
+type Subscription = {
+  link: Node;
+  parents: WeakRef<Node>[];
+  positions: WeakRef<Node>[];
+};
+type Bindings = { routes: Routes; entries: Set<Subscription> };
+const bindings = new WeakMap<Node, Bindings>();
+
+function subscription(
+  owner: WeakRef<Bindings>,
+  op: string,
+  sourceCache: boolean,
+  localTrigger?: string,
+): Subscription {
+  const empty = createNode();
+  const current = () => owner.deref()?.routes.get(entry.link);
+  const entry: Subscription = {
+    parents: [],
+    positions: [],
+    link: {
+      ...empty,
+      // Effector 23 uses these arrays and family.triggers to distinguish
+      // extracting one edge from clearing the entire link. Preserve duplicates
+      // when a unit is both the source and a destination of the same sample.
+      get next() {
+        const node = current();
+        if (!node) return empty.next;
+        // A sample's source cache lists destinations only in family.links.
+        // During region extraction it must follow the surviving destinations
+        // just like the main link. Never enqueue those targets on source updates.
+        return sourceCache ? node.family.links.slice() : node.next;
+      },
+      get family() {
+        return current()?.family ?? empty.family;
+      },
+      meta: {
+        op,
+        get onTrigger() {
+          // A local trigger or store identifies the instance even after await.
+          return localTrigger ?? routesFor().get(entry.link)?.meta.onTrigger;
+        },
+      },
+      get scope() {
+        return empty.scope;
+      },
+      set scope(value) {
+        // Effector assigns null when it has decided to clear this link.
+        empty.scope = value;
+        const live = owner.deref();
+        if (value !== null || !live?.entries.delete(entry)) return;
+        const node = live.routes.get(entry.link);
+        release(entry, live.routes);
+        if (node) clearNode(node);
+      },
+    },
+  };
+  return entry;
+}
+
+function release(entry: Subscription, routes?: Routes) {
+  routes?.delete(entry.link);
+  for (const ref of entry.parents) {
+    const parent = ref.deref();
+    if (parent) remove(parent.family.links, entry.link);
+  }
+  for (const ref of entry.positions) {
+    const link = ref.deref();
+    if (!link) continue;
+    routes?.delete(link);
+    const position = positions.get(link)!;
+    if (--position.users) continue;
+    remove(position.next, link);
+    positions.delete(link);
+  }
+}
+
+// The registry may outlive both the region and its fork. Entries only point
+// back to their owners through weak references.
+function releaseAll(entries: Set<Subscription>, routes?: Routes) {
+  for (const entry of entries) release(entry, routes);
+  entries.clear();
+}
+
+const abandoned = new FinalizationRegistry<Set<Subscription>>(releaseAll);
+
+export function bindSubscriptions(
+  region: Node,
+  members: Set<Node>,
+  scope?: Scope,
+): void {
+  const routes = routesFor(scope);
+  const entries = new Set<Subscription>();
+  const live = { routes, entries };
+  bindings.set(region, live);
+  const owner = new WeakRef(live);
+  for (const node of members) {
+    if (node === region) continue;
+    const { owners, links } = node.family;
+    if (owners.some(parent => !members.has(parent))) {
+      const trigger = node.meta.onTrigger;
+      const local =
+        trigger &&
+        owners.some(
+          parent =>
+            members.has(parent) &&
+            (parent.id === trigger || parent.meta.op === 'store'),
+        );
+      const sourceCache =
+        node.meta.op === 'sample' && !node.next.length && links.length > 1;
+      const entry = subscription(
+        owner,
+        node.meta.op,
+        sourceCache,
+        local ? trigger : undefined,
+      );
+      entries.add(entry);
+      routes.set(entry.link, node);
+      for (const parent of owners) {
+        if (!members.has(parent)) {
+          const index = parent.next.indexOf(node);
+          if (index >= 0) {
+            const position = subscribe(parent.next, index, routes);
+            routes.set(position, node);
+            entry.positions.push(new WeakRef(position));
+          }
+        } else if (!parent.meta.op) {
+          // Keep the region's strong ownership of the executable node.
+          continue;
+        }
+        const index = parent.family.links.indexOf(node);
+        if (index < 0) continue;
+        parent.family.links[index] = entry.link;
+        entry.parents.push(new WeakRef(parent));
+      }
+    }
+    for (const target of links) {
+      if (!members.has(target)) remove(target.family.owners, node);
+    }
+  }
+  if (scope && entries.size) abandoned.register(scope, entries, region);
+}
+
+export function unbindSubscriptions(region: Node): void {
+  const live = bindings.get(region);
+  if (!live) return;
+  abandoned.unregister(region);
+  bindings.delete(region);
+  releaseAll(live.entries, live.routes);
+}
