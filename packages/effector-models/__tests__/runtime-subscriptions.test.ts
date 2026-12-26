@@ -1,11 +1,14 @@
 import {
   allSettled,
+  attach,
   clearNode,
+  combine,
   createEffect,
   createEvent,
   createNode,
   createStore,
   fork,
+  merge,
   sample,
   withRegion,
   type Scope,
@@ -14,9 +17,11 @@ import { expect, test } from 'vitest';
 import { model, type Context } from '../lib';
 import { collect } from './collect';
 
+type Mode = 'region' | 'instance';
+
 // Run the same wiring under a plain Effector region and in an instance.
-async function install(scope: Scope, instance: boolean, connect: () => void) {
-  if (!instance) return withRegion(createNode(), connect);
+async function install(scope: Scope, mode: Mode, connect: () => void) {
+  if (mode === 'region') return withRegion(createNode(), connect);
   const Rows = model(() => {
     connect();
     return {};
@@ -27,7 +32,7 @@ async function install(scope: Scope, instance: boolean, connect: () => void) {
 test.each(['separate', 'same'] as const)(
   'region cleanup matches Effector when the source and first target are %s stores',
   async kind => {
-    async function run(instance: boolean) {
+    async function run(mode: Mode) {
       const scope = fork();
       const region = createNode();
       const $first = withRegion(region, () => createStore(2));
@@ -37,7 +42,7 @@ test.each(['separate', 'same'] as const)(
       const saveFx = createEffect((n: number) => {
         calls.push(n);
       });
-      await install(scope, instance, () => {
+      await install(scope, mode, () => {
         sample({
           clock: tick,
           source: $source,
@@ -50,9 +55,9 @@ test.each(['separate', 'same'] as const)(
       await allSettled(tick, { scope });
       return calls;
     }
-    const native = await run(false);
+    const native = await run('region');
     expect(native).toEqual(kind === 'same' ? [3] : [3, 3]);
-    expect(await run(true)).toEqual(native);
+    expect(await run('instance')).toEqual(native);
   },
 );
 
@@ -82,13 +87,13 @@ test('a shared store can unsubscribe from an instance event after await', async 
 test.each(['single', 'multiple'])(
   'clearing a target stops the source cache with %s targets',
   async kind => {
-    async function run(instance: boolean) {
+    async function run(mode: Mode) {
       const scope = fork();
       const source = createEvent<object>();
       const tick = createEvent();
       const first = createEvent<object>();
       const second = createEvent<object>();
-      await install(scope, instance, () => {
+      await install(scope, mode, () => {
         if (kind === 'single') sample({ clock: tick, source, target: first });
         else sample({ clock: tick, source, target: [first, second] });
       });
@@ -106,43 +111,183 @@ test.each(['single', 'multiple'])(
       await allSettled(source, { scope, params: {} });
       return retained;
     }
-    const native = await run(false);
+    const native = await run('region');
     expect(native).toBe(false);
-    expect(await run(true)).toBe(native);
+    expect(await run('instance')).toBe(native);
   },
 );
 
-test('deleting a parent releases a late child projection even if it was cleared first', async () => {
-  const scope = fork();
-  const children = () =>
-    model(({ created }: Context<object>) => ({
-      data: createStore<object | null>(null).on(created, (_, data) => data),
-    }));
-  let child: ReturnType<typeof children> | undefined;
-  const Parent = model(() => {
-    const Child = children();
-    child = Child;
-    return { Child };
-  });
-  async function cycle() {
-    await allSettled(Parent.instances.create, { scope, params: { id: 'p' } });
-    const payload = { n: 123 };
-    await allSettled(child!.instances.create, {
-      scope,
-      params: { id: 'c', payload },
-    });
-    const $items = child!.instances.$items;
-    expect(scope.getState($items)).toEqual([{ data: payload }]);
-    clearNode($items);
-    await allSettled(Parent.instances.delete, { scope, params: 'p' });
-    child = undefined;
-    return new WeakRef(payload);
-  }
-  const ref = await cycle();
-  await collect();
-  expect(ref.deref()).toBeUndefined();
-  expect(scope.getState(Parent.instances.$ids)).toEqual([]);
+test('clearing a shared source keeps the instance effect callable', async () => {
+  const $source = createStore(7);
+  const calls: number[] = [];
+  const Rows = model(() => ({
+    readFx: attach({
+      source: $source,
+      effect: value => {
+        calls.push(value);
+      },
+    }),
+  }));
+  const scope = fork({ values: [[$source, 42]] });
+  await allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+  clearNode($source);
+  await allSettled(Rows.instances.at('row').readFx, { scope });
+  await allSettled(Rows.instances.delete, { scope, params: 'row' });
+  expect(calls).toEqual([42]);
+  expect(scope.getState(Rows.instances.$ids)).toEqual([]);
 });
+
+test('clearing a shared input preserves derived fields and live combine inputs', async () => {
+  const $source = createStore(7);
+  const Rows = model(() => {
+    const tick = createEvent();
+    const $count = createStore(0).on(tick, n => n + 1);
+    return {
+      tick,
+      count: $count,
+      doubled: $source.map(n => n * 2),
+      total: combine($source, $count, (value, n) => value + n),
+    };
+  });
+  const scope = fork();
+  const row = Rows.instances.at('row');
+  await allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+  clearNode($source);
+  await allSettled(row.tick, { scope });
+  expect(scope.getState(row.instance.$state)).toEqual({
+    count: 1,
+    doubled: 14,
+    total: 8,
+  });
+});
+
+test.each(['single', 'multiple'])(
+  'recreating a row skips an already cleared effect (%s)',
+  async kind => {
+    const tick = createEvent<number>();
+    const source = createEvent<number>();
+    const calls: number[] = [];
+    const workFx = createEffect((n: number) => {
+      calls.push(n);
+    });
+    const received = createEvent<number>();
+    const $last = createStore(0).on(received, (_, n) => n);
+    const Rows = model(() => {
+      if (kind === 'single') sample({ clock: tick, target: workFx });
+      else sample({ clock: tick, source, target: [workFx, received] });
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+    await create();
+    await allSettled(source, { scope, params: 1 });
+    await allSettled(tick, { scope, params: 1 });
+    clearNode(workFx);
+    await allSettled(Rows.instances.delete, { scope, params: 'row' });
+    await create();
+    await allSettled(source, { scope, params: 2 });
+    await allSettled(tick, { scope, params: 3 });
+    await allSettled(Rows.instances.delete, { scope, params: 'row' });
+    expect(calls).toEqual([1]);
+    expect(scope.getState($last)).toBe(kind === 'single' ? 0 : 2);
+    expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+  },
+);
+
+test('a sample cannot read a source cleared before creation', async () => {
+  const $source = createStore(7);
+  const received = createEvent<number>();
+  const $last = createStore(0).on(received, (_, n) => n);
+  const Rows = model(() => {
+    const tick = createEvent();
+    sample({ clock: tick, source: $source, target: received });
+    return { tick };
+  });
+  const scope = fork();
+  clearNode($source);
+  await allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+  await allSettled(Rows.instances.at('row').tick, { scope });
+  expect(scope.getState($last)).toBe(0);
+});
+
+test.each(['array', 'merge'])(
+  'a %s clock keeps live inputs when another was cleared before creation',
+  async kind => {
+    const removed = createEvent<number>();
+    const live = createEvent<number>();
+    const received = createEvent<number>();
+    const $log = createStore<number[]>([]).on(received, (log, n) => [
+      ...log,
+      n,
+    ]);
+    const scope = fork();
+    clearNode(removed);
+    await install(scope, 'instance', () => {
+      const clocks = [removed, live];
+      sample({
+        clock: kind === 'array' ? clocks : merge(clocks),
+        target: received,
+      });
+    });
+    await allSettled(removed, { scope, params: 1 });
+    await allSettled(live, { scope, params: 2 });
+    expect(scope.getState($log)).toEqual([2]);
+  },
+);
+
+test('deep cleanup of a shared clock stops at the instance boundary', async () => {
+  const tick = createEvent();
+  const target = createEvent();
+  const $count = createStore(0).on(target, n => n + 1);
+  const scope = fork();
+  await install(scope, 'instance', () => {
+    sample({ clock: tick, target });
+  });
+  await allSettled(tick, { scope });
+  clearNode(tick, { deep: true });
+  await allSettled(target, { scope });
+  expect(scope.getState($count)).toBe(2);
+});
+
+test.each(['items', 'row'])(
+  'deleting a parent releases a cleared late child projection (%s)',
+  async kind => {
+    const scope = fork();
+    const children = () =>
+      model(({ created }: Context<object>) => ({
+        data: createStore<object | null>(null).on(created, (_, data) => data),
+      }));
+    let child: ReturnType<typeof children> | undefined;
+    const Parent = model(() => {
+      const Child = children();
+      child = Child;
+      return { Child };
+    });
+    async function cycle() {
+      await allSettled(Parent.instances.create, { scope, params: { id: 'p' } });
+      const payload = { n: 123 };
+      await allSettled(child!.instances.create, {
+        scope,
+        params: { id: 'c', payload },
+      });
+      const { instances } = child!;
+      const $projection =
+        kind === 'items' ? instances.$items : instances.at('c').instance.$state;
+      expect(scope.getState<unknown>($projection)).toEqual(
+        kind === 'items' ? [{ data: payload }] : { data: payload },
+      );
+      clearNode($projection);
+      await allSettled(Parent.instances.delete, { scope, params: 'p' });
+      child = undefined;
+      return new WeakRef(payload);
+    }
+    const ref = await cycle();
+    await collect();
+    expect(ref.deref()).toBeUndefined();
+    expect(scope.getState(Parent.instances.$ids)).toEqual([]);
+  },
+);
 
 test('shared sources and targets release abandoned forks and keep live forks subscribed', async () => {
   const tick = createEvent();
