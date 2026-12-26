@@ -186,7 +186,8 @@ export function seed(
     throw Error('Invalid instance snapshot');
   // Constructing a chain of map/combine inside an active fork can cache
   // intermediate values. Invalidate this unpublished region before decoding.
-  const { ids } = localRefs(region);
+  const ids =
+    subscriptions.get(region)?.ids ?? localRefs(owned(region).members);
   for (const id of ids) delete fork.reg[id];
   for (const { key, group, node, codec } of inputs) {
     const values = row[group];
@@ -249,7 +250,11 @@ const $routes = createStore(null, { serialize: 'ignore' }).map(
   (): Routes => new WeakMap(),
 );
 const positions = new WeakMap<Node, { next: Node[]; users: number }>();
-type Subscriptions = { routes: Routes; links: WeakRef<Node>[] };
+type Subscriptions = {
+  routes: Routes;
+  links: WeakRef<Node>[];
+  ids: Set<string> | undefined;
+};
 const subscriptions = new WeakMap<Node, Subscriptions>();
 const samplingOps = new Set(['sample', 'perform', 'split', 'guard']);
 
@@ -301,93 +306,128 @@ function subscribe(next: Node[], index: number, routes: Routes): Node {
   return position;
 }
 
-// Store.off finds a reducer by trigger id in family.links. Keep its lookup
-// local to the fork, without retaining the instance through the shared store.
-function reducerMarker(store: Node, owner: WeakRef<Subscriptions>): Node {
+// Mirror Effector's crosslink lifetime without retaining the instance through
+// a shared unit. A direct clearNode clears the marker. Region cleanup only
+// detaches it, so the remaining clocks or targets can still participate.
+function cleanupMarker(
+  parent: Node,
+  owner: WeakRef<Subscriptions>,
+  localTrigger?: string,
+): Node {
   const marker = createNode({
     meta: {
       get onTrigger() {
-        return routesFor().get(marker)?.meta.onTrigger;
+        // A local store belongs to one instance, even after an await. Only
+        // shared stores need to resolve .off() in the caller's current fork.
+        return localTrigger ?? routesFor().get(marker)?.meta.onTrigger;
       },
     },
-    family: { owners: [store] },
+    family: { owners: [parent] },
   });
-  // Effector 23 clears the marker's scope on .off(). Detach the real reducer
-  // then, including its position on a shared trigger, while the instance lives on.
+  // Effector 23 sets scope to null when clearing a node, including on .off().
   let state = marker.scope;
   Object.defineProperty(marker, 'scope', {
     get: () => state,
     set(value) {
       state = value;
       const bindings = owner.deref();
-      if (value === null && bindings) detachReducer(bindings, marker);
+      if (value === null && bindings) detach(bindings, marker);
     },
   });
   return marker;
 }
 
-function detachReducer({ routes, links }: Subscriptions, marker: Node) {
-  const reducer = routes.get(marker);
-  if (!reducer) return;
+function detach({ routes, links }: Subscriptions, marker: Node) {
+  const node = routes.get(marker);
+  if (!node) return;
   for (let i = links.length - 1; i >= 0; i--) {
     const link = links[i]!.deref();
-    if (!link || routes.get(link) !== reducer) continue;
+    if (!link || routes.get(link) !== node) continue;
     links.splice(i, 1);
     routes.delete(link);
     if (link !== marker) release(link);
   }
-  clearNode(reducer);
+  clearNode(node);
 }
 
-function guardLink(node: Node, owner: Node) {
-  const active = step.filter({ fn: () => owner.scope !== null });
-  // A sibling can clear a target while the sampler is queued. Check again
-  // on resume before calling user code or dispatching a cleared effect.
+function guardLink(node: Node, required: Set<Node>, multipleTargets: boolean) {
+  const check = step.filter({
+    fn: () => {
+      for (const owner of required) if (owner.scope === null) return false;
+      if (!multipleTargets) return true;
+      // Region cleanup removes only the affected destinations. Never send
+      // to a cleared effect, which would leave the fork's counter pending.
+      for (let i = node.next.length - 1; i >= 0; i--) {
+        if (node.next[i]!.scope === null) node.next.splice(i, 1);
+      }
+      return node.next.length > 0;
+    },
+  });
+  // A sibling can clear a clock, source or target while the sampler is queued.
   const barrier = node.seq.findIndex(cmd => cmd.order?.priority === 'sampler');
-  if (barrier >= 0) node.seq.splice(barrier + 1, 0, active);
-  node.seq.unshift(active);
+  if (barrier >= 0) node.seq.splice(barrier + 1, 0, check);
+  node.seq.unshift(check);
 }
 
 function bindSubscriptions(region: Node, members: Set<Node>, scope?: Scope) {
   const routes = routesFor(scope);
   const links: WeakRef<Node>[] = [];
-  const bindings = { routes, links };
+  // clearNode can erase the steps and state refs before the instance is deleted.
+  const bindings = { routes, links, ids: scope && localRefs(members) };
   subscriptions.set(region, bindings);
+  const owner = new WeakRef(bindings);
   function register(link: Node, node: Node) {
     routes.set(link, node);
     links.push(new WeakRef(link));
   }
+
   for (const node of members) {
     if (node === region) continue;
-    const sampling = samplingOps.has(node.meta.op);
-    const joinsClocks =
-      !node.seq.length && (sampling || node.meta.op === 'merge');
-    let shared = false;
-    for (const parent of node.family.owners) {
-      if (members.has(parent)) continue;
-      shared = true;
-      const index = parent.next.indexOf(node);
-      if (index >= 0) {
-        register(subscribe(parent.next, index, routes), node);
-        if (joinsClocks) {
-          // Effector clears a crosslink on direct clearNode(clock), but only
-          // detaches the clock when its region is cleared. Mirror that lifetime
-          // without making the shared clock retain the instance.
-          const marker = createNode({ family: { owners: [parent] } });
-          links.push(new WeakRef(marker));
-          guardLink(node, marker);
-        }
-      } else if (sampling) {
-        guardLink(node, parent);
+    const hasExternalOwner = node.family.owners.some(
+      parent => !members.has(parent),
+    );
+    if (hasExternalOwner) {
+      const sampling = samplingOps.has(node.meta.op);
+      const joinsClocks =
+        !node.seq.length && (sampling || node.meta.op === 'merge');
+      const multipleTargets = node.meta.op === 'sample' && node.next.length > 1;
+      const sourceCache =
+        node.meta.op === 'sample' &&
+        !node.next.length &&
+        node.family.links.length > 1;
+      const required = new Set<Node>();
+      for (const parent of node.family.owners) {
+        const index = parent.next.indexOf(node);
+        if (joinsClocks && index >= 0)
+          register(cleanupMarker(parent, owner), node);
+        if (members.has(parent)) continue;
+        if (index >= 0) register(subscribe(parent.next, index, routes), node);
+        remove(parent.family.links, node);
+        if (!sampling || joinsClocks) continue;
+        // The source cache also lists the targets as owners. The joint
+        // sample handles their removal and still needs fresh source values.
+        if (sourceCache && node.family.links.includes(parent)) continue;
+        if (multipleTargets && node.next.includes(parent)) continue;
+        required.add(parent);
       }
-      remove(parent.family.links, node);
+      if (multipleTargets) {
+        for (const target of node.next)
+          register(cleanupMarker(target, owner), node);
+      }
+      if (required.size || multipleTargets)
+        guardLink(node, required, multipleTargets);
     }
     for (const target of node.family.links) {
       if (!members.has(target)) remove(target.family.owners, node);
       // A local store also needs the marker when its trigger is shared.
-      if (shared && node.meta.onTrigger && target.meta.op === 'store') {
+      if (
+        hasExternalOwner &&
+        node.meta.onTrigger &&
+        target.meta.op === 'store'
+      ) {
         remove(target.family.links, node);
-        register(reducerMarker(target, new WeakRef(bindings)), node);
+        const trigger = members.has(target) ? node.meta.onTrigger : undefined;
+        register(cleanupMarker(target, owner, trigger), node);
       }
     }
   }
@@ -419,6 +459,7 @@ function unbindSubscriptions(region: Node) {
   abandoned.unregister(region);
   subscriptions.delete(region);
   releaseAll(bindings.links, bindings.routes);
+  return bindings.ids;
 }
 
 export function prepare(
@@ -472,9 +513,7 @@ export function prepare(
 }
 
 const scratch = new Set([...samplingOps, 'combine']);
-function localRefs(region: Node) {
-  const { members } = owned(region);
-  const ids = new Set<string>();
+function localRefs(members: Set<Node>, ids = new Set<string>()) {
   function addScratch(ref?: StateRef & { meta?: unknown }) {
     if (ref && !ref.meta && !ref.sid) ids.add(ref.id);
   }
@@ -491,15 +530,17 @@ function localRefs(region: Node) {
         addScratch(cmd.data.target);
     }
   }
-  return { members, ids };
+  return ids;
 }
 
 export function dispose(region: Node, owner?: Scope): void {
-  unbindSubscriptions(region);
+  const initialIds = unbindSubscriptions(region);
   if (!owner) return clearNode(region, { deep: true });
 
   const scope = owner as Fork;
-  const { members, ids } = localRefs(region);
+  // Include lazy projections and partially constructed instances as well.
+  const { members } = owned(region);
+  const ids = localRefs(members, initialIds);
   clearNode(region, { deep: true });
   // Never diff the entire scope. Initializers can also update unrelated stores.
   for (const node of members) scope.warnSerializeNodes.delete(node);
