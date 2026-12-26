@@ -95,6 +95,15 @@ export function projectionFactory(): <T>(create: () => T) => T {
   };
 }
 
+// Root bindings belong to the caller's region. A child model can be
+// accessed after its parent was prepared, outside that parent's region.
+export function instanceBinding<T, R>(
+  create: (id: T) => R,
+  inModel: ReturnType<typeof projectionFactory>,
+): (id: T) => R {
+  return projectionOwner ? id => inModel(() => create(id)) : create;
+}
+
 const probe = createNode({
   node: [
     step.compute({

@@ -150,6 +150,57 @@ function releaseAll(entries: Set<Subscription>, routes?: Routes) {
 
 const abandoned = new FinalizationRegistry<Set<Subscription>>(releaseAll);
 
+// A shared store owns the effect created by attach. The instance must keep
+// that effect callable even when the shared store is cleared. For map and
+// combine only the input link should be cleared, never its local output.
+function protectLocalUnits(node: Node, members: Set<Node>) {
+  if (node.meta.attached) {
+    for (const parent of node.family.owners) {
+      if (!members.has(parent)) remove(parent.family.links, node);
+    }
+    return false;
+  }
+  if (node.meta.op === 'map' || node.meta.op === 'combine') {
+    for (const target of node.next) {
+      remove(node.family.links, target);
+      remove(target.family.owners, node);
+    }
+  }
+  return true;
+}
+
+// A cleared owner cannot notify links created later. Drop unavailable
+// destinations and merged clocks at binding time. A missing required input
+// stops the whole link, including when it also occurs as a destination.
+function pruneCleared(node: Node, sourceCache: boolean) {
+  const { owners, links } = node.family;
+  for (let i = owners.length - 1; i >= 0; i--) {
+    const parent = owners[i]!;
+    if (parent.scope !== null) continue;
+    const targets = sourceCache ? links : node.next;
+    const family = node.family as Node['family'] & { triggers: number };
+    if (family.triggers > 1 && parent.next.includes(node)) {
+      remove(parent.next, node);
+      // Effector uses the remaining trigger count during region cleanup.
+      family.triggers--;
+    } else if (
+      node.meta.op === 'sample' &&
+      targets.length > 1 &&
+      targets.includes(parent)
+    ) {
+      remove(node.next, parent);
+      remove(links, parent);
+      remove(parent.family.owners, node);
+    } else {
+      clearNode(node);
+      return false;
+    }
+    owners.splice(i, 1);
+    remove(parent.family.links, node);
+  }
+  return true;
+}
+
 export function bindSubscriptions(
   region: Node,
   members: Set<Node>,
@@ -164,6 +215,10 @@ export function bindSubscriptions(
     if (node === region) continue;
     const { owners, links } = node.family;
     if (owners.some(parent => !members.has(parent))) {
+      if (!protectLocalUnits(node, members)) continue;
+      const sourceCache =
+        node.meta.op === 'sample' && !node.next.length && links.length > 1;
+      if (!pruneCleared(node, sourceCache)) continue;
       const trigger = node.meta.onTrigger;
       const local =
         trigger &&
@@ -172,8 +227,6 @@ export function bindSubscriptions(
             members.has(parent) &&
             (parent.id === trigger || parent.meta.op === 'store'),
         );
-      const sourceCache =
-        node.meta.op === 'sample' && !node.next.length && links.length > 1;
       const entry = subscription(
         owner,
         node.meta.op,
