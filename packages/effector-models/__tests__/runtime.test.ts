@@ -495,3 +495,47 @@ test.each(['array', 'merge'] as const)(
     expect(scope.getState($count)).toBe(2);
   },
 );
+
+test('a queued sample with an explicit source stops if its clock is cleared', async () => {
+  const tick = createEvent();
+  const $source = createStore(1);
+  const received = createEvent<number>();
+  const $count = createStore(0).on(received, n => n + 1);
+  const Rows = model(() => {
+    sample({ clock: tick, source: $source, target: received });
+    return {};
+  });
+  const scope = fork();
+  await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+  await allSettled(tick, { scope });
+  createNode({
+    parent: [tick],
+    node: [step.compute({ fn: () => clearNode(tick) })],
+  });
+  await allSettled(tick, { scope });
+  expect(scope.getState($count)).toBe(1);
+});
+
+test('clearing one target region during a batch preserves the other sample targets', async () => {
+  const region = createNode();
+  const workFx = withRegion(region, () => createEffect((n: number) => n));
+  const tick = createEvent();
+  const source = createEvent<number>();
+  const received = createEvent<number>();
+  const $log = createStore<number[]>([]).on(received, (log, n) => [...log, n]);
+  const Rows = model(() => {
+    sample({ clock: tick, source, target: [workFx, received] });
+    return {};
+  });
+  const scope = fork();
+  await allSettled(Rows.instances.create, { scope, params: { id: 'a' } });
+  createNode({
+    parent: [tick],
+    node: [step.compute({ fn: () => clearNode(region, { deep: true }) })],
+  });
+  for (const params of [1, 2]) {
+    await allSettled(source, { scope, params });
+    await allSettled(tick, { scope });
+  }
+  expect(scope.getState($log)).toEqual([1, 2]);
+});
