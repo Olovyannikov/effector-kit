@@ -235,6 +235,78 @@ test.each(['source', 'clock'])(
   },
 );
 
+test.each(['one', 'all'])(
+  'recreating a split with %s of its clocks cleared keeps the instance usable',
+  async cleared => {
+    const first = createEvent();
+    const second = createEvent();
+    const $source = createStore(1);
+    const received = createEvent<number>();
+    const $count = createStore(0).on(received, (count, n) => count + n);
+    const Rows = model(() => {
+      split({
+        source: $source,
+        clock: [first, second],
+        match: () => 'send',
+        cases: { send: received },
+      });
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'r' } });
+    await create();
+    await allSettled(first, { scope });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(first);
+    if (cleared === 'all') clearNode(second);
+    await allSettled(Rows.instances.delete, { scope, params: 'r' });
+    await create();
+    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    await allSettled(second, { scope });
+    expect(scope.getState($count)).toBe(cleared === 'all' ? 1 : 2);
+  },
+);
+
+test.each(['store', 'shape'])(
+  'a cleared split match also used as a target stops delivery (%s)',
+  async kind => {
+    const source = createEvent<string>();
+    const received = createEvent<void>();
+    const $count = createStore(0).on(received, n => n + 1);
+    const $route = createStore('send');
+    const $allowed = createStore(true);
+    const Rows = model(() => {
+      if (kind === 'store') {
+        split({
+          source,
+          match: $route,
+          cases: { send: received, set: $route },
+        });
+      } else {
+        split({
+          source: source.map(() => true),
+          match: { send: $allowed, set: () => false },
+          cases: { send: received, set: $allowed },
+        });
+      }
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'r' } });
+    await create();
+    await allSettled(source, { scope, params: 'before' });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(kind === 'store' ? $route : $allowed);
+    await allSettled(Rows.instances.delete, { scope, params: 'r' });
+    await create();
+    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    await allSettled(source, { scope, params: 'after' });
+    expect(scope.getState($count)).toBe(1);
+  },
+);
+
 test('a sample cannot read a source cleared before creation', async () => {
   const $source = createStore(7);
   const received = createEvent<number>();

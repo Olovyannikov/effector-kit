@@ -73,6 +73,10 @@ export function withModelRegion<T>(
   }
 }
 
+// combine reads its inputs at construction. Build every late projection with
+// global defaults, including projections reached through another binding.
+const withGlobalDefaults = scopeBind(withModelRegion, { safe: true });
+
 export function projectionFactory(): <T>(create: () => T) => T {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
@@ -82,7 +86,7 @@ export function projectionFactory(): <T>(create: () => T) => T {
     if (!ids) return withModelRegion(home, owner, create);
     const start = home.family.links.length;
     try {
-      return withModelRegion(home, owner, create);
+      return withGlobalDefaults(home, owner, create);
     } finally {
       // Late bindings may subscribe to a selector shared by several forks.
       const graph = owned(home, start);
@@ -99,13 +103,6 @@ export function projectionFactory(): <T>(create: () => T) => T {
   };
 }
 
-// combine reads its inputs at construction. Build late bindings with global
-// defaults so the first fork's row stays in that fork's state.
-const createBinding = scopeBind(
-  <T, R>(create: (id: T) => R, id: T) => create(id),
-  { safe: true },
-);
-
 // A binding created during an instance description belongs to that caller.
 // Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<T, R>(
@@ -113,8 +110,7 @@ export function instanceBinding<T, R>(
   inModel: ReturnType<typeof projectionFactory>,
 ): (id: T) => R {
   if (!projectionOwner) return create;
-  return id =>
-    projectionOwner ? create(id) : inModel(() => createBinding(create, id));
+  return id => (projectionOwner ? create(id) : inModel(() => create(id)));
 }
 
 const probe = createNode({

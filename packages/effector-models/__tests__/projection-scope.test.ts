@@ -1,6 +1,6 @@
 import { allSettled, createEffect, createStore, fork, sample } from 'effector';
 import { expect, test } from 'vitest';
-import { child, model, ref, union } from '../lib';
+import { child, model, ref, union, type Context } from '../lib';
 
 test('a lazy projection first read in a functional instance belongs to its original model', async () => {
   const rows = model({ x: 1 }).instances;
@@ -173,4 +173,38 @@ test('first access to a nested model in a fork leaves its global projection empt
   expect(scope.getState(children.$items)).toEqual([{ key: 'secret' }]);
   expect(children.$items.getState()).toEqual([]);
   expect(children.$count.getState()).toBe(0);
+});
+
+test('a late child binding keeps deeper projections out of global defaults', async () => {
+  const createChild = () =>
+    model(() => ({
+      Tasks: model(({ created }: Context<string>) => ({
+        title: createStore('').on(created, (_, value) => value),
+      })),
+    }));
+  let child: ReturnType<typeof createChild> | undefined;
+  const Parents = model(() => {
+    const Child = createChild();
+    child = Child;
+    return { Child };
+  });
+  const scope = fork();
+  const $id = createStore('c');
+  const tasks = Parents.instances.at('p').Child.instances.at('c')
+    .Tasks.instances;
+  await allSettled(Parents.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(child!.instances.create, { scope, params: { id: 'c' } });
+  await allSettled(tasks.create, {
+    scope,
+    params: { id: 't', payload: 'private' },
+  });
+
+  const late = child!.instances.at($id).Tasks.instances;
+  const $row = late.at('t').instance.$state;
+  expect(scope.getState($row)).toEqual({ title: 'private' });
+  expect(scope.getState(late.$items)).toEqual([{ title: 'private' }]);
+  expect($row.getState()).toBeNull();
+  expect(late.$state.getState()).toEqual({});
+  expect(late.$items.getState()).toEqual([]);
+  expect(fork().getState($row)).toBeNull();
 });

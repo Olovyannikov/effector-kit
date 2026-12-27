@@ -63,9 +63,11 @@ an accessor and Vue returns a computed ref.
   to its own listener. Consecutive listeners in different forks can share a
   position without changing the order of unbatched samples. Dispatch still
   visits unused positions when one fork has many more listeners than another.
-- A region records its subscriptions when built and when lazy projections
-  subscribe to shared units. Deletion releases them
-  before clearing the region, even if a clock was cleared earlier. Collecting
+- In a fork, the region tracks subscriptions added by lazy projections as
+  well as those created during setup. Nested projections use global defaults
+  so that reading them first in a fork keeps its rows local to that fork.
+  Deletion releases subscriptions before clearing the region, even if a
+  clock was cleared earlier. Collecting
   an abandoned fork releases its positions through a finalizer. Lazy
   projections hold a weak reference to the fork.
 

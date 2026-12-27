@@ -4,6 +4,7 @@ import {
   createStore,
   type Node,
   type Scope,
+  type StateRef,
 } from 'effector';
 
 // Effector 23 enqueues clock.next in declaration order. Moving a listener to
@@ -173,10 +174,47 @@ function protectLocalUnits(node: Node, members: WeakSet<Node>) {
   return true;
 }
 
-// Effector 23 dispatches split cases from node.scope, which can be the
-// caller's shared cases object. Copy it before dropping a cleared target.
-function pruneSplitCases(node: Node) {
+function clearedStore(ref: StateRef & { meta?: Node['meta'] }) {
+  return ref.meta?.stateRef === null;
+}
+
+function pruneSplit(node: Node) {
+  // Only the dispatcher holds cases. The merge, source cache and sampling
+  // joint also have op: split.
+  if (node.meta.joint || !node.seq.some(step => step.type === 'compute'))
+    return;
+
+  // A match store can double as a target. Effector deduplicates owners,
+  // so check the dispatcher's read before treating a target as optional.
+  for (const step of node.seq) {
+    if (step.type !== 'mov' || step.data.from !== 'store') continue;
+    const ref = step.data.store;
+    if (
+      clearedStore(ref) ||
+      ref.before?.some(op => op.type === 'field' && clearedStore(op.from))
+    )
+      return;
+  }
+
   const removed = new Set<Node>();
+  // Array clocks own both the merge and the dispatcher. Keep the latter
+  // alive while the merge still has a trigger.
+  const joint = node.family.links.find(link => link.meta.joint);
+  const merge = joint?.family.owners.find(
+    input =>
+      input.meta.op === 'split' &&
+      !input.seq.length &&
+      input.next.includes(joint),
+  );
+  if (merge) {
+    const clocks = merge.family.owners.filter(input =>
+      input.next.includes(merge),
+    );
+    if (!clocks.some(clock => clock.scope !== null)) return;
+    for (const clock of clocks) if (clock.scope === null) removed.add(clock);
+  }
+
+  // node.scope can be the caller's shared cases object.
   const cases = { ...node.scope };
   let live = false;
   function keep(target: { graphite: Node }) {
@@ -203,7 +241,7 @@ function pruneSplitCases(node: Node) {
 // stops the whole link, including when it also occurs as a destination.
 function pruneCleared(node: Node, sourceCache: boolean) {
   const { owners, links } = node.family;
-  let removedCases: Set<Node> | undefined;
+  let removed: Set<Node> | undefined;
   for (let i = owners.length - 1; i >= 0; i--) {
     const parent = owners[i]!;
     if (parent.scope !== null) continue;
@@ -223,9 +261,8 @@ function pruneCleared(node: Node, sourceCache: boolean) {
       remove(parent.family.owners, node);
     } else {
       // One target may be listed under several cases.
-      if (node.meta.op === 'split' && !node.meta.joint)
-        removedCases ??= pruneSplitCases(node);
-      if (!removedCases?.has(parent)) {
+      if (node.meta.op === 'split') removed ??= pruneSplit(node);
+      if (!removed?.has(parent)) {
         clearNode(node);
         return false;
       }
