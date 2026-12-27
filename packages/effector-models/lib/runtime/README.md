@@ -47,9 +47,14 @@ an accessor and Vue returns a computed ref.
   also tears down private children. A captured child interface cannot open a
   root in another fork. Commands there are ignored and `addFx` and `spawn`
   reject with `AbortError`.
+  This also applies to writes and snapshot restoration on a private object
+  model. A captured local `addFx` rejects even after deletion. Its cleared
+  node rejects direct calls before Effector increments the fork's effect
+  counter. A binding through the root can follow a replacement parent.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.
+  Late `filter` and `sortBy` selections follow the same ownership rule.
   Creating a new projection in a released region throws `Model region has
   been released` before it can subscribe to shared units.
   Bindings created through a root interface belong to the caller's region
@@ -89,6 +94,13 @@ exported source stores, `private` for private stores with a SID, and optional
 `children` keyed by public field or private model name. Derived stores are
 recomputed. Temporary instances and fields marked `serialize: 'ignore'` are
 omitted.
+
+Effector 23 treats some stores returned by `sample` as source stores. A
+direct copy of an instance's abort signal is omitted from the snapshot.
+For objects and arrays, activation uses the initial sampled value to locate
+signals from the new instance or its ancestors. Keep those paths stable
+across server and client. Other fields retain their saved values, and
+multiple clients can activate the same snapshot independently.
 
 ```ts
 const client = fork({ values: JSON.parse(JSON.stringify(serialize(server))) });

@@ -80,7 +80,10 @@ export function build(
   try {
     const { fields, created, restored, reset, deleted } = withModelRegion(
       region,
-      { scope: scope && new WeakRef(scope) },
+      {
+        scope: scope && new WeakRef(scope),
+        signal: new WeakRef(controller.signal),
+      },
       () => {
         const [created, onCreate] = lifecycle<unknown>();
         const [restored, onRestore] = lifecycle<void>();

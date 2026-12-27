@@ -1,12 +1,14 @@
 import {
   clearNode,
   createEvent,
+  createEffect,
   createNode,
   is,
   launch,
   scopeBind,
   step,
   withRegion,
+  type Effect,
   type Event,
   type EventCallable,
   type Node,
@@ -21,6 +23,7 @@ import {
   hasBindings,
   unbindSubscriptions,
 } from './subscriptions';
+import { abortError } from './spawn';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
 
@@ -59,8 +62,27 @@ export function reconcile<T>(
 
 // Global instances own projections too. External clocks can keep graph nodes
 // alive, so the owner keeps only a weak reference to its optional fork.
-type ProjectionOwner = { scope: WeakRef<Scope> | undefined };
+type ProjectionOwner = {
+  scope: WeakRef<Scope> | undefined;
+  signal: WeakRef<AbortSignal>;
+};
 let projectionOwner: ProjectionOwner | undefined;
+
+// Capture the writer's owner once. Extensions and selection commands can be
+// declared later, even from the description of another instance.
+type Access = (scope: Scope | undefined) => boolean;
+export function guardObjectWrites(restore: Event<unknown>): Access | undefined {
+  const owner = projectionOwner;
+  if (!owner) return;
+  const accepts: Access = scope =>
+    owner.signal.deref()?.aborted === false &&
+    (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+  // restore writes the snapshot directly, bypassing the reducer queue.
+  nodeOf(restore).seq.unshift(
+    step.filter({ fn: (_, __, stack) => accepts(stack.scope) }),
+  );
+  return accepts;
+}
 
 export function withModelRegion<T>(
   region: Node,
@@ -93,7 +115,8 @@ export function projectionFactory(): Project {
     if (owner?.scope && !owner.scope.deref())
       throw Error('Model scope has been released');
     // A caller can own a new binding or selection, but its source must be live.
-    if (region === 'caller') return withGlobalDefaults(create);
+    if (region === 'caller' && (!owner || projectionOwner))
+      return withGlobalDefaults(create);
     const start = home.family.links.length;
     try {
       return withGlobalDefaults(() => withModelRegion(home, owner, create));
@@ -115,9 +138,7 @@ export function instanceBinding<T, R>(
   create: (id: T) => R,
   inModel: Project,
 ): (id: T) => R {
-  const nested = !!projectionOwner;
-  return id =>
-    inModel(() => create(id), nested && !projectionOwner ? 'owner' : 'caller');
+  return id => inModel(() => create(id), 'caller');
 }
 
 const probe = createNode({
@@ -185,6 +206,42 @@ function readRef(scope: Scope, ref: StateRef) {
   return (scope.getState as unknown as (ref: StateRef) => unknown)(ref);
 }
 
+// Effector 23 exposes sample(Store) as a source store. Its initial value
+// can include a live signal from this instance or an ancestor. JSON turns
+// those signals into {}. Keep the saved data around them intact.
+const signals = new WeakSet<object>();
+
+function restoreSignals(
+  initial: unknown,
+  saved: unknown,
+  seen = new WeakSet<object>(),
+): unknown {
+  if (initial === saved || !initial || typeof initial !== 'object')
+    return saved;
+  if (signals.has(initial)) return initial;
+  if (!saved || typeof saved !== 'object' || seen.has(initial)) return saved;
+  seen.add(initial);
+  let result = saved;
+  for (const key of Object.keys(initial)) {
+    const field = Object.getOwnPropertyDescriptor(initial, key);
+    const previous = Object.getOwnPropertyDescriptor(saved, key);
+    if (!field || !('value' in field) || !previous || !('value' in previous))
+      continue;
+    const value = restoreSignals(field.value, previous.value, seen);
+    if (Object.is(value, previous.value)) continue;
+    if (result === saved)
+      result = Array.isArray(saved) ? saved.slice() : { ...saved };
+    Object.defineProperty(result, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  seen.delete(initial);
+  return result;
+}
+
 export function seed(
   region: Node,
   scope: Scope,
@@ -208,7 +265,11 @@ export function seed(
     if (!values || !Object.hasOwn(values, key)) continue;
     const ref: StateRef = node.meta.stateRef;
     const raw = values[key];
-    fork.values.idMap[ref.id] = codec?.read ? codec.read(raw) : raw;
+    fork.values.idMap[ref.id] = codec?.read
+      ? codec.read(raw)
+      : node.family.owners.some(parent => parent.meta.op === 'sample')
+        ? restoreSignals(ref.current, raw)
+        : raw;
     try {
       readRef(scope, ref);
     } finally {
@@ -222,6 +283,7 @@ function collectInputs(
   fields: Shape,
   signal: AbortSignal,
 ): Input[] {
+  signals.add(signal);
   const names = new Map<Node, string>();
   for (const [key, unit] of Object.entries(fields)) {
     if ('kind' in unit && is.store(unit) && !names.has(nodeOf(unit)))
@@ -234,7 +296,7 @@ function collectInputs(
     if (op !== 'store' || derived || codec === 'ignore') continue;
     // sample({ source: $signal }) looks like a source store in Effector 23.
     // Its value belongs to this lifetime, including when a plugin assigns a SID.
-    if (ref.current === signal && !codec) continue;
+    if (signals.has(ref.current) && !codec) continue;
     const visible = names.has(node);
     const key = visible ? names.get(node)! : ref.sid;
     if (!key) {
@@ -349,15 +411,36 @@ function localRefs(members: Set<Node>, ids = new Set<string>()) {
   return ids;
 }
 
+const allocations = new WeakSet<Node>();
+
+export function createAddFx<P>(
+  allocate: (params: P) => Promise<string[]>,
+): Effect<P, string[]> {
+  const addFx = createEffect(allocate);
+  if (projectionOwner) allocations.add(nodeOf(addFx));
+  return addFx;
+}
+
+// clearNode removes the runner, but Effector still counts calls to the effect.
+// Reject direct calls (including allSettled) and stop before the fork counter.
+// A graph edge carries a plain payload and has no promise to settle.
+const rejectReleased = step.filter({
+  fn: (call, _, stack) => {
+    if (!stack.parent) call?.req?.rj?.(abortError());
+    return false;
+  },
+});
+
 export function dispose(region: Node, owner?: Scope): void {
   unbindSubscriptions(region);
-  if (!owner) return clearNode(region, { deep: true });
-
-  const scope = owner as Fork;
   // Include lazy projections and partially constructed instances as well.
   const { members } = owned(region);
-  const ids = localRefs(members, stateRefIds.get(region));
+  const ids = owner && localRefs(members, stateRefIds.get(region));
   clearNode(region, { deep: true });
+  for (const node of members)
+    if (allocations.has(node)) node.seq.push(rejectReleased);
+  if (!ids) return;
+  const scope = owner as Fork;
   // Never diff the entire scope. Initializers can also update unrelated stores.
   for (const node of members) scope.warnSerializeNodes.delete(node);
   for (const id of ids) {
@@ -690,6 +773,7 @@ export function reduceTo<S, P>(
   clock: Unit<P>,
   reduce: (state: S, payload: P) => S,
   target: EventCallable<S>,
+  accepts?: Access,
 ): void {
   const write = createNode({
     child: [target],
@@ -715,7 +799,8 @@ export function reduceTo<S, P>(
     node: [
       step.compute({
         fn: (params, _, stack) => {
-          schedule(stack.scope, { target: write, params, applying: target });
+          if (!accepts || accepts(stack.scope))
+            schedule(stack.scope, { target: write, params, applying: target });
         },
       }),
     ],
