@@ -54,13 +54,14 @@ export function reconcile<T>(
   return $store;
 }
 
-// Lazy projections created inside an instance inherit its fork. External
-// clocks can keep graph nodes alive, so keep only a weak link to that fork.
-let projectionOwner: WeakRef<Scope> | undefined;
+// Global instances own projections too. External clocks can keep graph nodes
+// alive, so the owner keeps only a weak reference to its optional fork.
+type ProjectionOwner = { scope: WeakRef<Scope> | undefined };
+let projectionOwner: ProjectionOwner | undefined;
 
 export function withModelRegion<T>(
   region: Node,
-  owner: WeakRef<Scope> | undefined,
+  owner: ProjectionOwner | undefined,
   create: () => T,
 ): T {
   const previous = projectionOwner;
@@ -87,21 +88,23 @@ export function projectionFactory(): <T>(create: () => T) => T {
       trackStateRefs(owned(home, start), ids);
     }
   };
-  if (!owner) return scopeBind(run, { safe: true });
+  const scopeRef = owner?.scope;
+  if (!scopeRef) return scopeBind(run, { safe: true });
   return create => {
-    const scope = owner.deref();
+    const scope = scopeRef.deref();
     if (!scope) throw Error('Model scope has been released');
     return scopeBind(run, { scope })(create);
   };
 }
 
-// Root bindings belong to the caller's region. A child model can be
-// accessed after its parent was prepared, outside that parent's region.
+// A binding created during an instance description belongs to that caller.
+// Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<T, R>(
   create: (id: T) => R,
   inModel: ReturnType<typeof projectionFactory>,
 ): (id: T) => R {
-  return projectionOwner ? id => inModel(() => create(id)) : create;
+  if (!projectionOwner) return create;
+  return id => (projectionOwner ? create(id) : inModel(() => create(id)));
 }
 
 const probe = createNode({

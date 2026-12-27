@@ -40,6 +40,10 @@ an accessor and Vue returns a computed ref.
 - A model created inside a description belongs to that instance. Returning it
   makes it accessible through the parent's `at` binding. Deleting the parent
   also tears down private children.
+- Calling `Tasks.instances.at(id)` while describing a sibling creates a
+  binding owned by that sibling instance. Calling it later on the child model
+  itself ties the binding to the parent instance, both globally and in a fork.
+  Bindings created through a root interface can follow a replacement parent.
 - A root and its descendants share a queue per scope. The scope and lifetime
   token distinguish two instances that share an id. A batch publishes its
   ids, state and child views together. A failed description rolls back the

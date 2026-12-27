@@ -62,6 +62,35 @@ test('repeated disposal frees local data while preserving neighbouring state', a
   expect(serialize(scope)).toEqual({ shared: 3 });
 });
 
+test('deleting a global parent releases late child bindings to a shared selector', async () => {
+  const $id = createStore('c');
+  const baseline = nodeOf($id).next.length;
+  const children = () =>
+    model(({ created }: Context<object>) => ({
+      data: createStore<object | null>(null).on(created, (_, value) => value),
+    }));
+  let child: ReturnType<typeof children> | undefined;
+  const Parent = model(() => {
+    const Child = children();
+    child = Child;
+    return { Child };
+  });
+  function cycle() {
+    const payload = {};
+    Parent.instances.create({ id: 'p' });
+    child!.instances.create({ id: 'c', payload });
+    const row = child!.instances.at($id);
+    expect(row.instance.$state.getState()?.data).toBe(payload);
+    Parent.instances.delete('p');
+    child = undefined;
+    return new WeakRef(payload);
+  }
+  const refs = Array.from({ length: 5 }, cycle);
+  await collect();
+  expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+  expect(nodeOf($id).next).toHaveLength(baseline);
+});
+
 test('external clocks do not retain abandoned scopes', async () => {
   const tick = createEvent();
   const Rows = model(() => ({ $n: createStore(0).on(tick, n => n + 1) }));
