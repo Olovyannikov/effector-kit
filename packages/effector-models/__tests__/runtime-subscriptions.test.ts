@@ -10,6 +10,7 @@ import {
   fork,
   merge,
   sample,
+  split,
   withRegion,
   type Scope,
 } from 'effector';
@@ -192,6 +193,45 @@ test.each(['single', 'multiple'])(
     expect(calls).toEqual([1]);
     expect(scope.getState($last)).toBe(kind === 'single' ? 0 : 2);
     expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+  },
+);
+
+test.each(['source', 'clock'])(
+  'recreating a split keeps live cases and skips cleared effects (%s)',
+  async mode => {
+    const source = createEvent<string>();
+    const tick = createEvent();
+    const workFx = createEffect((value: string) => value);
+    const received = createEvent<string>();
+    const $log = createStore<string[]>([]).on(received, (log, value) => [
+      ...log,
+      value,
+    ]);
+    const cases = { removed: workFx, both: [workFx, received], __: received };
+    const Rows = model(() => {
+      const match = (value: string) => value;
+      if (mode === 'clock') split({ source, clock: tick, match, cases });
+      else split({ source, match, cases });
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+    async function send(params: string) {
+      await allSettled(source, { scope, params });
+      if (mode === 'clock') await allSettled(tick, { scope });
+    }
+    await create();
+    await send('before');
+    clearNode(workFx);
+    await allSettled(Rows.instances.delete, { scope, params: 'row' });
+    await create();
+    await send('removed');
+    await send('both');
+    await send('after');
+    expect(scope.getState($log)).toEqual(['before', 'both', 'after']);
+    expect(cases.removed).toBe(workFx);
+    expect(cases.both).toEqual([workFx, received]);
   },
 );
 

@@ -84,8 +84,10 @@ export function projectionFactory(): <T>(create: () => T) => T {
     try {
       return withModelRegion(home, owner, create);
     } finally {
-      // Lazy stores can be cleared before their parent is disposed.
-      trackStateRefs(owned(home, start), ids);
+      // Late bindings may subscribe to a selector shared by several forks.
+      const graph = owned(home, start);
+      trackStateRefs(graph, ids);
+      bindSubscriptions(home, graph);
     }
   };
   const scopeRef = owner?.scope;
@@ -97,6 +99,13 @@ export function projectionFactory(): <T>(create: () => T) => T {
   };
 }
 
+// combine reads its inputs at construction. Build late bindings with global
+// defaults so the first fork's row stays in that fork's state.
+const createBinding = scopeBind(
+  <T, R>(create: (id: T) => R, id: T) => create(id),
+  { safe: true },
+);
+
 // A binding created during an instance description belongs to that caller.
 // Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<T, R>(
@@ -104,7 +113,8 @@ export function instanceBinding<T, R>(
   inModel: ReturnType<typeof projectionFactory>,
 ): (id: T) => R {
   if (!projectionOwner) return create;
-  return id => (projectionOwner ? create(id) : inModel(() => create(id)));
+  return id =>
+    projectionOwner ? create(id) : inModel(() => createBinding(create, id));
 }
 
 const probe = createNode({
@@ -279,7 +289,7 @@ export function prepare(
   const { members, containers } = graph;
   const inputs = persist ? collectInputs(members, fields) : [];
   if (scope) trackStateRefs(graph);
-  bindSubscriptions(region, members, scope);
+  bindSubscriptions(region, graph, scope);
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;

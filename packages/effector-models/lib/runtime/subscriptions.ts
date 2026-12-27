@@ -70,7 +70,11 @@ type Subscription = {
   parents: WeakRef<Node>[];
   positions: WeakRef<Node>[];
 };
-type Bindings = { routes: Routes; entries: Set<Subscription> };
+type Bindings = {
+  routes: Routes;
+  entries: Set<Subscription>;
+  members: WeakSet<Node>;
+};
 const bindings = new WeakMap<Node, Bindings>();
 
 function subscription(
@@ -153,7 +157,7 @@ const abandoned = new FinalizationRegistry<Set<Subscription>>(releaseAll);
 // A shared store owns the effect created by attach. The instance must keep
 // that effect callable even when the shared store is cleared. For map and
 // combine only the input link should be cleared, never its local output.
-function protectLocalUnits(node: Node, members: Set<Node>) {
+function protectLocalUnits(node: Node, members: WeakSet<Node>) {
   if (node.meta.attached) {
     for (const parent of node.family.owners) {
       if (!members.has(parent)) remove(parent.family.links, node);
@@ -169,11 +173,37 @@ function protectLocalUnits(node: Node, members: Set<Node>) {
   return true;
 }
 
+// Effector 23 dispatches split cases from node.scope, which can be the
+// caller's shared cases object. Copy it before dropping a cleared target.
+function pruneSplitCases(node: Node) {
+  const removed = new Set<Node>();
+  const cases = { ...node.scope };
+  let live = false;
+  function keep(target: { graphite: Node }) {
+    if (target.graphite.scope !== null || target.graphite.next.includes(node)) {
+      live = true;
+      return true;
+    }
+    removed.add(target.graphite);
+    return false;
+  }
+  for (const [key, value] of Object.entries(cases)) {
+    if (Array.isArray(value)) {
+      const targets = value.filter(keep);
+      cases[key] = targets.length ? targets : undefined;
+    } else if (!keep(value)) cases[key] = undefined;
+  }
+  if (!live) return;
+  node.scope = cases;
+  return removed;
+}
+
 // A cleared owner cannot notify links created later. Drop unavailable
 // destinations and merged clocks at binding time. A missing required input
 // stops the whole link, including when it also occurs as a destination.
 function pruneCleared(node: Node, sourceCache: boolean) {
   const { owners, links } = node.family;
+  let removedCases: Set<Node> | undefined;
   for (let i = owners.length - 1; i >= 0; i--) {
     const parent = owners[i]!;
     if (parent.scope !== null) continue;
@@ -192,8 +222,13 @@ function pruneCleared(node: Node, sourceCache: boolean) {
       remove(links, parent);
       remove(parent.family.owners, node);
     } else {
-      clearNode(node);
-      return false;
+      // One target may be listed under several cases.
+      if (node.meta.op === 'split' && !node.meta.joint)
+        removedCases ??= pruneSplitCases(node);
+      if (!removedCases?.has(parent)) {
+        clearNode(node);
+        return false;
+      }
     }
     owners.splice(i, 1);
     remove(parent.family.links, node);
@@ -203,15 +238,21 @@ function pruneCleared(node: Node, sourceCache: boolean) {
 
 export function bindSubscriptions(
   region: Node,
-  members: Set<Node>,
+  graph: { members: Set<Node>; containers: Set<Node> },
   scope?: Scope,
 ): void {
-  const routes = routesFor(scope);
-  const entries = new Set<Subscription>();
-  const live = { routes, entries };
-  bindings.set(region, live);
+  // Lazy projections join the same fork routes and cleanup as the instance.
+  // Remember earlier members so their links stay local on later calls.
+  const live = bindings.get(region) ?? {
+    routes: routesFor(scope),
+    entries: new Set<Subscription>(),
+    members: new WeakSet<Node>(),
+  };
+  const { routes, entries, members } = live;
+  for (const container of graph.containers) bindings.set(container, live);
+  for (const node of graph.members) members.add(node);
   const owner = new WeakRef(live);
-  for (const node of members) {
+  for (const node of graph.members) {
     if (node === region) continue;
     const { owners, links } = node.family;
     if (owners.some(parent => !members.has(parent))) {
@@ -257,7 +298,8 @@ export function bindSubscriptions(
       if (!members.has(target)) remove(target.family.owners, node);
     }
   }
-  if (scope && entries.size) abandoned.register(scope, entries, region);
+  if (scope && (entries.size || graph.containers.size > 1))
+    abandoned.register(scope, entries, region);
 }
 
 export function unbindSubscriptions(region: Node): void {
