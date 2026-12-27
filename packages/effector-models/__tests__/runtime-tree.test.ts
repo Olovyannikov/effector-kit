@@ -631,3 +631,101 @@ test('early bound events keep their operators and a nested effect can be named m
     value: 6,
   });
 });
+
+test.each(['projected', 'local'])(
+  'a child cannot run without its owner in a different fork (%s)',
+  async mode => {
+    const makeChild = () => model(() => ({ runFx: createEffect(() => 42) }));
+    let child!: ReturnType<typeof makeChild>;
+    const parents = model(() => {
+      child = makeChild();
+      return { Child: child };
+    }).instances;
+    const owner = fork();
+    const other = fork();
+    await allSettled(parents.create, { scope: owner, params: { id: 'p' } });
+    const tasks = mode === 'local' ? child : parents.at('p').Child;
+    const runFx = spawn(tasks.runFx);
+    const rows = tasks.instances;
+    const aborted = { status: 'fail', value: { name: 'AbortError' } };
+    await allSettled(rows.create, { scope: other, params: { id: 'c' } });
+    expect(other.getState(rows.$ids)).toEqual([]);
+    expect(
+      await allSettled(rows.addFx, { scope: other, params: {} }),
+    ).toMatchObject(aborted);
+    expect(await allSettled(rows.addFx, { scope: owner, params: {} })).toEqual({
+      status: 'done',
+      value: ['model-1'],
+    });
+    await allSettled(parents.delete, { scope: owner, params: 'p' });
+    expect(
+      await allSettled(runFx, { scope: other, params: undefined }),
+    ).toMatchObject(aborted);
+  },
+);
+
+test.each(['kind', 'id', 'sid', 'shortName', 'targetable'] as const)(
+  'a nested command called %s can be wired before creation',
+  async key => {
+    const parents = model(() => ({
+      Tasks: model(() => {
+        const change = createEvent<string>();
+        return {
+          kind: change,
+          id: change,
+          sid: change,
+          shortName: change,
+          targetable: change,
+          value: createStore('').on(change, (_, x) => x),
+        };
+      }),
+    })).instances;
+    const tasks = parents.at('p').Tasks;
+    const command = tasks[key];
+    const start = createEvent();
+    sample({
+      clock: start,
+      fn: () => ({ id: 't', payload: 'seen' }),
+      target: command,
+    });
+    const scope = fork();
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    await allSettled(tasks.instances.create, { scope, params: { id: 't' } });
+    expect(command).toBe(tasks[key]);
+    await allSettled(start, { scope });
+    expect(scope.getState(tasks.instances.$state).t?.value).toBe('seen');
+  },
+);
+
+test('Effector can use a bound event before the interface is known', async () => {
+  const parents = model(() => ({ edit: createEvent<string>() })).instances;
+  const { edit } = parents.at('p');
+  expect(is.event(edit)).toBe(true);
+  expect(is.targetable(edit)).toBe(true);
+  const $seen = createStore('').on(sample({ clock: edit }), (_, text) => text);
+  const scope = fork();
+  await allSettled(edit, { scope, params: 'attempt' });
+  expect(scope.getState($seen)).toBe('attempt');
+});
+
+test('reading instances identifies a nested model after a unit check', async () => {
+  const parents = model(() => ({
+    Tasks: model(() => ({ id: createEvent<string>() })),
+  })).instances;
+  const tasks = parents.at('p').Tasks;
+  is.unit(tasks);
+  const rows = tasks.instances;
+  const id = tasks.id;
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  await allSettled(rows.create, { scope, params: { id: 't' } });
+  expect(id).toBe(tasks.id);
+});
+
+test('probing an unresolved property does not prevent an early event launch', async () => {
+  const parents = model(() => ({ edit: createEvent<string>() })).instances;
+  const { edit } = parents.at('p');
+  void edit.kind;
+  expect(is.event(edit)).toBe(true);
+  await allSettled(edit, { scope: fork(), params: 'attempt' });
+});

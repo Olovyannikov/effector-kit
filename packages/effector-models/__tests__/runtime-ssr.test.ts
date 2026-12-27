@@ -362,3 +362,57 @@ test('deleting a nested cold row edits only its own snapshot without describing 
   scopeBind(Groups.instances.activate, { scope: client })();
   expect(client.getState(Rows.instances.$ids)).toEqual(['b']);
 });
+
+test.each(['sample', 'map'])(
+  'a projected abort signal remains usable after JSON activation (%s)',
+  async mode => {
+    const jobs = model(
+      ({ $signal }) => ({
+        signal:
+          mode === 'sample'
+            ? sample({ source: $signal })
+            : $signal.map(signal => signal),
+      }),
+      { name: 'jobs' },
+    ).instances;
+    const server = fork();
+    await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+    const scope = fork({
+      values: JSON.parse(JSON.stringify(serialize(server))),
+    });
+    await allSettled(jobs.activate, { scope });
+    const signal = scope.getState(jobs.$state).a!.signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+    await allSettled(jobs.delete, { scope, params: 'a' });
+    expect(signal.aborted).toBe(true);
+  },
+);
+
+test('activation ignores private signal copies from an older snapshot', async () => {
+  const jobs = model(
+    ({ $signal, restored }) => {
+      const $copy = sample({ source: $signal, sid: 'copy' });
+      const $live = createStore(false, { serialize: 'ignore' });
+      sample({
+        clock: restored,
+        source: { copy: $copy, signal: $signal },
+        fn: ({ copy, signal }) => copy === signal && !copy.aborted,
+        target: $live,
+      });
+      return { live: $live };
+    },
+    { name: 'jobs' },
+  ).instances;
+  const scope = fork({
+    values: {
+      jobs: {
+        ids: ['a'],
+        instances: { a: { state: {}, private: { copy: {} } } },
+      },
+    },
+  });
+  await allSettled(jobs.activate, { scope });
+  expect(scope.getState(jobs.$state).a?.live).toBe(true);
+  expect(serialize(scope)).not.toHaveProperty('jobs.instances.a.private.copy');
+});

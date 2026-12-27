@@ -37,9 +37,16 @@ an accessor and Vue returns a computed ref.
 - The first successful batch defines the interface. Reading an event earlier
   creates a stable handle. Commands represent attempts. A derived event such
   as `renamed` reports actual delivery.
+- Before the first creation, a direct read of `kind`, `id`, `sid`, `shortName`
+  or `targetable` on an unresolved binding member selects a child command.
+  Effector's unit check or graph access selects event metadata instead.
+  Reading `instances` identifies a child model. Once the interface is known
+  the declared member kind decides every lookup.
 - A model created inside a description belongs to that instance. Returning it
   makes it accessible through the parent's `at` binding. Deleting the parent
-  also tears down private children.
+  also tears down private children. A captured child interface cannot open a
+  root in another fork. Commands there are ignored and `addFx` and `spawn`
+  reject with `AbortError`.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.

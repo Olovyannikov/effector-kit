@@ -454,6 +454,7 @@ function schedule<T>(
 ): Promise<T> {
   return inScope<T>((scope, resolve, reject) => {
     const env = active(definition, scope);
+    if (!env) return reject(abortError());
     const path = selectors.map(({ model, $id }) => {
       // Capture the selection before a queued creation or deletion changes it.
       // eslint-disable-next-line effector/no-getState
@@ -572,6 +573,7 @@ export function model<A extends object, C = void>(
   );
   const notify = createEvent<Notice>();
   const definition: Definition = {
+    nested: !!collecting,
     describe: describe as (ctx: Context<unknown>) => Shape,
     view,
     notify,
@@ -585,10 +587,12 @@ export function model<A extends object, C = void>(
   collecting?.set(view.api, definition);
   listen(notify, (notice, scope) => {
     const env = active(definition, scope);
+    if (!env) return;
     enqueue(env.notices, () => report(env, notice));
   });
   listen(view.dispatch, ({ path, action }, scope) => {
     const env = active(definition, scope);
+    if (!env) return;
     const execute = () => {
       if (env.owner?.slot.phase === 'closing') return;
       const local = resolvePath(env, path, action);

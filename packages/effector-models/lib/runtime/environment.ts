@@ -46,6 +46,7 @@ export type Environment = {
   lastId: number;
 };
 export type Definition = {
+  nested: boolean;
   describe: (ctx: Context<unknown>) => Shape;
   view: ReturnType<typeof facade>;
   shape: Layout;
@@ -100,16 +101,16 @@ export function attachScope(
 export function active(
   definition: Definition,
   scope: Scope | undefined,
-): Environment {
+): Environment | undefined {
   const current = scope ? definition.forks.get(scope) : definition.global;
-  return (
-    current ??
-    attachScope(
-      definition,
-      scope,
-      undefined,
-      scope && definition.storage?.load(scope),
-    )
+  // Only the owning instance can attach a child, even if a caller kept
+  // the local interface and uses it from another fork.
+  if (current || definition.nested) return current;
+  return attachScope(
+    definition,
+    scope,
+    undefined,
+    scope && definition.storage?.load(scope),
   );
 }
 
