@@ -22,6 +22,13 @@ const pages = [
       'the main form: a model, its instances, effects that own an instance, nesting, limits, tests and SSR',
   },
   {
+    file: 'docs/guide/why-models.md',
+    url: `${site}/guide/why-models`,
+    title: 'Why use models?',
+    about:
+      'when to use a model, instance lifetimes and tradeoffs in a tabbed editor',
+  },
+  {
     file: 'docs/guide/collections.md',
     url: `${site}/guide/collections`,
     title: 'Object models',

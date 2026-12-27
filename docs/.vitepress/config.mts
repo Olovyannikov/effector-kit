@@ -7,6 +7,7 @@ interface Labels {
   examples: string;
   current: string;
   models: string;
+  whyModels: string;
   collections: string;
   todoTutorial: string;
   upgrade: string;
@@ -55,6 +56,7 @@ function sidebar(prefix: string, labels: Labels): DefaultTheme.SidebarItem[] {
       text: labels.current,
       items: [
         page(labels.models, 'models'),
+        page(labels.whyModels, 'why-models'),
         page(labels.collections, 'collections'),
         page(labels.api, 'api'),
         page(labels.todoTutorial, 'todo-tutorial'),
@@ -88,6 +90,7 @@ const en: Labels = {
   examples: 'Examples',
   current: '@effector-tools/models',
   models: 'Models',
+  whyModels: 'Why use models?',
   collections: 'Object models',
   todoTutorial: 'Tutorial: todo list',
   upgrade: 'Upgrade Models',
@@ -110,6 +113,7 @@ const ru: Labels = {
   examples: 'Примеры',
   current: '@effector-tools/models',
   models: 'Модели',
+  whyModels: 'Зачем нужны модели',
   collections: 'Объектные модели',
   todoTutorial: 'Учебник: список задач',
   upgrade: 'Обновление Models',
