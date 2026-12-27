@@ -87,6 +87,40 @@ test('nested bindings work before creation, follow the selector and survive repl
   expect(row()).toEqual({ title: 'again' });
 });
 
+test('a sibling instance can expose the state and command of its own task binding', async () => {
+  const Projects = model(() => {
+    const Tasks = model(({ id }) => ({ title: createStore(id) }));
+    const Readers = model(() => {
+      const task = Tasks.instances.at('t').instance;
+      return { selected: task.$state, remove: task.delete };
+    });
+    return { Tasks, Readers };
+  });
+  const scope = fork();
+  const project = Projects.instances.at('p');
+  const tasks = project.Tasks.instances;
+  const readers = project.Readers.instances;
+  await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(tasks.create, { scope, params: { id: 't' } });
+  await allSettled(readers.create, {
+    scope,
+    params: [{ id: 'a' }, { id: 'b' }],
+  });
+  expect(scope.getState(readers.$state)).toEqual({
+    a: { selected: { title: 't' } },
+    b: { selected: { title: 't' } },
+  });
+
+  await allSettled(readers.delete, { scope, params: 'a' });
+  await allSettled(readers.at('b').remove, { scope });
+  expect(scope.getState(tasks.$ids)).toEqual([]);
+  expect(scope.getState(readers.$state)).toEqual({ b: { selected: null } });
+  await allSettled(tasks.create, { scope, params: { id: 't' } });
+  expect(scope.getState(readers.$state)).toEqual({
+    b: { selected: { title: 't' } },
+  });
+});
+
 test('a nested binding receives final events for the task selected before each deletion batch', async () => {
   const Groups = model(() => ({
     Projects: model(() => ({
