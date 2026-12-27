@@ -4,7 +4,7 @@ A note can save changes while another note is still loading. Each needs its own 
 
 For plain data such as the menu in [Food](./examples#food-order), use an [object model](./collections). Instances share a store and can have relations.
 
-[Compare the two forms](./api#comparison) or [migrate from 0.13](./migration-0-13#object-migration).
+[Why use models?](./why-models) · [Compare the two forms](./api#comparison) · [Migrate from 0.13](./migration-0-13#object-migration)
 
 ## Installation
 

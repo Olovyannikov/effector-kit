@@ -23,6 +23,7 @@ try {
     const guide = join(root, 'docs', locale === 'ru' ? 'ru' : '', 'guide');
     for (const name of [
       'models',
+      'why-models',
       'api',
       'migration-0-13',
       'collections',

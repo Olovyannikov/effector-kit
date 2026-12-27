@@ -2,6 +2,8 @@
 
 A dish in a menu has a price and a name. An order has pending requests and cleanup. [Food](./examples#food-order) uses one object model for the menu and a functional model to isolate each order. Both have an id and live in an Effector scope.
 
+For a walkthrough of the choices behind this design, see [Why use models?](./why-models)
+
 ## Storage and lifetime
 
 An object model stores values by id and keeps their order separately. `$items` follows that order without injecting an id into domain data. An extension adds commands and reuses the same storage. A thousand dishes share the writer. A binding is allocated only when requested.
