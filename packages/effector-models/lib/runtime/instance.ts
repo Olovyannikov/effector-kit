@@ -1,6 +1,7 @@
 import {
   createEvent,
   createNode,
+  createStore,
   is,
   withRegion,
   type Node,
@@ -12,7 +13,6 @@ import {
   prepare,
   route,
   seed,
-  signalStore,
   withModelRegion,
   type Input,
   type Schema,
@@ -92,7 +92,10 @@ export function build(
           reset: onReset,
           restored: onRestore,
           deleted: onDelete,
-          $signal: signalStore(scope, controller.signal),
+          // sample(Store) reads the initial value directly, before any fork override.
+          $signal: createStore(controller.signal, { serialize: 'ignore' }).map(
+            signal => signal,
+          ),
         });
         return { fields, created, restored, reset, deleted };
       },

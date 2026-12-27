@@ -644,3 +644,95 @@ if (perform)
     await allSettled(tick, { scope });
     expect(scope.getState($count)).toBe(1);
   });
+
+test.each(['object', 'projected child'])(
+  'a released region cannot add a binding (%s)',
+  mode => {
+    const parent = model(() => ({ Child: model(() => ({})) }));
+    const region = createNode();
+    const $id = createStore('x');
+    const rows = withRegion(region, () =>
+      mode === 'object'
+        ? model({ n: 1 }).instances
+        : parent.instances.at('p').Child.instances,
+    );
+    clearNode(region, { deep: true });
+    const before = nodeOf($id).next.length;
+    expect(() => rows.$items).toThrow('Model region has been released');
+    expect(() => rows.at($id)).toThrow('Model region has been released');
+    expect(nodeOf($id).next.length - before).toBe(0);
+  },
+);
+
+test('a new instance cannot bind to a child of a deleted parent', async () => {
+  const makeChild = () => model(() => ({}));
+  let child!: ReturnType<typeof makeChild>;
+  const parents = model(() => {
+    child = makeChild();
+    return { Child: child };
+  }).instances;
+  const $id = createStore('x');
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  await allSettled(parents.delete, { scope, params: 'p' });
+  const before = nodeOf($id).next.length;
+  const readers = model(() => ({
+    state: child.instances.at($id).instance.$state,
+  })).instances;
+  const $error = createStore<unknown>(null).on(
+    readers.createFailed,
+    (_, failure) => failure.error,
+  );
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  expect(scope.getState($error)).toEqual(
+    Error('Model region has been released'),
+  );
+  expect(nodeOf($id).next.length).toBe(before);
+});
+
+test('a released selection cannot subscribe to another source', () => {
+  const rows = model({ n: 1 }).instances;
+  const region = createNode();
+  const selected = withRegion(region, () => rows.filter(row => row.n > 0));
+  const $id = createStore('x');
+  clearNode(region, { deep: true });
+  const before = nodeOf($id).next.length;
+  expect(() =>
+    selected.filter(
+      { selected: $id },
+      (_, { selected }, id) => id === selected,
+    ),
+  ).toThrow('Model region has been released');
+  expect(nodeOf($id).next.length).toBe(before);
+});
+
+test('sample reads the live instance signal and its listener releases the fork', async () => {
+  const tick = createEvent();
+  const cancelled = createEvent<Event>();
+  const $count = createStore(0).on(cancelled, n => n + 1);
+  const requestFx = createEffect((signal: AbortSignal) => {
+    signal.addEventListener('abort', scopeBind(cancelled), { once: true });
+    return signal.aborted;
+  });
+  const $abortedAtStart = createStore<boolean | null>(null).on(
+    requestFx.doneData,
+    (_, value) => value,
+  );
+  const rows = model(({ created, $signal }) => {
+    const $copy = sample({ source: $signal });
+    sample({ clock: created, source: $copy, target: requestFx });
+    return { ticks: createStore(0).on(tick, n => n + 1) };
+  }).instances;
+  async function open() {
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'a' } });
+    expect(scope.getState($abortedAtStart)).toBe(false);
+    return scope;
+  }
+  const live = await open();
+  const abandoned = new WeakRef(await open());
+  await collect();
+  expect(abandoned.deref()).toBeUndefined();
+  await allSettled(rows.delete, { scope: live, params: 'a' });
+  expect(live.getState($count)).toBe(1);
+});

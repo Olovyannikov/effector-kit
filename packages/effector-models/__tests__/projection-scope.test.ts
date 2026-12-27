@@ -268,3 +268,86 @@ test('a late child binding keeps deeper projections out of global defaults', asy
   expect(late.$items.getState()).toEqual([]);
   expect(fork().getState($row)).toBeNull();
 });
+
+test.each(['store', 'shape'])(
+  'global deletion after creating a selection in a fork (%s)',
+  async mode => {
+    const rows = model({ n: 0 }).instances;
+    const $id = createStore('a');
+    const scope = fork({
+      values: [[$id, 'b'], rows.seed({ a: { n: 0 }, b: { n: 0 } })],
+    });
+    rows.create([{ id: 'a' }, { id: 'b' }]);
+
+    const selected = scopeBind(
+      () =>
+        mode === 'store'
+          ? rows.filter($id, (_, selected, id) => id === selected)
+          : rows.filter(
+              { selected: $id },
+              (_, { selected }, id) => id === selected,
+            ),
+      { scope },
+    )();
+    expect($id.getState()).toBe('a');
+    expect(scope.getState(selected.$ids)).toEqual(['b']);
+    await allSettled(selected.delete, { scope });
+    expect(scope.getState(rows.$ids)).toEqual(['a']);
+    selected.delete();
+    expect(rows.$ids.getState()).toEqual(['b']);
+  },
+);
+
+test('a selection sorted in a fork uses the global order outside it', () => {
+  const rows = model({ n: 0 }).instances;
+  const $direction = createStore(1);
+  const scope = fork({
+    values: [[$direction, -1], rows.seed({ a: { n: 1 }, b: { n: 2 } })],
+  });
+  rows.create([
+    { id: 'a', payload: { n: 1 } },
+    { id: 'b', payload: { n: 2 } },
+  ]);
+  const sorted = scopeBind(
+    () =>
+      rows.sortBy(
+        { direction: $direction },
+        (a, b, { direction }) => direction * (a.n - b.n),
+      ),
+    { scope },
+  )();
+  expect(scope.getState(sorted.$ids)).toEqual(['b', 'a']);
+  expect(sorted.$ids.getState()).toEqual(['a', 'b']);
+});
+
+test.each(['early', 'late'])(
+  'global instance observes only global creation and deletion (%s)',
+  async mode => {
+    const tasks = model({ n: 1 }).instances;
+    let binding!: ReturnType<typeof tasks.at>;
+    const readers = model(() => {
+      binding = tasks.at('a');
+      if (mode === 'early') {
+        void binding.instance.created;
+        void binding.instance.deleted;
+      }
+      return {};
+    }).instances;
+    readers.create({ id: 'reader' });
+    const $seen = createStore(0).on(
+      [binding.instance.created, binding.instance.deleted],
+      n => n + 1,
+    );
+    const scope = fork();
+    await allSettled(tasks.create, { scope, params: { id: 'a' } });
+    await allSettled(tasks.delete, { scope, params: 'a' });
+    expect(scope.getState($seen)).toBe(0);
+    tasks.create({ id: 'a' });
+    tasks.delete('a');
+    expect($seen.getState()).toBe(2);
+    readers.delete('reader');
+    tasks.create({ id: 'a' });
+    tasks.delete('a');
+    expect($seen.getState()).toBe(2);
+  },
+);

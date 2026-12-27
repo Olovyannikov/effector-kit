@@ -2,7 +2,6 @@ import {
   clearNode,
   createEvent,
   createNode,
-  createStore,
   is,
   launch,
   scopeBind,
@@ -17,7 +16,11 @@ import {
   type StateRef,
   type Unit,
 } from 'effector';
-import { bindSubscriptions, unbindSubscriptions } from './subscriptions';
+import {
+  bindSubscriptions,
+  hasBindings,
+  unbindSubscriptions,
+} from './subscriptions';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
 
@@ -79,23 +82,27 @@ const withGlobalDefaults = scopeBind(<T>(create: () => T) => create(), {
   safe: true,
 });
 
-export function projectionFactory(): <T>(create: () => T) => T {
+type Project = <T>(create: () => T, region?: 'owner' | 'caller') => T;
+
+export function projectionFactory(): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
   const owner = projectionOwner;
-  return create => {
+  return (create, region = 'owner') => {
     if (home.scope === null) throw Error('Model region has been released');
     if (owner?.scope && !owner.scope.deref())
       throw Error('Model scope has been released');
-    const ids = stateRefIds.get(home);
+    // A caller can own a new binding or selection, but its source must be live.
+    if (region === 'caller') return withGlobalDefaults(create);
     const start = home.family.links.length;
     try {
       return withGlobalDefaults(() => withModelRegion(home, owner, create));
     } finally {
-      // Prepared regions already have their own routes for shared selectors.
-      if (ids) {
+      // Both global and forked instances own routes. Only forks track state refs.
+      if (hasBindings(home)) {
         const graph = owned(home, start);
-        trackStateRefs(graph, ids);
+        const ids = stateRefIds.get(home);
+        if (ids) trackStateRefs(graph, ids);
         bindSubscriptions(home, graph);
       }
     }
@@ -106,13 +113,11 @@ export function projectionFactory(): <T>(create: () => T) => T {
 // Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<T, R>(
   create: (id: T) => R,
-  inModel?: ReturnType<typeof projectionFactory>,
+  inModel: Project,
 ): (id: T) => R {
-  const parent = projectionOwner && inModel;
-  return id => {
-    const build = parent && !projectionOwner ? parent : withGlobalDefaults;
-    return build(() => create(id));
-  };
+  const nested = !!projectionOwner;
+  return id =>
+    inModel(() => create(id), nested && !projectionOwner ? 'owner' : 'caller');
 }
 
 const probe = createNode({
@@ -178,31 +183,6 @@ export type Input = {
 };
 function readRef(scope: Scope, ref: StateRef) {
   return (scope.getState as unknown as (ref: StateRef) => unknown)(ref);
-}
-
-function identitySignal(signal: AbortSignal) {
-  return signal;
-}
-
-// Abort listeners can retain the fork. Keep the live signal in the fork
-// instead of the graph's default state. The override survives seed() and
-// dispose() removes it along with the instance's other local state.
-export function signalStore(
-  scope: Scope | undefined,
-  signal: AbortSignal,
-): Store<AbortSignal> {
-  const $source = createStore(scope ? AbortSignal.abort(null) : signal, {
-    serialize: 'ignore',
-  });
-  const $signal = $source.map(identitySignal);
-  if (scope) {
-    const fork = scope as Fork;
-    const id = nodeOf($source).meta.stateRef.id;
-    fork.values.idMap[id] = signal;
-    delete fork.reg[id];
-    delete fork.reg[nodeOf($signal).meta.stateRef.id];
-  }
-  return $signal;
 }
 
 export function seed(
