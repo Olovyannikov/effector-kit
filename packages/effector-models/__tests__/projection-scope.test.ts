@@ -1,6 +1,66 @@
-import { allSettled, createEffect, createStore, fork, sample } from 'effector';
+import {
+  allSettled,
+  createEffect,
+  createStore,
+  fork,
+  sample,
+  scopeBind,
+} from 'effector';
 import { expect, test } from 'vitest';
 import { child, model, ref, union, type Context } from '../lib';
+
+function createRows() {
+  return model(({ created }: Context<{ title: string }>) => ({
+    title: createStore('').on(created, (_, value) => value.title),
+  }));
+}
+
+test.each(['object', 'functional', 'nested'])(
+  'a scoped binding uses the global row as its default (%s)',
+  async kind => {
+    const $id = createStore('x');
+    const scope = fork();
+    function rows() {
+      if (kind === 'object') return model({ title: '' }).instances;
+      if (kind === 'functional') return createRows().instances;
+      const parents = model(() => ({ Rows: createRows() })).instances;
+      parents.create({ id: 'p' });
+      scopeBind(parents.create, { scope })({ id: 'p' });
+      return parents.at('p').Rows.instances;
+    }
+    const instances = rows();
+    instances.create({ id: 'x', payload: { title: 'public' } });
+    await allSettled(instances.create, {
+      scope,
+      params: { id: 'x', payload: { title: 'private' } },
+    });
+    const $row = scopeBind(() => instances.at($id).instance.$state, {
+      scope,
+    })();
+    expect(scope.getState($row)).toEqual({ title: 'private' });
+    expect($row.getState()).toEqual({ title: 'public' });
+    expect(fork().getState($row)).toBeNull();
+  },
+);
+
+test('a nested binding created in a description keeps the caller’s row in its fork', async () => {
+  const parents = model(() => ({ Rows: createRows() })).instances;
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  await allSettled(parents.at('p').Rows.instances.create, {
+    scope,
+    params: { id: 'x', payload: { title: 'private' } },
+  });
+  const bind = () => parents.at('p').Rows.instances.at('x').instance.$state;
+  let $row: ReturnType<typeof bind> | undefined;
+  const readers = model(() => {
+    $row = bind();
+    return { title: $row.map(row => row?.title ?? '') };
+  }).instances;
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  expect(scope.getState(readers.$state)).toEqual({ r: { title: 'private' } });
+  expect($row!.getState()).toBeNull();
+});
 
 test('a lazy projection first read in a functional instance belongs to its original model', async () => {
   const rows = model({ x: 1 }).instances;

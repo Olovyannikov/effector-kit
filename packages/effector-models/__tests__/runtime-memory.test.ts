@@ -137,6 +137,52 @@ test('a late child binding releases abandoned forks and keeps the live selector 
   expect(nodeOf($id).next).toHaveLength(baseline);
 });
 
+test('a root binding created inside a fork does not retain the fork or its data', async () => {
+  const { Parent, takeChild } = lateChildBinding();
+  const parent = Parent.instances.at('p');
+  const $id = createStore('c');
+  async function open() {
+    const scope = fork();
+    const payload = {};
+    await allSettled(Parent.instances.create, { scope, params: { id: 'p' } });
+    const Child = takeChild();
+    await allSettled(Child.instances.create, {
+      scope,
+      params: { id: 'c', payload },
+    });
+    const $row = scopeBind(
+      () => parent.Child.instances.at($id).instance.$state,
+      { scope },
+    )();
+    expect(scope.getState($row)?.data).toBe(payload);
+    return [new WeakRef(scope), new WeakRef(payload)];
+  }
+  const refs = await open();
+  await collect();
+  for (const ref of refs) expect(ref.deref()).toBeUndefined();
+});
+
+test('a disposed child binding cannot add subscriptions through a lazy descendant', async () => {
+  const createChild = () => model(() => ({ Tasks: model(() => ({})) }));
+  let child: ReturnType<typeof createChild> | undefined;
+  const Parent = model(() => {
+    const Child = createChild();
+    child = Child;
+    return { Child };
+  });
+  const scope = fork();
+  const $id = createStore('task');
+  const baseline = nodeOf($id).next.length;
+  await allSettled(Parent.instances.create, { scope, params: { id: 'p' } });
+  await allSettled(child!.instances.create, { scope, params: { id: 'c' } });
+  const binding = child!.instances.at('c');
+  await allSettled(Parent.instances.delete, { scope, params: 'p' });
+  expect(() => binding.Tasks.instances.at($id)).toThrow(
+    'Model region has been released',
+  );
+  expect(nodeOf($id).next).toHaveLength(baseline);
+});
+
 test('external clocks do not retain abandoned scopes', async () => {
   const tick = createEvent();
   const Rows = model(() => ({ $n: createStore(0).on(tick, n => n + 1) }));

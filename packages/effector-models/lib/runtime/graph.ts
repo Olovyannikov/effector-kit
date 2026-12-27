@@ -73,33 +73,32 @@ export function withModelRegion<T>(
   }
 }
 
-// combine reads its inputs at construction. Build every late projection with
-// global defaults, including projections reached through another binding.
-const withGlobalDefaults = scopeBind(withModelRegion, { safe: true });
+// combine reads its inputs at construction. Leave the caller's region in
+// place, but never use a fork's rows to initialize a shared binding.
+const withGlobalDefaults = scopeBind(<T>(create: () => T) => create(), {
+  safe: true,
+});
 
 export function projectionFactory(): <T>(create: () => T) => T {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
   const owner = projectionOwner;
-  const run = <T>(create: () => T) => {
+  return create => {
+    if (home.scope === null) throw Error('Model region has been released');
+    if (owner?.scope && !owner.scope.deref())
+      throw Error('Model scope has been released');
     const ids = stateRefIds.get(home);
-    if (!ids) return withModelRegion(home, owner, create);
     const start = home.family.links.length;
     try {
-      return withGlobalDefaults(home, owner, create);
+      return withGlobalDefaults(() => withModelRegion(home, owner, create));
     } finally {
-      // Late bindings may subscribe to a selector shared by several forks.
-      const graph = owned(home, start);
-      trackStateRefs(graph, ids);
-      bindSubscriptions(home, graph);
+      // Prepared regions already have their own routes for shared selectors.
+      if (ids) {
+        const graph = owned(home, start);
+        trackStateRefs(graph, ids);
+        bindSubscriptions(home, graph);
+      }
     }
-  };
-  const scopeRef = owner?.scope;
-  if (!scopeRef) return scopeBind(run, { safe: true });
-  return create => {
-    const scope = scopeRef.deref();
-    if (!scope) throw Error('Model scope has been released');
-    return scopeBind(run, { scope })(create);
   };
 }
 
@@ -107,10 +106,13 @@ export function projectionFactory(): <T>(create: () => T) => T {
 // Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<T, R>(
   create: (id: T) => R,
-  inModel: ReturnType<typeof projectionFactory>,
+  inModel?: ReturnType<typeof projectionFactory>,
 ): (id: T) => R {
-  if (!projectionOwner) return create;
-  return id => (projectionOwner ? create(id) : inModel(() => create(id)));
+  const parent = projectionOwner && inModel;
+  return id => {
+    const build = parent && !projectionOwner ? parent : withGlobalDefaults;
+    return build(() => create(id));
+  };
 }
 
 const probe = createNode({
