@@ -100,7 +100,14 @@ export function build(
         return { fields, created, restored, reset, deleted };
       },
     );
-    const { schema, inputs } = prepare(region, scope, fields, nested, persist);
+    const { schema, inputs } = prepare(
+      region,
+      scope,
+      fields,
+      nested,
+      persist,
+      controller.signal,
+    );
     if (scope && saved !== undefined) seed(region, scope, inputs, saved);
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),

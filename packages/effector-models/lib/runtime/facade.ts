@@ -122,6 +122,8 @@ function lazy(home: object, lookup: (key: string) => object, shape: Layout) {
   });
 }
 
+const eventMetadata = new Set(['kind', 'id', 'sid', 'shortName', 'targetable']);
+
 // Before the first creation, row.edit.map(fn) and row.Tasks.map can both
 // be valid. A child command always takes an address, an event operator a
 // callback or configuration. Only build the child graph when used as a unit.
@@ -133,7 +135,15 @@ function earlyMember(
   let child: object | undefined;
   const field = (key: string) => Reflect.get((child ??= project()), key);
   const methods = new Map<string, object>();
+  // Until the first creation, Tasks.kind may be a command while edit.kind
+  // is event metadata. Effector 23 checks 'kind' in unit before reading its
+  // metadata, or accesses graphite directly when wiring a graph.
+  let access: 'unit' | 'model' | undefined;
   return new Proxy(local.event, {
+    has(event, key) {
+      if (key === 'kind') access ??= 'unit';
+      return Reflect.has(event, key);
+    },
     get(event, key) {
       if (
         typeof key !== 'string' ||
@@ -143,14 +153,17 @@ function earlyMember(
         return Reflect.get(event, key);
       const cached = methods.get(key);
       if (cached) return cached;
+      if (key === 'instances') access = 'model';
       if (
         local.kind === 'model' ||
         !(key in event) ||
         key === 'name' ||
-        key === 'length'
+        key === 'length' ||
+        (access !== 'unit' && eventMetadata.has(key))
       )
         return field(key);
       const method = Reflect.get(event, key);
+      if (key === 'graphite') access ??= 'unit';
       if (!Object.hasOwn(event, key) || typeof method !== 'function')
         return method;
 

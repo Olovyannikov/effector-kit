@@ -217,7 +217,11 @@ export function seed(
   }
 }
 
-function collectInputs(members: Set<Node>, fields: Shape): Input[] {
+function collectInputs(
+  members: Set<Node>,
+  fields: Shape,
+  signal: AbortSignal,
+): Input[] {
   const names = new Map<Node, string>();
   for (const [key, unit] of Object.entries(fields)) {
     if ('kind' in unit && is.store(unit) && !names.has(nodeOf(unit)))
@@ -228,6 +232,9 @@ function collectInputs(members: Set<Node>, fields: Shape): Input[] {
   for (const node of members) {
     const { op, derived, serialize: codec, stateRef: ref } = node.meta;
     if (op !== 'store' || derived || codec === 'ignore') continue;
+    // sample({ source: $signal }) looks like a source store in Effector 23.
+    // Its value belongs to this lifetime, including when a plugin assigns a SID.
+    if (ref.current === signal && !codec) continue;
     const visible = names.has(node);
     const key = visible ? names.get(node)! : ref.sid;
     if (!key) {
@@ -262,10 +269,11 @@ export function prepare(
   fields: Shape,
   nested: Set<object>,
   persist: boolean,
+  signal: AbortSignal,
 ): { schema: Schema; inputs: Input[] } {
   const graph = owned(region);
   const { members, containers } = graph;
-  const inputs = persist ? collectInputs(members, fields) : [];
+  const inputs = persist ? collectInputs(members, fields, signal) : [];
   if (scope) trackStateRefs(graph);
   bindSubscriptions(region, graph, scope);
   const schema: Schema = new Map();
