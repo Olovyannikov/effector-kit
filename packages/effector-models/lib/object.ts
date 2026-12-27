@@ -324,7 +324,8 @@ function objectModel<S extends object>(
       applying,
     },
   );
-  const all = selection(rows);
+  const inModel = projectionFactory();
+  const all = selection(rows, inModel);
   const shared = {
     ...operations(rows, restore),
     [internal]: rows,
@@ -409,7 +410,7 @@ function objectModel<S extends object>(
       ...commands,
       instances: {
         ...shared,
-        at: instanceBinding(at),
+        at: instanceBinding(at, inModel),
         get $items() {
           return all.$items;
         },

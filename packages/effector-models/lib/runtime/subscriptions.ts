@@ -78,6 +78,10 @@ type Bindings = {
 };
 const bindings = new WeakMap<Node, Bindings>();
 
+export function hasBindings(region: Node): boolean {
+  return bindings.has(region);
+}
+
 function subscription(
   owner: WeakRef<Bindings>,
   op: string,

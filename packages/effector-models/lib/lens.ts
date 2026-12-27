@@ -435,15 +435,24 @@ export interface Selection<S extends object> {
 
 export function selection<S extends object>(
   rows: Collection<S, Record<never, unknown>>,
+  inModel: ReturnType<typeof projectionFactory>,
 ): Selection<S> {
-  function project(source: DataLens<S>): Selection<S> {
-    const inRegion = projectionFactory();
+  function project(
+    source: DataLens<S>,
+    inRegion = projectionFactory(),
+  ): Selection<S> {
     let $state: Store<Record<string, S>> | undefined;
     return {
       filter: (...args: unknown[]) =>
-        project(Reflect.apply(source.where, source, args)),
+        inRegion(
+          () => project(Reflect.apply(source.where, source, args)),
+          'caller',
+        ),
       sortBy: (...args: unknown[]) =>
-        project(Reflect.apply(source.sortBy, source, args)),
+        inRegion(
+          () => project(Reflect.apply(source.sortBy, source, args)),
+          'caller',
+        ),
       get $state() {
         return ($state ??= inRegion(() =>
           combine(source.$ids, source.$items, (ids, items) =>
@@ -469,5 +478,8 @@ export function selection<S extends object>(
     };
   }
   // With a reactive source, keep every command even within a single tick.
-  return project(createLens(rows, state => state.ids, [], 'selection'));
+  return project(
+    createLens(rows, state => state.ids, [], 'selection'),
+    inModel,
+  );
 }
