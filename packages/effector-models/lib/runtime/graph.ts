@@ -73,6 +73,10 @@ export function withModelRegion<T>(
   }
 }
 
+// combine reads its inputs at construction. Build every late projection with
+// global defaults, including projections reached through another binding.
+const withGlobalDefaults = scopeBind(withModelRegion, { safe: true });
+
 export function projectionFactory(): <T>(create: () => T) => T {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
@@ -82,10 +86,12 @@ export function projectionFactory(): <T>(create: () => T) => T {
     if (!ids) return withModelRegion(home, owner, create);
     const start = home.family.links.length;
     try {
-      return withModelRegion(home, owner, create);
+      return withGlobalDefaults(home, owner, create);
     } finally {
-      // Lazy stores can be cleared before their parent is disposed.
-      trackStateRefs(owned(home, start), ids);
+      // Late bindings may subscribe to a selector shared by several forks.
+      const graph = owned(home, start);
+      trackStateRefs(graph, ids);
+      bindSubscriptions(home, graph);
     }
   };
   const scopeRef = owner?.scope;
@@ -279,7 +285,7 @@ export function prepare(
   const { members, containers } = graph;
   const inputs = persist ? collectInputs(members, fields) : [];
   if (scope) trackStateRefs(graph);
-  bindSubscriptions(region, members, scope);
+  bindSubscriptions(region, graph, scope);
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;

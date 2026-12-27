@@ -62,32 +62,78 @@ test('repeated disposal frees local data while preserving neighbouring state', a
   expect(serialize(scope)).toEqual({ shared: 3 });
 });
 
-test('deleting a global parent releases late child bindings to a shared selector', async () => {
-  const $id = createStore('c');
-  const baseline = nodeOf($id).next.length;
-  const children = () =>
+function lateChildBinding() {
+  const createChildModel = () =>
     model(({ created }: Context<object>) => ({
       data: createStore<object | null>(null).on(created, (_, value) => value),
     }));
-  let child: ReturnType<typeof children> | undefined;
+  let child: ReturnType<typeof createChildModel> | undefined;
   const Parent = model(() => {
-    const Child = children();
+    const Child = createChildModel();
     child = Child;
     return { Child };
   });
+  function takeChild() {
+    const result = child!;
+    child = undefined;
+    return result;
+  }
+  return { Parent, takeChild };
+}
+
+test('deleting a global parent releases late child bindings to a shared selector', async () => {
+  const { Parent, takeChild } = lateChildBinding();
+  const $id = createStore('c');
+  const baseline = nodeOf($id).next.length;
   function cycle() {
     const payload = {};
     Parent.instances.create({ id: 'p' });
-    child!.instances.create({ id: 'c', payload });
-    const row = child!.instances.at($id);
-    expect(row.instance.$state.getState()?.data).toBe(payload);
+    const Child = takeChild();
+    Child.instances.create({ id: 'c', payload });
+    const binding = Child.instances.at($id);
+    expect(binding.instance.$state.getState()?.data).toBe(payload);
     Parent.instances.delete('p');
-    child = undefined;
     return new WeakRef(payload);
   }
   const refs = Array.from({ length: 5 }, cycle);
   await collect();
   expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+  expect(nodeOf($id).next).toHaveLength(baseline);
+});
+
+test('a late child binding releases abandoned forks and keeps the live selector working', async () => {
+  const { Parent, takeChild } = lateChildBinding();
+  const select = createEvent<string>();
+  const $id = createStore('c').on(select, (_, id) => id);
+  const baseline = nodeOf($id).next.length;
+  async function open() {
+    const scope = fork();
+    const payload = {};
+    await allSettled(Parent.instances.create, { scope, params: { id: 'p' } });
+    const Child = takeChild();
+    await allSettled(Child.instances.create, {
+      scope,
+      params: { id: 'c', payload },
+    });
+    const $row = Child.instances.at($id).instance.$state;
+    expect(scope.getState($row)?.data).toBe(payload);
+    return { scope, payload, $row };
+  }
+  async function abandon() {
+    const { scope, payload } = await open();
+    return [new WeakRef(scope), new WeakRef(payload)];
+  }
+  const live = await open();
+  const refs = await abandon();
+  await collect();
+  for (const ref of refs) expect(ref.deref()).toBeUndefined();
+  expect(live.$row.getState()).toBeNull();
+  expect(fork().getState(live.$row)).toBeNull();
+  await allSettled(select, { scope: live.scope, params: 'missing' });
+  expect(live.scope.getState(live.$row)).toBeNull();
+  await allSettled(select, { scope: live.scope, params: 'c' });
+  expect(live.scope.getState(live.$row)?.data).toBe(live.payload);
+  await allSettled(Parent.instances.delete, { scope: live.scope, params: 'p' });
   expect(nodeOf($id).next).toHaveLength(baseline);
 });
 

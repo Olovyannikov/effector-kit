@@ -10,6 +10,7 @@ import {
   fork,
   merge,
   sample,
+  split,
   withRegion,
   type Scope,
 } from 'effector';
@@ -192,6 +193,117 @@ test.each(['single', 'multiple'])(
     expect(calls).toEqual([1]);
     expect(scope.getState($last)).toBe(kind === 'single' ? 0 : 2);
     expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+  },
+);
+
+test.each(['source', 'clock'])(
+  'recreating a split keeps live cases and skips cleared effects (%s)',
+  async mode => {
+    const source = createEvent<string>();
+    const tick = createEvent();
+    const workFx = createEffect((value: string) => value);
+    const received = createEvent<string>();
+    const $log = createStore<string[]>([]).on(received, (log, value) => [
+      ...log,
+      value,
+    ]);
+    const cases = { removed: workFx, both: [workFx, received], __: received };
+    const Rows = model(() => {
+      const match = (value: string) => value;
+      if (mode === 'clock') split({ source, clock: tick, match, cases });
+      else split({ source, match, cases });
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'row' } });
+    async function send(params: string) {
+      await allSettled(source, { scope, params });
+      if (mode === 'clock') await allSettled(tick, { scope });
+    }
+    await create();
+    await send('before');
+    clearNode(workFx);
+    await allSettled(Rows.instances.delete, { scope, params: 'row' });
+    await create();
+    await send('removed');
+    await send('both');
+    await send('after');
+    expect(scope.getState($log)).toEqual(['before', 'both', 'after']);
+    expect(cases.removed).toBe(workFx);
+    expect(cases.both).toEqual([workFx, received]);
+  },
+);
+
+test.each(['one', 'all'])(
+  'recreating a split with %s of its clocks cleared keeps the instance usable',
+  async cleared => {
+    const first = createEvent();
+    const second = createEvent();
+    const $source = createStore(1);
+    const received = createEvent<number>();
+    const $count = createStore(0).on(received, (count, n) => count + n);
+    const Rows = model(() => {
+      split({
+        source: $source,
+        clock: [first, second],
+        match: () => 'send',
+        cases: { send: received },
+      });
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'r' } });
+    await create();
+    await allSettled(first, { scope });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(first);
+    if (cleared === 'all') clearNode(second);
+    await allSettled(Rows.instances.delete, { scope, params: 'r' });
+    await create();
+    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    await allSettled(second, { scope });
+    expect(scope.getState($count)).toBe(cleared === 'all' ? 1 : 2);
+  },
+);
+
+test.each(['store', 'shape'])(
+  'a cleared split match also used as a target stops delivery (%s)',
+  async kind => {
+    const source = createEvent<string>();
+    const received = createEvent<void>();
+    const $count = createStore(0).on(received, n => n + 1);
+    const $route = createStore('send');
+    const $allowed = createStore(true);
+    const Rows = model(() => {
+      if (kind === 'store') {
+        split({
+          source,
+          match: $route,
+          cases: { send: received, set: $route },
+        });
+      } else {
+        split({
+          source: source.map(() => true),
+          match: { send: $allowed, set: () => false },
+          cases: { send: received, set: $allowed },
+        });
+      }
+      return {};
+    });
+    const scope = fork();
+    const create = () =>
+      allSettled(Rows.instances.create, { scope, params: { id: 'r' } });
+    await create();
+    await allSettled(source, { scope, params: 'before' });
+    expect(scope.getState($count)).toBe(1);
+    clearNode(kind === 'store' ? $route : $allowed);
+    await allSettled(Rows.instances.delete, { scope, params: 'r' });
+    await create();
+    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    await allSettled(source, { scope, params: 'after' });
+    expect(scope.getState($count)).toBe(1);
   },
 );
 

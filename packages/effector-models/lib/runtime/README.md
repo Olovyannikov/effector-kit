@@ -43,7 +43,8 @@ an accessor and Vue returns a computed ref.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.
-  Bindings created through a root interface can follow a replacement parent.
+  Bindings created through a root interface belong to the caller's region
+  and can follow a replacement parent.
 - A root and its descendants share a queue per scope. The scope and lifetime
   token distinguish two instances that share an id. A batch publishes its
   ids, state and child views together. A failed description rolls back the
@@ -62,8 +63,11 @@ an accessor and Vue returns a computed ref.
   to its own listener. Consecutive listeners in different forks can share a
   position without changing the order of unbatched samples. Dispatch still
   visits unused positions when one fork has many more listeners than another.
-- A region records its subscriptions when built. Deletion releases them
-  before clearing the region, even if a clock was cleared earlier. Collecting
+- In a fork, the region tracks subscriptions added by lazy projections as
+  well as those created during setup. Nested projections use global defaults
+  so that reading them first in a fork keeps its rows local to that fork.
+  Deletion releases subscriptions before clearing the region, even if a
+  clock was cleared earlier. Collecting
   an abandoned fork releases its positions through a finalizer. Lazy
   projections hold a weak reference to the fork.
 
