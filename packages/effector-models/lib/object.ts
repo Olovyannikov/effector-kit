@@ -11,6 +11,7 @@ import {
 } from 'effector';
 import {
   followSelection,
+  instanceBinding,
   orderCommand,
   orderCommands,
   projectionFactory,
@@ -408,7 +409,7 @@ function objectModel<S extends object>(
       ...commands,
       instances: {
         ...shared,
-        at,
+        at: instanceBinding(at),
         get $items() {
           return all.$items;
         },
