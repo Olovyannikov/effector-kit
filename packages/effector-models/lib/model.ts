@@ -3,7 +3,6 @@ import {
   createEvent,
   createStore,
   launch,
-  sample,
   type Effect,
   type Event,
   type EventCallable,
@@ -756,7 +755,8 @@ export function buildCollection<
 
   $state.on(restore, (_, state) => state);
   if (object) {
-    sample({ clock: object.applying, target: $state, batch: false });
+    // A sample clock would retain the entire previous snapshot after restore.
+    $state.on(object.applying, (_, next) => next);
     $state.on(object.restore, (current, { ids, instances, lastId }) => ({
       ids,
       instances,

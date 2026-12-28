@@ -21,6 +21,8 @@ import {
 import {
   bindSubscriptions,
   hasBindings,
+  SharedProjection,
+  recordScope,
   unbindSubscriptions,
 } from './subscriptions';
 import { abortError } from './errors';
@@ -66,8 +68,16 @@ export function reconcile<T>(
 type ProjectionOwner = {
   scope: WeakRef<Scope> | undefined;
   signal: WeakRef<AbortSignal>;
+  projection?: SharedProjection;
 };
 let projectionOwner: ProjectionOwner | undefined;
+
+// Abort listeners run synchronously. Close every writer in the cascade
+// before the first listener can send a command to a sibling.
+const closing = new WeakSet<AbortSignal>();
+export function closeWrites(signal: AbortSignal): void {
+  closing.add(signal);
+}
 
 // Capture the writer's owner once. Extensions and selection commands can be
 // declared later, even from the description of another instance.
@@ -75,17 +85,28 @@ type Access = (scope: Scope | undefined) => boolean;
 function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
-  return scope =>
-    owner.signal.deref()?.aborted === false &&
-    (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+  return scope => {
+    const signal = owner.signal.deref();
+    return (
+      !!signal &&
+      !signal.aborted &&
+      !closing.has(signal) &&
+      (owner.scope ? !!scope && owner.scope.deref() === scope : !scope)
+    );
+  };
 }
 
 export function guardObjectWrites(restore: Event<unknown>): Access | undefined {
   const accepts = ownerAccess();
-  if (!accepts) return;
   // restore writes the snapshot directly, bypassing the reducer queue.
   nodeOf(restore).seq.unshift(
-    step.filter({ fn: (_, __, stack) => accepts(stack.scope) }),
+    step.filter({
+      fn: (_, __, stack) => {
+        if (accepts && !accepts(stack.scope)) return false;
+        if (stack.scope) recordScope(stack.scope);
+        return true;
+      },
+    }),
   );
   return accepts;
 }
@@ -106,9 +127,12 @@ export function withModelRegion<T>(
 
 // combine reads its inputs at construction. Leave the caller's region in
 // place, but never use a fork's rows to initialize a shared binding.
-const withGlobalDefaults = scopeBind(<T>(create: () => T) => create(), {
-  safe: true,
-});
+export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
+  <T>(create: () => T) => create(),
+  {
+    safe: true,
+  },
+);
 
 type Project = <T>(create: () => T, region?: 'owner' | 'caller') => T;
 
@@ -120,22 +144,47 @@ export function projectionFactory(): Project {
     if (home.scope === null) throw Error('Model region has been released');
     if (owner?.scope && !owner.scope.deref())
       throw Error('Model scope has been released');
-    // A caller can own a new binding or selection, but its source must be live.
-    if (region === 'caller' && (!owner || projectionOwner))
+    if (region === 'owner' || (owner && !projectionOwner))
+      return project(home, owner, create);
+    // A private child stays scoped. A binding of a shared root can follow
+    // other forks, but its lifetime still belongs to the current description.
+    if (!projectionOwner || (owner && !owner.projection))
       return withGlobalDefaults(create);
-    const start = home.family.links.length;
-    try {
-      return withGlobalDefaults(() => withModelRegion(home, owner, create));
-    } finally {
-      // Both global and forked instances own routes. Only forks track state refs.
-      if (hasBindings(home)) {
-        const graph = owned(home, start);
+    const binding = createNode({ regional: true, meta: { isRegion: true } });
+    const inherited =
+      owner?.signal === projectionOwner.signal && owner.projection;
+    return project(
+      binding,
+      { ...projectionOwner, projection: inherited || new SharedProjection() },
+      create,
+    );
+  };
+}
+
+function project<T>(
+  home: Node,
+  owner: ProjectionOwner | undefined,
+  create: () => T,
+): T {
+  const start = home.family.links.length;
+  try {
+    return withGlobalDefaults(() => withModelRegion(home, owner, create));
+  } finally {
+    const projection = owner?.projection;
+    const bound = hasBindings(home);
+    if (projection || bound) {
+      const graph = owned(home, start);
+      if (projection) {
+        localRefs(graph.members, projection.ids);
+        projection.track(graph.members);
+      }
+      if (bound) {
         const ids = stateRefIds.get(home);
         if (ids) trackStateRefs(graph, ids);
         bindSubscriptions(home, graph);
       }
     }
-  };
+  }
 }
 
 // A binding created during an instance description belongs to that caller.
@@ -586,6 +635,7 @@ function schedule(scope: Scope | undefined, write: Write) {
   const key = scope ?? root;
   let batch = batches.get(key);
   if (!batch) {
+    if (scope) recordScope(scope);
     batch = {
       writes: [],
       notices: [],

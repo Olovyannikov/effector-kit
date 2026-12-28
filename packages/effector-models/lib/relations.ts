@@ -4,6 +4,7 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
+  withGlobalDefaults,
 } from './runtime/graph';
 
 import {
@@ -161,8 +162,10 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);
-  const $state = combine(Object.values(stores), states =>
-    Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
+  const $state = withGlobalDefaults(() =>
+    combine(Object.values(stores), states =>
+      Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
+    ),
   );
   return {
     '~kind': 'union',
@@ -326,30 +329,32 @@ export function collectionChild<Parent extends object, State extends object>(
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
   const $idsByParent = reconcile(
-    combine(
-      children.$ids,
-      children.$instances,
-      parent.$aliases,
-      (ids, instances, aliases) => {
-        const index: Record<string, string[]> = {};
+    withGlobalDefaults(() =>
+      combine(
+        children.$ids,
+        children.$instances,
+        parent.$aliases,
+        (ids, instances, aliases) => {
+          const index: Record<string, string[]> = {};
 
-        for (const id of ids) {
-          const state = instances[id];
-          const parentId = state === undefined ? undefined : parentOf(state);
+          for (const id of ids) {
+            const state = instances[id];
+            const parentId = state === undefined ? undefined : parentOf(state);
 
-          if (typeof parentId === 'string') {
-            const real = resolveAlias(aliases, parentId);
+            if (typeof parentId === 'string') {
+              const real = resolveAlias(aliases, parentId);
 
-            if (!Object.hasOwn(index, real)) {
-              setOwn(index, real, []);
+              if (!Object.hasOwn(index, real)) {
+                setOwn(index, real, []);
+              }
+
+              index[real]!.push(id);
             }
-
-            index[real]!.push(id);
           }
-        }
 
-        return index;
-      },
+          return index;
+        },
+      ),
     ),
     stableGroups,
   );

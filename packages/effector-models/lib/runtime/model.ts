@@ -11,7 +11,7 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import { dispose, inScope, listen, type Schema } from './graph';
+import { closeWrites, dispose, inScope, listen, type Schema } from './graph';
 import { build, read, stop, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
@@ -315,6 +315,7 @@ function beginCascade(batch: Slot[]) {
   for (const slot of batch) collect(slot);
   for (const slot of closing) {
     slot.phase = 'closing';
+    closeWrites(slot.controller.signal);
     slot.buffer = [];
   }
   for (const slot of closing) slot.controller.abort();

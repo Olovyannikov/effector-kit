@@ -49,10 +49,11 @@ an accessor and Vue returns a computed ref.
   reject with `AbortError`.
   This also applies to writes and snapshot restoration on a private object
   model. Its `seed` throws because a new fork cannot own the instance.
-  Use `restore` in the owning scope. A local `addFx` rejects foreign calls
-  before Effector initializes pending state in that fork. After deletion,
-  its cleared node rejects direct calls before Effector increments the
-  effect counter. A binding through the root can follow a replacement parent.
+  Use `restore` in the owning scope. Every private writer in a deletion
+  batch closes before the first abort listener runs. A foreign call to a
+  live local effect reports failure through Effector and releases its
+  counters when idle. After deletion, its cleared node rejects direct
+  calls before Effector increments the effect counter.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.
@@ -62,7 +63,11 @@ an accessor and Vue returns a computed ref.
   Bindings created through a root interface belong to the caller's region
   and can follow a replacement parent. Both object and functional models
   initialize bindings from global defaults even when called inside a fork.
-  Each fork reads its own row.
+  Reading a binding store or sending a command through the binding
+  subscribes that fork to its projections. Reactions declared in the
+  owning instance stay local. Disposal clears the binding's cached values
+  in each participating fork. A fork that only read seeded data exposes
+  its registry on its first model write, so cleanup waits for that write.
 - A root and its descendants share a queue per scope. The scope and lifetime
   token distinguish two instances that share an id. A batch publishes its
   ids, state and child views together. A failed description rolls back the
