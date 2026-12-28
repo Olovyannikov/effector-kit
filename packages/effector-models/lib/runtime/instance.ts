@@ -21,7 +21,7 @@ import {
 import { abortError } from './errors';
 import type { Context, Shape } from './types';
 import type { State, Packet } from './facade';
-import type { Saved } from './snapshot';
+import { descendant, trackDescendant, type Saved } from './snapshot';
 
 type Change = { key: string | null; value: unknown };
 export type Notice = Change & { id: string; token: symbol };
@@ -31,12 +31,11 @@ export type Instance = ReturnType<typeof build>;
 // referenced controller within this activation, never on a shared snapshot.
 export class Preparation {
   private readonly signals = new Set<AbortSignal>();
-  private readonly controllers = new WeakMap<Saved, AbortController>();
+  private readonly reserved = new Map<Saved, AbortController>();
 
   controller(row?: Saved): AbortController {
-    const controller =
-      (row && this.controllers.get(row)) ?? new AbortController();
-    if (row) this.controllers.set(row, controller);
+    const controller = (row && this.reserved.get(row)) ?? new AbortController();
+    if (row) this.reserved.delete(row);
     this.signals.add(controller.signal);
     return controller;
   }
@@ -44,19 +43,11 @@ export class Preparation {
   owners(row: Saved, ancestors: AbortSignal[]): AbortSignal[] {
     if (!row.descendants) return ancestors;
     const children = row.descendants.map(path => {
-      let current = row;
-      for (const [model, id] of path) {
-        const book =
-          current.children && Object.hasOwn(current.children, model)
-            ? current.children[model]
-            : undefined;
-        if (!book || !Object.hasOwn(book.instances, id))
-          return AbortSignal.abort();
-        current = book.instances[id]!;
-      }
-      return path.length
-        ? this.controller(current).signal
-        : AbortSignal.abort();
+      const child = descendant(row, path);
+      if (!child) return trackDescendant(AbortSignal.abort(), ancestors);
+      const controller = this.reserved.get(child) ?? new AbortController();
+      this.reserved.set(child, controller);
+      return controller.signal;
     });
     return [...ancestors, ...children];
   }
@@ -64,6 +55,9 @@ export class Preparation {
   close(): void {
     for (const signal of this.signals) closeWrites(signal);
     this.signals.clear();
+    // Built instances abort during rollback. No slot owns unused reservations.
+    for (const controller of this.reserved.values()) controller.abort();
+    this.reserved.clear();
   }
 }
 
@@ -147,8 +141,16 @@ export function build(
         return { fields, created, restored, reset, deleted };
       },
     );
-    const signals = persist ? [controller.signal, ...ancestors] : [];
-    const { schema, inputs } = prepare(region, scope, fields, nested, signals);
+    trackDescendant(controller.signal, ancestors);
+    // Ignored subtrees still inherit the nearest persisted owners.
+    const signals = persist ? [controller.signal, ...ancestors] : ancestors;
+    const { schema, inputs } = prepare(
+      region,
+      scope,
+      fields,
+      nested,
+      persist ? signals : [],
+    );
     if (scope && saved !== undefined)
       seed(region, scope, inputs, saved, preparing.owners(saved, signals));
     withRegion(region, () =>
@@ -170,9 +172,11 @@ export function build(
       buffer: [],
     };
   } catch (error) {
+    // A description can throw before prepare isolates its external links.
+    // Detach them before any synchronous abort listener can fire a clock.
+    dispose(region, scope);
     preparing.close();
     controller.abort();
-    dispose(region, scope);
     throw error;
   }
 }

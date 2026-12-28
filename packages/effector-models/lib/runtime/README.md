@@ -135,8 +135,11 @@ For objects and arrays, serialization records paths to the signals.
 Owner indexes start with the instance and its ancestors. Further indexes
 refer to the optional `descendants` list of paths through child model names
 and ids. Activation reserves each referenced controller before seeding the
-parent and reuses it when building the child. An empty path or a missing
-child restores an already aborted signal.
+parent and reuses it when building the child. Rollback aborts unused
+reservations too. An empty path or a missing child restores an already
+aborted signal, including when the child uses `serialize: 'ignore'`.
+Only signals belonging to the instance tree get these references.
+Application code handles JSON encoding of external signals.
 Only older snapshots without signal metadata infer paths from the initial
 sampled value. Keep those paths stable across server and client. Activation
 reads enumerable getters at matching paths. Explicit

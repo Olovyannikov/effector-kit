@@ -22,6 +22,35 @@ type Live = Saved & { [writers]?: Sources };
 
 type ChildPath = [model: string, id: string][];
 
+// Deleted and ignored children have no entry in the serialized tree. Track
+// ownership independently without retaining the child or its parent's scope.
+const descendants = new WeakMap<AbortSignal, WeakSet<AbortSignal>>();
+export function trackDescendant(
+  signal: AbortSignal,
+  ancestors: AbortSignal[],
+): AbortSignal {
+  for (const owner of ancestors) {
+    let children = descendants.get(owner);
+    if (!children) {
+      children = new WeakSet();
+      descendants.set(owner, children);
+    }
+    children.add(signal);
+  }
+  return signal;
+}
+
+export function descendant(row: Saved, path: ChildPath): Saved | undefined {
+  if (!path.length) return;
+  for (const [model, id] of path) {
+    if (!row.children || !Object.hasOwn(row.children, model)) return;
+    const book = row.children[model]!;
+    if (!Object.hasOwn(book.instances, id)) return;
+    row = book.instances[id]!;
+  }
+  return row;
+}
+
 // Keep existing numeric signal references. Append only the descendants
 // actually sampled by this row, using stable model names and instance ids.
 function descendantIndex(row: Live, encoded: Saved, offset: number) {
@@ -44,7 +73,6 @@ function descendantIndex(row: Live, encoded: Saved, offset: number) {
     const previous = indexes.get(signal);
     if (previous !== undefined) return previous;
     const path = paths.get(signal);
-    if (!path && !signal.aborted) return;
     const list = (encoded.descendants ??= []);
     const index = offset + list.length;
     list.push(path ?? []);
@@ -71,9 +99,11 @@ function encode(book: Book): Book {
           // snapshots which inferred signal positions from the description.
           value.signals ??= {};
           const raw = value[group][key];
-          const paths = signalPaths(raw, signals, signal =>
-            (index ??= descendantIndex(row, value, signals.length))(signal),
-          );
+          const paths = signalPaths(raw, signals, signal => {
+            if (!descendants.get(signals[0]!)?.has(signal)) return;
+            index ??= descendantIndex(row, value, signals.length);
+            return index(signal);
+          });
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];

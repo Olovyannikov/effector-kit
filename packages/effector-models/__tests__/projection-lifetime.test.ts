@@ -674,16 +674,20 @@ test.each(['object', 'functional'] as const)(
   },
 );
 
+async function lateSelector($ids: Store<readonly string[]>) {
+  const { readers, binding } = readerFor(() =>
+    $ids.map(ids => ids.at(-1) ?? 'x'),
+  );
+  await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+  return binding.current!;
+}
+
 test.each(['direct', 'shape'])(
   'a global filter reads a late %s selector before its first command',
   async mode => {
     const rows = model({ n: 1 }).instances;
-    const { readers, binding } = readerFor(() =>
-      rows.$ids.map(ids => ids.at(-1) ?? 'x'),
-    );
-    await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+    const $last = await lateSelector(rows.$ids);
     rows.create([{ id: 'x' }, { id: 'y' }]);
-    const $last = binding.current!;
     const selected =
       mode === 'direct'
         ? rows.filter($last, (_, last, id) => id === last)
@@ -704,17 +708,14 @@ test.each(['object', 'functional'])(
         : model(({ id }: Context<{ title: string }>) => ({
             title: createStore(id),
           })).instances;
-    const { readers, binding } = readerFor(() =>
-      rows.$ids.map(ids => ids.at(-1) ?? 'x'),
-    );
-    await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+    const $last = await lateSelector(rows.$ids);
     const create = (id: string) => {
       const entry = { id, payload: { title: id } };
       rows.create(entry);
     };
     create('x');
     create('y');
-    const row = rows.at(binding.current!).instance;
+    const row = rows.at($last).instance;
     expect(row.$id.getState()).toBe('y');
     expect(row.$state.getState()).toEqual({ title: 'y' });
     create('z');
@@ -964,6 +965,24 @@ test.each(['child', 'ref'])(
     expect(await removeParent(owner)).toEqual(['x', 'x']);
   },
 );
+
+test('a failed description detaches sample links before abort callbacks run', async () => {
+  const tick = createEvent();
+  const increment = createEvent();
+  const $count = createStore(0).on(increment, n => n + 1);
+  const $ticks = createStore(0).on(tick, n => n + 1);
+  const other = fork();
+  const send = scopeBind(tick, { scope: other });
+  const rows = model(({ id, $signal }) => {
+    sample({ clock: tick, target: increment });
+    $signal.watch(signal => signal.addEventListener('abort', () => send()));
+    if (id === 'a') throw Error('failed description');
+    return {};
+  }).instances;
+  await allSettled(rows.create, { scope: fork(), params: { id: 'a' } });
+  expect(other.getState($ticks)).toBe(1);
+  expect(other.getState($count)).toBe(0);
+});
 
 test.each(['child', 'ref'])(
   'an abort during failed creation cannot apply a local %s in another fork',

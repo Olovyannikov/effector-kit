@@ -93,27 +93,31 @@ test.each(['JSON', 'raw'])(
   },
 );
 
-test.each(['raw', 'JSON', 'cold deletion'])(
+test.each(['raw', 'JSON', 'cold deletion', 'ignored raw', 'ignored JSON'])(
   'a parent sample restores the selected child signal (%s)',
   async mode => {
+    const ignored = mode.startsWith('ignored');
     const parents = model(
       () => {
-        const Tasks = model(({ $signal }) => ({ signal: $signal }));
+        const Tasks = model(
+          ({ $signal }) => ({ signal: $signal }),
+          ignored ? { serialize: 'ignore' } : {},
+        );
         const copy = createEvent();
         const $count = createStore(0).on(copy, n => n + 1);
-        const source = Tasks.instances.$state;
+        const $tasks = Tasks.instances.$state;
         return {
           Tasks,
           copy,
           count: $count,
           direct: sample({
-            source,
             clock: $count,
+            source: $tasks,
             fn: rows => rows.t?.signal ?? null,
           }),
           nested: sample({
-            source,
             clock: $count,
+            source: $tasks,
             fn: rows => [rows.t?.signal ?? null],
           }),
         };
@@ -130,7 +134,9 @@ test.each(['raw', 'JSON', 'cold deletion'])(
     });
     await allSettled(parent.copy, { scope: server });
     const wire = serialize(server);
-    const values = mode === 'raw' ? wire : JSON.parse(JSON.stringify(wire));
+    const values = mode.endsWith('raw')
+      ? wire
+      : JSON.parse(JSON.stringify(wire));
     for (const scope of [fork({ values }), fork({ values })]) {
       if (mode === 'cold deletion')
         await allSettled(tasks.delete, { scope, params: 't' });
@@ -138,17 +144,98 @@ test.each(['raw', 'JSON', 'cold deletion'])(
       const { direct, nested } = scope.getState(parents.$state).p!;
       expect(direct).toBeInstanceOf(AbortSignal);
       expect(nested[0]).toBe(direct);
-      if (mode !== 'cold deletion') {
+      if (!ignored && mode !== 'cold deletion') {
         expect(direct).toBe(scope.getState(tasks.$state).t!.signal);
         expect(direct?.aborted).toBe(false);
         await allSettled(tasks.delete, { scope, params: 't' });
       }
       expect(direct?.aborted).toBe(true);
-      expect(scope.getState(tasks.$state).other!.signal.aborted).toBe(false);
+      if (ignored) expect(scope.getState(tasks.$ids)).toEqual([]);
+      else
+        expect(scope.getState(tasks.$state).other!.signal.aborted).toBe(false);
       expect(server.getState(tasks.$state).t!.signal.aborted).toBe(false);
     }
   },
 );
+
+test('a raw snapshot preserves the reason of an external aborted signal', async () => {
+  const external = AbortSignal.abort('timeout');
+  const jobs = model(
+    () => ({
+      signal: sample({
+        source: createStore(false, { serialize: 'ignore' }),
+        fn: () => external,
+      }),
+    }),
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  const client = fork({ values: serialize(server) });
+  await allSettled(jobs.activate, { scope: client });
+  expect(client.getState(jobs.$state).a!.signal.reason).toBe('timeout');
+});
+
+test('failed activation aborts a sampled descendant before its description runs', async () => {
+  let fail = false;
+  const observed: AbortSignal[] = [];
+  const parents = model(
+    () => {
+      const Reader = model(({ restored }) => {
+        sample({ clock: restored, source: $selected }).watch(signal => {
+          if (signal) observed.push(signal);
+        });
+        return {};
+      });
+      const Middle = model(() => {
+        if (fail) throw Error('failed activation');
+        return {};
+      });
+      const Tasks = model(({ $signal }) => ({ signal: $signal }));
+      const copy = createEvent();
+      const $count = createStore(0).on(copy, n => n + 1);
+      const $selected = sample({
+        clock: $count,
+        source: Tasks.instances.$state,
+        fn: rows => rows.t?.signal ?? null,
+      });
+      return {
+        Reader,
+        Middle,
+        Tasks,
+        copy,
+        count: $count,
+        selected: $selected,
+      };
+    },
+    { name: 'projects' },
+  ).instances;
+  const parent = parents.at('p');
+  const server = fork();
+  await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+  for (const child of [parent.Reader, parent.Middle, parent.Tasks]) {
+    await allSettled(child.instances.create, {
+      scope: server,
+      params: { id: 't' },
+    });
+  }
+  await allSettled(parent.copy, { scope: server });
+  const client = fork({
+    values: JSON.parse(JSON.stringify(serialize(server))),
+  });
+  fail = true;
+  await allSettled(parents.activate, { scope: client });
+  expect(observed).toHaveLength(1);
+  expect(observed[0]!.aborted).toBe(true);
+  fail = false;
+  await allSettled(parents.activate, { scope: client });
+  expect(observed[1]).toBe(
+    client.getState(parent.Tasks.instances.$state).t!.signal,
+  );
+  expect(observed[1]!.aborted).toBe(false);
+  await allSettled(parents.delete, { scope: client, params: 'p' });
+  expect(observed[1]!.aborted).toBe(true);
+});
 
 test('shared values restore in time proportional to unique nodes', async () => {
   let reads = 0;

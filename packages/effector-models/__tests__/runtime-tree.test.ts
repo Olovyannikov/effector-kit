@@ -652,6 +652,27 @@ test('nested commands named like event members can be wired before creation', as
   expect(scope.getState($seen)).toEqual(['map', 'direct']);
 });
 
+test.each([{ receiver: { id: 'a' } }, { receiver: [] }])(
+  'early event methods keep their JavaScript receiver $receiver',
+  ({ receiver }) => {
+    const parents = model(() => {
+      const edit = createEvent<string>();
+      return { edit, value: createStore('').on(edit, (_, value) => value) };
+    }).instances;
+    const edit: (value: string) => void = parents.at('p').edit;
+    const bound = edit.bind(receiver, 'bound');
+    const { call, apply } = edit;
+    expect(typeof bound).toBe('function');
+    parents.create({ id: 'p' });
+    bound();
+    expect(parents.$state.getState().p?.value).toBe('bound');
+    Reflect.apply(call, edit, [receiver, 'called']);
+    expect(parents.$state.getState().p?.value).toBe('called');
+    Reflect.apply(apply, edit, [receiver, ['applied']]);
+    expect(parents.$state.getState().p?.value).toBe('applied');
+  },
+);
+
 test('early bound events keep their operators and a nested effect can be named map', async () => {
   const Projects = model(() => {
     const Tasks = model(() => ({ map: createEffect((n: number) => n + 1) }));

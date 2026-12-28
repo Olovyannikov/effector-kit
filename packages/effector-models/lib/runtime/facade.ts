@@ -168,14 +168,19 @@ function earlyMember(local: Port, project: () => object) {
       // Inherited methods such as apply, call and bind can also name
       // commands. Resolve them like map and filter when wired as units.
       if (typeof method !== 'function') return method;
+      const inherited = !Object.hasOwn(event, key);
 
       const member = new Proxy(method, {
         get: (_, prop) => Reflect.get(field(key), prop),
         has: (_, prop) => Reflect.has(field(key), prop),
         apply(fn, receiver, args) {
+          // A native method's thisArg may itself be an array or have an id.
+          // Only a known child model can disambiguate that direct call.
+          if (local.kind === 'model' || (!local.kind && access === 'model'))
+            return field(key)(args[0]);
+          if (inherited || local.kind) return Reflect.apply(fn, receiver, args);
           const [param] = args;
           if (
-            local.kind === 'model' ||
             Array.isArray(param) ||
             (param && typeof param === 'object' && 'id' in param)
           )

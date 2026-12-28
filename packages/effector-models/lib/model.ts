@@ -1403,14 +1403,15 @@ export function buildCollection<
   const link = <Payload>(
     clock: Event<Payload>,
     target: ModelLink<State, Payload>,
-    own = false,
+    useClockDirectly = false,
   ): void => {
     // Повторный `.on` с тем же событием заменил бы прежний обработчик, а связей
     // на одно событие бывает несколько — каждой нужен свой юнит. Собственное событие
     // подключается напрямую: так оно доходит до стора за столько же шагов, сколько
     // команды модели, и порядок записей одного такта совпадает с порядком вызовов.
-    on(own ? clock : clock.map(payload => payload), (state, payload) =>
-      applyLink(state, target, payload),
+    on(
+      useClockDirectly ? clock : clock.map(payload => payload),
+      (state, payload) => applyLink(state, target, payload),
     );
   };
 
