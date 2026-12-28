@@ -1,6 +1,7 @@
 import { createEvent, createStore, type Scope } from 'effector';
+import type { Instance } from './instance';
 import type { State } from './facade';
-import { isInstanceSignal } from './signals';
+import { replaceSignals, signalPaths, type SignalPaths } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
 export type Book = {
@@ -12,9 +13,11 @@ export type Saved = {
   state: State;
   private: State;
   children?: Record<string, Book>;
+  signals?: Partial<Record<Input['group'], Record<string, SignalPaths>>>;
 };
 const writers = Symbol('writers');
-type Live = Saved & { [writers]?: Input[] };
+type Sources = Pick<Instance, 'inputs' | 'signals'>;
+type Live = Saved & { [writers]?: Sources };
 
 function encode(book: Book): Book {
   const instances = Object.fromEntries(
@@ -25,8 +28,20 @@ function encode(book: Book): Book {
         state: { ...row.state },
         private: { ...row.private },
       };
-      for (const { group, key, codec } of row[writers]) {
+      const { inputs, signals } = row[writers];
+      for (const { group, key, codec, sampled } of inputs) {
         if (codec?.write) value[group][key] = codec.write(value[group][key]);
+        else if (sampled) {
+          // An empty map distinguishes ordinary saved values from legacy
+          // snapshots which inferred signal positions from the description.
+          value.signals ??= {};
+          const raw = value[group][key];
+          const paths = signalPaths(raw, signals);
+          if (paths === undefined) continue;
+          (value.signals[group] ??= Object.create(null))[key] = paths;
+          if (typeof paths === 'number') delete value[group][key];
+          else value[group][key] = replaceSignals(raw, paths);
+        }
       }
       if (row.children)
         value.children = Object.fromEntries(
@@ -43,14 +58,13 @@ function encode(book: Book): Book {
 
 export function record(
   scope: Scope,
-  inputs: Input[],
+  { inputs, signals }: Sources,
   children: Record<string, Book>,
 ): Saved {
-  const row: Live = { state: {}, private: {}, [writers]: inputs };
-  for (const { group, key, read, codec } of inputs) {
+  const row: Live = { state: {}, private: {}, [writers]: { inputs, signals } };
+  for (const { group, key, read, sampled, codec } of inputs) {
     const value = read(scope);
-    // A sampled signal can turn into an explicit null before serialization.
-    if (!codec && isInstanceSignal(value)) continue;
+    if (!sampled && !codec && signals.includes(value as AbortSignal)) continue;
     Object.defineProperty(row[group], key, {
       value,
       enumerable: true,

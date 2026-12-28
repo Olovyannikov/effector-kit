@@ -224,3 +224,34 @@ test('deletion on creation cancels before the local effect starts and releases t
   });
   expect(calls).toEqual(['retry']);
 });
+
+test('a local spawn rejects pending and subsequent calls when its parent is deleted', async () => {
+  const request = deferred<number>();
+  const makeRun = () => {
+    const child = model(() => ({
+      loadFx: createEffect((_n: number) => request.promise),
+    }));
+    return spawn(child.loadFx);
+  };
+  let run!: ReturnType<typeof makeRun>;
+  const parents = model(() => {
+    run = makeRun();
+    return {};
+  }).instances;
+  const scope = fork();
+  const other = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  const start = scopeBind(run, { scope });
+  const pending = start(1);
+  expect(scope.getState(run.pending)).toBe(true);
+  scopeBind(parents.delete, { scope })('p');
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  request.resolve(1);
+  await allSettled(scope);
+  await expect(start(2)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await allSettled(run, { scope: other, params: 3 })).toMatchObject({
+    status: 'fail',
+    value: { name: 'AbortError' },
+  });
+  await allSettled(createEvent(), { scope: other });
+});

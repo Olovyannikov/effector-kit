@@ -172,6 +172,8 @@ If a synchronous reaction to `instances.created` deletes the instance or its par
 
 The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a running instance aborts the signal in `$signal` and rejects the outer call with `AbortError`. Pass the signal to the request via `attach`. Work that ignores cancellation can keep `allSettled` waiting.
 
+A `spawn` effect created inside a model description belongs to that instance. Deleting the instance cancels its running child jobs. Calling the saved effect again rejects with `AbortError`, even if you reuse the parent's id.
+
 In [Notes](./examples#notes-optimistic-creation), user actions control the lifetime of a dialog. Open it with `instances.create` and close it with `instances.delete` when the user answers. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
 
 <a id="setup-effect-queries"></a>
@@ -268,6 +270,8 @@ client.getState(Drafts.instances.$state).a?.text // 'Draft'
 `serialize: 'ignore'` excludes a model or store. Temporary instances are always omitted.
 
 One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
+
+When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
 

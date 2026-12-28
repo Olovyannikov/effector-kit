@@ -1,4 +1,4 @@
-import { KeyTakenError } from './runtime/spawn';
+import { KeyTakenError } from './runtime/errors';
 
 // Plan the whole batch before committing the counter or creating instances.
 export function generateIds(

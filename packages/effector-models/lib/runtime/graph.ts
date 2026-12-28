@@ -23,8 +23,8 @@ import {
   hasBindings,
   unbindSubscriptions,
 } from './subscriptions';
-import { abortError } from './spawn';
-import { registerSignal, isInstanceSignal, restoreSignals } from './signals';
+import { abortError } from './errors';
+import { signalPaths, replaceSignals } from './signals';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
 
@@ -201,6 +201,7 @@ export type Schema = Map<string, Kind>;
 export type Input = {
   key: string;
   group: 'state' | 'private';
+  sampled: boolean;
   node: Node;
   codec?: {
     read?: (value: unknown) => unknown;
@@ -217,6 +218,7 @@ export function seed(
   scope: Scope,
   inputs: Input[],
   row: Saved,
+  signals: AbortSignal[],
 ): void {
   const fork = scope as Fork;
   if (
@@ -230,16 +232,27 @@ export function seed(
   // intermediate values. Invalidate this unpublished region before decoding.
   const ids = stateRefIds.get(region) ?? localRefs(owned(region).members);
   for (const id of ids) delete fork.reg[id];
-  for (const { key, group, node, codec } of inputs) {
+  for (const { key, group, node, codec, sampled } of inputs) {
     const values = row[group];
-    if (!values || !Object.hasOwn(values, key)) continue;
+    const fields = row.signals?.[group];
+    const paths =
+      fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (
+      !values ||
+      (!Object.hasOwn(values, key) && !(sampled && typeof paths === 'number'))
+    )
+      continue;
     const ref: StateRef = node.meta.stateRef;
     const raw = values[key];
-    fork.values.idMap[ref.id] = codec?.read
-      ? codec.read(raw)
-      : node.family.owners.some(parent => parent.meta.op === 'sample')
-        ? restoreSignals(ref.current, raw)
-        : raw;
+    let decoded = codec?.read ? codec.read(raw) : raw;
+    if (sampled) {
+      // Older snapshots only had a placeholder at the initial signal path.
+      const legacy = !row.signals;
+      const locations = legacy ? signalPaths(ref.current, signals) : paths;
+      if (locations !== undefined)
+        decoded = replaceSignals(raw, locations, signals, legacy);
+    }
+    fork.values.idMap[ref.id] = decoded;
     try {
       readRef(scope, ref);
     } finally {
@@ -251,9 +264,8 @@ export function seed(
 function collectInputs(
   members: Set<Node>,
   fields: Shape,
-  signal: AbortSignal,
+  signals: AbortSignal[],
 ): Input[] {
-  registerSignal(signal);
   const names = new Map<Node, string>();
   for (const [key, unit] of Object.entries(fields)) {
     if ('kind' in unit && is.store(unit) && !names.has(nodeOf(unit)))
@@ -267,7 +279,7 @@ function collectInputs(
     const visible = names.has(node);
     const key = visible ? names.get(node)! : ref.sid;
     if (!key) {
-      if (isInstanceSignal(ref.current) && !codec) continue;
+      if (signals.includes(ref.current) && !codec) continue;
       if (
         (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process
           ?.env?.NODE_ENV !== 'production'
@@ -287,6 +299,9 @@ function collectInputs(
       group: visible ? 'state' : 'private',
       node,
       codec,
+      sampled:
+        !codec &&
+        node.family.owners.some(parent => parent.meta.op === 'sample'),
       read: scope => readRef(scope, ref),
     });
   }
@@ -298,12 +313,11 @@ export function prepare(
   scope: Scope | undefined,
   fields: Shape,
   nested: Set<object>,
-  persist: boolean,
-  signal: AbortSignal,
+  signals: AbortSignal[],
 ): { schema: Schema; inputs: Input[] } {
   const graph = owned(region);
   const { members, containers } = graph;
-  const inputs = persist ? collectInputs(members, fields, signal) : [];
+  const inputs = signals.length ? collectInputs(members, fields, signals) : [];
   if (scope) trackStateRefs(graph);
   bindSubscriptions(region, graph, scope);
   const schema: Schema = new Map();
@@ -379,31 +393,62 @@ function localRefs(members: Set<Node>, ids = new Set<string>()) {
   return ids;
 }
 
-const localAddFxNodes = new WeakSet<Node>();
+const localEffects = new WeakMap<Node, () => void>();
 
-export function createAddFx<P>(
-  allocate: (params: P) => Promise<string[]>,
-): Effect<P, string[]> {
-  const addFx = createEffect(allocate);
-  const accepts = ownerAccess();
-  if (accepts) {
-    const node = nodeOf(addFx);
-    localAddFxNodes.add(node);
-    // Reject before inFlight and pending allocate refs in a foreign fork.
-    node.seq.unshift(
-      step.filter({
-        fn: (call, _, stack) =>
-          accepts(stack.scope) || rejectAllocation(call, stack),
-      }),
-    );
+export function createModelEffect<P, D, F = Error>(
+  handler: (params: P) => Promise<D>,
+  localCommand = false,
+): Effect<P, D, F> {
+  const owner = ownerAccess();
+  if (!owner && !localCommand) return createEffect<P, D, F>(handler);
+
+  // The binding's region governs disposal. The handler resolves the actual
+  // model in the calling fork, including projections of a shared root.
+  // Capture just the effect's refs (inFlight, pending and the inner counter)
+  // before application code can attach more stores.
+  const region = createNode({ regional: true, meta: { isRegion: true } });
+  const runFx = withRegion(region, () => createEffect<P, D, F>(handler));
+  const ids = localRefs(owned(region).members);
+  const pending = new Set<WeakRef<Fork>>();
+  const refs = new WeakMap<Fork, WeakRef<Fork>>();
+  function release(scope: Fork) {
+    for (const id of ids) delete scope.reg[id];
+    const ref = refs.get(scope);
+    if (ref) pending.delete(ref);
   }
-  return addFx;
+  if (owner) {
+    // Deletion can disconnect pending before a shared job settles.
+    localEffects.set(nodeOf(runFx), () => {
+      for (const ref of pending) {
+        const scope = ref.deref();
+        if (scope) release(scope);
+      }
+    });
+  }
+  createNode({
+    parent: [runFx.pending],
+    family: { owners: [runFx.pending] },
+    regional: true,
+    node: [
+      step.compute({
+        fn: (busy, _, stack) => {
+          const scope = stack.scope as Fork | undefined;
+          if (!scope || owner?.(scope)) return;
+          if (!busy) return release(scope);
+          const ref = refs.get(scope) ?? new WeakRef(scope);
+          refs.set(scope, ref);
+          pending.add(ref);
+        },
+      }),
+    ],
+  });
+  return runFx;
 }
 
 // clearNode removes the runner, but Effector still counts calls to the effect.
 // Reject direct calls (including allSettled) and stop before the fork counter.
 // A graph edge carries a plain payload and has no promise to settle.
-function rejectAllocation(
+function rejectCall(
   call: { req?: { rj?: (error: Error) => void } },
   stack: Stack,
 ) {
@@ -411,7 +456,7 @@ function rejectAllocation(
   return false;
 }
 const rejectReleased = step.filter({
-  fn: (call, _, stack) => rejectAllocation(call, stack),
+  fn: (call, _, stack) => rejectCall(call, stack),
 });
 
 export function dispose(region: Node, owner?: Scope): void {
@@ -420,8 +465,13 @@ export function dispose(region: Node, owner?: Scope): void {
   const { members } = owned(region);
   const ids = owner && localRefs(members, stateRefIds.get(region));
   clearNode(region, { deep: true });
-  for (const node of members)
-    if (localAddFxNodes.has(node)) node.seq.push(rejectReleased);
+  for (const node of members) {
+    const release = localEffects.get(node);
+    if (!release) continue;
+    release();
+    localEffects.delete(node);
+    node.seq.push(rejectReleased);
+  }
   if (!ids) return;
   const scope = owner as Fork;
   // Never diff the entire scope. Initializers can also update unrelated stores.
