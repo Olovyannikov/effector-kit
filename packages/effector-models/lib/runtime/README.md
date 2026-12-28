@@ -61,23 +61,28 @@ an accessor and Vue returns a computed ref.
   Creating a new projection in a released region throws `Model region has
   been released` before it can subscribe to shared units.
   Bindings created through a root interface belong to the caller's region
-  and can follow a replacement parent. Both object and functional models
-  initialize bindings from global defaults even when called inside a fork.
+  and can follow a replacement parent. Instance-owned bindings compute
+  defaults in a temporary empty fork so keeping a store after disposal cannot
+  pin a row that was present in the global graph at construction.
+  Commands read the source id directly. The public id store has a separate
+  subscription hook whose map may run after an unbatched command.
   Reading a binding store or sending a command through the binding
   subscribes that fork to the binding and its upstream dependencies.
   Siblings and downstream selections require their own subscription.
-  Local map/combine inputs follow the reading fork even when a selection
-  is created later. Reserve their routing positions during preparation,
-  before subscription binding detaches the original links.
+  Register map/combine chains from shared stores during preparation,
+  before a reader can cache a selector. The selection can be created later
+  or by another instance. This also covers union and child stores.
+  Reading them does not subscribe the reader to local cascade rules.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
   Reads that initialize a new projection do not subscribe the global graph.
   Instance sample links stay local. Effector createWatch without a scope
   remains global.
   A saved spawn checks the binding lifetime before reading its selectors
-  and again when the queued job starts. Disposal clears the cached values
-  in each participating fork. A fork that only read seeded data exposes
-  its registry on its first model write, so cleanup waits for that write.
+  and again when the queued job starts. Disposal resets the current value
+  of global binding stores and clears cached values in participating forks.
+  A fork that only read seeded data exposes its registry on its first
+  model write, so cleanup waits for that write.
 - A root and its descendants share a queue per scope. The scope and lifetime
   token distinguish two instances that share an id. A batch publishes its
   ids, state and child views together. A failed description rolls back the

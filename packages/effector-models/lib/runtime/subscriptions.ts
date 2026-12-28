@@ -2,6 +2,7 @@ import {
   clearNode,
   createNode,
   createStore,
+  fork,
   scopeBind,
   step,
   type Node,
@@ -13,6 +14,7 @@ import {
 // additionalLinks would put it after every unbatched sample on that clock.
 // Keep a position in next and let each fork own the actual subscription.
 type Registry = Record<string, unknown>;
+type GlobalRef = StateRef & { initial: unknown };
 type Routes = WeakMap<Node, Node> & {
   registry?: WeakRef<Registry>;
   released?: Set<string>;
@@ -67,6 +69,13 @@ export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
   { safe: true },
 );
 
+// A scoped binding must not save a live row as its permanent defaultState.
+// Let Effector compute defaults in an empty scope, then initialize the real
+// reader from its own inputs. The temporary scope never subscribes.
+export function withBindingDefaults<T>(create: () => T): T {
+  return withGlobalDefaults(() => scopeBind(create, { scope: fork() })());
+}
+
 // A global read bypasses the fork's before steps. On first use, bring
 // map inputs and combine's private shape up to date without emitting events
 // for writes made before the subscription.
@@ -91,7 +100,7 @@ export class SharedProjection {
   readonly ids: Set<string> = new Set();
   readonly readers: WeakSet<Routes> = new WeakSet();
   private readonly forks = new Set<WeakRef<Routes>>();
-  private readonly globalReads = new Set<WeakRef<() => void>>();
+  private readonly globalRefs = new Set<WeakRef<GlobalRef>>();
 
   constructor(private readonly parent?: SharedProjection) {}
 
@@ -108,8 +117,11 @@ export class SharedProjection {
     this.readers.add(routes);
     this.parent?.open(routes);
     if (routes === routesRef.current) {
-      for (const read of this.globalReads) read.deref()?.();
-      this.globalReads.clear();
+      // Resolve the inputs of each store before its first global command.
+      for (const weak of this.globalRefs) {
+        const ref = weak.deref();
+        if (ref) void ref.current;
+      }
       return;
     }
     const ref = new WeakRef(routes);
@@ -117,8 +129,12 @@ export class SharedProjection {
     discardedReaders.register(routes, { forks: this.forks, ref }, this);
   }
 
-  private watchGlobal(ref: StateRef) {
-    if (this.readers.has(routesRef.current)) return;
+  private watchGlobal(ref: GlobalRef, immediate: boolean) {
+    this.globalRefs.add(new WeakRef(ref));
+    if (immediate || this.readers.has(routesRef.current)) {
+      refreshGlobal(ref);
+      return;
+    }
     const initial = ref.current;
     const set = (value: unknown) =>
       Object.defineProperty(ref, 'current', {
@@ -129,26 +145,19 @@ export class SharedProjection {
       });
     // A dependent store can read an input before the loop in open reaches
     // it. Restore the ordinary data property once, in dependency order.
-    let ready = false;
-    const read = () => {
-      if (ready) return;
-      ready = true;
-      set(initial);
-      refreshGlobal(ref);
-    };
-    this.globalReads.add(new WeakRef(read));
     Object.defineProperty(ref, 'current', {
       configurable: true,
       get: () => {
         if (building) return initial;
-        this.open(routesRef.current);
-        read();
+        if (!this.readers.has(routesRef.current)) {
+          this.open(routesRef.current);
+        } else {
+          set(initial);
+          refreshGlobal(ref);
+        }
         return ref.current;
       },
-      set(value) {
-        ready = true;
-        set(value);
-      },
+      set,
     });
   }
 
@@ -162,11 +171,11 @@ export class SharedProjection {
     return added;
   }
 
-  track(members: Set<Node>, scoped: boolean): void {
+  track(members: Set<Node>, mode: 'scoped' | 'global' | 'local'): void {
     for (const node of members) {
       const { op, stateRef, derived } = node.meta;
       if (op === 'store') {
-        if (scoped) this.watchGlobal(stateRef);
+        if (mode !== 'local') this.watchGlobal(stateRef, mode === 'global');
         // scope.getState initializes refs without launching the store. Read
         // the fork's routing table before Effector's own map/combine steps.
         const initial = stateRef.initial;
@@ -174,7 +183,7 @@ export class SharedProjection {
           type: 'map',
           from: routesRef,
           fn: (routes: Routes) => {
-            this.open(routes);
+            if (!building) this.open(routes);
             return initial;
           },
         });
@@ -193,6 +202,13 @@ export class SharedProjection {
 
   release(): void {
     discardedReaders.unregister(this);
+    // clearNode disconnects the graph but leaves current on a saved store.
+    // Drop the last global snapshot without notifying listeners.
+    for (const weak of this.globalRefs) {
+      const ref = weak.deref();
+      if (ref) ref.current = ref.initial;
+    }
+    this.globalRefs.clear();
     for (const ref of this.forks) {
       const routes = ref.deref();
       if (!routes) continue;

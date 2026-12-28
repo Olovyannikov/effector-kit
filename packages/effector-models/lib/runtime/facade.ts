@@ -47,7 +47,7 @@ export type Operation = { path: Path; action: Action };
 export type Selector = {
   model: string;
   $id: Store<string | null>;
-  enter: ReturnType<typeof bindingAccess>;
+  trySubscribe: ReturnType<typeof bindingAccess>;
 };
 type Input = { payload?: unknown };
 type Add = (path: Selector[], entries: readonly Input[]) => Promise<string[]>;
@@ -280,7 +280,7 @@ export function facade(
     });
   }
 
-  function at($id: Store<string | null>) {
+  function at($id: Store<string | null>, $publicId: Store<string | null>) {
     const inBinding = projectionFactory();
     const $row = combine($id, $state, (key, state) =>
       key !== null && Object.hasOwn(state, key) ? state[key]! : null,
@@ -327,7 +327,7 @@ export function facade(
       create: createHere,
       reset: resetHere,
       delete: deleteHere,
-      $id,
+      $id: $publicId,
       $state: $row,
       created: opened.map(v => v),
       restored: resumed.map(v => v),
@@ -336,7 +336,7 @@ export function facade(
     const members = new Map<string, object>();
 
     function childPath(model: string) {
-      return [...path, { model, $id, enter: bindingAccess() }];
+      return [...path, { model, $id, trySubscribe: bindingAccess() }];
     }
 
     function project(key: string) {

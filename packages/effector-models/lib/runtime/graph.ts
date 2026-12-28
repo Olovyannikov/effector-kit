@@ -24,6 +24,7 @@ import {
   SharedProjection,
   recordScope,
   unbindSubscriptions,
+  withBindingDefaults,
   withGlobalDefaults,
 } from './subscriptions';
 import { abortError } from './errors';
@@ -179,7 +180,10 @@ function project<T>(
 ): T {
   const start = home.family.links.length;
   try {
-    return withGlobalDefaults(() => withModelRegion(home, owner, create));
+    const initialize = owner?.projection
+      ? withBindingDefaults
+      : withGlobalDefaults;
+    return initialize(() => withModelRegion(home, owner, create));
   } finally {
     const projection = owner?.projection;
     const bound = hasBindings(home);
@@ -189,7 +193,7 @@ function project<T>(
         trackProjection(
           projection,
           projection.reserve(graph.members),
-          !!owner.scope,
+          owner.scope ? 'scoped' : 'global',
         );
       if (bound) {
         const ids = stateRefIds.get(home);
@@ -203,35 +207,38 @@ function project<T>(
 // A binding created during an instance description belongs to that caller.
 // Only late access to a child needs to re-enter the parent's region.
 export function instanceBinding<R>(
-  create: ($id: Store<string | null>) => R,
+  create: ($id: Store<string | null>, $publicId: Store<string | null>) => R,
   inModel: Project,
 ): (id: AtId) => R {
   return id =>
     inModel(() => {
-      // A shared selector can feed many bindings. Give each binding its own
-      // read hook without changing the source store or activating its peers.
+      // A binding needs its own read hook. Commands must read the source
+      // directly, before map runs on an unbatched selection change.
       if (typeof id !== 'string' && !projectionOwner?.projection)
-        return create(id);
+        return create(id, id);
       const $source =
         typeof id === 'string'
           ? createStore<string | null>(id, { serialize: 'ignore' })
           : bindingSource(id);
-      return create($source.map(value => value));
+      return create(
+        $source,
+        $source.map(value => value),
+      );
     }, 'caller');
 }
 
 function trackProjection(
   projection: SharedProjection,
   nodes: Set<Node>,
-  scoped: boolean,
+  mode: 'scoped' | 'global' | 'local',
 ) {
   localRefs(nodes, projection.ids);
-  projection.track(nodes, scoped);
+  projection.track(nodes, mode);
 }
 
-// A selection can first use a local store after the instance is prepared.
-// Reserve the routing positions before bindSubscriptions detaches map and
-// combine links. Only install read hooks for stores used as inputs.
+// A selector may be read before another instance uses it. Effector runs
+// before steps just once per fork, so install the read hooks during prepare.
+// Only follow pure store dependencies. Commands and reactions stay local.
 const bindingInputs = new WeakSet<Node>();
 const pendingInputs = new WeakMap<Node, () => void>();
 
@@ -245,8 +252,48 @@ function useInput(store: Node) {
   pendingInputs.get(store)?.();
 }
 
+function isSelectorLink(node: Node) {
+  return node.meta.op === 'map' || node.meta.op === 'combine';
+}
+
+function sharedSelectors(members: Set<Node>) {
+  const selectors = new Set<Node>();
+  function addTargets(link: Node) {
+    for (const target of link.next) {
+      if (target.meta.op === 'store' && members.has(target))
+        selectors.add(target);
+    }
+  }
+  for (const node of members) {
+    if (SharedProjection.has(node)) {
+      selectors.add(node);
+      continue;
+    }
+    if (!isSelectorLink(node)) continue;
+    // The target also appears in family.owners. Inspect only this region's
+    // links, not the entire listener list of a shared store.
+    if (
+      node.family.owners.some(
+        input =>
+          input.meta.op === 'store' &&
+          !node.next.includes(input) &&
+          !members.has(input),
+      )
+    )
+      addTargets(node);
+  }
+  for (const store of selectors) {
+    if (store.meta.op !== 'store') continue;
+    for (const link of store.next) {
+      if (members.has(link) && isSelectorLink(link)) addTargets(link);
+    }
+  }
+  return selectors;
+}
+
 function trackBindingInputs(members: Set<Node>, scoped: boolean) {
-  if (![...members].some(node => SharedProjection.has(node))) return;
+  const selectors = sharedSelectors(members);
+  if (!selectors.size) return;
   for (const store of members) {
     if (store.meta.op !== 'store' || SharedProjection.has(store)) continue;
     const chain = new Set([store]);
@@ -255,7 +302,7 @@ function trackBindingInputs(members: Set<Node>, scoped: boolean) {
       if (
         !members.has(link) ||
         !link.next.includes(store) ||
-        (link.meta.op !== 'map' && link.meta.op !== 'combine')
+        !isSelectorLink(link)
       )
         continue;
       chain.add(link);
@@ -263,7 +310,7 @@ function trackBindingInputs(members: Set<Node>, scoped: boolean) {
         if (
           parent.meta.op === 'store' &&
           members.has(parent) &&
-          parent.next.includes(link)
+          parent !== store
         )
           inputs.push(parent);
       }
@@ -272,10 +319,10 @@ function trackBindingInputs(members: Set<Node>, scoped: boolean) {
     const added = projection.reserve(chain);
     pendingInputs.set(store, () => {
       pendingInputs.delete(store);
-      trackProjection(projection, added, scoped);
+      trackProjection(projection, added, scoped ? 'scoped' : 'local');
       for (const parent of inputs) useInput(parent);
     });
-    if (bindingInputs.has(store)) useInput(store);
+    if (selectors.has(store) || bindingInputs.has(store)) useInput(store);
   }
 }
 

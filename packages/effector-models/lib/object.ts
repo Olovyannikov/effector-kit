@@ -343,7 +343,7 @@ function objectModel<S extends object>(
       setOwn(commands, action, event);
     }
 
-    function at($id: Store<string | null>) {
+    function at($id: Store<string | null>, $publicId: Store<string | null>) {
       const $state = combine($id, shared.$state, (key, states) =>
         key !== null && Object.hasOwn(states, key) ? states[key]! : null,
       );
@@ -371,7 +371,7 @@ function objectModel<S extends object>(
       return {
         ...bound,
         instance: {
-          $id,
+          $id: $publicId,
           $state,
           get created() {
             return (opened ??= inBinding(() =>
