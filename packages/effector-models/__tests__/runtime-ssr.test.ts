@@ -416,3 +416,82 @@ test('activation ignores private signal copies from an older snapshot', async ()
   expect(scope.getState(jobs.$state).a?.live).toBe(true);
   expect(serialize(scope)).not.toHaveProperty('jobs.instances.a.private.copy');
 });
+
+test('activation preserves an explicit null in direct and wrapped signal samples', async () => {
+  const jobs = model(
+    ({ $signal }) => {
+      const disable = createEvent();
+      const $enabled = createStore(true).on(disable, () => false);
+      const source = { enabled: $enabled, signal: $signal };
+      return {
+        disable,
+        enabled: $enabled,
+        direct: sample({
+          source,
+          fn: ({ enabled, signal }) => (enabled ? signal : null),
+        }),
+        data: sample({
+          source,
+          fn: ({ enabled, signal }) => ({ signal: enabled ? signal : null }),
+        }),
+      };
+    },
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  await allSettled(jobs.at('a').disable, { scope: server });
+  const client = fork({
+    values: JSON.parse(JSON.stringify(serialize(server))),
+  });
+  await allSettled(jobs.activate, { scope: client });
+  expect(client.getState(jobs.$state).a).toEqual({
+    enabled: false,
+    direct: null,
+    data: { signal: null },
+  });
+});
+
+test('activation reads a sampled signal exposed by an enumerable getter', async () => {
+  const jobs = model(
+    ({ $signal }) => ({
+      signal: $signal,
+      data: sample({
+        source: $signal,
+        fn: signal => ({
+          get signal() {
+            return signal;
+          },
+          title: 'draft',
+        }),
+      }),
+    }),
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  const client = fork({
+    values: JSON.parse(JSON.stringify(serialize(server))),
+  });
+  await allSettled(jobs.activate, { scope: client });
+  const row = client.getState(jobs.$state).a!;
+  expect(row.data.signal).toBe(row.signal);
+  expect(row.data.title).toBe('draft');
+});
+
+test('activation can walk deeply nested sampled data without recursive calls', async () => {
+  const jobs = model(
+    () => {
+      let tree: object = { value: 42 };
+      for (let i = 0; i < 15000; i++) tree = { child: tree };
+      const source = createStore(tree, { serialize: 'ignore' });
+      return { copy: sample({ source }) };
+    },
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  const client = fork({ values: serialize(server) });
+  await allSettled(jobs.activate, { scope: client });
+  expect(client.getState(jobs.$ids)).toEqual(['a']);
+});

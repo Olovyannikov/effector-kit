@@ -1,5 +1,6 @@
 import { createEvent, createStore, type Scope } from 'effector';
 import type { State } from './facade';
+import { isInstanceSignal } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
 export type Book = {
@@ -46,9 +47,12 @@ export function record(
   children: Record<string, Book>,
 ): Saved {
   const row: Live = { state: {}, private: {}, [writers]: inputs };
-  for (const { group, key, read } of inputs) {
+  for (const { group, key, read, codec } of inputs) {
+    const value = read(scope);
+    // A sampled signal can turn into an explicit null before serialization.
+    if (!codec && isInstanceSignal(value)) continue;
     Object.defineProperty(row[group], key, {
-      value: read(scope),
+      value,
       enumerable: true,
     });
   }

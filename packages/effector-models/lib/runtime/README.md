@@ -48,9 +48,11 @@ an accessor and Vue returns a computed ref.
   root in another fork. Commands there are ignored and `addFx` and `spawn`
   reject with `AbortError`.
   This also applies to writes and snapshot restoration on a private object
-  model. A captured local `addFx` rejects even after deletion. Its cleared
-  node rejects direct calls before Effector increments the fork's effect
-  counter. A binding through the root can follow a replacement parent.
+  model. Its `seed` throws because a new fork cannot own the instance.
+  Use `restore` in the owning scope. A local `addFx` rejects foreign calls
+  before Effector initializes pending state in that fork. After deletion,
+  its cleared node rejects direct calls before Effector increments the
+  effect counter. A binding through the root can follow a replacement parent.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.
@@ -99,8 +101,10 @@ Effector 23 treats some stores returned by `sample` as source stores. A
 direct copy of an instance's abort signal is omitted from the snapshot.
 For objects and arrays, activation uses the initial sampled value to locate
 signals from the new instance or its ancestors. Keep those paths stable
-across server and client. Other fields retain their saved values, and
-multiple clients can activate the same snapshot independently.
+across server and client. Activation reads enumerable getters at matching
+paths. At a signal path, an empty JSON object represents a signal. Explicit
+`null` values survive the round trip. Multiple clients can activate the same
+snapshot independently.
 
 ```ts
 const client = fork({ values: JSON.parse(JSON.stringify(serialize(server))) });

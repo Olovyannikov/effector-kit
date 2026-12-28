@@ -1479,7 +1479,12 @@ export function buildCollection<
       instances: Instances<State>,
       aliases: Record<string, string> = {},
       lastId?: number,
-    ) => [$state, collectionState(instances, aliases, lastId)],
+    ) => {
+      // A seed exposes the writable store to a new fork. A private model
+      // already belongs to one instance, so only restore can initialize it.
+      if (accepts) throw Error('Cannot seed a private object model');
+      return [$state, collectionState(instances, aliases, lastId)];
+    },
     [internal]: {
       applying: object?.applying,
       allocate,

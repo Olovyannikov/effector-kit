@@ -174,3 +174,16 @@ test.each(['filter', 'sortBy'])(
     expect(() => selected.delete).toThrow('Model region has been released');
   },
 );
+
+test('private seed cannot expose a writable store to another fork', async () => {
+  const { parents, getRows } = privateModel();
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  const rows = getRows();
+  expect(() => rows.seed({ foreign: { n: 2 } })).toThrow(
+    'Cannot seed a private object model',
+  );
+  const root = model({ n: 1 }).instances;
+  const other = fork({ values: [root.seed({ a: { n: 2 } })] });
+  expect(other.getState(root.$state)).toEqual({ a: { n: 2 } });
+});

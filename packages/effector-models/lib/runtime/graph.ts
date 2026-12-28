@@ -24,6 +24,7 @@ import {
   unbindSubscriptions,
 } from './subscriptions';
 import { abortError } from './spawn';
+import { registerSignal, isInstanceSignal, restoreSignals } from './signals';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
 
@@ -71,12 +72,17 @@ let projectionOwner: ProjectionOwner | undefined;
 // Capture the writer's owner once. Extensions and selection commands can be
 // declared later, even from the description of another instance.
 type Access = (scope: Scope | undefined) => boolean;
-export function guardObjectWrites(restore: Event<unknown>): Access | undefined {
+function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
-  const accepts: Access = scope =>
+  return scope =>
     owner.signal.deref()?.aborted === false &&
     (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+}
+
+export function guardObjectWrites(restore: Event<unknown>): Access | undefined {
+  const accepts = ownerAccess();
+  if (!accepts) return;
   // restore writes the snapshot directly, bypassing the reducer queue.
   nodeOf(restore).seq.unshift(
     step.filter({ fn: (_, __, stack) => accepts(stack.scope) }),
@@ -206,42 +212,6 @@ function readRef(scope: Scope, ref: StateRef) {
   return (scope.getState as unknown as (ref: StateRef) => unknown)(ref);
 }
 
-// Effector 23 exposes sample(Store) as a source store. Its initial value
-// can include a live signal from this instance or an ancestor. JSON turns
-// those signals into {}. Keep the saved data around them intact.
-const signals = new WeakSet<object>();
-
-function restoreSignals(
-  initial: unknown,
-  saved: unknown,
-  seen = new WeakSet<object>(),
-): unknown {
-  if (initial === saved || !initial || typeof initial !== 'object')
-    return saved;
-  if (signals.has(initial)) return initial;
-  if (!saved || typeof saved !== 'object' || seen.has(initial)) return saved;
-  seen.add(initial);
-  let result = saved;
-  for (const key of Object.keys(initial)) {
-    const field = Object.getOwnPropertyDescriptor(initial, key);
-    const previous = Object.getOwnPropertyDescriptor(saved, key);
-    if (!field || !('value' in field) || !previous || !('value' in previous))
-      continue;
-    const value = restoreSignals(field.value, previous.value, seen);
-    if (Object.is(value, previous.value)) continue;
-    if (result === saved)
-      result = Array.isArray(saved) ? saved.slice() : { ...saved };
-    Object.defineProperty(result, key, {
-      value,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
-  }
-  seen.delete(initial);
-  return result;
-}
-
 export function seed(
   region: Node,
   scope: Scope,
@@ -283,7 +253,7 @@ function collectInputs(
   fields: Shape,
   signal: AbortSignal,
 ): Input[] {
-  signals.add(signal);
+  registerSignal(signal);
   const names = new Map<Node, string>();
   for (const [key, unit] of Object.entries(fields)) {
     if ('kind' in unit && is.store(unit) && !names.has(nodeOf(unit)))
@@ -294,12 +264,10 @@ function collectInputs(
   for (const node of members) {
     const { op, derived, serialize: codec, stateRef: ref } = node.meta;
     if (op !== 'store' || derived || codec === 'ignore') continue;
-    // sample({ source: $signal }) looks like a source store in Effector 23.
-    // Its value belongs to this lifetime, including when a plugin assigns a SID.
-    if (signals.has(ref.current) && !codec) continue;
     const visible = names.has(node);
     const key = visible ? names.get(node)! : ref.sid;
     if (!key) {
+      if (isInstanceSignal(ref.current) && !codec) continue;
       if (
         (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process
           ?.env?.NODE_ENV !== 'production'
@@ -411,24 +379,39 @@ function localRefs(members: Set<Node>, ids = new Set<string>()) {
   return ids;
 }
 
-const allocations = new WeakSet<Node>();
+const localAddFxNodes = new WeakSet<Node>();
 
 export function createAddFx<P>(
   allocate: (params: P) => Promise<string[]>,
 ): Effect<P, string[]> {
   const addFx = createEffect(allocate);
-  if (projectionOwner) allocations.add(nodeOf(addFx));
+  const accepts = ownerAccess();
+  if (accepts) {
+    const node = nodeOf(addFx);
+    localAddFxNodes.add(node);
+    // Reject before inFlight and pending allocate refs in a foreign fork.
+    node.seq.unshift(
+      step.filter({
+        fn: (call, _, stack) =>
+          accepts(stack.scope) || rejectAllocation(call, stack),
+      }),
+    );
+  }
   return addFx;
 }
 
 // clearNode removes the runner, but Effector still counts calls to the effect.
 // Reject direct calls (including allSettled) and stop before the fork counter.
 // A graph edge carries a plain payload and has no promise to settle.
+function rejectAllocation(
+  call: { req?: { rj?: (error: Error) => void } },
+  stack: Stack,
+) {
+  if (!stack.parent) call?.req?.rj?.(abortError());
+  return false;
+}
 const rejectReleased = step.filter({
-  fn: (call, _, stack) => {
-    if (!stack.parent) call?.req?.rj?.(abortError());
-    return false;
-  },
+  fn: (call, _, stack) => rejectAllocation(call, stack),
 });
 
 export function dispose(region: Node, owner?: Scope): void {
@@ -438,7 +421,7 @@ export function dispose(region: Node, owner?: Scope): void {
   const ids = owner && localRefs(members, stateRefIds.get(region));
   clearNode(region, { deep: true });
   for (const node of members)
-    if (allocations.has(node)) node.seq.push(rejectReleased);
+    if (localAddFxNodes.has(node)) node.seq.push(rejectReleased);
   if (!ids) return;
   const scope = owner as Fork;
   // Never diff the entire scope. Initializers can also update unrelated stores.
