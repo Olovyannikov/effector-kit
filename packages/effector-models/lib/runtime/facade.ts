@@ -1,13 +1,13 @@
 import {
   combine,
   createEvent,
-  createEffect,
   createStore,
   sample,
   type EventCallable,
   type Store,
 } from 'effector';
 import {
+  createAddFx,
   route,
   port,
   projectionFactory,
@@ -423,7 +423,7 @@ export function facade(
   let $items: Store<State[]> | undefined;
   let $count: Store<number> | undefined;
   const makeAdd = () =>
-    createEffect((params: Input | readonly Input[] | void) =>
+    createAddFx((params: Input | readonly Input[] | void) =>
       add(
         path,
         params === undefined

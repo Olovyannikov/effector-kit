@@ -736,3 +736,38 @@ test('sample reads the live instance signal and its listener releases the fork',
   await allSettled(rows.delete, { scope: live, params: 'a' });
   expect(live.getState($count)).toBe(1);
 });
+
+test.each(['object', 'functional'])(
+  'foreign addFx calls release captured %s effects',
+  async mode => {
+    const other = fork();
+    const makeRows = () =>
+      mode === 'object'
+        ? model({ n: 1 }).instances
+        : model(() => ({})).instances;
+    let rows: ReturnType<typeof makeRows> | undefined;
+    const parents = model(() => {
+      rows = makeRows();
+      return {};
+    }).instances;
+    async function cycle() {
+      const scope = fork();
+      await allSettled(parents.create, { scope, params: { id: 'p' } });
+      const addFx = rows!.addFx;
+      const ref = new WeakRef(addFx);
+      // A promise assertion can keep the rejection stack and the effect alive.
+      const result = await scopeBind(addFx, { scope: other })({}).catch(
+        error => error.name,
+      );
+      expect(result).toBe('AbortError');
+      await allSettled(parents.delete, { scope, params: 'p' });
+      rows = undefined;
+      return ref;
+    }
+    const refs = [];
+    for (let i = 0; i < 5; i++) refs.push(await cycle());
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    await allSettled(createEvent(), { scope: other });
+  },
+);

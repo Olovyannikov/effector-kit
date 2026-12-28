@@ -76,7 +76,7 @@ Object reducers receive the current state and command payload. They return a com
 | `move({ id, to })` | Move to a zero-based position or use `before` or `after` with another id. |
 | `rename({ from, to })` | Change id and links. Skip missing sources and occupied destinations. `renamed` reports successful changes. |
 | `reset(id?)`, `clear()` | Reset selected values and links to defaults or delete every instance with `clear`. |
-| `seed(values)` | Return a pair for `fork({ values: [pair] })`. The keys determine initial order. |
+| `seed(values)` | Return a pair for `fork({ values: [pair] })`. The keys determine initial order. A private object model inside a functional instance already belongs to one scope, so `seed` throws. Use `restore` in the owning scope. |
 | `$snapshot`, `restore(snapshot)` | Read or silently restore `{ ids, instances, lastId }`. Keep the higher generated id counter. Restore related models together. |
 
 An object binding exposes its commands and `instance` with `$id`, `$state`, `created`, `deleted`, `create`, `update`, `upsert`, `rename`, `reset` and `delete`. The binding follows the supplied id. Update your selection after a rename. Each new instance emits `created({ id, payload, state })` and each deletion emits `deleted({ id, state })`.

@@ -12,7 +12,13 @@ import {
 } from 'effector';
 
 import { type At, type AtId, atOf } from './at';
-import { queueRows, reduceTo, setSnapshotSid } from './runtime/graph';
+import { abortError } from './runtime/spawn';
+import {
+  guardObjectWrites,
+  queueRows,
+  reduceTo,
+  setSnapshotSid,
+} from './runtime/graph';
 import { generateIds } from './ids';
 
 export type Instances<State> = Record<string, State>;
@@ -714,6 +720,7 @@ export function buildCollection<
   },
 ): Collection<State, Payloads> {
   const { name, defaults } = config;
+  const accepts = object && guardObjectWrites(object.restore);
   const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
 
   // Все записи — редьюсеры одного стора. Так команды, пришедшие подряд в одном такте,
@@ -885,7 +892,7 @@ export function buildCollection<
   ): void => {
     const reduce = write(reducer);
     if (object) {
-      reduceTo($state, clock, reduce, object.applying);
+      reduceTo($state, clock, reduce, object.applying, accepts);
     } else $state.on(clock, reduce);
   };
 
@@ -1013,6 +1020,7 @@ export function buildCollection<
 
   function issued(adding: Adding) {
     if ('error' in adding) throw adding.error;
+    if (!adding.ids && accepts) throw abortError();
     if (!adding.ids) throw Error('Allocation did not run');
     return adding.ids;
   }
@@ -1471,7 +1479,12 @@ export function buildCollection<
       instances: Instances<State>,
       aliases: Record<string, string> = {},
       lastId?: number,
-    ) => [$state, collectionState(instances, aliases, lastId)],
+    ) => {
+      // A seed exposes the writable store to a new fork. A private model
+      // already belongs to one instance, so only restore can initialize it.
+      if (accepts) throw Error('Cannot seed a private object model');
+      return [$state, collectionState(instances, aliases, lastId)];
+    },
     [internal]: {
       applying: object?.applying,
       allocate,
