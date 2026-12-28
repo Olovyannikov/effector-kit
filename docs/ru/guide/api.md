@@ -217,6 +217,50 @@ function useModel<C, A>(model: Model<C, A>, id: string | null | undefined): Mode
 
 Импортируйте `useModel` из `@effector-tools/models/vue`. Передайте id, ссылку на участника объединения, ref или геттер. В setup читайте `view.value`.
 
+### Серверный рендеринг и гидрация {#vue-ssr}
+
+Для каждого запроса создайте свой scope и приложение. Укажите уникальное имя модели, чтобы `serialize` включил её в [снимок](./models#ssr). Вызовите `useModel` в `setup` до первого `await`.
+
+```ts
+import { allSettled, fork, restore, serialize, type Scope } from 'effector'
+import * as models from '@effector-tools/models'
+import { EffectorScopePlugin } from 'effector-vue/composition'
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { useModel as useVueModel } from '@effector-tools/models/vue'
+
+const Notes = models.model(
+  ({ created }: models.Context<string>) => ({ text: restore(created, '') }),
+  { name: 'notes' },
+)
+
+function app(scope: Scope) {
+  return createSSRApp({
+    setup() {
+      const note = useVueModel(Notes, 'a')
+      return () => h('p', note.value?.text ?? '')
+    },
+  }).use(EffectorScopePlugin({ scope }))
+}
+
+async function render(text: string) {
+  const server = fork()
+  await allSettled(Notes.instances.create, {
+    scope: server, params: { id: 'a', payload: text },
+  })
+  const html = await renderToString(app(server))
+  return { html, values: serialize(server) }
+}
+
+async function hydrate(values: ReturnType<typeof serialize>) {
+  const client = fork({ values })
+  await allSettled(Notes.instances.activate, { scope: client })
+  app(client).mount('#app')
+}
+```
+
+Поместите `html` внутрь `#app` и передайте `values` клиенту через механизм передачи данных вашего фреймворка. В браузере вызовите `hydrate(values)`. До `activate` хук возвращает `null` для сохранённого экземпляра функциональной модели. Если вызвать `mount` раньше, разметка может не совпасть. Объектные модели читают снимок без активации.
+
 ## Типы {#types}
 
 Эти типы доступны в корневом модуле.
