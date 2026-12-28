@@ -20,6 +20,7 @@ import {
 } from 'effector';
 import {
   bindSubscriptions,
+  currentRoutes,
   hasBindings,
   SharedProjection,
   recordScope,
@@ -78,8 +79,15 @@ let projectionOwner: ProjectionOwner | undefined;
 // Abort listeners run synchronously. Close every writer in the cascade
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
+const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
 export function closeWrites(signal: AbortSignal): void {
   closing.add(signal);
+  // User listeners may run first or stop propagation. Detach every local
+  // self-relation before dispatching the first abort in the cascade.
+  const cleanup = relationCleanup.get(signal);
+  if (!cleanup) return;
+  relationCleanup.delete(signal);
+  for (const detach of cleanup) detach();
 }
 
 function isLive(owner: ProjectionOwner) {
@@ -87,24 +95,61 @@ function isLive(owner: ProjectionOwner) {
   return !!signal && !signal.aborted && !closing.has(signal);
 }
 
+// Self-relations must settle in the original write. Store instance hooks
+// weakly by fork so an abandoned scope can take its hooks with it.
+export function relationHooks<T>(): {
+  add(hook: T): void;
+  active(): readonly T[];
+} {
+  const shared: T[] = [];
+  let local: WeakMap<object, Set<T>> | undefined;
+  return {
+    add(hook: T) {
+      if (!projectionOwner) {
+        shared.push(hook);
+        return;
+      }
+      const signal = projectionOwner.signal.deref();
+      if (!signal || !isLive(projectionOwner)) return;
+      local ??= new WeakMap();
+      const key = currentRoutes();
+      const hooks = local.get(key) ?? new Set<T>();
+      local.set(key, hooks);
+      hooks.add(hook);
+      const cleanup = relationCleanup.get(signal) ?? [];
+      cleanup.push(() => hooks.delete(hook));
+      relationCleanup.set(signal, cleanup);
+    },
+    active() {
+      const hooks = local?.get(currentRoutes());
+      return hooks?.size ? [...shared, ...hooks] : shared;
+    },
+  };
+}
+
 // Capture the writer's owner once. Extensions and selection commands can be
 // declared later, even from the description of another instance.
 type Access = (scope: Scope | undefined) => boolean;
+function ownsScope(
+  owner: WeakRef<Scope> | undefined,
+  scope: Scope | undefined,
+) {
+  return owner ? !!scope && owner.deref() === scope : !scope;
+}
+
 function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
-  return scope =>
-    isLive(owner) &&
-    (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+  return scope => isLive(owner) && ownsScope(owner.scope, scope);
 }
 
 // A saved spawn resolves its path without launching the bound command.
-export function bindingAccess(): Access | undefined {
+export function bindingAccess($id: Store<string | null>): Access {
   const owner = projectionOwner;
-  if (!owner) return;
+  const available = selectorGuard($id);
   return scope => {
-    if (!isLive(owner)) return false;
-    owner.projection?.subscribe(scope);
+    if (!available() || (owner && !isLive(owner))) return false;
+    owner?.projection?.subscribe(scope);
     return true;
   };
 }
@@ -140,10 +185,18 @@ export function withModelRegion<T>(
 
 type Project = <T>(create: () => T, region?: 'owner' | 'caller' | 'child') => T;
 
-export function projectionFactory(): Project {
+export function projectionFactory(kind?: 'relation'): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
-  const owner = projectionOwner;
+  // A relation index can be built after prepare. Give its pure stores their
+  // own read hooks without sharing the local delete and rename reactions.
+  const owner =
+    kind === 'relation' && projectionOwner
+      ? {
+          ...projectionOwner,
+          projection: new SharedProjection(projectionOwner.projection),
+        }
+      : projectionOwner;
   return (create, region = 'owner') => {
     if (home.scope === null) throw Error('Model region has been released');
     if (owner?.scope && !owner.scope.deref())
@@ -245,6 +298,30 @@ const pendingInputs = new WeakMap<Node, () => void>();
 export function bindingSource<T>($store: Store<T>): Store<T> {
   if (projectionOwner?.projection) useInput(nodeOf($store));
   return $store;
+}
+
+// A binding can outlive the instance that supplied its selector. After
+// clearNode, reading a saved ref can silently initialize the default id.
+// Capture map/combine inputs while they are still connected.
+const selectorGuards = new WeakMap<Node, () => boolean>();
+export function selectorGuard($store: Store<unknown>): () => boolean {
+  const node = nodeOf($store);
+  const cached = selectorGuards.get(node);
+  if (cached) return cached;
+  const source: StateRef | null = node.meta.stateRef;
+  if (!source) return () => false;
+  const refs = new Set([source]);
+  const inputs: Node['meta'][] = [];
+  for (const ref of refs) {
+    const { meta } = ref as StateRef & { meta?: Node['meta'] };
+    if (meta) inputs.push(meta);
+    for (const op of ref.before ?? []) {
+      if (op.from) refs.add(op.from);
+    }
+  }
+  const available = () => inputs.every(meta => meta.stateRef !== null);
+  selectorGuards.set(node, available);
+  return available;
 }
 
 function useInput(store: Node) {
@@ -500,9 +577,14 @@ export function prepare(
   if (scope) trackStateRefs(graph);
   trackBindingInputs(members, !!scope);
   bindSubscriptions(region, graph, scope);
+  const owner = scope && new WeakRef(scope);
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;
+    // Model effects resolve shared bindings in the caller's scope. A raw
+    // effect created by the description belongs only to this instance.
+    if (node.meta.op === 'effect' && !localEffects.has(node))
+      node.seq.unshift(instanceEffectGuard(owner));
     // Per-lifetime state is transient. A user SID must not overwrite a neighbour.
     if (node.meta.op === 'store') {
       delete node.meta.storeChange;
@@ -639,6 +721,14 @@ const rejectReleased = step.filter({
   fn: (call, _, stack) => rejectCall(call, stack),
 });
 
+function instanceEffectGuard(owner: WeakRef<Scope> | undefined) {
+  return step.filter({
+    fn: (call, _, stack) => {
+      return ownsScope(owner, stack.scope) || rejectCall(call, stack);
+    },
+  });
+}
+
 export function dispose(region: Node, owner?: Scope): void {
   unbindSubscriptions(region);
   // Include lazy projections and partially constructed instances as well.
@@ -646,9 +736,8 @@ export function dispose(region: Node, owner?: Scope): void {
   const ids = owner && localRefs(members, stateRefIds.get(region));
   clearNode(region, { deep: true });
   for (const node of members) {
-    const release = localEffects.get(node);
-    if (!release) continue;
-    release();
+    if (node.meta.op !== 'effect') continue;
+    localEffects.get(node)?.();
     localEffects.delete(node);
     node.seq.push(rejectReleased);
   }
@@ -838,6 +927,7 @@ export function followSelection<R extends { id: string }, T>(
     family: { owners: [clock] },
     regional: true,
     node: [
+      step.filter({ fn: selectorGuard($id) }),
       step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
       step.compute({
         fn: ({ bindings }: Batch, _, stack) => {
@@ -888,6 +978,40 @@ export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
   return event;
 }
 
+type CapturedId = Store<{ id: string | null } | null>;
+
+function selectionSteps($id: Store<string | null>, $captured?: CapturedId) {
+  const available = selectorGuard($id);
+  if (!$captured)
+    return [
+      step.filter({ fn: available }),
+      step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
+    ];
+
+  // Outputs from a deletion use the selection captured before teardown.
+  // Don't read the live store at all if the batch already has an address.
+  return [
+    step.mov({
+      from: 'store',
+      store: nodeOf($captured).meta.stateRef,
+      to: 'a',
+    }),
+    step.filter({
+      fn: (_, __, stack) => {
+        if (stack.a) {
+          stack.a = stack.a.id;
+          return true;
+        }
+        if (!available()) return false;
+        // Effector reads the current stack's scope.
+        // eslint-disable-next-line effector/no-getState
+        stack.a = $id.getState();
+        return true;
+      },
+    }),
+  ];
+}
+
 // A permanent sample link keeps its last clock payload in the fork. These
 // synchronous routes need only the current stack, even for an undefined payload.
 export function route<P, T>(
@@ -896,6 +1020,7 @@ export function route<P, T>(
   map: (value: P, id: string | null) => T,
   options?: {
     selector?: Store<string | null>;
+    captured?: CapturedId;
     bound?: boolean;
     filter: (value: P, id: string | null) => boolean;
   },
@@ -907,12 +1032,7 @@ export function route<P, T>(
     regional: true,
     family: { owners: [source] },
     node: [
-      selector &&
-        step.mov({
-          from: 'store',
-          store: nodeOf(selector).meta.stateRef,
-          to: 'a',
-        }),
+      ...(selector ? selectionSteps(selector, options?.captured) : []),
       options &&
         step.filter({
           fn: (value, _, stack) => options.filter(value, stack.a),

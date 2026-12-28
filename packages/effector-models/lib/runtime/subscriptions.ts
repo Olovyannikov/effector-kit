@@ -230,6 +230,12 @@ export function recordScope(scope: Scope): void {
   routesFor(scope);
 }
 
+// Self-relations run inside a reducer, without a clock edge to isolate.
+// The same routing table identifies the active fork during setup and writes.
+export function currentRoutes(): object {
+  return routesFor();
+}
+
 type Shared = { node: WeakRef<Node>; readers: WeakSet<Routes> };
 function createPosition(next: Node[], shared?: Shared): Node {
   const empty = createNode();

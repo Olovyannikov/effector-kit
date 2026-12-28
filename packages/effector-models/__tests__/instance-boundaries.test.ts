@@ -1,17 +1,52 @@
 import {
   allSettled,
+  createEffect,
   createEvent,
   createStore,
   fork,
   sample,
   scopeBind,
   serialize,
+  type Effect,
   type Node,
 } from 'effector';
 import { test, expect } from 'vitest';
 import { model } from '../lib';
 
 const aborted = { status: 'fail', value: { name: 'AbortError' } };
+
+test('a captured instance effect runs only in its owning fork and lifetime', async () => {
+  const calls: string[] = [];
+  let localFx!: Effect<void, string>;
+  const rows = model(({ id }) => {
+    localFx = createEffect(() => {
+      calls.push(id);
+      return id;
+    });
+    return { localFx };
+  }).instances;
+  const scope = fork();
+  const other = fork();
+  await allSettled(rows.create, { scope, params: { id: 'a' } });
+  const savedFx = localFx;
+  expect(await allSettled(savedFx, { scope })).toEqual({
+    status: 'done',
+    value: 'a',
+  });
+  expect(await allSettled(savedFx, { scope: other })).toMatchObject(aborted);
+  const trigger = createEvent();
+  sample({ clock: trigger, target: savedFx });
+  await allSettled(trigger, { scope: other });
+  await allSettled(rows.delete, { scope, params: 'a' });
+  await allSettled(rows.create, { scope, params: { id: 'a' } });
+  expect(await allSettled(savedFx, { scope })).toMatchObject(aborted);
+  await allSettled(scope);
+  await expect(scopeBind(savedFx, { scope: other })()).rejects.toMatchObject(
+    aborted.value,
+  );
+  await allSettled(rows.at('a').localFx, { scope });
+  expect(calls).toEqual(['a', 'a']);
+});
 
 test('a captured child addFx still settles after its owner is deleted', async () => {
   const makeTasks = () => model(() => ({}));

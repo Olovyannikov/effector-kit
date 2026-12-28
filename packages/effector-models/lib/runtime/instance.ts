@@ -9,6 +9,7 @@ import {
   type Unit,
 } from 'effector';
 import {
+  closeWrites,
   dispose,
   prepare,
   route,
@@ -128,6 +129,7 @@ export function build(
       buffer: [],
     };
   } catch (error) {
+    closeWrites(controller.signal);
     controller.abort();
     dispose(region, scope);
     throw error;

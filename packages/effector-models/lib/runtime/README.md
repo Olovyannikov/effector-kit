@@ -51,9 +51,10 @@ an accessor and Vue returns a computed ref.
   model. Its `seed` throws because a new fork cannot own the instance.
   Use `restore` in the owning scope. Every private writer in a deletion
   batch closes before the first abort listener runs. A foreign call to a
-  live local effect reports failure through Effector and releases its
-  counters when idle. After deletion, its cleared node rejects direct
-  calls before Effector increments the effect counter.
+  live private model's `addFx` reports failure through Effector and releases
+  its counters when idle. Direct calls to effects created by the description
+  reject with `AbortError` in a foreign scope. After deletion, the cleared
+  nodes reject direct calls before Effector increments the effect counter.
 - Calling `Tasks.instances.at(id)` while describing a sibling creates a
   binding owned by that sibling instance. Calling it later on the child model
   itself ties the binding to the parent instance, both globally and in a fork.
@@ -71,8 +72,16 @@ an accessor and Vue returns a computed ref.
   Siblings and downstream selections require their own subscription.
   Register map/combine chains from shared stores during preparation,
   before a reader can cache a selector. The selection can be created later
-  or by another instance. This also covers union and child stores.
-  Reading them does not subscribe the reader to local cascade rules.
+  or by another instance. Commands check the selector and its inputs before
+  delivery so a released store cannot redirect writes to its default id.
+  Selections check their inputs before sampling to avoid repopulating a
+  released store in the fork. Deletion events use the id captured at the
+  start of the batch, even when the selector is released in that batch.
+  Relation stores, including the lazy reference index, have their own
+  projection. Reading them does not subscribe the reader to local cascade
+  rules. Self-relations settle within the original write. Instance hooks
+  are keyed by fork and detached before any abort listener runs. Failed
+  creation also detaches hooks before aborting the failed instance.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
   Reads that initialize a new projection do not subscribe the global graph.
@@ -119,10 +128,11 @@ omitted.
 
 Effector 23 treats some stores returned by `sample` as source stores. A
 direct copy of an instance's abort signal is omitted from the snapshot.
-For objects and arrays, activation uses the initial sampled value to locate
-signals from the new instance or its ancestors. Keep those paths stable
-across server and client. Activation reads enumerable getters at matching
-paths. At a signal path, an empty JSON object represents a signal. Explicit
+For objects and arrays, serialization records signal paths and owner depth.
+Activation restores each signal from the new instance or its ancestors.
+Only older snapshots without signal metadata infer paths from the initial
+sampled value. Keep those paths stable across server and client. Activation
+reads enumerable getters at matching paths. Explicit
 `null` values survive the round trip. Multiple clients can activate the same
 snapshot independently.
 
