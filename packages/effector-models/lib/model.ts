@@ -15,6 +15,7 @@ import { abortError } from './runtime/errors';
 import {
   guardObjectWrites,
   queueRows,
+  relationClock,
   relationHooks,
   reduceTo,
   setSnapshotSid,
@@ -1425,7 +1426,7 @@ export function buildCollection<
         applyLink(state, target, payload as FactPayload[Type]),
       );
     } else {
-      link(source[fact], target);
+      link(relationClock(source[fact]), target, true);
     }
   };
 

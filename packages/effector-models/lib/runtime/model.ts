@@ -11,8 +11,15 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import { closeWrites, dispose, inScope, listen, type Schema } from './graph';
-import { build, read, stop, type Notice } from './instance';
+import {
+  closeWrites,
+  dispose,
+  inScope,
+  isClosing,
+  listen,
+  type Schema,
+} from './graph';
+import { build, read, stop, Preparation, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
 import { register, type Request } from './spawn';
@@ -79,6 +86,7 @@ function construct(
   id: string,
   saved: Saved | undefined,
   temporary: boolean,
+  preparing: Preparation,
 ) {
   const { definition, scope } = env;
   const children = new Map<object, Definition>();
@@ -100,6 +108,7 @@ function construct(
     definition.notify,
     nested,
     env.persistent && !temporary,
+    preparing,
     env.owner?.slot.signals,
     saved,
   );
@@ -109,6 +118,7 @@ function construct(
     owned: [],
     phase: 'constructed',
     pending: new Map(),
+    preparing,
     temporary,
   };
   env.slots.set(id, slot);
@@ -133,6 +143,7 @@ function construct(
     }
     return slot;
   } catch (error) {
+    preparing.close();
     rollback(env, slot);
     throw error;
   }
@@ -156,6 +167,9 @@ function prepareBatch(
   accepted: Map<Layout, Schema> = new Map(),
 ): Prepared[] | Failure {
   const batch: Prepared[] = [];
+  // A nested description can fail before its slot exists. Its first abort
+  // must already see every writer in the surrounding batch as closed.
+  const preparing = env.owner?.slot.preparing ?? new Preparation();
   let id = '';
   const stagedLayouts = new Map<Layout, Schema>();
   let failure: Failure | undefined;
@@ -167,7 +181,7 @@ function prepareBatch(
       const restoring = env.cold.has(id);
       const saved = env.cold.get(id);
       if (restoring && !saved) throw Error('Missing snapshot for ' + id);
-      const slot = construct(env, id, saved, !!request);
+      const slot = construct(env, id, saved, !!request, preparing);
       batch.push({ slot, payload: entry.payload, restoring });
       for (const shape of env.layouts) {
         validate(
@@ -212,8 +226,11 @@ function prepareBatch(
     for (const [shape, schema] of stagedLayouts) accepted.set(shape, schema);
     return batch;
   } catch (error) {
+    preparing.close();
     for (const { slot } of batch) rollback(env, slot);
     return failure ?? { id, error, path: [] };
+  } finally {
+    for (const { slot } of batch) delete slot.preparing;
   }
 }
 function commit(env: Environment, batch: Prepared[]) {
@@ -606,7 +623,7 @@ export function model<A extends object, C = void>(
     const env = active(definition, scope);
     if (!env) return;
     const execute = () => {
-      if (env.owner?.slot.phase === 'closing') return;
+      if (env.owner && isClosing(env.owner.slot.controller.signal)) return;
       const local = resolvePath(env, path, action);
       if (local) apply(local, action);
     };

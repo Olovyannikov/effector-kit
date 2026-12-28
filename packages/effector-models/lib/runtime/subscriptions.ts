@@ -54,26 +54,31 @@ const discardedReaders = new FinalizationRegistry<{
 const routesRef: StateRef = ($routes as typeof $routes & { graphite: Node })
   .graphite.meta.stateRef;
 
-// combine reads inputs at construction. Use global defaults without
-// treating internal reads as a subscription from the global graph.
-let building = 0;
+// Root projections have no first-read hook. Their combine inputs must
+// already reflect the global graph, even when constructed in a fork.
 export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
-  <T>(create: () => T) => {
+  <T>(create: () => T) => create(),
+  { safe: true },
+);
+
+// Only suppress subscriptions when computing instance-owned defaults.
+let building = 0;
+export function withLocalDefaults<T>(create: () => T): T {
+  return withGlobalDefaults(() => {
     building++;
     try {
       return create();
     } finally {
       building--;
     }
-  },
-  { safe: true },
-);
+  });
+}
 
 // A scoped binding must not save a live row as its permanent defaultState.
 // Let Effector compute defaults in an empty scope, then initialize the real
 // reader from its own inputs. The temporary scope never subscribes.
 export function withBindingDefaults<T>(create: () => T): T {
-  return withGlobalDefaults(() => scopeBind(create, { scope: fork() })());
+  return withLocalDefaults(() => scopeBind(create, { scope: fork() })());
 }
 
 // A global read bypasses the fork's before steps. On first use, bring

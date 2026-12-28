@@ -674,6 +674,54 @@ test.each(['object', 'functional'] as const)(
   },
 );
 
+test.each(['direct', 'shape'])(
+  'a global filter reads a late %s selector before its first command',
+  async mode => {
+    const rows = model({ n: 1 }).instances;
+    const { readers, binding } = readerFor(() =>
+      rows.$ids.map(ids => ids.at(-1) ?? 'x'),
+    );
+    await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+    rows.create([{ id: 'x' }, { id: 'y' }]);
+    const $last = binding.current!;
+    const selected =
+      mode === 'direct'
+        ? rows.filter($last, (_, last, id) => id === last)
+        : rows.filter({ last: $last }, (_, source, id) => id === source.last);
+    selected.delete();
+    expect(rows.$ids.getState()).toEqual(['x']);
+    rows.create({ id: 'z' });
+    expect(selected.$ids.getState()).toEqual(['z']);
+  },
+);
+
+test.each(['object', 'functional'])(
+  'a global %s binding reads the same late selector for id and state',
+  async mode => {
+    const rows =
+      mode === 'object'
+        ? model({ title: '' }).instances
+        : model(({ id }: Context<{ title: string }>) => ({
+            title: createStore(id),
+          })).instances;
+    const { readers, binding } = readerFor(() =>
+      rows.$ids.map(ids => ids.at(-1) ?? 'x'),
+    );
+    await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+    const create = (id: string) => {
+      const entry = { id, payload: { title: id } };
+      rows.create(entry);
+    };
+    create('x');
+    create('y');
+    const row = rows.at(binding.current!).instance;
+    expect(row.$id.getState()).toBe('y');
+    expect(row.$state.getState()).toEqual({ title: 'y' });
+    create('z');
+    expect(row.$state.getState()).toEqual({ title: 'z' });
+  },
+);
+
 test('global reads catch up and subscribe only the requested bindings', async () => {
   const rows = model({ n: 1 }).instances;
   const check = vi.fn(() => true);
@@ -914,6 +962,82 @@ test.each(['child', 'ref'])(
     expect(await removeParent(owner)).toEqual(['x', 'x']);
     await allSettled(readers.create, { scope: owner, params: { id: 'fail' } });
     expect(await removeParent(owner)).toEqual(['x', 'x']);
+  },
+);
+
+test.each(['child', 'ref'])(
+  'an abort during failed creation cannot apply a local %s in another fork',
+  async kind => {
+    const Parents = model({ n: 1 });
+    const Rows = model({ parent: null as string | null });
+    const other = fork();
+    const remove = scopeBind(Parents.instances.delete, { scope: other });
+    const readers = model(({ id, $signal }) => {
+      if (kind === 'child')
+        child({ parent: Parents, children: Rows, field: 'parent' });
+      else ref({ from: Rows, to: Parents, field: 'parent' });
+      $signal.watch(signal =>
+        signal.addEventListener('abort', () => remove('x')),
+      );
+      if (id === 'a') throw Error('failed description');
+      return {};
+    }).instances;
+    await allSettled(Parents.instances.create, {
+      scope: other,
+      params: { id: 'x' },
+    });
+    await allSettled(Rows.instances.create, {
+      scope: other,
+      params: { id: 'y', payload: { parent: 'x' } },
+    });
+    await allSettled(readers.create, { scope: fork(), params: { id: 'a' } });
+    expect(other.getState(Parents.instances.$ids)).toEqual([]);
+    expect(other.getState(Rows.instances.$state)).toEqual({
+      y: { parent: 'x' },
+    });
+  },
+);
+
+test.each(['first', 'failed', 'nested'])(
+  'rollback closes sibling relations before aborting the %s instance',
+  async mode => {
+    const Rows = model({ parent: null as string | null });
+    const rows = Rows.instances;
+    const scope = fork();
+    const remove = scopeBind(rows.delete, { scope });
+    const readers = model(({ id, $signal, created }) => {
+      if (id === 'owner')
+        child({ parent: Rows, children: Rows, field: 'parent' });
+      if (id === mode)
+        $signal.watch(signal =>
+          signal.addEventListener('abort', () => remove('x')),
+        );
+      if (id === 'failed' && mode !== 'nested') throw Error('failed');
+      const Jobs = model(({ $signal, id }) => {
+        $signal.watch(signal =>
+          signal.addEventListener('abort', () => remove('x')),
+        );
+        if (id === 'fail') throw Error('nested failure');
+        return {};
+      });
+      if (id === 'failed')
+        sample({
+          clock: created,
+          fn: () => ({ id: 'fail' }),
+          target: Jobs.instances.create,
+        });
+      return { Jobs };
+    }).instances;
+    await allSettled(rows.create, {
+      scope,
+      params: [{ id: 'x' }, { id: 'y', payload: { parent: 'x' } }],
+    });
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'first' }, { id: 'owner' }, { id: 'failed' }],
+    });
+    expect(scope.getState(readers.$ids)).toEqual([]);
+    expect(scope.getState(rows.$ids)).toEqual(['y']);
   },
 );
 

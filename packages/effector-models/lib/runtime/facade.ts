@@ -165,8 +165,9 @@ function earlyMember(local: Port, project: () => object) {
         return field(key);
       const method = Reflect.get(event, key);
       if (key === 'graphite') access ??= 'unit';
-      if (!Object.hasOwn(event, key) || typeof method !== 'function')
-        return method;
+      // Inherited methods such as apply, call and bind can also name
+      // commands. Resolve them like map and filter when wired as units.
+      if (typeof method !== 'function') return method;
 
       const member = new Proxy(method, {
         get: (_, prop) => Reflect.get(field(key), prop),

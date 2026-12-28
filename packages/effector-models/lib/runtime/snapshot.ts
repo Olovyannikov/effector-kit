@@ -13,11 +13,45 @@ export type Saved = {
   state: State;
   private: State;
   children?: Record<string, Book>;
+  descendants?: ChildPath[];
   signals?: Partial<Record<Input['group'], Record<string, SignalPaths>>>;
 };
 const writers = Symbol('writers');
 type Sources = Pick<Instance, 'inputs' | 'signals'>;
 type Live = Saved & { [writers]?: Sources };
+
+type ChildPath = [model: string, id: string][];
+
+// Keep existing numeric signal references. Append only the descendants
+// actually sampled by this row, using stable model names and instance ids.
+function descendantIndex(row: Live, encoded: Saved, offset: number) {
+  const indexes = new Map<AbortSignal, number>();
+  const paths = new Map<AbortSignal, ChildPath>();
+  function collect(parent: Live, path: ChildPath) {
+    for (const [model, book] of Object.entries(parent.children ?? {})) {
+      for (const id of book.ids) {
+        const child: Live = book.instances[id]!;
+        const signal = child?.[writers]?.signals[0];
+        if (!signal) continue;
+        const next: ChildPath = [...path, [model, id]];
+        paths.set(signal, next);
+        collect(child, next);
+      }
+    }
+  }
+  collect(row, []);
+  return (signal: AbortSignal) => {
+    const previous = indexes.get(signal);
+    if (previous !== undefined) return previous;
+    const path = paths.get(signal);
+    if (!path && !signal.aborted) return;
+    const list = (encoded.descendants ??= []);
+    const index = offset + list.length;
+    list.push(path ?? []);
+    indexes.set(signal, index);
+    return index;
+  };
+}
 
 function encode(book: Book): Book {
   const instances = Object.fromEntries(
@@ -29,6 +63,7 @@ function encode(book: Book): Book {
         private: { ...row.private },
       };
       const { inputs, signals } = row[writers];
+      let index: ReturnType<typeof descendantIndex> | undefined;
       for (const { group, key, codec, sampled } of inputs) {
         if (codec?.write) value[group][key] = codec.write(value[group][key]);
         else if (sampled) {
@@ -36,7 +71,9 @@ function encode(book: Book): Book {
           // snapshots which inferred signal positions from the description.
           value.signals ??= {};
           const raw = value[group][key];
-          const paths = signalPaths(raw, signals);
+          const paths = signalPaths(raw, signals, signal =>
+            (index ??= descendantIndex(row, value, signals.length))(signal),
+          );
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];

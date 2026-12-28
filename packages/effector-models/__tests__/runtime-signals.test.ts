@@ -93,6 +93,63 @@ test.each(['JSON', 'raw'])(
   },
 );
 
+test.each(['raw', 'JSON', 'cold deletion'])(
+  'a parent sample restores the selected child signal (%s)',
+  async mode => {
+    const parents = model(
+      () => {
+        const Tasks = model(({ $signal }) => ({ signal: $signal }));
+        const copy = createEvent();
+        const $count = createStore(0).on(copy, n => n + 1);
+        const source = Tasks.instances.$state;
+        return {
+          Tasks,
+          copy,
+          count: $count,
+          direct: sample({
+            source,
+            clock: $count,
+            fn: rows => rows.t?.signal ?? null,
+          }),
+          nested: sample({
+            source,
+            clock: $count,
+            fn: rows => [rows.t?.signal ?? null],
+          }),
+        };
+      },
+      { name: 'projects' },
+    ).instances;
+    const parent = parents.at('p');
+    const tasks = parent.Tasks.instances;
+    const server = fork();
+    await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+    await allSettled(tasks.create, {
+      scope: server,
+      params: [{ id: 't' }, { id: 'other' }],
+    });
+    await allSettled(parent.copy, { scope: server });
+    const wire = serialize(server);
+    const values = mode === 'raw' ? wire : JSON.parse(JSON.stringify(wire));
+    for (const scope of [fork({ values }), fork({ values })]) {
+      if (mode === 'cold deletion')
+        await allSettled(tasks.delete, { scope, params: 't' });
+      await allSettled(parents.activate, { scope });
+      const { direct, nested } = scope.getState(parents.$state).p!;
+      expect(direct).toBeInstanceOf(AbortSignal);
+      expect(nested[0]).toBe(direct);
+      if (mode !== 'cold deletion') {
+        expect(direct).toBe(scope.getState(tasks.$state).t!.signal);
+        expect(direct?.aborted).toBe(false);
+        await allSettled(tasks.delete, { scope, params: 't' });
+      }
+      expect(direct?.aborted).toBe(true);
+      expect(scope.getState(tasks.$state).other!.signal.aborted).toBe(false);
+      expect(server.getState(tasks.$state).t!.signal.aborted).toBe(false);
+    }
+  },
+);
+
 test('shared values restore in time proportional to unique nodes', async () => {
   let reads = 0;
   const jobs = model(

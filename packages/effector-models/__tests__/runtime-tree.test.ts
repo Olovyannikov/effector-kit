@@ -710,7 +710,17 @@ test.each(['projected', 'local'])(
   },
 );
 
-test.each(['kind', 'id', 'sid', 'shortName', 'targetable'] as const)(
+test.each([
+  'kind',
+  'id',
+  'sid',
+  'shortName',
+  'targetable',
+  'apply',
+  'call',
+  'bind',
+  'constructor',
+] as const)(
   'a nested command called %s can be wired before creation',
   async key => {
     const parents = model(() => ({
@@ -722,6 +732,10 @@ test.each(['kind', 'id', 'sid', 'shortName', 'targetable'] as const)(
           sid: change,
           shortName: change,
           targetable: change,
+          apply: change,
+          call: change,
+          bind: change,
+          constructor: change,
           value: createStore('').on(change, (_, x) => x),
         };
       }),

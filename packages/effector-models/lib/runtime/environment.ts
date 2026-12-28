@@ -9,7 +9,7 @@ import {
   type Snapshot,
 } from './facade';
 import type { Schema } from './graph';
-import { read, type Instance, type Notice } from './instance';
+import { read, type Instance, type Notice, type Preparation } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
 import type { Context, Failure, Shape } from './types';
 
@@ -22,6 +22,7 @@ export type Slot = Instance & {
   phase: 'constructed' | 'started' | 'active' | 'closing';
   temporary: boolean;
   pending: Map<Layout, Schema>;
+  preparing?: Preparation;
   failure?: Failure;
 };
 export type Owner = {

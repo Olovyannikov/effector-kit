@@ -1,5 +1,5 @@
-// A number counts parent links from this instance. Branches list only the
-// properties that contain signals, including numeric keys of arrays.
+// A number indexes the instance, its ancestors, then sampled descendants.
+// Branches list only properties that contain signals, including array indexes.
 export type SignalPaths = number | Paths;
 
 function isObject(value: unknown): value is object {
@@ -20,6 +20,7 @@ type Branch = {
 export function signalPaths(
   value: unknown,
   owners: AbortSignal[],
+  descendant?: (signal: AbortSignal) => number | undefined,
 ): SignalPaths | undefined {
   if (!isObject(value)) return;
   const seen = new WeakMap<object, SignalPaths | undefined>();
@@ -34,9 +35,15 @@ export function signalPaths(
   function visit(source: object) {
     if (seen.has(source)) return attach(seen.get(source));
     const depth = owners.indexOf(source as AbortSignal);
-    if (depth >= 0) {
-      seen.set(source, depth);
-      attach(depth);
+    const index =
+      depth >= 0
+        ? depth
+        : source instanceof AbortSignal
+          ? descendant?.(source)
+          : undefined;
+    if (index !== undefined) {
+      seen.set(source, index);
+      attach(index);
     } else {
       seen.set(source, undefined);
       stack.push({ source, keys: Object.keys(source), index: 0 });
@@ -70,7 +77,7 @@ function placeholder(value: unknown) {
 }
 
 // Copy only the affected branches. On the wire, signals become empty objects.
-// During activation the same paths pick live signals from the new ancestry.
+// During activation the same paths pick signals from the client tree.
 export function replaceSignals(
   value: unknown,
   paths: SignalPaths,

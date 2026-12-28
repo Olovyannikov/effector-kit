@@ -27,6 +27,46 @@ type Change = { key: string | null; value: unknown };
 export type Notice = Change & { id: string; token: symbol };
 export type Instance = ReturnType<typeof build>;
 
+// Parent stores are seeded before the child descriptions run. Reserve each
+// referenced controller within this activation, never on a shared snapshot.
+export class Preparation {
+  private readonly signals = new Set<AbortSignal>();
+  private readonly controllers = new WeakMap<Saved, AbortController>();
+
+  controller(row?: Saved): AbortController {
+    const controller =
+      (row && this.controllers.get(row)) ?? new AbortController();
+    if (row) this.controllers.set(row, controller);
+    this.signals.add(controller.signal);
+    return controller;
+  }
+
+  owners(row: Saved, ancestors: AbortSignal[]): AbortSignal[] {
+    if (!row.descendants) return ancestors;
+    const children = row.descendants.map(path => {
+      let current = row;
+      for (const [model, id] of path) {
+        const book =
+          current.children && Object.hasOwn(current.children, model)
+            ? current.children[model]
+            : undefined;
+        if (!book || !Object.hasOwn(book.instances, id))
+          return AbortSignal.abort();
+        current = book.instances[id]!;
+      }
+      return path.length
+        ? this.controller(current).signal
+        : AbortSignal.abort();
+    });
+    return [...ancestors, ...children];
+  }
+
+  close(): void {
+    for (const signal of this.signals) closeWrites(signal);
+    this.signals.clear();
+  }
+}
+
 function connect(
   target: Unit<Notice>,
   fields: Shape,
@@ -59,6 +99,7 @@ export function build(
   target: Unit<Notice>,
   nested: Set<object>,
   persist: boolean,
+  preparing: Preparation,
   ancestors: AbortSignal[] = [],
   saved?: Saved,
 ): {
@@ -78,7 +119,7 @@ export function build(
   cancel?: (reason: Error) => void;
 } {
   const region = createNode();
-  const controller = new AbortController();
+  const controller = preparing.controller(saved);
   const token = Symbol(id);
   try {
     const { fields, created, restored, reset, deleted } = withModelRegion(
@@ -109,7 +150,7 @@ export function build(
     const signals = persist ? [controller.signal, ...ancestors] : [];
     const { schema, inputs } = prepare(region, scope, fields, nested, signals);
     if (scope && saved !== undefined)
-      seed(region, scope, inputs, saved, signals);
+      seed(region, scope, inputs, saved, preparing.owners(saved, signals));
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),
     );
@@ -129,7 +170,7 @@ export function build(
       buffer: [],
     };
   } catch (error) {
-    closeWrites(controller.signal);
+    preparing.close();
     controller.abort();
     dispose(region, scope);
     throw error;
