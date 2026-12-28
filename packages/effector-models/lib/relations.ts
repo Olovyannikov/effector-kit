@@ -5,7 +5,6 @@ import {
   projectionFactory,
   reconcile,
 } from './runtime/graph';
-import { withGlobalDefaults } from './runtime/subscriptions';
 
 import {
   type Instances,
@@ -162,7 +161,8 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);
-  const $state = withGlobalDefaults(() =>
+  const inRegion = projectionFactory('relation');
+  const $state = inRegion(() =>
     combine(Object.values(stores), states =>
       Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
     ),
@@ -328,8 +328,9 @@ export function collectionChild<Parent extends object, State extends object>(
     (state as Record<string, unknown>)[key];
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
+  const inRegion = projectionFactory('relation');
   const $idsByParent = reconcile(
-    withGlobalDefaults(() =>
+    inRegion(() =>
       combine(
         children.$ids,
         children.$instances,
@@ -519,7 +520,7 @@ function connectRef<State extends object, Target extends RefDestination>(
   const targets = refTargets(to);
   from[internal].track(field);
 
-  const inRegion = projectionFactory();
+  const inRegion = projectionFactory('relation');
   const createIndex = () => {
     const $groups = combine(
       [

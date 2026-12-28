@@ -336,7 +336,7 @@ export function facade(
     const members = new Map<string, object>();
 
     function childPath(model: string) {
-      return [...path, { model, $id, trySubscribe: bindingAccess() }];
+      return [...path, { model, $id, trySubscribe: bindingAccess($id) }];
     }
 
     function project(key: string) {

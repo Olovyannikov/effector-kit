@@ -238,7 +238,11 @@ If an instance creates a binding to a shared root, other scopes can use that bin
 
 Commands read the current id directly, including when a change to the id store triggers a command through `sample` with `batch: false`. Selectors built with `map` or `combine` over shared stores follow the reading scope, even if a different instance creates the binding later.
 
-For shared root models, `union` and `child` stores also follow the reading scope. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Declare a relation at module level if its cascades should apply in every scope. Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
+If the instance that supplied a selector is deleted, stop using bindings and selections that depend on it. They may still display the last value. Commands through them skip delivery, and child `addFx` and `spawn` reject with `AbortError`. Keep the selector at module level if it must outlive the instance. A local effect captured directly from the description also rejects direct calls in another scope or after deletion. Use the model command to address a replacement instance.
+
+For shared root models, the stores of `union`, `child` and `ref` follow the reading scope, even when you first access `ref.$idsByTarget` after creation. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Delete and rename rules declared inside an instance only apply in its scope during its lifetime. This includes trees where parent and child belong to the same model. Declare a relation at module level if its rules should apply in every scope.
+
+Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
 
 Before the first project exists, you can wire child commands such as `project.Tasks.kind` directly. If you also inspect the binding with Effector's unit checks, read `project.Tasks.instances` first to identify the child model. Wait for the first successful creation before reading event metadata directly.
 

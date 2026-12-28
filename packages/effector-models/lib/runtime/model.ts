@@ -459,7 +459,7 @@ function schedule<T>(
     const env = active(definition, scope);
     if (!env) return reject(abortError());
     const path = selectors.map(({ model, $id, trySubscribe }) => {
-      if (trySubscribe && !trySubscribe(scope)) throw abortError();
+      if (!trySubscribe(scope)) throw abortError();
       // Capture the selection before a queued creation or deletion changes it.
       // eslint-disable-next-line effector/no-getState
       const id = env.scope ? env.scope.getState($id) : $id.getState();
@@ -468,11 +468,7 @@ function schedule<T>(
     });
     enqueue(env.jobs, () => {
       try {
-        if (
-          selectors.some(
-            ({ trySubscribe }) => trySubscribe && !trySubscribe(scope),
-          )
-        )
+        if (selectors.some(({ trySubscribe }) => !trySubscribe(scope)))
           return reject(abortError());
         const local = resolvePath(env, path);
         if (!local || local.owner?.slot.phase === 'closing')

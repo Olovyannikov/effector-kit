@@ -15,6 +15,7 @@ import { abortError } from './runtime/errors';
 import {
   guardObjectWrites,
   queueRows,
+  relationHooks,
   reduceTo,
   setSnapshotSid,
 } from './runtime/graph';
@@ -819,9 +820,9 @@ export function buildCollection<
     state: CollectionState<State>,
     payload: never,
   ) => CollectionState<State>;
-  const hooks: Record<'deleted' | 'renamed', Hook[]> = {
-    deleted: [],
-    renamed: [],
+  const hooks = {
+    deleted: relationHooks<Hook>(),
+    renamed: relationHooks<Hook>(),
   };
 
   // Доводит запись до конца: реакции на собственные факты выполняются сразу,
@@ -847,7 +848,7 @@ export function buildCollection<
         continue;
       }
 
-      for (const hook of hooks[fact.type]) {
+      for (const hook of hooks[fact.type].active()) {
         const next = hook(current, fact.payload as never);
 
         if (next !== current) {
@@ -1420,7 +1421,7 @@ export function buildCollection<
     const own: Event<unknown> = fact === 'deleted' ? deleted : renamed;
 
     if ((source[fact] as Event<unknown>) === own) {
-      hooks[fact].push((state, payload) =>
+      hooks[fact].add((state, payload) =>
         applyLink(state, target, payload as FactPayload[Type]),
       );
     } else {

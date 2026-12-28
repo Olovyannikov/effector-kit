@@ -11,6 +11,7 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
+  selectorGuard,
 } from './runtime/graph';
 
 import {
@@ -250,10 +251,12 @@ function createLens<
 
     const target = { to, fn } as ModelLink<State, Call<Payload>>;
     const called = createEvent<Call<Payload>>();
+    const available = deps.map(selectorGuard);
 
     sample({
       clock: event,
       source: [...deps],
+      filter: () => available.every(check => check()),
       fn: (context, payload) => ({ payload, context }),
       target: called,
       batch: mode !== 'selection',
