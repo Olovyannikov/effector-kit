@@ -234,7 +234,9 @@ Each project owns the models declared synchronously inside it, including private
 
 Use `project.Tasks` across scopes. The local `Tasks` inside the description belongs to one project in one scope. In another scope its commands are ignored and `addFx` and `spawn` reject with `AbortError`.
 
-If an instance creates a binding to a shared root, other scopes can use that binding until the instance is deleted. Read one of its stores or send a command through the binding to start receiving updates in that scope. Handlers declared inside the instance stay in its own scope.
+If an instance creates a binding to a shared root, other scopes can use that binding until the instance is deleted. Read one of its stores or send a command through the binding to start receiving updates in that scope. The same rule applies in the global graph. The first read or command uses the current selection even if the id changed after the binding was created. Reading a selection does not subscribe the scope to its refinements or sibling bindings. A selector built with `map` or `combine` reads its inputs in the receiving scope. After the owner is deleted, a saved `spawn` for a bound child rejects with `AbortError`.
+
+Reactions wired inside the instance with `sample` stay in its scope. Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
 
 Before the first project exists, you can wire child commands such as `project.Tasks.kind` directly. If you also inspect the binding with Effector's unit checks, read `project.Tasks.instances` first to identify the child model. Wait for the first successful creation before reading event metadata directly.
 

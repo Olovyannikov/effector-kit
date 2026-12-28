@@ -64,8 +64,18 @@ an accessor and Vue returns a computed ref.
   and can follow a replacement parent. Both object and functional models
   initialize bindings from global defaults even when called inside a fork.
   Reading a binding store or sending a command through the binding
-  subscribes that fork to its projections. Reactions declared in the
-  owning instance stay local. Disposal clears the binding's cached values
+  subscribes that fork to the binding and its upstream dependencies.
+  Siblings and downstream selections require their own subscription.
+  Local map/combine inputs follow the reading fork even when a selection
+  is created later. Reserve their routing positions during preparation,
+  before subscription binding detaches the original links.
+  A global read bypasses fork initialization. Refresh the binding from
+  current global inputs on first use, without replaying missed events.
+  Reads that initialize a new projection do not subscribe the global graph.
+  Instance sample links stay local. Effector createWatch without a scope
+  remains global.
+  A saved spawn checks the binding lifetime before reading its selectors
+  and again when the queued job starts. Disposal clears the cached values
   in each participating fork. A fork that only read seeded data exposes
   its registry on its first model write, so cleanup waits for that write.
 - A root and its descendants share a queue per scope. The scope and lifetime

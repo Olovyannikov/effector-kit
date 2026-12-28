@@ -1,16 +1,42 @@
 import {
   allSettled,
   attach,
+  combine,
+  createEffect,
   createEvent,
   createStore,
   fork,
   sample,
   scopeBind,
   type Store,
+  type Scope,
 } from 'effector';
-import { expect, test } from 'vitest';
-import { model, child, union, type Context } from '../lib';
+import { expect, test, vi } from 'vitest';
+import { model, spawn, child, union, type Context } from '../lib';
 import { collect } from './collect';
+
+function readerFor<T>(bind: () => T) {
+  const binding: { current?: T } = {};
+  const readers = model(() => {
+    binding.current = bind();
+    return {};
+  }).instances;
+  return { readers, binding };
+}
+
+function rowFixture(mode: 'object' | 'functional') {
+  const rows =
+    mode === 'object'
+      ? model({ n: 1 }).instances
+      : model(() => ({ n: createStore(1) })).instances;
+  function create(scope: Scope, id: string) {
+    return allSettled<Parameters<typeof rows.create>[0]>(rows.create, {
+      scope,
+      params: { id },
+    });
+  }
+  return { rows, create };
+}
 
 test.each(['union', 'child'])(
   '%s created inside a fork keeps global defaults',
@@ -47,13 +73,13 @@ test.each(['create', 'restore', 'addFx'])(
     const P = model(({ id, created, $signal }) => {
       const rows = model({ n: 1 }).instances;
       if (id === 'a') {
-        const listen = attach({
+        const listenForAbortFx = attach({
           source: $signal,
           effect: signal => {
             signal.addEventListener('abort', scopeBind(cancel), { once: true });
           },
         });
-        sample({ clock: created, target: listen });
+        sample({ clock: created, target: listenForAbortFx });
       }
       if (mode === 'restore')
         sample({
@@ -89,12 +115,9 @@ test('cross-fork projected child addFx notifies its own interface', async () => 
   for (const scope of [a, b])
     await allSettled(projects.create, { scope, params: { id: 'p' } });
   const bind = () => projects.at('p').Tasks.instances;
-  let tasks!: ReturnType<typeof bind>;
-  const reader = model(() => {
-    tasks = bind();
-    return {};
-  }).instances;
-  await allSettled(reader.create, { scope: a, params: { id: 'r' } });
+  const { readers, binding } = readerFor(bind);
+  await allSettled(readers.create, { scope: a, params: { id: 'r' } });
+  const tasks = binding.current!;
   const $created = createStore<string[]>([]).on(tasks.created, (s, row) => [
     ...s,
     row.id,
@@ -125,34 +148,30 @@ test.each(['read', 'addFx', 'create'])(
       await allSettled(projects.create, { scope, params: { id: 'p' } });
     const shared = projects.at('p').Tasks.instances;
     const bind = () => projects.at('p').Tasks;
-    let tasks: ReturnType<typeof bind> | undefined;
-    const reader = model(() => {
-      tasks = bind();
-      return {};
-    }).instances;
+    const { readers, binding } = readerFor(bind);
     async function cycle() {
-      await allSettled(reader.create, { scope: a, params: { id: 'r' } });
+      await allSettled(readers.create, { scope: a, params: { id: 'r' } });
       const data = { label: 'big payload' };
       if (mode === 'read') {
         await allSettled(shared.create, {
           scope: b,
           params: { id: 'j', payload: data },
         });
-        const state = b.getState(tasks!.instances.$state);
+        const state = b.getState(binding.current!.instances.$state);
         expect(state.j!.value === data).toBe(true);
       } else if (mode === 'addFx')
-        await allSettled(tasks!.instances.addFx, {
+        await allSettled(binding.current!.instances.addFx, {
           scope: b,
           params: { payload: data },
         });
       else if (mode === 'create')
-        await allSettled(tasks!.instances.create, {
+        await allSettled(binding.current!.instances.create, {
           scope: b,
           params: { id: 'j', payload: data },
         });
 
-      await allSettled(reader.delete, { scope: a, params: 'r' });
-      tasks = undefined;
+      await allSettled(readers.delete, { scope: a, params: 'r' });
+      delete binding.current;
       await allSettled(shared.delete, {
         scope: b,
         params: b.getState(shared.$ids),
@@ -208,19 +227,14 @@ test('reading a shared binding in another fork only activates its projections', 
 
 test('foreign reads keep neither a discarded fork nor the binding owner alive', async () => {
   const rows = model({ n: 1 }).instances;
-  const bind = () => rows.at('x').instance;
-  let binding: ReturnType<typeof bind> | undefined;
-  const readers = model(() => {
-    binding = bind();
-    return {};
-  }).instances;
+  const { readers, binding } = readerFor(() => rows.at('x').instance);
   async function use() {
     const owner = fork();
     await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
     async function read() {
       const b = fork();
       await allSettled(rows.create, { scope: b, params: { id: 'x' } });
-      expect(b.getState(binding!.$state)).toEqual({ n: 1 });
+      expect(b.getState(binding.current!.$state)).toEqual({ n: 1 });
       return new WeakRef(b);
     }
     const other = await read();
@@ -228,8 +242,8 @@ test('foreign reads keep neither a discarded fork nor the binding owner alive', 
     expect(other.deref()).toBeUndefined();
     const live = fork();
     await allSettled(rows.create, { scope: live, params: { id: 'x' } });
-    expect(live.getState(binding!.$state)).toEqual({ n: 1 });
-    binding = undefined;
+    expect(live.getState(binding.current!.$state)).toEqual({ n: 1 });
+    delete binding.current;
     return { owner: new WeakRef(owner), live };
   }
   const { owner, live } = await use();
@@ -281,15 +295,12 @@ test('one projection can notify two readers without activating sibling bindings'
 test('a command can be the first use of a child projection in another fork', async () => {
   const parents = model(() => ({ Jobs: model(() => ({})) })).instances;
   const bind = () => parents.at('p').Jobs.instances;
-  let jobs!: ReturnType<typeof bind>;
-  const reader = model(() => {
-    jobs = bind();
-    return {};
-  }).instances;
+  const { readers, binding } = readerFor(bind);
   const a = fork(),
     b = fork();
   await allSettled(parents.create, { scope: b, params: { id: 'p' } });
-  await allSettled(reader.create, { scope: a, params: { id: 'r' } });
+  await allSettled(readers.create, { scope: a, params: { id: 'r' } });
+  const jobs = binding.current!;
   const $seen = createStore<string[]>([]).on(jobs.created, (s, { id }) => [
     ...s,
     id,
@@ -305,12 +316,7 @@ test.each(['restore', 'create'])(
     const rows = model({ n: 1 }).instances;
     const owner = fork(),
       foreign = fork();
-    const bind = () => rows.at('x').instance;
-    let row!: ReturnType<typeof bind>;
-    const readers = model(() => {
-      row = bind();
-      return {};
-    }).instances;
+    const { readers, binding } = readerFor(() => rows.at('x').instance);
     async function cycle() {
       const data = { n: 123 };
       if (mode === 'restore')
@@ -327,7 +333,7 @@ test.each(['restore', 'create'])(
       const reg = (foreign as typeof foreign & { reg: Record<string, unknown> })
         .reg;
       const before = new Set(Object.keys(reg));
-      const ref = new WeakRef(foreign.getState(row.$state)!);
+      const ref = new WeakRef(foreign.getState(binding.current!.$state)!);
       const extra = Object.keys(reg).filter(id => !before.has(id));
       await allSettled(readers.delete, { scope: owner, params: 'r' });
       expect(extra.filter(id => id in reg)).toEqual([]);
@@ -362,12 +368,7 @@ test('silent restore releases the previous object snapshot', async () => {
 test('a read-only seeded fork drops a released binding on its first write', async () => {
   const rows = model({ n: 1 }).instances;
   const owner = fork();
-  const bind = () => rows.at('x').instance;
-  let row!: ReturnType<typeof bind>;
-  const readers = model(() => {
-    row = bind();
-    return {};
-  }).instances;
+  const { readers, binding } = readerFor(() => rows.at('x').instance);
   const data = { n: 123 };
   const foreign = fork({ values: [rows.seed({ x: data })] });
   await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
@@ -377,10 +378,335 @@ test('a read-only seeded fork drops a released binding on its first write', asyn
     reg: Record<string, { current: unknown }>;
   };
   const cached = () => Object.values(reg).some(ref => ref.current === data);
-  expect(foreign.getState(row.$state)).toBe(data);
+  expect(foreign.getState(binding.current!.$state)).toBe(data);
   expect(cached()).toBe(true);
   await allSettled(readers.delete, { scope: owner, params: 'r' });
   await allSettled(rows.delete, { scope: foreign, params: 'x' });
   expect(cached()).toBe(false);
   expect(foreign.getState(rows.$ids)).toEqual([]);
+});
+
+test('reading a selection leaves its private refinements inactive', async () => {
+  const rows = model({ n: 0 }).instances;
+  const select = () => rows.filter(row => row.n > 0);
+  let first!: ReturnType<typeof select>;
+  const predicate = vi.fn(() => true);
+  const readers = model(() => {
+    first = select();
+    const second = first.filter(predicate);
+    return { selected: second.$ids };
+  }).instances;
+  const owner = fork(),
+    other = fork();
+  await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+  expect(other.getState(first.$ids)).toEqual([]);
+  await allSettled(rows.create, {
+    scope: other,
+    params: { id: 'x', payload: { n: 42 } },
+  });
+  expect(other.getState(first.$ids)).toEqual(['x']);
+  expect(predicate).not.toHaveBeenCalled();
+});
+
+test.each(['early', 'late'])(
+  'reading a child binding leaves %s siblings inactive',
+  async mode => {
+    const parents = model(() => ({ Jobs: model(() => ({})) })).instances;
+    const bind = () => parents.at('p').Jobs.instances;
+    let jobs!: ReturnType<typeof bind>;
+    const pair = () => [jobs.at('x').instance, jobs.at('y').instance] as const;
+    let rows!: ReturnType<typeof pair>;
+    const readers = model(() => {
+      jobs = bind();
+      if (mode === 'early') rows = pair();
+      return {};
+    }).instances;
+    const owner = fork(),
+      other = fork();
+    await allSettled(parents.create, { scope: other, params: { id: 'p' } });
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    if (mode === 'late') rows = pair();
+    const [x, y] = rows;
+    const $parentEvents = createStore(0).on(jobs.created, n => n + 1);
+    parents.create({ id: 'p' });
+    bind().create({ id: 'global' });
+    expect($parentEvents.getState()).toBe(0);
+    const $seen = createStore<string[]>([])
+      .on(x.created, s => [...s, 'x'])
+      .on(y.created, s => [...s, 'y'])
+      .on(x.deleted, s => [...s, '-x'])
+      .on(y.deleted, s => [...s, '-y']);
+    expect(other.getState(x.$state)).toBeNull();
+    const shared = bind();
+    await allSettled(shared.create, {
+      scope: other,
+      params: [{ id: 'y' }, { id: 'x' }],
+    });
+    await allSettled(shared.delete, { scope: other, params: ['y', 'x'] });
+    expect(other.getState($seen)).toEqual(['x', '-x']);
+  },
+);
+
+test.each(['object', 'functional'] as const)(
+  'reading a reactive %s binding id activates just that binding',
+  async mode => {
+    const { rows, create } = rowFixture(mode);
+    const $id = createStore('x');
+    const { readers, binding } = readerFor(
+      () => [rows.at($id).instance, rows.at($id).instance] as const,
+    );
+    const owner = fork(),
+      other = fork();
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    const [row, sibling] = binding.current!;
+    const $seen = createStore<string[]>([])
+      .on([row.created], s => [...s, 'row'])
+      .on([sibling.created], s => [...s, 'sibling']);
+    expect(other.getState(row.$id)).toBe('x');
+    await create(other, 'x');
+    expect(other.getState($seen)).toEqual(['row']);
+  },
+);
+
+test.each(['static', 'reactive'])(
+  'spawn respects a %s child binding and its lifetime',
+  async mode => {
+    const parents = model(() => ({
+      Jobs: model(() => ({ runFx: createEffect(async () => 1) })),
+      Notes: model(() => ({})),
+    })).instances;
+    const $id = createStore('p');
+    const bind = () => parents.at(mode === 'static' ? 'p' : $id);
+    const { readers, binding } = readerFor(bind);
+    const owner = fork(),
+      other = fork();
+    await allSettled(parents.create, { scope: other, params: { id: 'p' } });
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    const project = binding.current!;
+    const runFx = spawn(project.Jobs.runFx);
+    const $seen = createStore<string[]>([])
+      .on(project.Jobs.instances.created, s => [...s, 'created'])
+      .on(project.Jobs.instances.deleted, s => [...s, 'deleted'])
+      .on(project.Notes.instances.created, s => [...s, 'note']);
+    expect(await allSettled(runFx, { scope: other })).toEqual({
+      status: 'done',
+      value: 1,
+    });
+    await allSettled(parents.at('p').Notes.instances.create, {
+      scope: other,
+      params: { id: 'n' },
+    });
+    expect.soft(other.getState($seen)).toEqual(['created', 'deleted']);
+    await allSettled(readers.delete, { scope: owner, params: 'r' });
+    expect(await allSettled(runFx, { scope: other })).toMatchObject({
+      status: 'fail',
+      value: { name: 'AbortError' },
+    });
+  },
+);
+
+test.each(['object', 'functional'] as const)(
+  'a local %s selector deletes the current last row in the reading fork',
+  async mode => {
+    const { rows, create } = rowFixture(mode);
+    const bind = () => {
+      const $lastIndex = rows.$ids.map(ids => ids.length - 1);
+      const $last = combine(
+        rows.$ids,
+        $lastIndex,
+        (ids, index) => ids[index] ?? null,
+      );
+      return rows.at($last).instance;
+    };
+    const { readers, binding } = readerFor(bind);
+    const owner = fork(),
+      other = fork();
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    const row = binding.current!;
+    await create(other, 'x');
+    expect(other.getState(row.$state)).toEqual({ n: 1 });
+    await create(other, 'y');
+    await allSettled(row.delete, { scope: other });
+    expect(other.getState(rows.$ids)).toEqual(['x']);
+    expect(other.getState(row.$id)).toBe('x');
+  },
+);
+
+test.each(['at', 'filter'])(
+  'releasing the %s binding frees its local selector in the reading fork',
+  async mode => {
+    const rows = model({ n: 1 }).instances;
+    const owner = fork(),
+      other = fork();
+    await allSettled(rows.create, { scope: other, params: { id: 'x' } });
+    const { readers, binding } = readerFor(() => {
+      const token = { id: 'x' };
+      const $token = createStore(token, { serialize: 'ignore' });
+      const $selection: Store<unknown> =
+        mode === 'at'
+          ? rows.at($token.map(t => t.id)).instance.$state
+          : rows.filter($token, (_, t, id) => t.id === id).$ids;
+      return { $selection, ref: new WeakRef(token) };
+    });
+    async function cycle() {
+      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+      const { $selection, ref } = binding.current!;
+      expect(other.getState($selection)).toEqual(
+        mode === 'at' ? { n: 1 } : ['x'],
+      );
+      await allSettled(readers.delete, { scope: owner, params: 'r' });
+      delete binding.current;
+      return ref;
+    }
+    const refs = [await cycle(), await cycle()];
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    await allSettled(other);
+  },
+);
+
+test('reading an id subscribes to ancestors created by another instance', async () => {
+  const parents = model(() => ({ Jobs: model(() => ({})) })).instances;
+  const owner = fork(),
+    other = fork();
+  await allSettled(parents.create, { scope: other, params: { id: 'p' } });
+  const first = readerFor(() => parents.at('p').Jobs.instances);
+  await allSettled(first.readers.create, { scope: owner, params: { id: 'a' } });
+  const second = readerFor(() => first.binding.current!.at('x').instance);
+  await allSettled(second.readers.create, {
+    scope: owner,
+    params: { id: 'b' },
+  });
+  const row = second.binding.current!;
+  const $seen = createStore(0).on(row.created, n => n + 1);
+  expect(other.getState(row.$id)).toBe('x');
+  await allSettled(parents.at('p').Jobs.instances.create, {
+    scope: other,
+    params: { id: 'x' },
+  });
+  expect(other.getState($seen)).toBe(1);
+});
+
+test.each(['map', 'filter'] as const)(
+  'early spawn resolves the child projection for %s',
+  async key => {
+    const parents = model(() => ({
+      Jobs: model(() => ({
+        map: createEffect(async () => 1),
+        filter: createEffect(async () => 1),
+      })),
+    })).instances;
+    const { readers, binding } = readerFor(() => parents.at('p'));
+    const other = fork();
+    await allSettled(readers.create, { scope: fork(), params: { id: 'r' } });
+    const jobs = binding.current!.Jobs;
+    const runFx = spawn(jobs[key]);
+    const $seen = createStore<string[]>([])
+      .on(jobs.instances.created, s => [...s, 'created'])
+      .on(jobs.instances.deleted, s => [...s, 'deleted']);
+    await allSettled(parents.create, { scope: other, params: { id: 'p' } });
+    expect(await allSettled(runFx, { scope: other })).toEqual({
+      status: 'done',
+      value: 1,
+    });
+    expect(other.getState($seen)).toEqual(['created', 'deleted']);
+  },
+);
+
+test('a late child binding uses the current local selector for deletion', async () => {
+  const parents = model(() => ({
+    Jobs: model(() => ({ n: createStore(0) })),
+  })).instances;
+  const owner = fork(),
+    other = fork();
+  await allSettled(parents.create, { scope: other, params: { id: 'p' } });
+  const { readers, binding } = readerFor(() => {
+    const jobs = parents.at('p').Jobs.instances;
+    return { jobs, $last: jobs.$ids.map(ids => ids.at(-1) ?? null) };
+  });
+  await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+  const { jobs, $last } = binding.current!;
+  const last = jobs.at($last).instance;
+  const shared = parents.at('p').Jobs.instances;
+  await allSettled(shared.create, { scope: other, params: { id: 'x' } });
+  expect(other.getState(last.$state)).toEqual({ n: 0 });
+  await allSettled(shared.create, { scope: other, params: { id: 'y' } });
+  await allSettled(last.delete, { scope: other });
+  expect(other.getState(shared.$ids)).toEqual(['x']);
+});
+
+test('a late filter follows a selector declared in the owning instance', async () => {
+  const rows = model({ n: 1 }).instances;
+  const owner = fork(),
+    other = fork();
+  const { readers, binding } = readerFor(() => ({
+    root: rows.filter(() => true),
+    $last: rows.$ids.map(ids => ids.at(-1) ?? null),
+  }));
+  await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+  const { root, $last } = binding.current!;
+  const selected = root.filter($last, (_, last, id) => last === id);
+  await allSettled(rows.create, { scope: other, params: { id: 'x' } });
+  expect(other.getState(selected.$ids)).toEqual(['x']);
+  await allSettled(rows.create, { scope: other, params: { id: 'y' } });
+  await allSettled(selected.delete, { scope: other });
+  expect(other.getState(rows.$ids)).toEqual(['x']);
+});
+
+test.each(['object', 'functional'] as const)(
+  'the first global %s command uses the latest id',
+  async mode => {
+    const { rows } = rowFixture(mode);
+    const selected = createEvent<string>();
+    const $id = createStore('x').on(selected, (_, id) => id);
+    const { readers, binding } = readerFor(() => rows.at($id).instance);
+    const scope = fork();
+    await allSettled(readers.create, { scope, params: { id: 'r' } });
+    const create: (entries: { id: string }[]) => void = rows.create;
+    create([{ id: 'x' }, { id: 'y' }]);
+    selected('y');
+    binding.current!.delete();
+    expect(rows.$ids.getState()).toEqual(['x']);
+  },
+);
+
+test('global reads catch up and subscribe only the requested bindings', async () => {
+  const rows = model({ n: 1 }).instances;
+  const check = vi.fn(() => true);
+  const { readers, binding } = readerFor(() => {
+    const all = rows.filter(() => true);
+    const privateIds = all.filter(check).$ids;
+    return { row: rows.at('x').instance, all, privateIds };
+  });
+  const scope = fork();
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  const { row, all } = binding.current!;
+  const $count = createStore(0).on(row.created, n => n + 1);
+  rows.create({ id: 'a' });
+  expect(row.$state.getState()).toBeNull();
+  expect(all.$ids.getState()).toEqual(['a']);
+  rows.create({ id: 'x' });
+  expect(row.$state.getState()).toEqual({ n: 1 });
+  expect(all.$ids.getState()).toEqual(['a', 'x']);
+  expect($count.getState()).toBe(1);
+  expect(check).not.toHaveBeenCalled();
+});
+
+test('the first global id read refreshes the dependent row from the same selection', async () => {
+  const rows = model({ n: 1 }).instances;
+  const selected = createEvent<string>();
+  const $id = createStore('x').on(selected, (_, id) => id);
+  const { readers, binding } = readerFor(() => rows.at($id).instance);
+  const owner = fork();
+  await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+  rows.create([
+    { id: 'x', payload: { n: 11 } },
+    { id: 'y', payload: { n: 22 } },
+  ]);
+  selected('y');
+  const row = binding.current!;
+  expect(row.$id.getState()).toBe('y');
+  expect(row.$state.getState()).toEqual({ n: 22 });
+  selected('x');
+  expect(row.$state.getState()).toEqual({ n: 11 });
 });

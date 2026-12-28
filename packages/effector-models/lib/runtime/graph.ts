@@ -1,11 +1,11 @@
 import {
   clearNode,
-  createEvent,
   createEffect,
+  createEvent,
+  createStore,
   createNode,
   is,
   launch,
-  scopeBind,
   step,
   withRegion,
   type Effect,
@@ -24,9 +24,11 @@ import {
   SharedProjection,
   recordScope,
   unbindSubscriptions,
+  withGlobalDefaults,
 } from './subscriptions';
 import { abortError } from './errors';
 import { signalPaths, replaceSignals } from './signals';
+import type { AtId } from '../at';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
 
@@ -79,20 +81,30 @@ export function closeWrites(signal: AbortSignal): void {
   closing.add(signal);
 }
 
+function isLive(owner: ProjectionOwner) {
+  const signal = owner.signal.deref();
+  return !!signal && !signal.aborted && !closing.has(signal);
+}
+
 // Capture the writer's owner once. Extensions and selection commands can be
 // declared later, even from the description of another instance.
 type Access = (scope: Scope | undefined) => boolean;
 function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
+  return scope =>
+    isLive(owner) &&
+    (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+}
+
+// A saved spawn resolves its path without launching the bound command.
+export function bindingAccess(): Access | undefined {
+  const owner = projectionOwner;
+  if (!owner) return;
   return scope => {
-    const signal = owner.signal.deref();
-    return (
-      !!signal &&
-      !signal.aborted &&
-      !closing.has(signal) &&
-      (owner.scope ? !!scope && owner.scope.deref() === scope : !scope)
-    );
+    if (!isLive(owner)) return false;
+    owner.projection?.subscribe(scope);
+    return true;
   };
 }
 
@@ -125,16 +137,7 @@ export function withModelRegion<T>(
   }
 }
 
-// combine reads its inputs at construction. Leave the caller's region in
-// place, but never use a fork's rows to initialize a shared binding.
-export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
-  <T>(create: () => T) => create(),
-  {
-    safe: true,
-  },
-);
-
-type Project = <T>(create: () => T, region?: 'owner' | 'caller') => T;
+type Project = <T>(create: () => T, region?: 'owner' | 'caller' | 'child') => T;
 
 export function projectionFactory(): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
@@ -144,18 +147,26 @@ export function projectionFactory(): Project {
     if (home.scope === null) throw Error('Model region has been released');
     if (owner?.scope && !owner.scope.deref())
       throw Error('Model scope has been released');
-    if (region === 'owner' || (owner && !projectionOwner))
-      return project(home, owner, create);
+    if (region !== 'caller' || (owner && !projectionOwner)) {
+      if (region === 'owner' || !owner?.projection)
+        return project(home, owner, create);
+      return project(
+        home,
+        { ...owner, projection: new SharedProjection(owner.projection) },
+        create,
+      );
+    }
     // A private child stays scoped. A binding of a shared root can follow
     // other forks, but its lifetime still belongs to the current description.
     if (!projectionOwner || (owner && !owner.projection))
       return withGlobalDefaults(create);
     const binding = createNode({ regional: true, meta: { isRegion: true } });
-    const inherited =
-      owner?.signal === projectionOwner.signal && owner.projection;
     return project(
       binding,
-      { ...projectionOwner, projection: inherited || new SharedProjection() },
+      {
+        ...projectionOwner,
+        projection: new SharedProjection(owner?.projection),
+      },
       create,
     );
   };
@@ -174,10 +185,12 @@ function project<T>(
     const bound = hasBindings(home);
     if (projection || bound) {
       const graph = owned(home, start);
-      if (projection) {
-        localRefs(graph.members, projection.ids);
-        projection.track(graph.members);
-      }
+      if (projection)
+        trackProjection(
+          projection,
+          projection.reserve(graph.members),
+          !!owner.scope,
+        );
       if (bound) {
         const ids = stateRefIds.get(home);
         if (ids) trackStateRefs(graph, ids);
@@ -189,11 +202,81 @@ function project<T>(
 
 // A binding created during an instance description belongs to that caller.
 // Only late access to a child needs to re-enter the parent's region.
-export function instanceBinding<T, R>(
-  create: (id: T) => R,
+export function instanceBinding<R>(
+  create: ($id: Store<string | null>) => R,
   inModel: Project,
-): (id: T) => R {
-  return id => inModel(() => create(id), 'caller');
+): (id: AtId) => R {
+  return id =>
+    inModel(() => {
+      // A shared selector can feed many bindings. Give each binding its own
+      // read hook without changing the source store or activating its peers.
+      if (typeof id !== 'string' && !projectionOwner?.projection)
+        return create(id);
+      const $source =
+        typeof id === 'string'
+          ? createStore<string | null>(id, { serialize: 'ignore' })
+          : bindingSource(id);
+      return create($source.map(value => value));
+    }, 'caller');
+}
+
+function trackProjection(
+  projection: SharedProjection,
+  nodes: Set<Node>,
+  scoped: boolean,
+) {
+  localRefs(nodes, projection.ids);
+  projection.track(nodes, scoped);
+}
+
+// A selection can first use a local store after the instance is prepared.
+// Reserve the routing positions before bindSubscriptions detaches map and
+// combine links. Only install read hooks for stores used as inputs.
+const bindingInputs = new WeakSet<Node>();
+const pendingInputs = new WeakMap<Node, () => void>();
+
+export function bindingSource<T>($store: Store<T>): Store<T> {
+  if (projectionOwner?.projection) useInput(nodeOf($store));
+  return $store;
+}
+
+function useInput(store: Node) {
+  bindingInputs.add(store);
+  pendingInputs.get(store)?.();
+}
+
+function trackBindingInputs(members: Set<Node>, scoped: boolean) {
+  if (![...members].some(node => SharedProjection.has(node))) return;
+  for (const store of members) {
+    if (store.meta.op !== 'store' || SharedProjection.has(store)) continue;
+    const chain = new Set([store]);
+    const inputs: Node[] = [];
+    for (const link of store.family.owners) {
+      if (
+        !members.has(link) ||
+        !link.next.includes(store) ||
+        (link.meta.op !== 'map' && link.meta.op !== 'combine')
+      )
+        continue;
+      chain.add(link);
+      for (const parent of link.family.owners) {
+        if (
+          parent.meta.op === 'store' &&
+          members.has(parent) &&
+          parent.next.includes(link)
+        )
+          inputs.push(parent);
+      }
+    }
+    const projection = new SharedProjection();
+    const added = projection.reserve(chain);
+    pendingInputs.set(store, () => {
+      pendingInputs.delete(store);
+      trackProjection(projection, added, scoped);
+      for (const parent of inputs) useInput(parent);
+    });
+    if (bindingInputs.has(store)) useInput(store);
+  }
 }
 
 const probe = createNode({
@@ -368,6 +451,7 @@ export function prepare(
   const { members, containers } = graph;
   const inputs = signals.length ? collectInputs(members, fields, signals) : [];
   if (scope) trackStateRefs(graph);
+  trackBindingInputs(members, !!scope);
   bindSubscriptions(region, graph, scope);
   const schema: Schema = new Map();
   for (const node of members) {

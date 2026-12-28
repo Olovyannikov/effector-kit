@@ -2,6 +2,7 @@ import {
   clearNode,
   createNode,
   createStore,
+  scopeBind,
   step,
   type Node,
   type Scope,
@@ -51,26 +52,121 @@ const discardedReaders = new FinalizationRegistry<{
 const routesRef: StateRef = ($routes as typeof $routes & { graphite: Node })
   .graphite.meta.stateRef;
 
+// combine reads inputs at construction. Use global defaults without
+// treating internal reads as a subscription from the global graph.
+let building = 0;
+export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
+  <T>(create: () => T) => {
+    building++;
+    try {
+      return create();
+    } finally {
+      building--;
+    }
+  },
+  { safe: true },
+);
+
+// A global read bypasses the fork's before steps. On first use, bring
+// map inputs and combine's private shape up to date without emitting events
+// for writes made before the subscription.
+function refreshGlobal(ref: StateRef) {
+  for (const op of ref.before ?? []) {
+    if (op.type !== 'map' || !op.from || op.from === routesRef) continue;
+    const source = op.from;
+    if (source.type === 'list' || source.type === 'shape') {
+      const shape = Array.isArray(source.current)
+        ? [...source.current]
+        : { ...source.current };
+      for (const field of source.before ?? []) {
+        if (field.type === 'field') shape[field.field] = field.from.current;
+      }
+      source.current = shape;
+    }
+    ref.current = op.fn ? op.fn(source.current) : source.current;
+  }
+}
+
 export class SharedProjection {
   readonly ids: Set<string> = new Set();
   readonly readers: WeakSet<Routes> = new WeakSet();
   private readonly forks = new Set<WeakRef<Routes>>();
+  private readonly globalReads = new Set<WeakRef<() => void>>();
+
+  constructor(private readonly parent?: SharedProjection) {}
+
+  static has(node: Node): boolean {
+    return projections.has(node);
+  }
+
+  subscribe(scope: Scope | undefined): void {
+    this.open(routesFor(scope));
+  }
 
   private open(routes: Routes) {
     if (this.readers.has(routes)) return;
     this.readers.add(routes);
-    if (routes === routesRef.current) return;
+    this.parent?.open(routes);
+    if (routes === routesRef.current) {
+      for (const read of this.globalReads) read.deref()?.();
+      this.globalReads.clear();
+      return;
+    }
     const ref = new WeakRef(routes);
     this.forks.add(ref);
     discardedReaders.register(routes, { forks: this.forks, ref }, this);
   }
 
-  track(members: Set<Node>): void {
+  private watchGlobal(ref: StateRef) {
+    if (this.readers.has(routesRef.current)) return;
+    const initial = ref.current;
+    const set = (value: unknown) =>
+      Object.defineProperty(ref, 'current', {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    // A dependent store can read an input before the loop in open reaches
+    // it. Restore the ordinary data property once, in dependency order.
+    let ready = false;
+    const read = () => {
+      if (ready) return;
+      ready = true;
+      set(initial);
+      refreshGlobal(ref);
+    };
+    this.globalReads.add(new WeakRef(read));
+    Object.defineProperty(ref, 'current', {
+      configurable: true,
+      get: () => {
+        if (building) return initial;
+        this.open(routesRef.current);
+        read();
+        return ref.current;
+      },
+      set(value) {
+        ready = true;
+        set(value);
+      },
+    });
+  }
+
+  reserve(members: Set<Node>): Set<Node> {
+    const added = new Set<Node>();
     for (const node of members) {
       if (projections.has(node)) continue;
       projections.set(node, this);
+      added.add(node);
+    }
+    return added;
+  }
+
+  track(members: Set<Node>, scoped: boolean): void {
+    for (const node of members) {
       const { op, stateRef, derived } = node.meta;
       if (op === 'store') {
+        if (scoped) this.watchGlobal(stateRef);
         // scope.getState initializes refs without launching the store. Read
         // the fork's routing table before Effector's own map/combine steps.
         const initial = stateRef.initial;
@@ -86,7 +182,7 @@ export class SharedProjection {
         node.seq.unshift(
           step.compute({
             fn: (value, _, stack) => {
-              this.open(routesFor(stack.scope));
+              this.subscribe(stack.scope);
               return value;
             },
           }),
@@ -433,10 +529,13 @@ export function bindSubscriptions(
     const { owners, links } = node.family;
     const projection = projections.get(node);
     if (projection) live.projections.add(projection);
-    // Links from the binding into the description must remain local.
-    const external = (parent: Node) =>
-      !members.has(parent) ||
-      (!projection && projections.has(parent) && parent.next.includes(node));
+    // Gate outgoing edges by the receiving projection. Reading a parent
+    // must not activate its refinements or the instance's local reactions.
+    const external = (parent: Node) => {
+      if (!members.has(parent)) return true;
+      const source = projections.get(parent);
+      return !!source && source !== projection && parent.next.includes(node);
+    };
     if (owners.some(external)) {
       if (!protectLocalUnits(node, members)) continue;
       const sourceCache =

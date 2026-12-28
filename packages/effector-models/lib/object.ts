@@ -1,7 +1,6 @@
 import {
   combine,
   createEvent,
-  createStore,
   type Effect,
   type Event,
   type EventCallable,
@@ -344,11 +343,7 @@ function objectModel<S extends object>(
       setOwn(commands, action, event);
     }
 
-    function at(id: AtId) {
-      const $id =
-        typeof id === 'string'
-          ? createStore<string | null>(id, { serialize: 'ignore' }).map(x => x)
-          : id;
+    function at($id: Store<string | null>) {
       const $state = combine($id, shared.$state, (key, states) =>
         key !== null && Object.hasOwn(states, key) ? states[key]! : null,
       );

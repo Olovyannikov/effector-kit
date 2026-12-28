@@ -14,6 +14,13 @@ const links = new WeakMap<
   { run: Start; field: string; local: boolean }
 >();
 
+// An early child method can also be an event operator. Only spawn
+// establishes that the caller meant the child effect.
+const earlyCommands = new WeakMap<object, () => object>();
+export function registerEarly(ref: object, resolve: () => object): void {
+  earlyCommands.set(ref, resolve);
+}
+
 export function register(
   ref: object,
   run: Start,
@@ -31,7 +38,7 @@ export function spawn<P, D>(
   command: object,
   options?: { key?: (params: P) => string; payload?: (params: P) => unknown },
 ): Effect<P, D, unknown> {
-  const link = links.get(command);
+  const link = links.get(earlyCommands.get(command)?.() ?? command);
   if (!link || typeof options === 'function')
     throw new TypeError('Expected a model effect and optional configuration');
   return createModelEffect<P, D, unknown>(params => {

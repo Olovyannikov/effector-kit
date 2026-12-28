@@ -4,8 +4,8 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
-  withGlobalDefaults,
 } from './runtime/graph';
+import { withGlobalDefaults } from './runtime/subscriptions';
 
 import {
   type Instances,
