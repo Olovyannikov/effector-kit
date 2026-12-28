@@ -1,85 +1,108 @@
-// Effector 23 treats some sample results as source stores. The new
-// description identifies which fields can hold a local or ancestor signal.
-const instanceSignals = new WeakSet<object>();
-
-export function registerSignal(signal: AbortSignal): void {
-  instanceSignals.add(signal);
-}
-
-export function isInstanceSignal(value: unknown): boolean {
-  return isObject(value) && instanceSignals.has(value);
-}
-
-type Branch = {
-  initial: object;
-  saved: object;
-  copy?: object;
-  keys: string[];
-  index: number;
-};
-
-function branch(initial: object, saved: object): Branch {
-  return { initial, saved, keys: Object.keys(initial), index: 0 };
-}
-
-function replace(parent: Branch, key: string, value: object) {
-  parent.copy ??= Array.isArray(parent.saved)
-    ? parent.saved.slice()
-    : { ...parent.saved };
-  Object.defineProperty(parent.copy, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
-
-function placeholder(value: object) {
-  // serialize(scope) retains the signal. A JSON round trip leaves {}.
-  return (
-    instanceSignals.has(value) ||
-    (Object.getPrototypeOf(value) === Object.prototype &&
-      Object.keys(value).length === 0)
-  );
-}
+// A number counts parent links from this instance. Branches list only the
+// properties that contain signals, including numeric keys of arrays.
+export type SignalPaths = number | Paths;
 
 function isObject(value: unknown): value is object {
   return value !== null && typeof value === 'object';
 }
 
-// Walk matching paths without using the JS call stack. Only copy branches
-// that actually need a live signal, since several forks can share a snapshot.
-export function restoreSignals(initial: unknown, saved: unknown): unknown {
-  if (!isObject(initial) || !isObject(saved) || saved === initial) return saved;
-  if (instanceSignals.has(initial)) return placeholder(saved) ? initial : saved;
+type Paths = { [key: string]: SignalPaths };
 
-  const root = branch(initial, saved);
-  const stack = [root];
-  const active = new WeakSet([initial]);
-  while (stack.length) {
-    const parent = stack[stack.length - 1]!;
-    if (parent.index === parent.keys.length) {
-      stack.pop();
-      active.delete(parent.initial);
-      const above = stack[stack.length - 1];
-      if (above && parent.copy)
-        replace(above, above.keys[above.index - 1]!, parent.copy);
-      continue;
+type Branch = {
+  source: object;
+  keys: string[];
+  index: number;
+  paths?: Paths;
+};
+
+// Sample results may be deep or share subtrees. Visit each object once,
+// reusing its completed paths and skipping back edges on the active stack.
+export function signalPaths(
+  value: unknown,
+  owners: AbortSignal[],
+): SignalPaths | undefined {
+  if (!isObject(value)) return;
+  const seen = new WeakMap<object, SignalPaths | undefined>();
+  const stack: Branch[] = [];
+  function attach(paths: SignalPaths | undefined) {
+    const parent = stack[stack.length - 1];
+    if (parent && paths !== undefined) {
+      const key = parent.keys[parent.index - 1]!;
+      (parent.paths ??= Object.create(null))[key] = paths;
     }
-    const key = parent.keys[parent.index++]!;
-    if (!Object.hasOwn(parent.saved, key)) continue;
-    const previous = Reflect.get(parent.saved, key);
-    if (!isObject(previous)) continue;
-    // Enumerable accessors participate in JSON serialization too.
-    const current = Reflect.get(parent.initial, key);
-    if (!isObject(current) || previous === current || active.has(current))
-      continue;
-    if (instanceSignals.has(current)) {
-      if (placeholder(previous)) replace(parent, key, current);
-      continue;
-    }
-    active.add(current);
-    stack.push(branch(current, previous));
   }
-  return root.copy ?? saved;
+  function visit(source: object) {
+    if (seen.has(source)) return attach(seen.get(source));
+    const depth = owners.indexOf(source as AbortSignal);
+    if (depth >= 0) {
+      seen.set(source, depth);
+      attach(depth);
+    } else {
+      seen.set(source, undefined);
+      stack.push({ source, keys: Object.keys(source), index: 0 });
+    }
+  }
+  visit(value);
+  while (stack.length) {
+    const branch = stack[stack.length - 1]!;
+    if (branch.index === branch.keys.length) {
+      seen.set(branch.source, branch.paths);
+      stack.pop();
+      attach(branch.paths);
+      continue;
+    }
+    const key = branch.keys[branch.index++]!;
+    const child = Reflect.get(branch.source, key);
+    if (isObject(child)) visit(child);
+  }
+  return seen.get(value);
+}
+
+function placeholder(value: unknown) {
+  if (!isObject(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return (
+    value instanceof AbortSignal ||
+    (proto &&
+      Object.getPrototypeOf(proto) === null &&
+      Object.keys(value).length === 0)
+  );
+}
+
+// Copy only the affected branches. On the wire, signals become empty objects.
+// During activation the same paths pick live signals from the new ancestry.
+export function replaceSignals(
+  value: unknown,
+  paths: SignalPaths,
+  owners?: AbortSignal[],
+  legacy = false,
+): unknown {
+  const copies = new WeakMap<object, object>();
+  const stack: { copy: object; paths: Paths }[] = [];
+  function replace(source: unknown, path: SignalPaths): unknown {
+    if (typeof path === 'number') {
+      if (legacy && !placeholder(source)) return source;
+      return owners ? (owners[path] ?? source) : {};
+    }
+    if (!isObject(source) || !isObject(path)) return source;
+    const existing = copies.get(source);
+    if (existing) return existing;
+    const copy = Array.isArray(source) ? source.slice() : { ...source };
+    copies.set(source, copy);
+    stack.push({ copy, paths: path });
+    return copy;
+  }
+  const result = replace(value, paths);
+  while (stack.length) {
+    const branch = stack.pop()!;
+    for (const [key, path] of Object.entries(branch.paths)) {
+      if (Object.hasOwn(branch.copy, key))
+        Reflect.set(
+          branch.copy,
+          key,
+          replace(Reflect.get(branch.copy, key), path),
+        );
+    }
+  }
+  return result;
 }

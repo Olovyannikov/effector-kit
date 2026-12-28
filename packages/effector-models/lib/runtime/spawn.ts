@@ -1,17 +1,7 @@
-import { createEffect, type Effect } from 'effector';
+import type { Effect } from 'effector';
+import { createModelEffect } from './graph';
 import type { FxCommand, Options } from './types';
 
-export class KeyTakenError extends Error {
-  override name: string = 'KeyTakenError';
-  constructor(id: string) {
-    super('Instance already exists: ' + id);
-  }
-}
-export function abortError(): Error {
-  return Object.assign(new Error('Instance has been deleted'), {
-    name: 'AbortError',
-  });
-}
 export type Request = {
   key: string | undefined;
   payload: unknown;
@@ -19,10 +9,18 @@ export type Request = {
   params: unknown;
 };
 type Start = (request: Request) => Promise<unknown>;
-const links = new WeakMap<object, { run: Start; field: string }>();
+const links = new WeakMap<
+  object,
+  { run: Start; field: string; local: boolean }
+>();
 
-export function register(ref: object, run: Start, field: string): void {
-  links.set(ref, { run, field });
+export function register(
+  ref: object,
+  run: Start,
+  field: string,
+  local: boolean,
+): void {
+  links.set(ref, { run, field, local });
 }
 
 export function spawn<C, P, D>(
@@ -36,11 +34,11 @@ export function spawn<P, D>(
   const link = links.get(command);
   if (!link || typeof options === 'function')
     throw new TypeError('Expected a model effect and optional configuration');
-  return createEffect<P, D, unknown>(params => {
+  return createModelEffect<P, D, unknown>(params => {
     const key = options?.key?.(params);
     if (options?.key && typeof key !== 'string')
       throw new TypeError('Expected a string key');
     const payload = options?.payload ? options.payload(params) : params;
     return link.run({ key, field: link.field, payload, params }) as Promise<D>;
-  });
+  }, link.local);
 }

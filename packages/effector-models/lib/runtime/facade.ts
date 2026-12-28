@@ -7,7 +7,7 @@ import {
   type Store,
 } from 'effector';
 import {
-  createAddFx,
+  createModelEffect,
   route,
   port,
   projectionFactory,
@@ -423,7 +423,7 @@ export function facade(
   let $items: Store<State[]> | undefined;
   let $count: Store<number> | undefined;
   const makeAdd = () =>
-    createAddFx((params: Input | readonly Input[] | void) =>
+    createModelEffect((params: Input | readonly Input[] | void) =>
       add(
         path,
         params === undefined

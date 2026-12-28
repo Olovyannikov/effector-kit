@@ -17,7 +17,7 @@ import {
   type Input,
   type Schema,
 } from './graph';
-import { abortError } from './spawn';
+import { abortError } from './errors';
 import type { Context, Shape } from './types';
 import type { State, Packet } from './facade';
 import type { Saved } from './snapshot';
@@ -58,6 +58,7 @@ export function build(
   target: Unit<Notice>,
   nested: Set<object>,
   persist: boolean,
+  ancestors: AbortSignal[] = [],
   saved?: Saved,
 ): {
   id: string;
@@ -66,6 +67,7 @@ export function build(
   schema: Schema;
   fields: Shape;
   controller: AbortController;
+  signals: AbortSignal[];
   reset: () => void;
   restored: () => void;
   inputs: Input[];
@@ -103,15 +105,10 @@ export function build(
         return { fields, created, restored, reset, deleted };
       },
     );
-    const { schema, inputs } = prepare(
-      region,
-      scope,
-      fields,
-      nested,
-      persist,
-      controller.signal,
-    );
-    if (scope && saved !== undefined) seed(region, scope, inputs, saved);
+    const signals = persist ? [controller.signal, ...ancestors] : [];
+    const { schema, inputs } = prepare(region, scope, fields, nested, signals);
+    if (scope && saved !== undefined)
+      seed(region, scope, inputs, saved, signals);
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),
     );
@@ -119,6 +116,7 @@ export function build(
       id,
       region,
       controller,
+      signals,
       token,
       schema,
       inputs,

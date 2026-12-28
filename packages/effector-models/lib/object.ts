@@ -9,7 +9,7 @@ import {
   type StoreWritable,
 } from 'effector';
 import {
-  createAddFx,
+  createModelEffect,
   followSelection,
   instanceBinding,
   orderCommand,
@@ -214,7 +214,7 @@ function operations<S extends object>(
     },
     true,
   );
-  const addFx = createAddFx((input: Batch<Input<S>> | void) =>
+  const addFx = createModelEffect((input: Batch<Input<S>> | void) =>
     rows[internal].allocate(
       input === undefined
         ? [undefined]

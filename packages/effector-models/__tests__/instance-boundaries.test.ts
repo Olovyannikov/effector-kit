@@ -187,3 +187,54 @@ test('private seed cannot expose a writable store to another fork', async () => 
   const other = fork({ values: [root.seed({ a: { n: 2 } })] });
   expect(other.getState(root.$state)).toEqual({ a: { n: 2 } });
 });
+
+test('cross-fork projected child addFx follows the target fork', async () => {
+  const projects = model(() => ({ Tasks: model(() => ({})) })).instances;
+  const bind = () => projects.at('p').Tasks.instances;
+  let tasks!: ReturnType<typeof bind>;
+  const reader = model(() => {
+    tasks = bind();
+    return {};
+  }).instances;
+  const a = fork(),
+    b = fork();
+  for (const scope of [a, b])
+    await allSettled(projects.create, { scope, params: { id: 'p' } });
+  await allSettled(reader.create, { scope: a, params: { id: 'r' } });
+  await allSettled(tasks.create, { scope: b, params: { id: 'ok' } });
+  expect(b.getState(projects.at('p').Tasks.instances.$ids)).toEqual(['ok']);
+  const result = await allSettled(tasks.addFx, { scope: b, params: {} });
+  expect(result.status).toBe('done');
+  expect(b.getState(projects.at('p').Tasks.instances.$ids)).toEqual([
+    'ok',
+    'model-1',
+  ]);
+  expect(a.getState(projects.at('p').Tasks.instances.$ids)).toEqual([]);
+});
+
+test('a live local addFx reports foreign failures in the graph', async () => {
+  const make = () => model(() => ({})).instances;
+  let rows!: ReturnType<typeof make>;
+  const p = model(() => {
+    rows = make();
+    return {};
+  }).instances;
+  const owner = fork(),
+    other = fork();
+  await allSettled(p.create, { scope: owner, params: { id: 'p' } });
+  const $names = createStore<string[]>([]).on(
+    rows.addFx.failData,
+    (s, error) => [...s, error instanceof Error ? error.name : String(error)],
+  );
+  const $statuses = createStore<string[]>([]).on(
+    rows.addFx.finally,
+    (s, { status }) => [...s, status],
+  );
+  const go = createEvent();
+  sample({ clock: go, fn: () => ({}), target: rows.addFx });
+  await allSettled(go, { scope: other });
+  const result = await allSettled(rows.addFx, { scope: other, params: {} });
+  expect(result).toMatchObject(aborted);
+  expect(other.getState($statuses)).toEqual(['fail', 'fail']);
+  expect(other.getState($names)).toEqual(['AbortError', 'AbortError']);
+});

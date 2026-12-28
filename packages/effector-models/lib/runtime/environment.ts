@@ -135,7 +135,7 @@ function bookFor(env: Environment): Book {
           .filter(child => child.persistent)
           .map(child => [child.owner!.name!, bookFor(child)]),
       );
-      return [id, record(env.scope!, slot.inputs, children)];
+      return [id, record(env.scope!, slot, children)];
     }),
   );
   return env.lastId

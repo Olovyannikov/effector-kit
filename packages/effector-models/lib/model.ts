@@ -12,7 +12,7 @@ import {
 } from 'effector';
 
 import { type At, type AtId, atOf } from './at';
-import { abortError } from './runtime/spawn';
+import { abortError } from './runtime/errors';
 import {
   guardObjectWrites,
   queueRows,

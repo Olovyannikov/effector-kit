@@ -14,7 +14,8 @@ import {
 import { dispose, inScope, listen, type Schema } from './graph';
 import { build, read, stop, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
-import { abortError, KeyTakenError, register, type Request } from './spawn';
+import { abortError, KeyTakenError } from './errors';
+import { register, type Request } from './spawn';
 import type { Context, Failure, Model, Shape } from './types';
 import {
   active,
@@ -98,6 +99,7 @@ function construct(
     definition.notify,
     nested,
     env.persistent && !temporary,
+    env.owner?.slot.signals,
     saved,
   );
   const slot: Slot = {
@@ -567,7 +569,12 @@ export function model<A extends object, C = void>(
   const shape = layout();
   const view = facade(
     (ref, selectors, key) =>
-      register(ref, request => start(definition, request, selectors), key),
+      register(
+        ref,
+        request => start(definition, request, selectors),
+        key,
+        definition.nested,
+      ),
     (selectors, inputs) => add(definition, selectors, inputs),
     shape,
   );

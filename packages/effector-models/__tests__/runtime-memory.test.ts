@@ -17,7 +17,7 @@ import {
   type Node,
 } from 'effector';
 import { expect, test } from 'vitest';
-import { model, type Context } from '../lib';
+import { model, spawn, type Context } from '../lib';
 import { collect } from './collect';
 
 function nodeOf(unit: effector.Unit<unknown>) {
@@ -771,3 +771,72 @@ test.each(['object', 'functional'])(
     await allSettled(createEvent(), { scope: other });
   },
 );
+
+test.each(['inside', 'outside'])(
+  'foreign calls release spawn created %s the parent description',
+  async where => {
+    const other = fork();
+    async function cycle() {
+      const makeChild = () =>
+        model(() => ({
+          loadFx: createEffect((n: number) => n + 1),
+        }));
+      let child!: ReturnType<typeof makeChild>;
+      const makeRun = () => spawn(child.loadFx);
+      let run!: ReturnType<typeof makeRun>;
+      const parents = model(() => {
+        child = makeChild();
+        if (where === 'inside') run = makeRun();
+        return {};
+      }).instances;
+      const scope = fork();
+      await allSettled(parents.create, { scope, params: { id: 'p' } });
+      if (where === 'outside') run = makeRun();
+      const result = await scopeBind(run, { scope: other })(1).catch(
+        error => error.name,
+      );
+      expect(result).toBe('AbortError');
+      await allSettled(parents.delete, { scope, params: 'p' });
+      return new WeakRef(run);
+    }
+    const refs = [];
+    for (let i = 0; i < 5; i++) refs.push(await cycle());
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    await allSettled(createEvent(), { scope: other });
+  },
+);
+
+test('deleting a binding during a shared job releases counters in the calling fork', async () => {
+  const other = fork();
+  let finish!: () => void;
+  const job = model(() => ({
+    loadFx: createEffect(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        }),
+    ),
+  }));
+  async function cycle() {
+    const makeRun = () => spawn(job.loadFx);
+    let run!: ReturnType<typeof makeRun>;
+    const parents = model(() => {
+      run = makeRun();
+      return {};
+    }).instances;
+    const scope = fork();
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    const pending = scopeBind(run, { scope: other })();
+    expect(other.getState(run.pending)).toBe(true);
+    await allSettled(parents.delete, { scope, params: 'p' });
+    finish();
+    await pending;
+    await allSettled(other);
+    return new WeakRef(run);
+  }
+  const ref = await cycle();
+  await collect();
+  expect(ref.deref()).toBeUndefined();
+  await allSettled(createEvent(), { scope: other });
+});
