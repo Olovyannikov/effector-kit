@@ -75,6 +75,12 @@
 
 <Demo app="tree-todo" title="Дерево задач · @effector-tools/models" :height="720" open-label="Открыть" source-label="Исходники" />
 
+### Дерево задач на Vue
+
+В версии на Vue та же модель. Компонент `TodoItem.vue` вызывает [`useModel`](./api#vue) для своей задачи и выводит подзадачи через `v-for` с ключом по id.
+
+<Demo app="tree-todo-vue" title="Дерево задач на Vue · @effector-tools/models" :height="720" open-label="Открыть" source-label="Исходники" />
+
 ## Заметки: оптимистичное создание
 
 Заметка появляется сразу и сохраняется в фоне. Создайте заметку и начните

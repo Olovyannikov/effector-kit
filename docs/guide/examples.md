@@ -78,6 +78,12 @@ reference application.
 
 <Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 
+### Tree todo list with Vue
+
+The Vue version uses the same model. Each `TodoItem.vue` calls [`useModel`](./api#vue) for its task and renders its children with `v-for` keyed by id.
+
+<Demo app="tree-todo-vue" title="Tree todo list with Vue · @effector-tools/models" :height="720" />
+
 ## Notes: optimistic creation
 
 A note appears at once and is saved in the background. Create a note and
