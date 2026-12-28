@@ -9,6 +9,7 @@ import {
   scopeBind,
   serialize,
   is,
+  type Store,
 } from 'effector';
 import { expect, test } from 'vitest';
 import { model, spawn, type Context } from '../lib';
@@ -253,6 +254,51 @@ test.each(['selection', 'tasks'])(
     await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
     await allSettled(Projects.instances.delete, { scope, params: 'p' });
     expect(scope.getState($removed)).toEqual(['a']);
+  },
+);
+
+test.each([
+  ['selector', 'x'],
+  ['x', 'selector'],
+])(
+  'deleting %s and %s together still delivers the captured deletion',
+  async (first, second) => {
+    let $selected!: Store<string>;
+    const Rows = model(({ id, deleted, created }) => {
+      const $pick = createStore('x');
+      if (id === 'selector') $selected = $pick;
+      const Tasks = model(({ deleted }) => ({
+        closed: deleted.map(() => id),
+      }));
+      sample({
+        clock: created,
+        fn: () => ({ id: 't' }),
+        target: Tasks.instances.create,
+      });
+      return { Tasks, closed: deleted.map(() => id) };
+    });
+    const scope = fork();
+    const entries = [{ id: 'selector' }, { id: 'x' }];
+    await allSettled(Rows.instances.create, { scope, params: entries });
+    const row = Rows.instances.at($selected);
+    const task = row.Tasks.instances.at('t');
+    const $log = createStore<string[]>([])
+      .on(row.closed, (log, id) => [...log, 'row ' + id])
+      .on(row.instance.deleted, log => [...log, 'deleted'])
+      .on(task.closed, (log, id) => [...log, 'task ' + id])
+      .on(task.instance.deleted, log => [...log, 'task deleted']);
+    await allSettled(Rows.instances.delete, { scope, params: [first, second] });
+    expect(scope.getState($log)).toEqual([
+      'row x',
+      'task x',
+      'task deleted',
+      'deleted',
+    ]);
+    await allSettled(Rows.instances.create, { scope, params: { id: 'x' } });
+    await allSettled(row.instance.delete, { scope });
+    expect(scope.getState(Rows.instances.$ids)).toEqual(['x']);
+    await allSettled(Rows.instances.delete, { scope, params: 'x' });
+    expect(scope.getState($log)).toHaveLength(4);
   },
 );
 

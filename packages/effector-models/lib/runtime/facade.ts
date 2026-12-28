@@ -2,7 +2,6 @@ import {
   combine,
   createEvent,
   createStore,
-  sample,
   type EventCallable,
   type Store,
 } from 'effector';
@@ -285,14 +284,17 @@ export function facade(
     const $row = combine($id, $state, (key, state) =>
       key !== null && Object.hasOwn(state, key) ? state[key]! : null,
     );
+    const captured = createEvent<{ id: string | null }>();
+    route(beginDelete, captured, (_, id) => ({ id }), {
+      selector: $id,
+      filter: () => true,
+    });
     const $before = createStore<{ id: string | null } | null>(null, {
       serialize: 'ignore',
     })
-      .on(sample({ clock: beginDelete, source: $id }), (_, id) => ({ id }))
+      .on(captured, (_, value) => value)
       .reset(endDelete);
-    const $selected = combine($before, $id, (before, id) =>
-      before ? before.id : id,
-    );
+    const delivery = { selector: $id, captured: $before };
     const opened = createEvent<unknown>();
     const resumed = createEvent<State>();
     const closed = createEvent<State>();
@@ -305,7 +307,7 @@ export function facade(
       filter: (v, id) => v.id === id,
     });
     route(deleted, closed, v => v.state, {
-      selector: $selected,
+      ...delivery,
       filter: (v, id) => v.id === id,
     });
     const createHere = createEvent<unknown>();
@@ -368,7 +370,7 @@ export function facade(
         child.deliver,
         packet => ({ path: packet.path.slice(1), message: packet.message }),
         {
-          selector: $selected,
+          ...delivery,
           filter: ({ path }, id) => path[0]?.id === id && path[0].model === key,
         },
       );
@@ -399,7 +401,7 @@ export function facade(
                   );
                 }
                 route(global.source, local.source, v => v.payload, {
-                  selector: $selected,
+                  ...delivery,
                   filter: (v, id) => id === v.id,
                 });
                 return local.kind ? local.event : earlyMember(local, child);

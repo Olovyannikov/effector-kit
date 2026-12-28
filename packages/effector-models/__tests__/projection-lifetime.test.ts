@@ -830,6 +830,39 @@ test('a selection cannot write through a released input of a source object', asy
   expect(scope.getState(rows.$state)).toEqual({ x: { n: 1 } });
 });
 
+test.each(['filter', 'sortBy'])(
+  'a skipped %s command leaves the released source collectible',
+  async mode => {
+    const scope = fork();
+    const rows = model({ n: 1 }).instances;
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const first = readerFor(() => {
+      const source = { id: 'x' };
+      return { $source: createStore(source), ref: new WeakRef(source) };
+    });
+    const second = readerFor(() => {
+      const { $source } = first.binding.current!;
+      return mode === 'filter'
+        ? rows.filter($source, (_, key, id) => key.id === id)
+        : rows.sortBy({ key: $source }, () => 0);
+    });
+    await expectCollected(async () => {
+      await allSettled(first.readers.create, { scope, params: { id: 'a' } });
+      await allSettled(second.readers.create, { scope, params: { id: 'b' } });
+      const { ref } = first.binding.current!;
+      const selection = second.binding.current!;
+      await allSettled(first.readers.delete, { scope, params: 'a' });
+      await allSettled(selection.update, { scope, params: { n: 2 } });
+      await allSettled(selection.delete, { scope });
+      await allSettled(second.readers.delete, { scope, params: 'b' });
+      delete first.binding.current;
+      delete second.binding.current;
+      return ref;
+    });
+    expect(scope.getState(rows.$state)).toEqual({ x: { n: 1 } });
+  },
+);
+
 test('child allocation and spawn reject after a parent selector is released', async () => {
   const parents = model(() => ({
     Jobs: model(() => ({ runFx: createEffect(async () => 1) })),
@@ -881,6 +914,47 @@ test.each(['child', 'ref'])(
     expect(await removeParent(owner)).toEqual(['x', 'x']);
     await allSettled(readers.create, { scope: owner, params: { id: 'fail' } });
     expect(await removeParent(owner)).toEqual(['x', 'x']);
+  },
+);
+
+test.each(['before', 'after', 'stopped', 'rollback', 'sibling'])(
+  'self-relations close independently of abort listeners (%s)',
+  async mode => {
+    const Rows = model({ parent: null as string | null });
+    const rows = Rows.instances;
+    const scope = fork();
+    const remove = scopeBind(rows.delete, { scope });
+    const readers = model(({ id, $signal }) => {
+      const listen = () =>
+        $signal.watch(signal => {
+          signal.addEventListener('abort', event => {
+            if (mode === 'stopped' || mode === 'rollback')
+              event.stopImmediatePropagation();
+            else remove('x');
+          });
+        });
+      if (mode === 'sibling' && id === 'first') {
+        listen();
+        return {};
+      }
+      if (mode !== 'after' && mode !== 'sibling') listen();
+      child({ parent: Rows, children: Rows, field: 'parent' });
+      if (mode === 'after') listen();
+      if (mode === 'rollback') throw Error('rollback');
+      return {};
+    }).instances;
+    const ids = mode === 'sibling' ? ['first', 'owner'] : ['owner'];
+    await allSettled(rows.create, {
+      scope,
+      params: [{ id: 'x' }, { id: 'y', payload: { parent: 'x' } }],
+    });
+    await allSettled(readers.create, {
+      scope,
+      params: ids.map(id => ({ id })),
+    });
+    await allSettled(readers.delete, { scope, params: ids });
+    if (mode === 'stopped' || mode === 'rollback') remove('x');
+    expect(scope.getState(rows.$ids)).toEqual(['y']);
   },
 );
 

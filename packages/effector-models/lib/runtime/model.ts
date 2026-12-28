@@ -51,6 +51,7 @@ function release(env: Environment, slot: Slot) {
 function rollback(env: Environment, slot: Slot) {
   const started = slot.phase !== 'constructed';
   slot.phase = 'closing';
+  closeWrites(slot.controller.signal);
   if (started) stop(slot);
   else slot.controller.abort();
   for (const child of slot.owned) {

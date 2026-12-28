@@ -74,10 +74,14 @@ an accessor and Vue returns a computed ref.
   before a reader can cache a selector. The selection can be created later
   or by another instance. Commands check the selector and its inputs before
   delivery so a released store cannot redirect writes to its default id.
+  Selections check their inputs before sampling to avoid repopulating a
+  released store in the fork. Deletion events use the id captured at the
+  start of the batch, even when the selector is released in that batch.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks
-  are keyed by fork and removed on abort, including failed creation.
+  are keyed by fork and detached before any abort listener runs. Failed
+  creation also detaches hooks before aborting the failed instance.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
   Reads that initialize a new projection do not subscribe the global graph.

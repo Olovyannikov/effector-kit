@@ -1,6 +1,7 @@
 import {
   combine,
   createEvent,
+  type Event,
   type EventCallable,
   is,
   sample,
@@ -253,10 +254,14 @@ function createLens<
     const called = createEvent<Call<Payload>>();
     const available = deps.map(selectorGuard);
 
+    // A sample filter runs after the source read, which would initialize
+    // released stores in the calling fork again.
+    const accepted: Event<Payload> = event.filter({
+      fn: () => available.every(check => check()),
+    });
     sample({
-      clock: event,
+      clock: accepted,
       source: [...deps],
-      filter: () => available.every(check => check()),
       fn: (context, payload) => ({ payload, context }),
       target: called,
       batch: mode !== 'selection',

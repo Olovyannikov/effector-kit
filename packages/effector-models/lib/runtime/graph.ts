@@ -79,8 +79,15 @@ let projectionOwner: ProjectionOwner | undefined;
 // Abort listeners run synchronously. Close every writer in the cascade
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
+const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
 export function closeWrites(signal: AbortSignal): void {
   closing.add(signal);
+  // User listeners may run first or stop propagation. Detach every local
+  // self-relation before dispatching the first abort in the cascade.
+  const cleanup = relationCleanup.get(signal);
+  if (!cleanup) return;
+  relationCleanup.delete(signal);
+  for (const detach of cleanup) detach();
 }
 
 function isLive(owner: ProjectionOwner) {
@@ -103,15 +110,15 @@ export function relationHooks<T>(): {
         return;
       }
       const signal = projectionOwner.signal.deref();
-      if (!signal || signal.aborted) return;
+      if (!signal || !isLive(projectionOwner)) return;
       local ??= new WeakMap();
       const key = currentRoutes();
       const hooks = local.get(key) ?? new Set<T>();
       local.set(key, hooks);
       hooks.add(hook);
-      signal.addEventListener('abort', () => hooks.delete(hook), {
-        once: true,
-      });
+      const cleanup = relationCleanup.get(signal) ?? [];
+      cleanup.push(() => hooks.delete(hook));
+      relationCleanup.set(signal, cleanup);
     },
     active() {
       const hooks = local?.get(currentRoutes());
@@ -123,12 +130,17 @@ export function relationHooks<T>(): {
 // Capture the writer's owner once. Extensions and selection commands can be
 // declared later, even from the description of another instance.
 type Access = (scope: Scope | undefined) => boolean;
+function ownsScope(
+  owner: WeakRef<Scope> | undefined,
+  scope: Scope | undefined,
+) {
+  return owner ? !!scope && owner.deref() === scope : !scope;
+}
+
 function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
-  return scope =>
-    isLive(owner) &&
-    (owner.scope ? !!scope && owner.scope.deref() === scope : !scope);
+  return scope => isLive(owner) && ownsScope(owner.scope, scope);
 }
 
 // A saved spawn resolves its path without launching the bound command.
@@ -712,9 +724,7 @@ const rejectReleased = step.filter({
 function instanceEffectGuard(owner: WeakRef<Scope> | undefined) {
   return step.filter({
     fn: (call, _, stack) => {
-      if (owner ? stack.scope && owner.deref() === stack.scope : !stack.scope)
-        return true;
-      return rejectCall(call, stack);
+      return ownsScope(owner, stack.scope) || rejectCall(call, stack);
     },
   });
 }
@@ -968,6 +978,40 @@ export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
   return event;
 }
 
+type CapturedId = Store<{ id: string | null } | null>;
+
+function selectionSteps($id: Store<string | null>, $captured?: CapturedId) {
+  const available = selectorGuard($id);
+  if (!$captured)
+    return [
+      step.filter({ fn: available }),
+      step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
+    ];
+
+  // Outputs from a deletion use the selection captured before teardown.
+  // Don't read the live store at all if the batch already has an address.
+  return [
+    step.mov({
+      from: 'store',
+      store: nodeOf($captured).meta.stateRef,
+      to: 'a',
+    }),
+    step.filter({
+      fn: (_, __, stack) => {
+        if (stack.a) {
+          stack.a = stack.a.id;
+          return true;
+        }
+        if (!available()) return false;
+        // Effector reads the current stack's scope.
+        // eslint-disable-next-line effector/no-getState
+        stack.a = $id.getState();
+        return true;
+      },
+    }),
+  ];
+}
+
 // A permanent sample link keeps its last clock payload in the fork. These
 // synchronous routes need only the current stack, even for an undefined payload.
 export function route<P, T>(
@@ -976,6 +1020,7 @@ export function route<P, T>(
   map: (value: P, id: string | null) => T,
   options?: {
     selector?: Store<string | null>;
+    captured?: CapturedId;
     bound?: boolean;
     filter: (value: P, id: string | null) => boolean;
   },
@@ -987,13 +1032,7 @@ export function route<P, T>(
     regional: true,
     family: { owners: [source] },
     node: [
-      selector && step.filter({ fn: selectorGuard(selector) }),
-      selector &&
-        step.mov({
-          from: 'store',
-          store: nodeOf(selector).meta.stateRef,
-          to: 'a',
-        }),
+      ...(selector ? selectionSteps(selector, options?.captured) : []),
       options &&
         step.filter({
           fn: (value, _, stack) => options.filter(value, stack.a),
