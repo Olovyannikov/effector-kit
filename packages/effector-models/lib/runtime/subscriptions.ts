@@ -2,6 +2,9 @@ import {
   clearNode,
   createNode,
   createStore,
+  fork,
+  scopeBind,
+  step,
   type Node,
   type Scope,
   type StateRef,
@@ -10,36 +13,249 @@ import {
 // Effector 23 enqueues clock.next in declaration order. Moving a listener to
 // additionalLinks would put it after every unbatched sample on that clock.
 // Keep a position in next and let each fork own the actual subscription.
-type Routes = WeakMap<Node, Node>;
+type Registry = Record<string, unknown>;
+type GlobalRef = StateRef & { initial: unknown };
+type Routes = WeakMap<Node, Node> & {
+  registry?: WeakRef<Registry>;
+  released?: Set<string>;
+};
 const $routes = createStore(null, { serialize: 'ignore' }).map(
   (): Routes => new WeakMap(),
 );
-const positions = new WeakMap<Node, { next: Node[]; users: number }>();
+const positions = new WeakMap<
+  Node,
+  { next: Node[]; users: number; shared: boolean }
+>();
 
 function routesFor(scope?: Scope) {
   // Effector selects the current fork before reading a node's steps.
   // eslint-disable-next-line effector/no-getState
-  return scope ? scope.getState($routes) : $routes.getState();
+  const routes = scope ? scope.getState($routes) : $routes.getState();
+  if (scope && !routes.registry) {
+    const { reg } = scope as Scope & { reg: Registry };
+    routes.registry = new WeakRef(reg);
+    if (routes.released) {
+      for (const id of routes.released) delete reg[id];
+      delete routes.released;
+    }
+  }
+  return routes;
 }
 
-function createPosition(next: Node[]): Node {
+// A binding built from a shared root can be used in a second fork. Only
+// subscribe that fork after it reads a store or sends a command through the
+// binding. The instance that built it still owns its lifetime.
+const projections = new WeakMap<Node, SharedProjection>();
+// A long-lived binding can be read by many short-lived request forks.
+const discardedReaders = new FinalizationRegistry<{
+  forks: Set<WeakRef<Routes>>;
+  ref: WeakRef<Routes>;
+}>(({ forks, ref }) => forks.delete(ref));
+const routesRef: StateRef = ($routes as typeof $routes & { graphite: Node })
+  .graphite.meta.stateRef;
+
+// combine reads inputs at construction. Use global defaults without
+// treating internal reads as a subscription from the global graph.
+let building = 0;
+export const withGlobalDefaults: <T>(create: () => T) => T = scopeBind(
+  <T>(create: () => T) => {
+    building++;
+    try {
+      return create();
+    } finally {
+      building--;
+    }
+  },
+  { safe: true },
+);
+
+// A scoped binding must not save a live row as its permanent defaultState.
+// Let Effector compute defaults in an empty scope, then initialize the real
+// reader from its own inputs. The temporary scope never subscribes.
+export function withBindingDefaults<T>(create: () => T): T {
+  return withGlobalDefaults(() => scopeBind(create, { scope: fork() })());
+}
+
+// A global read bypasses the fork's before steps. On first use, bring
+// map inputs and combine's private shape up to date without emitting events
+// for writes made before the subscription.
+function refreshGlobal(ref: StateRef) {
+  for (const op of ref.before ?? []) {
+    if (op.type !== 'map' || !op.from || op.from === routesRef) continue;
+    const source = op.from;
+    if (source.type === 'list' || source.type === 'shape') {
+      const shape = Array.isArray(source.current)
+        ? [...source.current]
+        : { ...source.current };
+      for (const field of source.before ?? []) {
+        if (field.type === 'field') shape[field.field] = field.from.current;
+      }
+      source.current = shape;
+    }
+    ref.current = op.fn ? op.fn(source.current) : source.current;
+  }
+}
+
+export class SharedProjection {
+  readonly ids: Set<string> = new Set();
+  readonly readers: WeakSet<Routes> = new WeakSet();
+  private readonly forks = new Set<WeakRef<Routes>>();
+  private readonly globalRefs = new Set<WeakRef<GlobalRef>>();
+
+  constructor(private readonly parent?: SharedProjection) {}
+
+  static has(node: Node): boolean {
+    return projections.has(node);
+  }
+
+  subscribe(scope: Scope | undefined): void {
+    this.open(routesFor(scope));
+  }
+
+  private open(routes: Routes) {
+    if (this.readers.has(routes)) return;
+    this.readers.add(routes);
+    this.parent?.open(routes);
+    if (routes === routesRef.current) {
+      // Resolve the inputs of each store before its first global command.
+      for (const weak of this.globalRefs) {
+        const ref = weak.deref();
+        if (ref) void ref.current;
+      }
+      return;
+    }
+    const ref = new WeakRef(routes);
+    this.forks.add(ref);
+    discardedReaders.register(routes, { forks: this.forks, ref }, this);
+  }
+
+  private watchGlobal(ref: GlobalRef, immediate: boolean) {
+    this.globalRefs.add(new WeakRef(ref));
+    if (immediate || this.readers.has(routesRef.current)) {
+      refreshGlobal(ref);
+      return;
+    }
+    const initial = ref.current;
+    const set = (value: unknown) =>
+      Object.defineProperty(ref, 'current', {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    // A dependent store can read an input before the loop in open reaches
+    // it. Restore the ordinary data property once, in dependency order.
+    Object.defineProperty(ref, 'current', {
+      configurable: true,
+      get: () => {
+        if (building) return initial;
+        if (!this.readers.has(routesRef.current)) {
+          this.open(routesRef.current);
+        } else {
+          set(initial);
+          refreshGlobal(ref);
+        }
+        return ref.current;
+      },
+      set,
+    });
+  }
+
+  reserve(members: Set<Node>): Set<Node> {
+    const added = new Set<Node>();
+    for (const node of members) {
+      if (projections.has(node)) continue;
+      projections.set(node, this);
+      added.add(node);
+    }
+    return added;
+  }
+
+  track(members: Set<Node>, mode: 'scoped' | 'global' | 'local'): void {
+    for (const node of members) {
+      const { op, stateRef, derived } = node.meta;
+      if (op === 'store') {
+        if (mode !== 'local') this.watchGlobal(stateRef, mode === 'global');
+        // scope.getState initializes refs without launching the store. Read
+        // the fork's routing table before Effector's own map/combine steps.
+        const initial = stateRef.initial;
+        (stateRef.before ??= []).unshift({
+          type: 'map',
+          from: routesRef,
+          fn: (routes: Routes) => {
+            if (!building) this.open(routes);
+            return initial;
+          },
+        });
+      } else if (op === 'effect' || (op === 'event' && !derived)) {
+        node.seq.unshift(
+          step.compute({
+            fn: (value, _, stack) => {
+              this.subscribe(stack.scope);
+              return value;
+            },
+          }),
+        );
+      }
+    }
+  }
+
+  release(): void {
+    discardedReaders.unregister(this);
+    // clearNode disconnects the graph but leaves current on a saved store.
+    // Drop the last global snapshot without notifying listeners.
+    for (const weak of this.globalRefs) {
+      const ref = weak.deref();
+      if (ref) ref.current = ref.initial;
+    }
+    this.globalRefs.clear();
+    for (const ref of this.forks) {
+      const routes = ref.deref();
+      if (!routes) continue;
+      const registry = routes.registry?.deref();
+      if (registry) {
+        for (const id of this.ids) delete registry[id];
+      } else {
+        // A direct getState in a fresh fork exposes only the routing table.
+        // Its first model write supplies the registry for deferred cleanup.
+        routes.released ??= new Set();
+        for (const id of this.ids) routes.released.add(id);
+      }
+    }
+    this.forks.clear();
+  }
+}
+
+export function recordScope(scope: Scope): void {
+  routesFor(scope);
+}
+
+type Shared = { node: WeakRef<Node>; readers: WeakSet<Routes> };
+function createPosition(next: Node[], shared?: Shared): Node {
   const empty = createNode();
+  function current() {
+    const routes = routesFor();
+    return (
+      routes.get(position) ??
+      (shared?.readers.has(routes) ? shared.node.deref() : undefined)
+    );
+  }
   const position: Node = {
     ...empty,
     get seq() {
-      return routesFor().get(position)?.seq ?? empty.seq;
+      return current()?.seq ?? empty.seq;
     },
     get scope() {
-      return routesFor().get(position)?.scope ?? empty.scope;
+      return current()?.scope ?? empty.scope;
     },
     get next() {
-      return routesFor().get(position)?.next ?? empty.next;
+      return current()?.next ?? empty.next;
     },
     get meta() {
-      return routesFor().get(position)?.meta ?? empty.meta;
+      return current()?.meta ?? empty.meta;
     },
   };
-  positions.set(position, { next, users: 0 });
+  positions.set(position, { next, users: 0, shared: !!shared });
   return position;
 }
 
@@ -50,14 +266,33 @@ function remove(nodes: Node[], node: Node) {
 
 // Reuse only consecutive positions after the last listener of this fork.
 // Crossing a regular listener would change the order of batch: false.
-function subscribe(next: Node[], index: number, routes: Routes): Node {
+function subscribe(
+  next: Node[],
+  index: number,
+  routes: Routes,
+  node: Node,
+): Node {
+  const projection = projections.get(node);
   let start = index;
-  while (start > 0) {
+  // Two bindings created in different forks can both be active in a third.
+  // They need distinct positions even before that fork first reads them.
+  while (!projection && start > 0) {
     const previous = next[start - 1]!;
-    if (!positions.has(previous) || routes.has(previous)) break;
+    const previousPosition = positions.get(previous);
+    if (!previousPosition || previousPosition.shared || routes.has(previous))
+      break;
     start--;
   }
-  const position = start < index ? next[start]! : createPosition(next);
+  const position =
+    start < index
+      ? next[start]!
+      : createPosition(
+          next,
+          projection && {
+            node: new WeakRef(node),
+            readers: projection.readers,
+          },
+        );
   if (start < index) next.splice(index, 1);
   else next[index] = position;
   positions.get(position)!.users++;
@@ -75,6 +310,7 @@ type Bindings = {
   routes: Routes;
   entries: Set<Subscription>;
   members: WeakSet<Node>;
+  projections: Set<SharedProjection>;
 };
 const bindings = new WeakMap<Node, Bindings>();
 
@@ -157,7 +393,17 @@ function releaseAll(entries: Set<Subscription>, routes?: Routes) {
   entries.clear();
 }
 
-const abandoned = new FinalizationRegistry<Set<Subscription>>(releaseAll);
+function releaseBindings(
+  live: Pick<Bindings, 'entries' | 'projections'>,
+  routes?: Routes,
+) {
+  releaseAll(live.entries, routes);
+  for (const projection of live.projections) projection.release();
+  live.projections.clear();
+}
+const abandoned = new FinalizationRegistry<
+  Pick<Bindings, 'entries' | 'projections'>
+>(releaseBindings);
 
 // A shared store owns the effect created by attach. The instance must keep
 // that effect callable even when the shared store is cleared. For map and
@@ -288,6 +534,7 @@ export function bindSubscriptions(
     routes: routesFor(scope),
     entries: new Set<Subscription>(),
     members: new WeakSet<Node>(),
+    projections: new Set<SharedProjection>(),
   };
   const { routes, entries, members } = live;
   for (const container of graph.containers) bindings.set(container, live);
@@ -296,7 +543,16 @@ export function bindSubscriptions(
   for (const node of graph.members) {
     if (node === region) continue;
     const { owners, links } = node.family;
-    if (owners.some(parent => !members.has(parent))) {
+    const projection = projections.get(node);
+    if (projection) live.projections.add(projection);
+    // Gate outgoing edges by the receiving projection. Reading a parent
+    // must not activate its refinements or the instance's local reactions.
+    const external = (parent: Node) => {
+      if (!members.has(parent)) return true;
+      const source = projections.get(parent);
+      return !!source && source !== projection && parent.next.includes(node);
+    };
+    if (owners.some(external)) {
       if (!protectLocalUnits(node, members)) continue;
       const sourceCache =
         node.meta.op === 'sample' && !node.next.length && links.length > 1;
@@ -318,10 +574,10 @@ export function bindSubscriptions(
       entries.add(entry);
       routes.set(entry.link, node);
       for (const parent of owners) {
-        if (!members.has(parent)) {
+        if (external(parent)) {
           const index = parent.next.indexOf(node);
           if (index >= 0) {
-            const position = subscribe(parent.next, index, routes);
+            const position = subscribe(parent.next, index, routes, node);
             routes.set(position, node);
             entry.positions.push(new WeakRef(position));
           }
@@ -340,7 +596,11 @@ export function bindSubscriptions(
     }
   }
   if (scope && (entries.size || graph.containers.size > 1))
-    abandoned.register(scope, entries, region);
+    abandoned.register(
+      scope,
+      { entries, projections: live.projections },
+      region,
+    );
 }
 
 export function unbindSubscriptions(region: Node): void {
@@ -348,5 +608,5 @@ export function unbindSubscriptions(region: Node): void {
   if (!live) return;
   abandoned.unregister(region);
   bindings.delete(region);
-  releaseAll(live.entries, live.routes);
+  releaseBindings(live, live.routes);
 }

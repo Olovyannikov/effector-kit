@@ -7,6 +7,7 @@ import {
   type Store,
 } from 'effector';
 import {
+  bindingAccess,
   createModelEffect,
   route,
   port,
@@ -16,6 +17,7 @@ import {
   type Port,
   type Schema,
 } from './graph';
+import { registerEarly } from './spawn';
 import type { Failure } from './types';
 
 export type Entry = { id: string; payload?: unknown };
@@ -42,7 +44,11 @@ export type Message =
 type Path = Failure['path'];
 export type Packet = { path: Path; message: Message };
 export type Operation = { path: Path; action: Action };
-export type Selector = { model: string; $id: Store<string | null> };
+export type Selector = {
+  model: string;
+  $id: Store<string | null>;
+  trySubscribe: ReturnType<typeof bindingAccess>;
+};
 type Input = { payload?: unknown };
 type Add = (path: Selector[], entries: readonly Input[]) => Promise<string[]>;
 type Register = (ref: object, path: Selector[], key: string) => void;
@@ -127,11 +133,7 @@ const eventMetadata = new Set(['kind', 'id', 'sid', 'shortName', 'targetable']);
 // Before the first creation, row.edit.map(fn) and row.Tasks.map can both
 // be valid. A child command always takes an address, an event operator a
 // callback or configuration. Only build the child graph when used as a unit.
-function earlyMember(
-  local: Port,
-  project: () => object,
-  register: (ref: object, key: string) => void,
-) {
+function earlyMember(local: Port, project: () => object) {
   let child: object | undefined;
   const field = (key: string) => Reflect.get((child ??= project()), key);
   const methods = new Map<string, object>();
@@ -182,7 +184,7 @@ function earlyMember(
         },
       });
       methods.set(key, member);
-      register(member, key);
+      registerEarly(member, () => field(key));
       return member;
     },
   });
@@ -278,14 +280,8 @@ export function facade(
     });
   }
 
-  function at(id: string | Store<string | null>) {
+  function at($id: Store<string | null>, $publicId: Store<string | null>) {
     const inBinding = projectionFactory();
-    const $id =
-      typeof id === 'string'
-        ? createStore<string | null>(id, { serialize: 'ignore' }).map(
-            value => value,
-          )
-        : id;
     const $row = combine($id, $state, (key, state) =>
       key !== null && Object.hasOwn(state, key) ? state[key]! : null,
     );
@@ -331,7 +327,7 @@ export function facade(
       create: createHere,
       reset: resetHere,
       delete: deleteHere,
-      $id,
+      $id: $publicId,
       $state: $row,
       created: opened.map(v => v),
       restored: resumed.map(v => v),
@@ -339,7 +335,11 @@ export function facade(
     };
     const members = new Map<string, object>();
 
-    function project(key: string, selectors: Selector[]) {
+    function childPath(model: string) {
+      return [...path, { model, $id, trySubscribe: bindingAccess() }];
+    }
+
+    function project(key: string) {
       const $tree = combine($id, $snapshot, (id, tree) =>
         id === null ? empty : (tree.children[id]?.[key] ?? empty),
       );
@@ -347,7 +347,7 @@ export function facade(
         register,
         add,
         branch(shape, key),
-        selectors,
+        childPath(key),
         $tree,
         boundary,
       );
@@ -380,40 +380,32 @@ export function facade(
       key => {
         const existing = members.get(key);
         if (existing) return existing;
-        const selectors = [...path, { model: key, $id }];
-        return inBinding(() => {
-          if (shape.schema?.get(key) === 'model') {
-            const child = project(key, selectors);
-            members.set(key, child);
-            return child;
-          }
-          const global = root(key);
-          const local = make(key);
-          if (global.kind !== 'output') {
-            route(
-              local.event,
-              global.event,
-              (payload, id) => ({ id, payload }),
-              {
-                selector: $id,
-                filter: (_, id) => id !== null && local.kind !== 'output',
-              },
-            );
-          }
-          route(global.source, local.source, v => v.payload, {
-            selector: $selected,
-            filter: (v, id) => id === v.id,
-          });
-          const member = local.kind
-            ? local.event
-            : earlyMember(
-                local,
-                () => inBinding(() => project(key, selectors)),
-                (ref, field) => register(ref, selectors, field),
-              );
-          members.set(key, member);
-          return member;
-        });
+        const child = () => inBinding(() => project(key), 'child');
+        const member =
+          shape.schema?.get(key) === 'model'
+            ? child()
+            : inBinding(() => {
+                const global = root(key);
+                const local = make(key);
+                if (global.kind !== 'output') {
+                  route(
+                    local.event,
+                    global.event,
+                    (payload, id) => ({ id, payload }),
+                    {
+                      selector: $id,
+                      filter: (_, id) => id !== null && local.kind !== 'output',
+                    },
+                  );
+                }
+                route(global.source, local.source, v => v.payload, {
+                  selector: $selected,
+                  filter: (v, id) => id === v.id,
+                });
+                return local.kind ? local.event : earlyMember(local, child);
+              });
+        members.set(key, member);
+        return member;
       },
       shape,
     );

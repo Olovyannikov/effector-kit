@@ -11,7 +11,7 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import { dispose, inScope, listen, type Schema } from './graph';
+import { closeWrites, dispose, inScope, listen, type Schema } from './graph';
 import { build, read, stop, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
@@ -315,6 +315,7 @@ function beginCascade(batch: Slot[]) {
   for (const slot of batch) collect(slot);
   for (const slot of closing) {
     slot.phase = 'closing';
+    closeWrites(slot.controller.signal);
     slot.buffer = [];
   }
   for (const slot of closing) slot.controller.abort();
@@ -457,7 +458,8 @@ function schedule<T>(
   return inScope<T>((scope, resolve, reject) => {
     const env = active(definition, scope);
     if (!env) return reject(abortError());
-    const path = selectors.map(({ model, $id }) => {
+    const path = selectors.map(({ model, $id, trySubscribe }) => {
+      if (trySubscribe && !trySubscribe(scope)) throw abortError();
       // Capture the selection before a queued creation or deletion changes it.
       // eslint-disable-next-line effector/no-getState
       const id = env.scope ? env.scope.getState($id) : $id.getState();
@@ -466,6 +468,12 @@ function schedule<T>(
     });
     enqueue(env.jobs, () => {
       try {
+        if (
+          selectors.some(
+            ({ trySubscribe }) => trySubscribe && !trySubscribe(scope),
+          )
+        )
+          return reject(abortError());
         const local = resolvePath(env, path);
         if (!local || local.owner?.slot.phase === 'closing')
           return reject(abortError());

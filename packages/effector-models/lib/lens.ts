@@ -6,7 +6,12 @@ import {
   sample,
   type Store,
 } from 'effector';
-import { orderCommand, projectionFactory, reconcile } from './runtime/graph';
+import {
+  bindingSource,
+  orderCommand,
+  projectionFactory,
+  reconcile,
+} from './runtime/graph';
 
 import {
   internal,
@@ -141,8 +146,12 @@ interface Call<Payload> {
 
 const noContext: Context = [];
 
-const toStore = (source: unknown): Store<unknown> =>
-  is.store(source) ? source : combine(source as Record<string, Store<unknown>>);
+const toStore = (source: unknown): Store<unknown> => {
+  if (is.store(source)) return bindingSource(source);
+  const stores = source as Record<string, Store<unknown>>;
+  for (const $store of Object.values(stores)) bindingSource($store);
+  return combine(stores);
+};
 
 const sameItems = (next: readonly unknown[], prev: readonly unknown[]) =>
   next.length === prev.length &&
