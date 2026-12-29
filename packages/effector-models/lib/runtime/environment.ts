@@ -11,7 +11,7 @@ import {
 import { isClosing, type Schema } from './graph';
 import { read, type Instance, type Notice, type Preparation } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
-import type { Context, Failure, Shape } from './types';
+import type { Context, Shape } from './types';
 
 // A definition is shared by forks. An environment holds the instances of
 // one definition in one fork. Children share the root's queues.
@@ -23,7 +23,6 @@ export type Slot = Instance & {
   temporary: boolean;
   pending: Map<Layout, Schema>;
   preparing?: Preparation;
-  failure?: Failure;
 };
 export type Owner = {
   env: Environment;

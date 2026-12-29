@@ -75,8 +75,11 @@ an accessor and Vue returns a computed ref.
   Siblings and downstream selections require their own subscription.
   Register map/combine chains from shared stores during preparation,
   before a reader can cache a selector. The selection can be created later
-  or by another instance. Commands check the selector and its inputs before
-  delivery so a released store cannot redirect writes to its default id.
+  or by another instance. Commands check the binding owner, the selector
+  and its inputs before delivery. A shared id can outlive a binding, and
+  a static filter has no input store to check. Lazy stores created during
+  abort inherit the same write restrictions as stores that existed when
+  deletion began.
   Selections check their inputs before sampling to avoid repopulating a
   released store in the fork. Deletion events use the id captured at the
   start of the batch, even when the selector is released in that batch.
@@ -163,9 +166,14 @@ await allSettled(Projects.instances.activate, { scope: client });
 
 Read operations leave saved rows inactive. Activate before hydrating the UI,
 or let an addressed command activate its saved root. Restoration runs from
-children to parent and triggers `restored` in place of `created`. A failed
-root stays available for retry. Inspect `restoreFailed` for its id, relative
-path and error. The 0.12 snapshot format is incompatible.
+children to parent and triggers `restored` in place of `created`. Inline
+child activations share the parent's preparation. Check each saved id just
+before activation because an earlier sibling can delete it. Check the
+instance again before publishing because a later sibling can replace it.
+The first failure closes the whole batch. A command that triggered the
+failure skips delivery even to siblings that already started.
+A failed root stays available for retry. Inspect `restoreFailed`
+for its id, relative path and error. The 0.12 snapshot format is incompatible.
 
 ## Compatibility
 

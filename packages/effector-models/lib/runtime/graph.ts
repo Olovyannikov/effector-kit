@@ -86,15 +86,19 @@ export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
 }
 
+function closeProjection(region: Node, members: Set<Node>) {
+  // Keep the refs readable for deleted events, but stop routing commands
+  // through them before abort callbacks can create or use another binding.
+  for (const { meta } of members)
+    if (meta.op === 'store') closingStores.add(meta);
+  detachSubscriptions(region);
+}
+
 const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
 export function closeWrites(signal: AbortSignal, region: Node): void {
   if (closing.has(signal)) return;
   closing.add(signal);
-  // Keep the refs readable for deleted events, but stop routing commands
-  // through them before abort callbacks can create or use another binding.
-  for (const { meta } of owned(region).members)
-    if (meta.op === 'store') closingStores.add(meta);
-  detachSubscriptions(region);
+  closeProjection(region, owned(region).members);
   // User listeners may run first or stop propagation. Detach every local
   // self-relation before dispatching the first abort in the cascade.
   const cleanup = relationCleanup.get(signal);
@@ -156,12 +160,29 @@ function ownerAccess(): Access | undefined {
   return scope => isLive(owner) && ownsScope(owner.scope, scope);
 }
 
+// Shared inputs can outlive the binding itself. Check both lifetimes without
+// restricting a live binding of a shared root to its creator's fork.
+function bindingGuard(inputs: readonly Store<unknown>[]) {
+  const owner = projectionOwner;
+  const available = inputs.map(selectorGuard);
+  return () => (!owner || isLive(owner)) && available.every(check => check());
+}
+
+export function selectionClock<T>(
+  event: Event<T>,
+  inputs: readonly Store<unknown>[],
+): Event<T> {
+  if (!projectionOwner && !inputs.length) return event;
+  // Filter before sample reads its source and initializes released refs.
+  return event.filter({ fn: bindingGuard(inputs) });
+}
+
 // A saved spawn resolves its path without launching the bound command.
 export function bindingAccess($id: Store<string | null>): Access {
   const owner = projectionOwner;
-  const available = selectorGuard($id);
+  const available = bindingGuard([$id]);
   return scope => {
-    if (!available() || (owner && !isLive(owner))) return false;
+    if (!available()) return false;
     owner?.projection?.subscribe(scope);
     return true;
   };
@@ -267,6 +288,9 @@ function project<T>(
         const ids = stateRefIds.get(home);
         if (ids) trackStateRefs(graph, ids);
         bindSubscriptions(home, graph);
+        // An abort listener can be the first reader of a lazy selection.
+        // Its new stores missed the initial closeWrites traversal.
+        if (owner && !isLive(owner)) closeProjection(home, graph.members);
       }
     }
   }
@@ -319,7 +343,7 @@ export function bindingSource<T>($store: Store<T>): Store<T> {
 // clearNode, reading a saved ref can silently initialize the default id.
 // Capture map/combine inputs while they are still connected.
 const selectorGuards = new WeakMap<Node, () => boolean>();
-export function selectorGuard($store: Store<unknown>): () => boolean {
+function selectorGuard($store: Store<unknown>): () => boolean {
   const node = nodeOf($store);
   const cached = selectorGuards.get(node);
   if (cached) return cached;
@@ -1012,7 +1036,7 @@ export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
 type CapturedId = Store<{ id: string | null } | null>;
 
 function selectionSteps($id: Store<string | null>, $captured?: CapturedId) {
-  const available = selectorGuard($id);
+  const available = bindingGuard([$id]);
   if (!$captured)
     return [
       step.filter({ fn: available }),

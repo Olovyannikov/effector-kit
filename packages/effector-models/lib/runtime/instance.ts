@@ -19,7 +19,7 @@ import {
   type Schema,
 } from './graph';
 import { abortError } from './errors';
-import type { Context, Shape } from './types';
+import type { Context, Failure, Shape } from './types';
 import type { State, Packet } from './facade';
 import { descendant, trackDescendant, type Saved } from './snapshot';
 import type { Owner } from './environment';
@@ -31,10 +31,29 @@ export type Instance = ReturnType<typeof build>;
 // Parent stores are seeded before the child descriptions run. Reserve each
 // referenced controller within this activation, never on a shared snapshot.
 export class Preparation {
+  private failure?: Failure;
   private readonly regions = new Map<AbortSignal, Node>();
   private readonly controllers = new Map<Saved, AbortController>();
   private readonly pending = new Map<AbortSignal, Set<AbortController>>();
   private readonly originals = new Map<AbortSignal, Saved>();
+
+  // A sibling can trigger activation through a separate Effector launch.
+  // Keep the first failure on the same batch whose subscriptions we closed.
+  fail(owner: Owner | undefined, id: string, error: unknown): Failure {
+    if (this.failure) return this.failure;
+    const path: { model: string; id: string }[] = [];
+    while (owner && owner.slot.preparing === this) {
+      path.unshift({ model: owner.key ?? owner.name ?? '', id });
+      id = owner.slot.id;
+      owner = owner.env.owner;
+    }
+    this.failure = { id, path, error };
+    return this.failure;
+  }
+
+  throwIfFailed(): void {
+    if (this.failure) throw this.failure.error;
+  }
 
   controller(
     region: Node,

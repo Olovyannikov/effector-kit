@@ -30,7 +30,6 @@ import {
   subtree,
   type Definition,
   type Environment,
-  type Owner,
   type Slot,
 } from './environment';
 
@@ -44,6 +43,9 @@ let collecting: Map<object, Definition> | undefined;
 
 function list<T>(values: T | readonly T[]): readonly T[] {
   return Array.isArray(values) ? values : [values as T];
+}
+function isCurrent(env: Environment, slot: Slot) {
+  return env.slots.get(slot.id) === slot;
 }
 function release(env: Environment, slot: Slot) {
   env.slots.delete(slot.id);
@@ -144,16 +146,6 @@ function construct(
 }
 
 type Prepared = { slot: Slot; payload: unknown; saved: Saved | undefined };
-function nestedFailure(owner: Owner, reason: Failure): Failure {
-  return {
-    id: owner.slot.id,
-    error: reason.error,
-    path: [
-      { model: owner.key ?? owner.name ?? '', id: reason.id },
-      ...reason.path,
-    ],
-  };
-}
 function prepareBatch(
   env: Environment,
   entries: readonly Entry[],
@@ -166,7 +158,6 @@ function prepareBatch(
   const preparing = env.owner?.slot.preparing ?? new Preparation();
   let id = '';
   const stagedLayouts = new Map<Layout, Schema>();
-  let failure: Failure | undefined;
   try {
     for (const entry of entries) {
       id = entry.id;
@@ -177,6 +168,7 @@ function prepareBatch(
       if (restoring && !saved) throw Error('Missing snapshot for ' + id);
       const slot = construct(env, id, saved, !!request, preparing);
       batch.push({ slot, payload: entry.payload, saved });
+      preparing.throwIfFailed();
       for (const shape of env.layouts) {
         validate(
           slot.schema,
@@ -188,28 +180,20 @@ function prepareBatch(
         throw new TypeError('Expected a local effect: ' + request.field);
     }
     for (const { slot, payload, saved } of batch) {
+      if (!isCurrent(env, slot)) continue;
       id = slot.id;
       if (saved) {
         for (const child of slot.owned) {
-          const staged = prepareBatch(
-            child,
-            child.order.map(id => ({ id })),
-          );
-          if (!Array.isArray(staged)) {
-            failure = nestedFailure(child.owner!, staged);
-            throw failure.error;
-          }
-          commit(child, staged);
+          activate(child, child.order);
+          preparing.throwIfFailed();
         }
         preparing.finishChildren(slot.controller.signal);
+        preparing.throwIfFailed();
       }
       slot.phase = 'started';
       if (saved) slot.restored();
       else slot.created(payload);
-      if (slot.failure) {
-        failure = slot.failure;
-        throw failure.error;
-      }
+      preparing.throwIfFailed();
       for (const [shape, schema] of slot.pending) {
         validate(
           schema,
@@ -221,14 +205,18 @@ function prepareBatch(
     for (const [shape, schema] of stagedLayouts) accepted.set(shape, schema);
     return batch;
   } catch (error) {
+    const failure = preparing.fail(env.owner, id, error);
     preparing.close();
-    for (const { slot } of batch) rollback(env, slot);
-    return failure ?? { id, error, path: [] };
+    for (const { slot } of batch) if (isCurrent(env, slot)) rollback(env, slot);
+    return failure;
   } finally {
     for (const { slot } of batch) delete slot.preparing;
   }
 }
 function commit(env: Environment, batch: Prepared[]) {
+  // A later sibling's restored handler can delete or replace a prepared
+  // instance before the batch publishes. Never read a disposed region.
+  if (env.owner) batch = batch.filter(({ slot }) => isCurrent(env, slot));
   if (!batch.length) return;
   // Local descriptions may already use their child interface. Public handles
   // must wait for the whole root batch to succeed before changing direction.
@@ -269,12 +257,15 @@ function commit(env: Environment, batch: Prepared[]) {
     batch.some(v => !v.slot.temporary),
   );
   for (const { slot, payload, saved } of batch) {
+    // Publishing the view or a previous event can run an inline child command.
+    if (ownerClosing(env)) return;
+    if (!isCurrent(env, slot)) continue;
     const id = slot.id;
     if (saved)
       emit(env, { type: 'restored', value: { id, state: state[id]! } });
     else
       emit(env, { type: 'created', value: { id, payload, state: state[id]! } });
-    flush(env, slot);
+    if (isCurrent(env, slot)) flush(env, slot);
   }
 }
 function open(
@@ -289,9 +280,7 @@ function open(
     commit(env, batch);
     return undefined;
   }
-  if (env.owner && env.owner.slot.phase !== 'active')
-    env.owner.slot.failure ??= nestedFailure(env.owner, batch);
-  else
+  if (!env.owner?.slot.preparing)
     emit(env, {
       type: env.cold.has(batch.id) ? 'restoreFailed' : 'createFailed',
       value: batch,
@@ -304,10 +293,15 @@ function activate(env: Environment, ids: readonly string[]) {
   const accepted = new Map<Layout, Schema>();
   const errors: Failure[] = [];
   for (const id of new Set(ids)) {
+    // An earlier restored handler can discard a saved sibling before it starts.
     if (!env.cold.has(id)) continue;
     const batch = prepareBatch(env, [{ id }], undefined, accepted);
     if (Array.isArray(batch)) ready.push(...batch);
-    else errors.push(batch);
+    else {
+      // The parent owns rollback and failure reporting for the whole tree.
+      if (env.owner?.slot.preparing) return;
+      errors.push(batch);
+    }
   }
   commit(env, ready);
   for (const value of errors) emit(env, { type: 'restoreFailed', value });
@@ -407,6 +401,7 @@ function resolvePath(
       return;
     }
     if (env.cold.has(id)) activate(env, [id]);
+    if (ownerClosing(env)) return;
     const child = env.slots.get(id)?.children.get(model);
     if (!child) return;
     env = child;
@@ -429,6 +424,7 @@ function apply(env: Environment, action: Action) {
       ];
       if (env.cold.size) activate(env, ids);
       for (const id of ids) {
+        if (ownerClosing(env)) return;
         const slot = env.slots.get(id);
         if (slot && slot.phase !== 'closing') slot.reset();
       }
@@ -443,6 +439,7 @@ function apply(env: Environment, action: Action) {
         );
       for (const item of items) {
         for (const id of list(item.id)) {
+          if (ownerClosing(env)) return;
           const slot = env.slots.get(id);
           const kind = slot?.schema.get(action.key);
           if (

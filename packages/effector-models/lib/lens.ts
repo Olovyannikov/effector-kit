@@ -1,7 +1,6 @@
 import {
   combine,
   createEvent,
-  type Event,
   type EventCallable,
   is,
   sample,
@@ -12,7 +11,7 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
-  selectorGuard,
+  selectionClock,
 } from './runtime/graph';
 
 import {
@@ -236,10 +235,11 @@ function createLens<
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
     if (mode === 'selection') orderCommand(event);
+    const accepted = selectionClock(event, deps);
 
     if (deps.length === 0) {
       model[internal].link(
-        event,
+        accepted,
         {
           to,
           fn: (payload: Payload) => fn({ payload, context: noContext }),
@@ -252,13 +252,6 @@ function createLens<
 
     const target = { to, fn } as ModelLink<State, Call<Payload>>;
     const called = createEvent<Call<Payload>>();
-    const available = deps.map(selectorGuard);
-
-    // A sample filter runs after the source read, which would initialize
-    // released stores in the calling fork again.
-    const accepted: Event<Payload> = event.filter({
-      fn: () => available.every(check => check()),
-    });
     sample({
       clock: accepted,
       source: [...deps],

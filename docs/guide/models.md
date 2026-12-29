@@ -240,7 +240,7 @@ Commands read the current id directly, including when a change to the id store t
 
 If the instance that supplied a selector is deleted, stop using bindings and selections that depend on it. They may still display the last value. Commands through them skip delivery, and child `addFx` and `spawn` reject with `AbortError`. Keep the selector at module level if it must outlive the instance. A local effect captured directly from the description also rejects direct calls in another scope or after deletion. Use the model command to address a replacement instance.
 
-During deletion or rollback, instances stop listening to shared clocks before the first abort callback runs. Commands through selectors owned by those instances are already blocked. Local `deleted` handlers can still read the last projected values.
+During deletion or rollback, instances stop listening to shared clocks before the first abort callback runs. Commands through their bindings and selections are already blocked, even when `at($id)` uses a shared store or `filter` has no reactive input. A selector owned by a closing instance cannot direct a write, even if the callback is the first reader of `$ids`. Local `deleted` handlers can still read the last projected values.
 
 For shared root models, the stores of `union`, `child` and `ref` follow the reading scope, even when you first access `ref.$idsByTarget` after creation. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Delete and rename rules declared inside an instance only apply in its scope during its lifetime. This includes trees where parent and child belong to the same model. Declare a relation at module level if its rules should apply in every scope.
 
@@ -289,7 +289,9 @@ If a parent samples a descendant's signal, the snapshot also records the model n
 
 Within one root instance, a sample can also hold a signal from a sibling branch. The optional `relatives` field records the path from the root to the owner. Each client restores its own signal regardless of which sibling starts first. Older readers treat these references as aborted.
 
-Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
+Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result.
+
+If a child fails to activate, the root stays inactive and `restoreFailed` reports its id, the path to the child and the error. This also applies when a sibling's `restored` handler triggers the activation. If a command or reset triggered the failure, it skips the other instances in that root, including those that already started. Other roots can recover independently. A later activation retries failed ids.
 
 ### Limits
 
