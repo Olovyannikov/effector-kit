@@ -1471,6 +1471,54 @@ test('object commands on shared models stop writing when their owner fork is col
   expect(ids()).toEqual({ api: ['x'], union: ['x'], normalize: ['x'] });
 });
 
+test.each(['first', 'second'] as const)(
+  'inherited api commands keep their own lifetimes when the %s owner fork is collected',
+  async collected => {
+    const Root = model(
+      { calls: '' },
+      { base: row => ({ calls: row.calls + 'R' }) },
+    );
+    const first = readerFor(() =>
+      Root.api({ appendA: row => ({ calls: row.calls + 'A' }) }),
+    );
+    const second = readerFor(() =>
+      first.binding.current!.api({
+        appendB: row => ({ calls: row.calls + 'B' }),
+      }),
+    );
+    const run = createEvent();
+    async function calls() {
+      const scope = fork({
+        values: [Root.instances.seed({ x: { calls: '' } })],
+      });
+      await allSettled(run, { scope });
+      return scope.getState(Root.instances.$state).x?.calls;
+    }
+
+    const live = fork();
+    await expectCollected(async () => {
+      const owner = fork();
+      await allSettled(first.readers.create, {
+        scope: collected === 'first' ? owner : live,
+        params: { id: 'a' },
+      });
+      await allSettled(second.readers.create, {
+        scope: collected === 'second' ? owner : live,
+        params: { id: 'b' },
+      });
+      const row = second.binding.current!.instances.at('x');
+      sample({ clock: run, target: [row.base, row.appendA, row.appendB] });
+      expect(await calls()).toBe('RAB');
+      return new WeakRef(owner);
+    }, 1);
+    expect(await calls()).toBe(collected === 'first' ? 'RB' : 'RA');
+    if (collected === 'first')
+      await allSettled(second.readers.delete, { scope: live, params: 'b' });
+    else await allSettled(first.readers.delete, { scope: live, params: 'a' });
+    expect(await calls()).toBe('R');
+  },
+);
+
 test('a closing normalizer skips document mapping but still reports command attempts', async () => {
   const Rows = model({ n: 1 });
   const scope = fork();
@@ -1497,9 +1545,11 @@ test('a closing normalizer skips document mapping but still reports command atte
   expect(scope.getState(Rows.instances.$ids)).toEqual([]);
 });
 
+const siblingAbortModes = ['delete', 'rollback', 'active'] as const;
+
 async function runOnSiblingAbort(
   scope: Scope,
-  mode: string,
+  mode: (typeof siblingAbortModes)[number],
   bind: () => () => void,
 ) {
   let remove!: () => void;
@@ -1519,7 +1569,7 @@ async function runOnSiblingAbort(
     });
 }
 
-test.each(['delete', 'rollback', 'active'])(
+test.each(siblingAbortModes)(
   'an abort listener can use shared object commands only while their owner is live (%s)',
   async mode => {
     const scope = fork();
@@ -1535,7 +1585,7 @@ test.each(['delete', 'rollback', 'active'])(
   },
 );
 
-test.each(['delete', 'rollback', 'active'])(
+test.each(siblingAbortModes)(
   'saved commands check the binding owner even with shared inputs (%s)',
   async mode => {
     const scope = fork();
