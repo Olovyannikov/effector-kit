@@ -617,21 +617,25 @@ test.each(['map', 'filter'] as const)(
   },
 );
 
+function deferredJobs(key: 'graphite' | 'map' | 'bind') {
+  const parents = model(() => ({
+    Jobs: model(() => {
+      const run = createEvent();
+      return {
+        graphite: run,
+        map: run,
+        bind: run,
+        count: createStore(0).on(run, n => n + 1),
+      };
+    }),
+  })).instances;
+  return { parents, ...readerFor(() => parents.at('p').Jobs[key]) };
+}
+
 test.each(['graphite', 'map', 'bind'] as const)(
   'a saved %s command skips delivery on first use after disposal',
   async key => {
-    const parents = model(() => ({
-      Jobs: model(() => {
-        const run = createEvent();
-        return {
-          graphite: run,
-          map: run,
-          bind: run,
-          count: createStore(0).on(run, n => n + 1),
-        };
-      }),
-    })).instances;
-    const { readers, binding } = readerFor(() => parents.at('p').Jobs[key]);
+    const { parents, readers, binding } = deferredJobs(key);
     const owner = fork();
     const scope = fork();
     await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
@@ -648,6 +652,40 @@ test.each(['graphite', 'map', 'bind'] as const)(
     await allSettled(binding.current!, { scope, params: { id: 'j' } });
     expect(scope.getState(jobs.$state).j?.count).toBe(1);
     expect(scope.getState($attempts)).toBe(1);
+  },
+);
+
+test.each(['deleted', 'collected'])(
+  'a saved command outlives its first observer after its owner is %s',
+  async mode => {
+    const { parents, readers, binding } = deferredJobs('graphite');
+    async function open() {
+      const owner = fork();
+      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+      if (mode === 'deleted')
+        await allSettled(readers.delete, { scope: owner, params: 'r' });
+      return new WeakRef(owner);
+    }
+    if (mode === 'collected') await expectCollected(open, 1);
+    else await open();
+    const saved = binding.current!;
+    const scope = fork();
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    const jobs = parents.at('p').Jobs.instances;
+    await allSettled(jobs.create, { scope, params: { id: 'j' } });
+    if (mode === 'collected') scopeBind(saved, { scope })({ id: 'j' });
+    const observers = model(() => ({
+      attempts: createStore(0).on(saved, n => n + 1),
+    })).instances;
+    await allSettled(observers.create, { scope, params: { id: 'o' } });
+    expect(scope.getState(observers.$ids)).toEqual(['o']);
+    const $attempts = createStore(0).on(saved, n => n + 1);
+    await allSettled(saved, { scope, params: { id: 'j' } });
+    expect(scope.getState(observers.$state).o?.attempts).toBe(1);
+    await allSettled(observers.delete, { scope, params: 'o' });
+    await allSettled(saved, { scope, params: { id: 'j' } });
+    expect(scope.getState($attempts)).toBe(2);
+    expect(scope.getState(jobs.$state).j?.count).toBe(0);
   },
 );
 

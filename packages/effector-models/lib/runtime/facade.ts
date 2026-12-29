@@ -12,7 +12,7 @@ import {
   port,
   projectionFactory,
   instanceBinding,
-  isReleased,
+  commandResolver,
   setKind,
   type Port,
   type Schema,
@@ -148,6 +148,7 @@ function earlyMember(
 ) {
   let child: object | undefined;
   const field = (key: string) => Reflect.get((child ??= project()), key);
+  const resolveCommand = commandResolver(local, field);
   const methods = new Map<string, object>();
   // Until the first creation, Tasks.kind may be a command while edit.kind
   // is event metadata. Effector 23 probes for kind or graphite when wiring
@@ -183,8 +184,7 @@ function earlyMember(
       // A saved command can first be used after disposal. Keep attempts
       // observable on its own event without reopening the released binding.
       let resolved: EventCallable<unknown> | undefined;
-      const command = (): EventCallable<unknown> =>
-        (resolved ??= isReleased(local) ? createEvent(key) : field(key));
+      const command = () => (resolved ??= resolveCommand(key));
       const remember = (member: object) => {
         methods.set(key, member);
         registerEarly(member, () => field(key));

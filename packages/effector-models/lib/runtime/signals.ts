@@ -6,6 +6,19 @@ function isObject(value: unknown): value is object {
   return value !== null && typeof value === 'object';
 }
 
+function isSignal(value: object): value is AbortSignal {
+  if (value instanceof AbortSignal) return true;
+  // Signals from another realm have a different constructor. Check their
+  // prototype without reading getters or mistaking tagged data for a signal.
+  const proto = Object.getPrototypeOf(value);
+  return (
+    proto !== null &&
+    Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)?.value ===
+      'AbortSignal' &&
+    typeof Object.getOwnPropertyDescriptor(proto, 'aborted')?.get === 'function'
+  );
+}
+
 type Paths = { [key: string | symbol]: SignalPaths };
 
 type Link = { parent: object; key: string | symbol };
@@ -42,7 +55,7 @@ export function signalPaths(
       paths.set(source, depth);
       continue;
     }
-    if (source instanceof AbortSignal) {
+    if (isSignal(source)) {
       const index = ownerIndex?.(source);
       if (index !== undefined) paths.set(source, index);
       // External signals are opaque. Node exposes the abort reason through
