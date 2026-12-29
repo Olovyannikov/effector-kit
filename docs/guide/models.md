@@ -240,6 +240,8 @@ Commands read the current id directly, including when a change to the id store t
 
 If the instance that supplied a selector is deleted, stop using bindings and selections that depend on it. They may still display the last value. Commands through them skip delivery, and child `addFx` and `spawn` reject with `AbortError`. Keep the selector at module level if it must outlive the instance. A local effect captured directly from the description also rejects direct calls in another scope or after deletion. Use the model command to address a replacement instance.
 
+During deletion or rollback, instances stop listening to shared clocks before the first abort callback runs. Commands through selectors owned by those instances are already blocked. Local `deleted` handlers can still read the last projected values.
+
 For shared root models, the stores of `union`, `child` and `ref` follow the reading scope, even when you first access `ref.$idsByTarget` after creation. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Delete and rename rules declared inside an instance only apply in its scope during its lifetime. This includes trees where parent and child belong to the same model. Declare a relation at module level if its rules should apply in every scope.
 
 Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
@@ -284,6 +286,8 @@ One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record
 When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
 
 If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If a child is deleted before or during activation, or excluded with `serialize: 'ignore'`, its signal is already aborted when the parent's `restored` fires. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
+
+Within one root instance, a sample can also hold a signal from a sibling branch. The optional `relatives` field records the path from the root to the owner. Each client restores its own signal regardless of which sibling starts first. Older readers treat these references as aborted.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
 

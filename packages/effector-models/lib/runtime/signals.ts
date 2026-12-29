@@ -1,4 +1,4 @@
-// A number indexes the instance, its ancestors, then sampled descendants.
+// A number indexes the instance, its ancestors, then other sampled owners.
 // Branches list only properties that contain signals, including array indexes.
 export type SignalPaths = number | Paths;
 
@@ -20,7 +20,7 @@ type Branch = {
 export function signalPaths(
   value: unknown,
   owners: AbortSignal[],
-  descendant?: (signal: AbortSignal) => number | undefined,
+  ownerIndex?: (signal: AbortSignal) => number | undefined,
 ): SignalPaths | undefined {
   if (!isObject(value)) return;
   const seen = new WeakMap<object, SignalPaths | undefined>();
@@ -39,7 +39,7 @@ export function signalPaths(
       depth >= 0
         ? depth
         : source instanceof AbortSignal
-          ? descendant?.(source)
+          ? ownerIndex?.(source)
           : undefined;
     if (index !== undefined) {
       seen.set(source, index);

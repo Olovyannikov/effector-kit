@@ -20,6 +20,7 @@ import {
 } from 'effector';
 import {
   bindSubscriptions,
+  detachSubscriptions,
   currentRoutes,
   hasBindings,
   SharedProjection,
@@ -80,13 +81,20 @@ let projectionOwner: ProjectionOwner | undefined;
 // Abort listeners run synchronously. Close every writer in the cascade
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
+const closingStores = new WeakSet<Node['meta']>();
 export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
 }
 
 const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
-export function closeWrites(signal: AbortSignal): void {
+export function closeWrites(signal: AbortSignal, region: Node): void {
+  if (closing.has(signal)) return;
   closing.add(signal);
+  // Keep the refs readable for deleted events, but stop routing commands
+  // through them before abort callbacks can create or use another binding.
+  for (const { meta } of owned(region).members)
+    if (meta.op === 'store') closingStores.add(meta);
+  detachSubscriptions(region);
   // User listeners may run first or stop propagation. Detach every local
   // self-relation before dispatching the first abort in the cascade.
   const cleanup = relationCleanup.get(signal);
@@ -326,7 +334,8 @@ export function selectorGuard($store: Store<unknown>): () => boolean {
       if (op.from) refs.add(op.from);
     }
   }
-  const available = () => inputs.every(meta => meta.stateRef !== null);
+  const available = () =>
+    inputs.every(meta => meta.stateRef !== null && !closingStores.has(meta));
   selectorGuards.set(node, available);
   return available;
 }
