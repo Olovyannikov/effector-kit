@@ -236,6 +236,8 @@ Use `project.Tasks` across scopes. The local `Tasks` inside the description belo
 
 If an instance creates a binding to a shared root, other scopes can use that binding until the instance is deleted. Read one of its stores or send a command through the binding to start receiving updates in that scope. The same rule applies in the global graph. Reading a selection does not subscribe the scope to its refinements or sibling bindings. After the owner is deleted, a saved `spawn` for a bound child rejects with `AbortError`.
 
+If one instance creates a selection and another refines it with `filter` or `sortBy`, deleting either instance stops writes through the refined selection. This also applies to `at($id)` when `$id` comes from the refined selection's `$ids`.
+
 Commands read the current id directly, including when a change to the id store triggers a command through `sample` with `batch: false`. Selectors built with `map` or `combine` over shared stores follow the reading scope, even if a different instance creates the binding later.
 
 If the instance that supplied a selector is deleted, stop using bindings and selections that depend on it. They may still display the last value. Commands through them skip delivery, and child `addFx` and `spawn` reject with `AbortError`. Keep the selector at module level if it must outlive the instance. A local effect captured directly from the description also rejects direct calls in another scope or after deletion. Use the model command to address a replacement instance.

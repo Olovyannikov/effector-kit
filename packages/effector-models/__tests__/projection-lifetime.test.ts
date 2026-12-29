@@ -934,6 +934,67 @@ test.each(['object', 'functional'] as const)(
   },
 );
 
+test.each(['filter', 'sortBy'])(
+  'a %s refinement in another instance stops writing when the source owner is deleted',
+  async mode => {
+    const rows = model({ n: 0 }).instances;
+    const first = readerFor(() => rows.filter(() => true));
+    const second = readerFor(() => {
+      const base = first.binding.current!;
+      return mode === 'filter' ? base.filter(() => true) : base.sortBy(() => 0);
+    });
+    const owner = fork();
+    const scope = fork();
+    await allSettled(first.readers.create, {
+      scope: owner,
+      params: { id: 'a' },
+    });
+    await allSettled(second.readers.create, {
+      scope: owner,
+      params: { id: 'b' },
+    });
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const selected = second.binding.current!;
+    await allSettled(selected.update, { scope, params: { n: 1 } });
+    expect(scope.getState(rows.$state)).toEqual({ x: { n: 1 } });
+    await allSettled(first.readers.delete, { scope: owner, params: 'a' });
+    await allSettled(first.readers.create, {
+      scope: owner,
+      params: { id: 'a' },
+    });
+    await allSettled(selected.update, { scope, params: { n: 2 } });
+    expect(scope.getState(rows.$state)).toEqual({ x: { n: 1 } });
+    await allSettled(selected.delete, { scope });
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
+test.each(['active', 'closing', 'released'])(
+  'an id from a refinement respects its %s source owner',
+  async mode => {
+    const scope = fork();
+    const rows = model({ n: 1 }).instances;
+    const select = () => rows.filter(() => true);
+    let base!: ReturnType<typeof select>;
+    let remove!: () => void;
+    const owners = model(({ $signal }) => {
+      base = select();
+      if (mode === 'closing') onAbort($signal, () => remove());
+      return {};
+    }).instances;
+    const second = readerFor(() => base.sortBy(() => 0).filter(() => true));
+    await allSettled(owners.create, { scope, params: { id: 'a' } });
+    await allSettled(second.readers.create, { scope, params: { id: 'b' } });
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const $id = second.binding.current!.$ids.map(ids => ids[0] ?? null);
+    remove = scopeBind(rows.at($id).instance.delete, { scope });
+    if (mode !== 'active')
+      await allSettled(owners.delete, { scope, params: 'a' });
+    if (mode !== 'closing') remove();
+    expect(scope.getState(rows.$ids)).toEqual(mode === 'active' ? [] : ['x']);
+  },
+);
+
 test('a selection cannot write through a released input of a source object', async () => {
   const rows = model({ n: 1 }).instances;
   const first = readerFor(() => createStore('x'));
