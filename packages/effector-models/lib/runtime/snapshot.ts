@@ -1,7 +1,7 @@
 import { createEvent, createStore, type Scope } from 'effector';
 import type { Instance } from './instance';
 import type { Selector, State } from './facade';
-import { replaceSignals, signalPaths, type SignalPaths } from './signals';
+import { createSignalCopier, signalPaths, type SignalPaths } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
 export type Book = {
@@ -106,18 +106,29 @@ function encode(book: Book, tree?: ReturnType<typeof treePaths>): Book {
         (indexes ??= new Map()).set(signal, offset);
         return offset;
       }
+      const samples: { group: Input['group']; key: string; raw: unknown }[] =
+        [];
       for (const { group, key, codec, sampled } of inputs) {
-        if (codec?.write) value[group][key] = codec.write(value[group][key]);
-        else if (sampled) {
-          // An empty map distinguishes ordinary saved values from legacy
-          // snapshots which inferred signal positions from the description.
-          value.signals ??= {};
-          const raw = value[group][key];
-          const paths = signalPaths(raw, signals, ownerIndex);
+        const raw = value[group][key];
+        if (codec?.write) value[group][key] = codec.write(raw);
+        else if (sampled) samples.push({ group, key, raw });
+      }
+      if (samples.length) {
+        // An empty map distinguishes ordinary saved values from legacy
+        // snapshots which inferred signal positions from the description.
+        value.signals = {};
+        const locations = signalPaths(
+          samples.map(sample => sample.raw),
+          signals,
+          ownerIndex,
+        );
+        const copy = createSignalCopier();
+        for (const [i, { group, key, raw }] of samples.entries()) {
+          const paths = locations[i];
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];
-          else value[group][key] = replaceSignals(raw, paths);
+          else value[group][key] = copy(raw, paths);
         }
       }
       if (row.children)

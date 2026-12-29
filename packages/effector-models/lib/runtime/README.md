@@ -148,9 +148,13 @@ omitted.
 Effector 23 treats some stores returned by `sample` as source stores. A
 direct copy of an instance's abort signal is omitted from the snapshot.
 For objects and arrays, serialization records paths to the signals.
-It follows incoming references from the signals to find every branch to
-copy, including cycles. Raw snapshots preserve those cycles. A JSON round
-trip requires acyclic values.
+It scans public and private samples of one instance together, following
+incoming references from the signals to find every branch to copy. Each
+activation reuses a copy when both the object and its signal paths are
+shared. If a snapshot deduplicates placeholders for different owners,
+activation restores each owner's signal separately. Raw snapshots preserve
+cycles and shared references across these stores. JSON requires acyclic
+values and loses shared references.
 Owner indexes start with the instance and its ancestors. Further indexes
 refer to the optional `descendants` list of paths through child model names
 and ids. A reference to another branch adds a root-relative path in

@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import {
   allSettled,
+  combine,
   createEvent,
   createStore,
   fork,
@@ -366,6 +367,152 @@ test.each(['self', 'array', 'shared', 'named', 'symbol'])(
     expect(back(second!)!.signal.aborted).toBe(false);
   },
 );
+
+test.each(['cycle', 'shared branch'])(
+  'raw activation preserves a %s across public and private samples',
+  async mode => {
+    type Link = { signal: AbortSignal; parent?: { link: Link } };
+    const jobs = model(
+      ({ $signal }) => {
+        const $root = sample({
+          source: $signal,
+          fn: signal => {
+            const link: Link = { signal };
+            const root = { link };
+            if (mode === 'cycle') link.parent = root;
+            return root;
+          },
+        });
+        const $link = sample({ source: $root, fn: root => root.link });
+        const $alias = sample({ source: $root, sid: 'alias' });
+        return {
+          own: $signal,
+          root: $root,
+          link: $link,
+          same: combine(
+            $root,
+            $link,
+            $alias,
+            (root, link, alias) => root === alias && root.link === link,
+          ),
+        };
+      },
+      { name: 'jobs' },
+    ).instances;
+    const server = fork();
+    await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+    const original = server.getState(jobs.$state).a!;
+    expect(original.same).toBe(true);
+    const values = serialize(server);
+    const saved = values.jobs.instances.a;
+    expect(saved.state.root.link).toBe(saved.state.link);
+    expect(saved.private.alias).toBe(saved.state.root);
+    expect(saved.state.link.signal).not.toBe(original.own);
+    const clients = [fork({ values }), fork({ values })];
+    for (const scope of clients) {
+      await allSettled(jobs.activate, { scope });
+      const { own, root, link, same } = scope.getState(jobs.$state).a!;
+      expect(same).toBe(true);
+      expect(root.link).toBe(link);
+      if (mode === 'cycle') expect(link.parent).toBe(root);
+      expect(link.signal).toBe(own);
+      expect(root).not.toBe(saved.state.root);
+      expect(original.link.signal).toBe(original.own);
+    }
+    const [first, second] = clients.map(
+      scope => scope.getState(jobs.$state).a!,
+    );
+    expect(first!.root).not.toBe(second!.root);
+    await allSettled(jobs.delete, { scope: clients[0]!, params: 'a' });
+    expect(first!.link.signal.aborted).toBe(true);
+    expect(second!.link.signal.aborted).toBe(false);
+  },
+);
+
+test('deduplicated sample values keep their distinct signal owners', async () => {
+  const parents = model(
+    ({ $signal: parent }) => ({
+      signal: parent,
+      Child: model(({ $signal: own }) => ({
+        own,
+        local: sample({ source: own, fn: signal => ({ signal }) }),
+        inherited: sample({ source: parent, fn: signal => ({ signal }) }),
+      })),
+    }),
+    { name: 'parents' },
+  ).instances;
+  const children = parents.at('p').Child.instances;
+  const server = fork();
+  await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+  await allSettled(children.create, { scope: server, params: { id: 'c' } });
+  const values = serialize(server);
+  const { state } = values.parents.instances.p.children.Child.instances.c;
+  // Share the placeholder object but keep each field's signal metadata.
+  state.inherited = state.local;
+
+  const scope = fork({ values });
+  await allSettled(parents.activate, { scope });
+  const { own, local, inherited } = scope.getState(children.$state).c!;
+  expect(local.signal).toBe(own);
+  expect(inherited.signal).toBe(scope.getState(parents.$state).p!.signal);
+  await allSettled(children.delete, { scope, params: 'c' });
+  expect(local.signal.aborted).toBe(true);
+  expect(inherited.signal.aborted).toBe(false);
+});
+
+test('legacy samples infer signal positions separately for the same raw value', async () => {
+  const jobs = model(
+    ({ $signal }) => ({
+      own: $signal,
+      first: sample({
+        source: $signal,
+        fn: signal => ({ left: signal, right: {} }),
+      }),
+      second: sample({
+        source: $signal,
+        fn: signal => ({ left: {}, right: signal }),
+      }),
+    }),
+    { name: 'jobs' },
+  ).instances;
+  const raw = { left: {}, right: {} };
+  const row = { state: { first: raw, second: raw }, private: {} };
+  const scope = fork({
+    values: { jobs: { ids: ['a'], instances: { a: row } } },
+  });
+  await allSettled(jobs.activate, { scope });
+  const { own, first, second } = scope.getState(jobs.$state).a!;
+  expect(first.left).toBe(own);
+  expect(first.right).toBe(raw.right);
+  expect(second.left).toBe(raw.left);
+  expect(second.right).toBe(own);
+});
+
+test('adding more samples of one object does not rescan its signal', async () => {
+  let reads = 0;
+  const jobs = model(
+    ({ $signal }) => {
+      const source = sample({
+        source: $signal,
+        fn: signal => ({
+          get signal() {
+            reads++;
+            return signal;
+          },
+        }),
+      });
+      return { source, a: sample({ source }), b: sample({ source }) };
+    },
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  reads = 0;
+  const saved = serialize(server).jobs.instances.a.state;
+  expect(saved.a).toBe(saved.source);
+  expect(saved.b).toBe(saved.source);
+  expect(reads).toBeLessThanOrEqual(2);
+});
 
 test('raw snapshots keep a foreign abort signal with an enumerable reason intact', async () => {
   const frame = document.createElement('iframe');

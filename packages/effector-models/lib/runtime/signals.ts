@@ -38,15 +38,17 @@ function emptyCopy(source: object) {
   return copy;
 }
 
-// Follow references in both directions. A back edge can reach a signal
-// through its ancestor even when the signal has not been visited yet.
+// All sampled fields of one instance are roots of the same graph. A back
+// edge can reach a signal through its ancestor or another field.
 export function signalPaths(
-  value: unknown,
+  values: readonly unknown[],
   owners: AbortSignal[],
   ownerIndex?: (signal: AbortSignal) => number | undefined,
-): SignalPaths | undefined {
-  if (!isObject(value)) return;
-  const incoming = new Map<object, Link[]>([[value, []]]);
+): (SignalPaths | undefined)[] {
+  const incoming = new Map<object, Link[]>();
+  for (const value of values) {
+    if (isObject(value)) incoming.set(value, []);
+  }
   const paths = new Map<object, SignalPaths>();
   // Map iteration includes newly discovered objects. Each is scanned once.
   for (const source of incoming.keys()) {
@@ -72,7 +74,7 @@ export function signalPaths(
     }
   }
   // Start at the signals and mark only branches that lead to them. Reuse
-  // one path object per source so replaceSignals also reconnects cycles.
+  // one path object per source so the copies also reconnect cycles.
   for (const [source, path] of paths) {
     for (const { parent, key } of incoming.get(source)!) {
       let branch = paths.get(parent);
@@ -83,7 +85,7 @@ export function signalPaths(
       if (typeof branch !== 'number') branch[key] = path;
     }
   }
-  return paths.get(value);
+  return values.map(value => (isObject(value) ? paths.get(value) : undefined));
 }
 
 function placeholder(value: unknown) {
@@ -97,15 +99,15 @@ function placeholder(value: unknown) {
   );
 }
 
-// Copy only the affected branches. On the wire, signals become empty objects.
-// During activation the same paths pick signals from the client tree.
-export function replaceSignals(
-  value: unknown,
-  paths: SignalPaths,
+// One copier per instance and direction. Public and private stores can point
+// to the same branch. Each client needs its own copies of those branches.
+export function createSignalCopier(
   owners?: AbortSignal[],
-  legacy = false,
-): unknown {
-  const copies = new WeakMap<object, object>();
+  { legacy = false }: { legacy?: boolean } = {},
+): (value: unknown, paths: SignalPaths) => unknown {
+  // A deduplicated snapshot can reuse one object for different owners.
+  // Genuine aliases share both the source and its signal paths.
+  const copies = new WeakMap<object, WeakMap<Paths, object>>();
   const stack: { source: object; copy: object; paths: Paths }[] = [];
   function replace(source: unknown, path: SignalPaths): unknown {
     if (typeof path === 'number') {
@@ -113,25 +115,34 @@ export function replaceSignals(
       return owners ? (owners[path] ?? source) : {};
     }
     if (!isObject(source) || !isObject(path)) return source;
-    const existing = copies.get(source);
+    let byPath = copies.get(source);
+    if (!byPath) {
+      byPath = new WeakMap();
+      copies.set(source, byPath);
+    }
+    const existing = byPath.get(path);
     if (existing) return existing;
     const copy = emptyCopy(source);
-    copies.set(source, copy);
+    byPath.set(path, copy);
     stack.push({ source, copy, paths: path });
     return copy;
   }
-  const result = replace(value, paths);
-  while (stack.length) {
-    const { source, copy, paths } = stack.pop()!;
-    for (const key of enumerableKeys(source)) {
-      const child = Reflect.get(source, key);
-      Object.defineProperty(copy, key, {
-        value: Object.hasOwn(paths, key) ? replace(child, paths[key]!) : child,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+  return (value, paths) => {
+    const result = replace(value, paths);
+    while (stack.length) {
+      const { source, copy, paths } = stack.pop()!;
+      for (const key of enumerableKeys(source)) {
+        const child = Reflect.get(source, key);
+        Object.defineProperty(copy, key, {
+          value: Object.hasOwn(paths, key)
+            ? replace(child, paths[key]!)
+            : child,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
     }
-  }
-  return result;
+    return result;
+  };
 }
