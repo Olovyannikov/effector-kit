@@ -133,11 +133,18 @@ function hasLiveOwners(owner: ProjectionOwner | undefined) {
 
 // Self-relations must settle in the original write. Store instance hooks
 // weakly by fork so an abandoned scope can take its hooks with it.
-export function relationHooks<T>(): {
+export function relationHooks<T>(validateShared = false): {
   add(hook: T): void;
   active(): readonly T[];
 } {
   const shared: T[] = [];
+  // A shared declaration applies to every fork, even those which registered
+  // a local rule first. Never pin a fork through its local rules.
+  const locals = validateShared ? new Set<WeakRef<Set<T>>>() : undefined;
+  const collected = locals
+    ? new FinalizationRegistry<WeakRef<Set<T>>>(ref => locals.delete(ref))
+    : undefined;
+  const refs = new WeakMap<Set<T>, WeakRef<Set<T>>>();
   let local: WeakMap<object, Set<T>> | undefined;
   return {
     add(hook: T) {
@@ -151,12 +158,33 @@ export function relationHooks<T>(): {
       const key = currentRoutes();
       const hooks = local.get(key) ?? new Set<T>();
       local.set(key, hooks);
+      if (locals && !hooks.size) {
+        const ref = new WeakRef(hooks);
+        refs.set(hooks, ref);
+        locals.add(ref);
+        collected?.register(hooks, ref, hooks);
+      }
       hooks.add(hook);
       const cleanup = relationCleanup.get(signal) ?? [];
-      cleanup.push(() => hooks.delete(hook));
+      cleanup.push(() => {
+        hooks.delete(hook);
+        if (locals && !hooks.size) {
+          locals.delete(refs.get(hooks)!);
+          collected?.unregister(hooks);
+        }
+      });
       relationCleanup.set(signal, cleanup);
     },
     active() {
+      if (locals && !projectionOwner) {
+        const all = [...shared];
+        for (const ref of locals) {
+          const rules = ref.deref();
+          if (rules) all.push(...rules);
+          else locals.delete(ref);
+        }
+        return all;
+      }
       const hooks = local?.get(currentRoutes());
       return hooks?.size ? [...shared, ...hooks] : shared;
     },
@@ -186,14 +214,36 @@ function bindingGuard(inputs: readonly Store<unknown>[]) {
   return () => hasLiveOwners(owner) && available.every(check => check());
 }
 
+// Shared storage cannot tell which extension supplied an interface.
+const interfaceOwners = new WeakMap<object, () => boolean>();
+export function interfaceAccess(
+  upstream: readonly object[],
+): (() => boolean) | undefined {
+  const owner = projectionOwner;
+  const checks = upstream
+    .map(item => interfaceOwners.get(item))
+    .filter(fn => fn !== undefined);
+  if (!owner && !checks.length) return undefined;
+  return () => hasLiveOwners(owner) && checks.every(check => check());
+}
+export function ownInterface<T extends object>(
+  value: T,
+  access: (() => boolean) | undefined,
+): T {
+  if (access) interfaceOwners.set(value, access);
+  return value;
+}
+
 // Keep attempts observable on the public event. Check the command owner
 // before mapping payloads, reading selectors or writing to a shared model.
 export function commandClock<T>(
   event: Event<T>,
   inputs: readonly Store<unknown>[] = [],
+  access?: (() => boolean) | undefined,
 ): Event<T> {
-  if (!projectionOwner && !inputs.length) return event;
-  return event.filter({ fn: bindingGuard(inputs) });
+  if (!projectionOwner && !inputs.length && !access) return event;
+  const allowed = bindingGuard(inputs);
+  return event.filter({ fn: () => (!access || access()) && allowed() });
 }
 
 export interface SelectionCall<Payload> {
@@ -257,7 +307,7 @@ function scopeReleased(scope: WeakRef<Scope> | undefined): boolean {
 }
 
 export function ownedSelector($store: Store<unknown>): boolean {
-  return selectorOwners.has(nodeOf($store).meta);
+  return selectorOwner($store) !== undefined;
 }
 
 export function projectionFactory(kind?: 'relation'): Project {
@@ -277,7 +327,7 @@ export function projectionFactory(kind?: 'relation'): Project {
     // selector local to that description. Keep it in the selector's region.
     if (!projectionOwner && !owner) {
       for (const $input of inputs) {
-        const source = selectorOwners.get(nodeOf($input).meta);
+        const source = selectorOwner($input);
         const home = source?.region.deref();
         if (source && home && isLive(source))
           return project(
@@ -374,7 +424,7 @@ export function instanceBinding<R>(
       // A binding needs its own read hook. Commands must read the source
       // directly, before map runs on an unbatched selection change.
       if (typeof id !== 'string' && !projectionOwner?.projection) {
-        const source = selectorOwners.get(nodeOf(id).meta);
+        const source = selectorOwner(id);
         const region = source?.region.deref();
         if (!source || !region || !isLive(source)) return create(id, id);
         // Keep the command and captured deletion routes in the caller's region.
@@ -421,15 +471,7 @@ function selectorGuard($store: Store<unknown>): () => boolean {
   if (cached) return cached;
   const source: StateRef | null = node.meta.stateRef;
   if (!source) return () => false;
-  const refs = new Set([source]);
-  const inputs: Node['meta'][] = [];
-  for (const ref of refs) {
-    const { meta } = ref as StateRef & { meta?: Node['meta'] };
-    if (meta) inputs.push(meta);
-    for (const op of ref.before ?? []) {
-      if (op.from) refs.add(op.from);
-    }
-  }
+  const inputs = selectorInputs(source);
   const available = () =>
     inputs.every(meta => {
       if (meta.stateRef === null || closingStores.has(meta)) return false;
@@ -441,6 +483,29 @@ function selectorGuard($store: Store<unknown>): () => boolean {
     });
   selectorGuards.set(node, available);
   return available;
+}
+
+// A map or combine created later has no owner of its own.
+function selectorOwner($store: Store<unknown>) {
+  const { meta } = nodeOf($store);
+  const direct = selectorOwners.get(meta);
+  if (direct || !meta.stateRef) return direct;
+  for (const input of selectorInputs(meta.stateRef)) {
+    const owner = selectorOwners.get(input);
+    if (owner) return owner;
+  }
+}
+function selectorInputs(source: StateRef) {
+  const refs = new Set([source]);
+  const inputs: Node['meta'][] = [];
+  for (const ref of refs) {
+    const { meta } = ref as StateRef & { meta?: Node['meta'] };
+    if (meta) inputs.push(meta);
+    for (const op of ref.before ?? []) {
+      if (op.from) refs.add(op.from);
+    }
+  }
+  return inputs;
 }
 
 const probe = createNode({

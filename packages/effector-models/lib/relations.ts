@@ -3,6 +3,7 @@ import { combine, createEvent, type EventCallable, type Store } from 'effector';
 import {
   relationHooks,
   commandClock,
+  interfaceAccess,
   orderCommand,
   prepareChildren,
   projectionFactory,
@@ -152,7 +153,11 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   models = Object.freeze({ ...models });
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
-  const accepted = commandClock(remove);
+  const accepted = commandClock(
+    remove,
+    [],
+    interfaceAccess(Object.values(models)),
+  );
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
       throw new TypeError('Expected object models in union');
@@ -322,7 +327,7 @@ const rules = new WeakMap<AnyModel, ReturnType<typeof relationHooks<Rule>>>();
 function claim(from: AnyModel, rule: Rule) {
   let registry = rules.get(from);
   if (!registry) {
-    registry = relationHooks<Rule>();
+    registry = relationHooks<Rule>(true);
     rules.set(from, registry);
   }
   for (const current of registry.active()) {

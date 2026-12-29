@@ -1,4 +1,4 @@
-import { lifetimeStore } from './lifetime';
+import { lifetimeStore, tokenFor } from './lifetime';
 import { useUnit } from 'effector-solid';
 import { createMemo } from 'solid-js';
 import type { ModelMembers, ModelUnion, UnionRef } from '../relations';
@@ -47,11 +47,9 @@ export function useModel(
   const kind = createMemo(() => kindOf(current()));
   const state = createMemo(() => select(rows(), id(), kind()));
   const lookup = useUnit(lifetimeStore(model.instances.$state), options);
-  const token = createMemo(() =>
-    id() === null ? undefined : lookup()(kind())?.tokens.get(id()!),
-  );
+  const token = createMemo(() => tokenFor(lookup(), id(), kind()));
   const bound = createMemo(() =>
-    token() === undefined ? {} : commands(model, id()!, kind(), token()!, send),
+    token() === null ? {} : commands(model, id()!, kind(), token()!, send),
   );
   return createMemo(() =>
     state() === null ? null : { ...state(), ...bound() },

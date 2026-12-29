@@ -43,7 +43,7 @@ When activation encounters a malformed root snapshot, `instances.restoreFailed` 
 
 The development version adds `instance.create(payload)`, `instance.reset()` and `instance.delete()`. Each uses the selected id at call time and skips the call when it is `null`.
 
-Each scope and parent has its own `addFx` counter. The first call to `createId(index)` receives 1. Allocation skips occupied ids. A repeated candidate within one request rejects the batch with `KeyTakenError`. The snapshot preserves the counter. Once the whole batch initializes successfully, `instances.created` reports each new instance with its initial state.
+Each scope and parent has its own `addFx` counter. The first call to `createId(index)` receives 1. Allocation skips occupied ids. A repeated candidate within one request rejects the batch with `KeyTakenError`. If the next index exceeds `Number.MAX_SAFE_INTEGER`, `addFx` rejects the whole batch with `RangeError`. The snapshot preserves the counter. Once the whole batch initializes successfully, `instances.created` reports each new instance with its initial state.
 
 ### Object models and selections {#object-model}
 
@@ -168,7 +168,7 @@ type PassengerRef = UnionRef<typeof Passengers.models>
 
 ## computed {#computed}
 
-`computed(Tasks, (task, id, get) => result)` returns a store keyed by id. With a store or shape of stores as second argument use `(task, source, id, get)`. Call `get(otherId)` for a related result in the same computation. Cycles throw. Shallowly equal results preserve references. For simple projections use store `.map` or `combine`.
+`computed(Tasks, (task, id, get) => result)` returns a store keyed by id. With a store or shape of stores as second argument use `(task, source, id, get)`. Call `get(otherId)` for a related result in the same computation. Cycles throw. Shallowly equal results preserve references. If the model or source belongs to an instance, read the computed store only in its owning scope while that instance is alive. Deletion clears the store. For simple projections use store `.map` or `combine`.
 
 ```ts
 const $counts = computed(Tasks, { steps: $stepIds, owners: $owners },

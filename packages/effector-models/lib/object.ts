@@ -12,6 +12,8 @@ import {
   createModelEffect,
   followSelection,
   instanceBinding,
+  interfaceAccess,
+  ownInterface,
   orderCommand,
   orderCommands,
   projectionFactory,
@@ -271,11 +273,12 @@ type CommandsMap = Record<string, EventCallable<Batch<Call>>>;
 function register<S extends object>(
   rows: Writer<S>,
   action: string,
+  access: (() => boolean) | undefined,
   reduce: (s: S, p: unknown) => S | null,
 ) {
   const event = createEvent<Batch<Call>>(action);
   rows[internal].link(
-    commandClock(event),
+    commandClock(event, [], access),
     {
       to: 'applySelected',
       fn: input => {
@@ -356,11 +359,16 @@ function objectModel<S extends object>(
     renamed: publish(renamed),
   };
 
-  function extend(inherited: CommandsMap, extra: object): object {
+  function extend(
+    inherited: CommandsMap,
+    extra: object,
+    parent?: object,
+  ): object {
+    const access = interfaceAccess(parent ? [parent] : []);
     checkKeys(extra, initial, inherited);
     const commands = { ...inherited };
     for (const [action, reduce] of Object.entries(extra)) {
-      const event = register(rows, action, reduce);
+      const event = register(rows, action, access, reduce);
       setOwn(commands, action, event);
     }
 
@@ -422,7 +430,7 @@ function objectModel<S extends object>(
         },
       };
     }
-    return {
+    const api: object = {
       ...commands,
       instances: {
         ...shared,
@@ -434,8 +442,9 @@ function objectModel<S extends object>(
           return all.$count;
         },
       },
-      api: (next: object) => extend(commands, next),
+      api: (next: object) => extend(commands, next, api),
     };
+    return ownInterface(api, access);
   }
   return extend({}, reducers);
 }

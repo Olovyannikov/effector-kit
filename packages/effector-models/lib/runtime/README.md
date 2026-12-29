@@ -21,9 +21,9 @@ const Projects = model(() => {
 });
 
 const project = Projects.instances.at('p');
-const task = project.Tasks.instances.at('t');
+const task = project.instance.models.Tasks.instances.at('t');
 Projects.instances.create({ id: 'p' });
-project.Tasks.instances.create({ id: 't', payload: 'Draft' });
+project.instance.models.Tasks.instances.create({ id: 't', payload: 'Draft' });
 task.rename('Final');
 ```
 
@@ -37,19 +37,12 @@ an accessor and Vue returns a computed ref.
 - The first successful batch defines the interface. Reading an event earlier
   creates a stable handle. Commands represent attempts. A derived event such
   as `renamed` reports actual delivery.
-- Before the first creation, a direct read of `kind`, `id`, `sid`, `shortName`,
-  `targetable`, `compositeName`, `defaultConfig` or `graphite` on an unresolved
-  binding member selects a child command. Effector's unit checks select
-  event metadata. A bare launch can read the node through `graphite`.
-  Reading `instances` identifies a child model. Once the interface is known
-  the declared member kind decides every lookup.
-  If a saved command first resolves after disposal or collection of its
-  owner's fork, it reports attempts without creating a child projection
-  or reaching a replacement. The event belongs to a separate region so
-  deleting the first observer leaves other subscriptions intact.
-  An early address can also look like the receiver of a native method such
-  as `bind`. A subscription to the command or a saved child path identifies
-  the model before activation. Inspecting the path does not start the child.
+- Use `task.outputs.renamed` for the derived event and
+  `project.instance.models.Tasks` for the child interface. Both paths work
+  before creation. Reading a path never starts the child.
+  A saved UI command follows the instance through renames and unmounting.
+  Deletion revokes the whole batch before the first abort listener runs.
+  Address bindings can still target replacements.
 - A model created inside a description belongs to that instance. Returning it
   makes it accessible through the parent's `at` binding. Deleting the parent
   also tears down private children. A captured child interface cannot open a
@@ -160,33 +153,10 @@ omitted.
 
 Effector 23 treats some stores returned by `sample` as source stores. A
 direct copy of an instance's abort signal is omitted from the snapshot.
-For objects and arrays, serialization records paths to the signals.
-It scans public and private samples of one instance together, following
-incoming references from the signals to find every branch to copy. Each
-activation reuses a copy when both the object and its signal paths are
-shared. If a snapshot deduplicates placeholders for different owners,
-activation restores each owner's signal separately. Raw snapshots preserve
-cycles and shared references across these stores. JSON requires acyclic
-values and loses shared references.
-Owner indexes start with the instance and its ancestors. Further indexes
-refer to the optional `descendants` list of paths through child model names
-and ids. A reference to another branch adds a root-relative path in
-`relatives` at the same index and leaves the descendant path empty.
-Each activation resolves owners in the original snapshot, even if a nested
-deletion copies a row. A reader can reserve a controller before the owner
-starts or reuse it afterwards. The parent aborts unclaimed reservations
-before its `restored` event. For references across branches the root does
-this after all children have had a chance to start. Rollback also aborts
-unused reservations. An expired or ignored owner yields an aborted signal.
-Only signals belonging to the instance tree get these references.
-Raw snapshots keep external signals by reference, including signals from
-another realm. Their abort reasons are opaque to the runtime. Application
-code handles their JSON encoding.
-Only older snapshots without signal metadata infer paths from the initial
-sampled value. Keep those paths stable across server and client. Activation
-reads enumerable getters at matching paths. Explicit
-`null` values survive the round trip. Multiple clients can activate the same
-snapshot independently.
+An application that embeds signals inside objects or arrays must exclude
+those stores from serialization or provide its own codec. Derive a live
+value from serializable data and the new instance's `$signal` after
+activation. Use a JSON round trip to check portable snapshots.
 
 ```ts
 const client = fork({ values: JSON.parse(JSON.stringify(serialize(server))) });
@@ -206,7 +176,7 @@ for its id, relative path and error. The 0.12 snapshot format is incompatible.
 
 ## Compatibility
 
-`graph.ts` depends on Effector internals. It gates incoming edges by scope
+`../effector/graph.ts` depends on Effector internals. It gates incoming edges by scope
 and removes only state owned by the instance region. Recheck changes against
 Effector 23.4.4, 23.5.0 and 23.5.2. Resolve both `effector` and
 `effector/effector.mjs` to the same module when testing the UI adapters.

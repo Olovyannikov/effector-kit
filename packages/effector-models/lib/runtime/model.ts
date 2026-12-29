@@ -19,6 +19,7 @@ import {
   type Schema,
 } from '../effector/graph';
 import { build, read, stop, Preparation, type Notice } from './instance';
+import { expire } from './lifetime';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
 import { register, type Request } from './spawn';
@@ -313,19 +314,20 @@ function activate(env: Environment, ids: readonly string[]) {
   for (const value of errors) emit(env, { type: 'restoreFailed', value });
 }
 
-function beginCascade(batch: Slot[]) {
+function beginCascade(env: Environment, batch: Slot[]) {
   // A local binding can depend on its parent or a sibling. Capture every
   // selection before any abort or deleted handler can change those stores.
   const closing: Slot[] = [];
-  function collect(slot: Slot) {
+  function collect(owner: Environment, slot: Slot) {
+    expire(owner.snapshot, slot.id);
     closing.push(slot);
     for (const child of slot.owned) {
       if (!child.slots.size) continue;
       child.definition.view.beginDelete();
-      for (const item of child.slots.values()) collect(item);
+      for (const item of child.slots.values()) collect(child, item);
     }
   }
-  for (const slot of batch) collect(slot);
+  for (const slot of batch) collect(env, slot);
   for (const slot of closing) {
     slot.phase = 'closing';
     closeWrites(slot.controller.signal, slot.region);
@@ -359,7 +361,7 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     )
       views.push(owner.env.definition.view);
     for (const view of views) view.beginDelete();
-    beginCascade(batch);
+    beginCascade(env, batch);
   }
   for (const slot of batch) {
     stop(slot);

@@ -424,10 +424,6 @@ export function bindSubscriptions(
       const sourceCache =
         node.meta.op === 'sample' && !node.next.length && links.length > 1;
       if (owners.some(parent => parent.scope === null)) {
-        if (projection) {
-          clearNode(node);
-          continue;
-        }
         throw Error('Cannot subscribe to a cleared Effector unit');
       }
       const trigger = node.meta.onTrigger;

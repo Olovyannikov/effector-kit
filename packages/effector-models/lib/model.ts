@@ -381,26 +381,6 @@ export const toList = (ids: Ids): readonly string[] =>
 export const toArray = <T>(value: T | T[]): T[] =>
   Array.isArray(value) ? value : [value];
 
-// Убирает алиасы по условию; ссылка сохраняется, если убирать нечего.
-export const withoutAliases = (
-  aliases: Record<string, string>,
-  isRemoved: (alias: string, id: string) => boolean,
-): Record<string, string> => {
-  let next = aliases;
-
-  for (const [alias, id] of Object.entries(aliases)) {
-    if (isRemoved(alias, id)) {
-      if (next === aliases) {
-        next = { ...aliases };
-      }
-
-      delete next[alias];
-    }
-  }
-
-  return next;
-};
-
 const sameFields = (a: object, b: object): boolean => {
   const keys = Object.keys(a);
 
@@ -433,7 +413,7 @@ export function collectionState<State>(
     : { ids, instances, aliases, lastId };
 }
 
-type Fact<State = any> =
+export type Fact<State = any> =
   | {
       type: 'created';
       payload: string[];
@@ -449,23 +429,9 @@ type Fact<State = any> =
 // (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
 const factsOf = new WeakMap<object, Fact[]>();
 
-// Две записи подряд в одной команде: факты первой идут перед фактами второй.
-function withFacts<State>(
-  first: CollectionState<State>,
-  second: CollectionState<State>,
-): CollectionState<State> {
-  const facts = [...(factsOf.get(first) ?? []), ...(factsOf.get(second) ?? [])];
-
-  if (facts.length > 0) {
-    factsOf.set(second, facts);
-  }
-
-  return second;
-}
-
 // Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
 // не должно сообщать о них заново.
-function takeFacts(state: object): Fact[] {
+export function takeFacts(state: object): Fact[] {
   const facts = factsOf.get(state) ?? [];
 
   factsOf.delete(state);
@@ -664,7 +630,7 @@ export function applyTo<State>(
 }
 
 // Удаляет экземпляры по настоящим id вместе с их алиасами.
-function removeFrom<State>(
+export function removeFrom<State>(
   state: CollectionState<State>,
   ids: readonly string[],
 ): CollectionState<State> {
@@ -683,22 +649,33 @@ function removeFrom<State>(
   }
 
   const removed = new Set(real);
-  const names = Object.keys(state.aliases).filter(alias =>
-    removed.has(state.aliases[alias]!),
-  );
-
   return commit(
     state,
     {
       ids: state.ids.filter(id => !removed.has(id)),
       instances,
-      aliases: withoutAliases(state.aliases, (_, target) =>
-        removed.has(target),
-      ),
     },
-    // Все id, которые перестали вести к экземпляру: настоящие и следом алиасы.
-    [{ type: 'deleted', payload: [...real, ...names] }],
+    [{ type: 'deleted', payload: real }],
   );
+}
+
+export function renameIn<State>(
+  state: CollectionState<State>,
+  from: string,
+  to: string,
+): CollectionState<State> {
+  const instances = { ...state.instances };
+  setOwn(instances, to, state.instances[from]!);
+  delete instances[from];
+
+  // Экземпляр остаётся на своём месте в порядке id.
+  const ids = state.ids
+    .filter(id => id !== to)
+    .map(id => (id === from ? to : id));
+
+  return commit(state, { ids, instances }, [
+    { type: 'renamed', payload: { from, to } },
+  ]);
 }
 
 export type Writer<State extends object> = Pick<
@@ -747,7 +724,7 @@ export function createWriter<State extends object>(
     defaults: State;
     createId?: (index: number) => string;
   },
-  object?: {
+  object: {
     sid: string | null;
     restore: EventCallable<SnapshotInput<State>>;
     created: EventCallable<Created<State>>;
@@ -756,48 +733,104 @@ export function createWriter<State extends object>(
     applying: EventCallable<CollectionState<State>>;
   },
 ): Storage<State> {
-  const { name, defaults } = config;
-  const accepts = object && ownerAccess();
+  const { name } = config;
+  const accepts = ownerAccess();
 
   // Все записи — редьюсеры одного стора. Так команды, пришедшие подряд в одном такте,
   // выполняются по очереди и каждая видит результат предыдущей.
   const $state = createStore<CollectionState<State>, any>(
     { ids: [], instances: {}, aliases: {} },
-    object?.sid === null
+    object.sid === null
       ? { name: `${name}/$state`, serialize: 'ignore' }
-      : object
-        ? {
-            sid: object.sid,
-            name: `${name}/$state`,
-            serialize: {
-              write: snapshotOf,
-              read: (value: ObjectSnapshot<State>) => {
-                if (!validObject(value))
-                  throw TypeError('Invalid object snapshot');
-                const { ids, instances, lastId = 0 } = value;
-                return { ids, instances, lastId, aliases: {} };
-              },
+      : {
+          sid: object.sid,
+          name: `${name}/$state`,
+          serialize: {
+            write: snapshotOf,
+            read: (value: ObjectSnapshot<State>) => {
+              if (!validObject(value))
+                throw TypeError('Invalid object snapshot');
+              const { ids, instances, lastId = 0 } = value;
+              return { ids, instances, lastId, aliases: {} };
             },
-          }
-        : { sid: `effector-models:${name}`, name: `${name}/$state` },
+          },
+        },
   );
-  const $seed = object ? forkSeed($state) : $state;
-  if (object?.sid) setSnapshotSid($state, object.sid);
-  if (object) {
-    // A sample clock would retain the entire previous snapshot after restore.
-    $state.on(object.applying, (_, next) => next);
-    $state.on(commandClock(object.restore), (current, value) => {
-      if (!validObject(value)) return current;
-      const { ids, instances, lastId } = value;
-      return {
-        ids,
-        instances,
-        aliases: {},
-        lastId: Math.max(current.lastId ?? 0, lastId ?? 0),
-      };
-    });
-  }
+  const $seed = forkSeed($state);
+  if (object.sid) setSnapshotSid($state, object.sid);
+  // A sample clock would retain the entire previous snapshot after restore.
+  $state.on(object.applying, (_, next) => next);
+  $state.on(commandClock(object.restore), (current, value) => {
+    if (!validObject(value)) return current;
+    const { ids, instances, lastId } = value;
+    return {
+      ids,
+      instances,
+      aliases: {},
+      lastId: Math.max(current.lastId ?? 0, lastId ?? 0),
+    };
+  });
 
+  const storage = attachWriter(config, {
+    $state,
+    $seed,
+    applying: object.applying,
+    accepts,
+    connect: (clock, reduce) =>
+      reduceTo($state, clock, reduce, object.applying, accepts),
+  });
+  const { facts } = storage;
+  // A replacement closes the old binding before opening the new one.
+  queueRows(
+    facts,
+    batch => batch.find(f => f.type === 'deleted')?.rows,
+    object.deleted,
+  );
+  queueRows(
+    facts,
+    batch => batch.find(f => f.type === 'created')?.rows,
+    object.created,
+  );
+  queueRows(
+    facts,
+    batch => {
+      const move = batch.find(f => f.type === 'renamed');
+      return move && [move.payload];
+    },
+    object.renamed,
+  );
+
+  return storage;
+}
+
+// Common row operations and relation ordering. The caller owns persistence,
+// event delivery and conflict handling.
+export function attachWriter<State extends object>(
+  config: {
+    name: string;
+    defaults: State;
+    createId?: (index: number) => string;
+  },
+  storage: {
+    $state: StoreWritable<CollectionState<State>>;
+    $seed: StoreWritable<CollectionState<State>>;
+    applying?: Event<unknown>;
+    accepts?: ReturnType<typeof ownerAccess>;
+    connect: Storage<State>['on'];
+    replaceExisting?: boolean;
+    reconcile?: (
+      state: CollectionState<State>,
+      facts: Fact[],
+    ) => CollectionState<State>;
+    onOccupied?: (
+      state: CollectionState<State>,
+      from: string,
+      to: string,
+    ) => CollectionState<State>;
+  },
+): Storage<State> {
+  const { name, defaults } = config;
+  const { $state, $seed, accepts, replaceExisting } = storage;
   const $instances = $state.map(state => state.instances);
   const $aliases = $state.map(state => state.aliases);
   const $ids = $state.map(state => state.ids);
@@ -815,31 +848,8 @@ export function createWriter<State extends object>(
           | undefined,
     );
 
-  if (object) {
-    // A replacement closes the old binding before opening the new one.
-    queueRows(
-      facts,
-      batch => batch.find(f => f.type === 'deleted')?.rows,
-      object.deleted,
-    );
-    queueRows(
-      facts,
-      batch => batch.find(f => f.type === 'created')?.rows,
-      object.created,
-    );
-    queueRows(
-      facts,
-      batch => {
-        const move = batch.find(f => f.type === 'renamed');
-        return move && [move.payload];
-      },
-      object.renamed,
-    );
-  }
   const createdFact = (ids: string[], inputs: CreateParams<State>[]): Fact[] =>
-    ids.length
-      ? [{ type: 'created', payload: ids, ...(object ? { inputs } : {}) }]
-      : [];
+    ids.length ? [{ type: 'created', payload: ids, inputs }] : [];
   const deleted = factOf('deleted');
   const renamed = factOf('renamed');
   // Реакции модели на собственные факты (дерево, ссылка на себя).
@@ -864,6 +874,7 @@ export function createWriter<State extends object>(
 
     let current = after;
     const queue = takeFacts(current);
+    if (storage.reconcile) current = storage.reconcile(current, queue);
     const seen: Fact<State>[] = [];
 
     while (queue.length > 0) {
@@ -879,18 +890,15 @@ export function createWriter<State extends object>(
         const next = hook(current, fact.payload as never);
 
         if (next !== current) {
-          queue.push(...takeFacts(next));
-          current = next;
+          const facts = takeFacts(next);
+          current = storage.reconcile?.(next, facts) ?? next;
+          queue.push(...facts);
         }
       }
     }
 
     if (seen.length > 0) {
-      const merged = mergeFacts(
-        seen,
-        current.instances,
-        object ? before.instances : undefined,
-      );
+      const merged = mergeFacts(seen, current.instances, before.instances);
 
       for (const fact of merged) {
         if (fact.type === 'deleted' || fact.type === 'renamed') {
@@ -913,22 +921,18 @@ export function createWriter<State extends object>(
     (state, payload) => {
       now += 1;
       const next = settle(state, reducer(state, payload));
-      if (object)
-        inherit(
-          state,
-          next,
-          factsOf.get(next)?.find(f => f.type === 'renamed')?.payload,
-        );
+      inherit(
+        state,
+        next,
+        factsOf.get(next)?.find(f => f.type === 'renamed')?.payload,
+      );
       return next;
     };
   const on = <Payload>(
     clock: Event<Payload>,
     reducer: Write<Payload>,
   ): void => {
-    const reduce = write(reducer);
-    if (object) {
-      reduceTo($state, clock, reduce, object.applying, accepts);
-    } else $state.on(clock, reduce);
+    storage.connect(clock, write(reducer));
   };
 
   // Поля, на которые опираются связи: для них запоминается момент записи.
@@ -966,11 +970,11 @@ export function createWriter<State extends object>(
     const instances = { ...state.instances };
     const added: string[] = [];
 
-    const inputs = object ? ([] as CreateParams<State>[]) : undefined;
+    const inputs: CreateParams<State>[] = [];
     for (const item of items) {
       const { id, data } = item;
-      if (object && Object.hasOwn(instances, id)) continue;
-      inputs?.push(item);
+      if (!replaceExisting && Object.hasOwn(instances, id)) continue;
+      inputs.push(item);
       // Существующий id заменяется на своём месте.
       if (!Object.hasOwn(instances, id)) {
         added.push(id);
@@ -982,18 +986,11 @@ export function createWriter<State extends object>(
       stamp(undefined, instance);
     }
 
-    if (object && !added.length) return state;
-    // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
+    if (!replaceExisting && !added.length) return state;
     return commit(
       state,
-      {
-        ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
-        instances,
-        aliases: withoutAliases(state.aliases, alias =>
-          items.some(item => item.id === alias),
-        ),
-      },
-      createdFact(added, inputs ?? items),
+      { ids: added.length ? [...state.ids, ...added] : state.ids, instances },
+      createdFact(added, inputs),
     );
   };
 
@@ -1013,7 +1010,7 @@ export function createWriter<State extends object>(
       createId,
       id =>
         Object.hasOwn(state.instances, id) || Object.hasOwn(state.aliases, id),
-      !!object,
+      !replaceExisting,
     );
     const created = ids.map((id, index) => {
       const data = items[index];
@@ -1121,17 +1118,13 @@ export function createWriter<State extends object>(
 
     const added = ids.filter(id => !Object.hasOwn(state.instances, id));
     const gone = state.ids.filter(id => !Object.hasOwn(instances, id));
-    const removed = new Set(gone);
-    const goneAliases = Object.keys(state.aliases).filter(alias =>
-      removed.has(state.aliases[alias]!),
-    );
     const sameOrder =
       ids.length === state.ids.length &&
       ids.every((id, index) => id === state.ids[index]);
     const facts: Fact[] = createdFact(added, items);
 
     if (gone.length > 0) {
-      facts.push({ type: 'deleted', payload: [...gone, ...goneAliases] });
+      facts.push({ type: 'deleted', payload: gone });
     }
 
     return commit(
@@ -1139,12 +1132,6 @@ export function createWriter<State extends object>(
       {
         ids: sameOrder ? state.ids : ids,
         instances: changed || gone.length > 0 ? instances : state.instances,
-        // Алиас уходит вместе со своим экземпляром; настоящий id вытесняет алиас с тем же именем.
-        aliases: withoutAliases(
-          state.aliases,
-          (alias, target) =>
-            removed.has(target) || Object.hasOwn(instances, alias),
-        ),
       },
       facts,
     );
@@ -1174,49 +1161,10 @@ export function createWriter<State extends object>(
       return state;
     }
 
-    // Id занят другим экземпляром: тот удаляется по всем правилам — с фактом
-    // `deleted`, каскадом и ссылками, — и только потом id переходит к этому.
-    if (Object.hasOwn(state.instances, to)) {
-      if (object) return state;
-      const cleared = removeFrom(state, [to]);
-
-      return withFacts(cleared, renameIn(cleared, from, to));
-    }
-
+    if (Object.hasOwn(state.instances, to))
+      return storage.onOccupied?.(state, from, to) ?? state;
     return renameIn(state, from, to);
   });
-
-  function renameIn(
-    state: CollectionState<State>,
-    from: string,
-    to: string,
-  ): CollectionState<State> {
-    const instances = { ...state.instances };
-    setOwn(instances, to, state.instances[from]!);
-    delete instances[from];
-
-    // Экземпляр остаётся на своём месте в порядке id.
-    const ids = state.ids
-      .filter(id => id !== to)
-      .map(id => (id === from ? to : id));
-
-    // Алиасы переезжают за экземпляром; алиас с id `to` вытесняется настоящим id.
-    let aliases = withoutAliases(state.aliases, alias => alias === to);
-
-    for (const [alias, id] of Object.entries(aliases)) {
-      if (id === from) {
-        if (aliases === state.aliases) {
-          aliases = { ...state.aliases };
-        }
-
-        setOwn(aliases, alias, to);
-      }
-    }
-
-    return commit(state, { ids, instances, aliases }, [
-      { type: 'renamed', payload: { from, to } },
-    ]);
-  }
 
   const move = createEvent<MoveParams>({ name: `${name}/move` });
   on(move, (state, params) => {
@@ -1264,11 +1212,11 @@ export function createWriter<State extends object>(
 
   const clear = createEvent<void>({ name: `${name}/clear` });
   on(clear, state => {
-    const gone = [...state.ids, ...Object.keys(state.aliases)];
+    const gone = state.ids;
 
     return gone.length === 0
       ? state
-      : commit(state, { ids: [], instances: {}, aliases: {} }, [
+      : commit(state, { ids: [], instances: {} }, [
           { type: 'deleted', payload: gone },
         ]);
   });
@@ -1398,7 +1346,7 @@ export function createWriter<State extends object>(
       return [$seed, collectionState(instances, aliases, lastId)];
     },
     [internal]: {
-      applying: object?.applying,
+      applying: storage.applying,
       allocate,
       link,
       react,

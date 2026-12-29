@@ -1503,6 +1503,8 @@ test.each(['first', 'second'] as const)(
       return scope.getState(Root.instances.$state).x?.calls;
     }
 
+    // The base command is shared. A keeps its own owner, while the
+    // newly added B requires both the first and the second owner.
     const live = fork();
     await expectCollected(async () => {
       const owner = fork();
@@ -1516,10 +1518,10 @@ test.each(['first', 'second'] as const)(
       });
       const row = second.binding.current!.instances.at('x');
       sample({ clock: run, target: [row.base, row.appendA, row.appendB] });
-      expect(await calls()).toBe(collected === 'first' ? 'RB' : 'RA');
+      expect(await calls()).toBe(collected === 'first' ? 'R' : 'RA');
       return new WeakRef(owner);
     }, 1);
-    expect(await calls()).toBe(collected === 'first' ? 'RB' : 'RA');
+    expect(await calls()).toBe(collected === 'first' ? 'R' : 'RA');
     if (collected === 'first')
       await allSettled(second.readers.delete, { scope: live, params: 'b' });
     else await allSettled(first.readers.delete, { scope: live, params: 'a' });

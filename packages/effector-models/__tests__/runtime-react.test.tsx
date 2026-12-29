@@ -324,3 +324,28 @@ test('strict mode requires a provider even for an empty selection', () => {
     renderHook(() => useModel(rows, null, { forceScope: true })),
   ).toThrow(/scope|Provider/i);
 });
+
+test('abort cannot deliver a saved command to a replacement in the same scope', async () => {
+  const Rows = model(({ $signal }) => {
+    const edit = createEvent();
+    return { signal: $signal, edit, n: createStore(0).on(edit, n => n + 1) };
+  });
+  const attempts = createStore(0).on(Rows.edit, n => n + 1);
+  const scope = fork();
+  await allSettled(Rows.instances.create, { scope, params: { id: 'x' } });
+  const { result, unmount } = renderHook(() => useModel(Rows, 'x'), {
+    wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+  });
+  const saved = result.current!;
+  unmount();
+  saved.signal.addEventListener('abort', () => {
+    Rows.instances.create({ id: 'x' });
+    saved.edit();
+  });
+  await allSettled(Rows.instances.delete, { scope, params: 'x' });
+  expect(scope.getState(attempts)).toBe(0);
+  expect(scope.getState(Rows.instances.$state).x?.n).toBe(0);
+  expect(scope.getState(Rows.instances.$state).x?.signal).not.toBe(
+    saved.signal,
+  );
+});

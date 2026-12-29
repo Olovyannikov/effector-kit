@@ -1,4 +1,4 @@
-import { lifetimeStore } from './lifetime';
+import { lifetimeStore, tokenFor } from './lifetime';
 import { useUnit } from 'effector-vue/composition';
 import {
   computed,
@@ -49,13 +49,9 @@ export function useModel(
   const kind = computed(() => kindOf(current.value));
   const state = computed(() => select(rows.value, id.value, kind.value));
   const lookup = useUnit(lifetimeStore(model.instances.$state), options);
-  const token = computed(() =>
-    id.value === null
-      ? undefined
-      : lookup.value(kind.value)?.tokens.get(id.value!),
-  );
+  const token = computed(() => tokenFor(lookup.value, id.value, kind.value));
   const bound = computed(() =>
-    token.value === undefined
+    token.value === null
       ? {}
       : commands(model, id.value!, kind.value, token.value!, send),
   );

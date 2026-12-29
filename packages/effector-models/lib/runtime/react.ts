@@ -1,4 +1,4 @@
-import { lifetimeStore } from './lifetime';
+import { lifetimeStore, tokenFor } from './lifetime';
 import type { ModelMembers, ModelUnion, UnionRef } from '../relations';
 import type { UnionView } from './view';
 import type { ObjectModel } from '../object';
@@ -48,8 +48,7 @@ export function useModel(
   const token = useStoreMap({
     store: lifetimeStore(model.instances.$state),
     keys: [id, kind] as const,
-    fn: (lookup, [key, member]) =>
-      key === null ? null : (lookup(member)?.tokens.get(key) ?? null),
+    fn: (lookup, [key, member]) => tokenFor(lookup, key, member),
   });
   const bound = useMemo(
     () => (token && id !== null ? commands(model, id, kind, token, send) : {}),

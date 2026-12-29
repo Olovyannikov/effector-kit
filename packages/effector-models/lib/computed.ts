@@ -1,5 +1,6 @@
 import { createStore, combine, is, type Store } from 'effector';
 
+import { projectionFactory } from './effector/graph';
 import type { LensSource, LensSourceValue } from './lens';
 import type { Instances } from './model';
 import { rowsOf, type DataModel } from './relations';
@@ -23,8 +24,7 @@ export interface Computed<Result> extends ComputedTarget<Result> {
 export type ComputedGet<Result> = (id: string) => Result | undefined;
 
 interface Entry {
-  /** Id, с которым посчитан результат: после `rename` объект экземпляра тот же, а id другой. */
-  id: string;
+  state: unknown;
   source: unknown;
   result: unknown;
   /** Значение зависит от других экземпляров: по одному своему экземпляру его не узнать. */
@@ -85,7 +85,18 @@ export function computed(
   model: DataModel<any>,
   ...args: unknown[]
 ): Store<Instances<unknown>> {
-  return computeRows(rowsOf(model), args);
+  const rows = rowsOf(model);
+  const given = args[0];
+  const inputs =
+    args.length === 1
+      ? []
+      : is.store(given)
+        ? [given]
+        : Object.values(given as Record<string, Store<unknown>>);
+  return projectionFactory()(() => computeRows(rows, args), 'caller', [
+    rows.$instances,
+    ...inputs,
+  ]);
 }
 
 export function collectionComputed<State, Result>(
@@ -129,15 +140,17 @@ function computeRows(
 
   // The same immutable row can be seeded into forks with different links.
   const $cache = createStore(null, { serialize: 'ignore' }).map(
-    () => new WeakMap<object, Entry>(),
+    () => new Map<string, Entry>(),
   );
   const compute = (
     instances: Instances<unknown>,
     source: unknown,
-    cache: WeakMap<object, Entry>,
+    cache: Map<string, Entry>,
   ): Instances<unknown> => {
     const results: Instances<unknown> = {};
     const pending = new Set<string>();
+    for (const id of cache.keys())
+      if (!Object.hasOwn(instances, id)) cache.delete(id);
 
     const resolve = (id: string): unknown => {
       if (Object.hasOwn(results, id)) {
@@ -155,8 +168,7 @@ function computeRows(
       }
 
       const state = instances[id];
-      const key = typeof state === 'object' && state !== null ? state : null;
-      const known = key === null ? undefined : cache.get(key);
+      const known = cache.get(id);
 
       pending.add(id);
       // A missing address is also a dependency. Follow only the previous
@@ -164,7 +176,7 @@ function computeRows(
       let valid =
         known !== undefined &&
         Object.is(known.source, source) &&
-        known.id === id;
+        Object.is(known.state, state);
       if (valid && known)
         for (const [other, value] of known.dependencies) {
           if (!Object.is(resolve(other), value)) {
@@ -182,7 +194,7 @@ function computeRows(
         });
         result =
           known && sameResult(fresh, known.result) ? known.result : fresh;
-        if (key) cache.set(key, { id, source, result, dependencies });
+        cache.set(id, { state, source, result, dependencies });
       }
       pending.delete(id);
       Object.defineProperty(results, id, {

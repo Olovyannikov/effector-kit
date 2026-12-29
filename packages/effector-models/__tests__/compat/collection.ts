@@ -1,19 +1,23 @@
 import {
   createEvent,
+  createStore,
   createEffect,
   type EventCallable,
   type Event,
 } from 'effector';
 import { atOf } from '../../lib/at';
 import {
-  createWriter,
+  attachWriter,
+  takeFacts,
+  renameIn,
+  removeFrom,
+  type Fact,
   internal,
   applyTo,
   toArray,
   toList,
   commit,
   resolveAlias,
-  withoutAliases,
   setOwn,
   type Collection,
   type CollectionConfig,
@@ -25,6 +29,53 @@ import {
   type CreateParams,
   type UpdateParams,
 } from '../../lib/model';
+// Убирает алиасы по условию; ссылка сохраняется, если убирать нечего.
+const withoutAliases = (
+  aliases: Record<string, string>,
+  isRemoved: (alias: string, id: string) => boolean,
+): Record<string, string> => {
+  let next = aliases;
+
+  for (const [alias, id] of Object.entries(aliases)) {
+    if (isRemoved(alias, id)) {
+      if (next === aliases) {
+        next = { ...aliases };
+      }
+
+      delete next[alias];
+    }
+  }
+
+  return next;
+};
+
+// Only the historical collection can address an instance by multiple names.
+function reconcileAliases<S>(state: CollectionState<S>, facts: Fact[]) {
+  let aliases = state.aliases;
+  for (const fact of facts) {
+    if (fact.type === 'deleted') {
+      const gone = new Set(fact.payload);
+      fact.payload = [...fact.payload];
+      aliases = withoutAliases(aliases, (alias, id) => {
+        if (!gone.has(id)) return false;
+        fact.payload.push(alias);
+        return true;
+      });
+    }
+    if (fact.type === 'renamed') {
+      const { from, to } = fact.payload;
+      for (const [alias, id] of Object.entries(aliases))
+        if (id === from) {
+          if (aliases === state.aliases) aliases = { ...aliases };
+          setOwn(aliases, alias, to);
+        }
+    }
+  }
+  aliases = withoutAliases(aliases, alias =>
+    Object.hasOwn(state.instances, alias),
+  );
+  return aliases === state.aliases ? state : { ...state, aliases };
+}
 /**
  * Коллекция: много простых записей одной формы, хранимых как данные, — с
  * редьюсерами, связями и линзами, без юнитов на каждую запись. Дополнение к модели
@@ -35,7 +86,24 @@ export function collection<
   Payloads extends Record<string, unknown> = Record<never, unknown>,
 >(config: CollectionConfig<State, Payloads>): Collection<State, Payloads> {
   const { name, defaults } = config;
-  const { rows, on, stamp, reduceAdd, facts, $state } = createWriter(config);
+  const $state = createStore<CollectionState<State>>(
+    { ids: [], instances: {}, aliases: {} },
+    { sid: `effector-models:${name}`, name: `${name}/$state` },
+  );
+  const { rows, on, stamp, reduceAdd, facts } = attachWriter<State>(config, {
+    $state,
+    $seed: $state,
+    connect: (clock, reduce) => {
+      $state.on(clock, reduce);
+    },
+    replaceExisting: true,
+    reconcile: reconcileAliases,
+    onOccupied: (state, from, to) => {
+      const cleared = removeFrom(state, [to]);
+      const next = renameIn(cleared, from, to);
+      return commit(next, {}, [...takeFacts(cleared), ...takeFacts(next)]);
+    },
+  });
   const { $instances, $aliases } = rows;
   const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
   const restore = createEvent<CollectionState<State>>({
