@@ -22,6 +22,7 @@ import { abortError } from './errors';
 import type { Context, Shape } from './types';
 import type { State, Packet } from './facade';
 import { descendant, trackDescendant, type Saved } from './snapshot';
+import { unbindSubscriptions } from './subscriptions';
 
 type Change = { key: string | null; value: unknown };
 export type Notice = Change & { id: string; token: symbol };
@@ -30,13 +31,13 @@ export type Instance = ReturnType<typeof build>;
 // Parent stores are seeded before the child descriptions run. Reserve each
 // referenced controller within this activation, never on a shared snapshot.
 export class Preparation {
-  private readonly signals = new Set<AbortSignal>();
+  private readonly regions = new Map<AbortSignal, Node>();
   private readonly reserved = new Map<Saved, AbortController>();
 
-  controller(row?: Saved): AbortController {
+  controller(region: Node, row?: Saved): AbortController {
     const controller = (row && this.reserved.get(row)) ?? new AbortController();
     if (row) this.reserved.delete(row);
-    this.signals.add(controller.signal);
+    this.regions.set(controller.signal, region);
     return controller;
   }
 
@@ -47,14 +48,33 @@ export class Preparation {
       if (!child) return trackDescendant(AbortSignal.abort(), ancestors);
       const controller = this.reserved.get(child) ?? new AbortController();
       this.reserved.set(child, controller);
-      return controller.signal;
+      return trackDescendant(controller.signal, ancestors);
     });
     return [...ancestors, ...children];
   }
 
+  // A sibling's restored handler can delete a saved child before it starts.
+  // At this point every surviving descendant has claimed its controller.
+  finishChildren(row: Saved): void {
+    if (!this.reserved.size || !row.descendants) return;
+    for (const path of row.descendants) {
+      const child = descendant(row, path);
+      if (!child) continue;
+      const controller = this.reserved.get(child);
+      if (!controller) continue;
+      this.reserved.delete(child);
+      controller.abort();
+    }
+  }
+
   close(): void {
-    for (const signal of this.signals) closeWrites(signal);
-    this.signals.clear();
+    // An abort listener may fire a shared clock in this very fork. Detach
+    // the whole failed batch while leaving previously committed rows live.
+    for (const [signal, region] of this.regions) {
+      closeWrites(signal);
+      unbindSubscriptions(region);
+    }
+    this.regions.clear();
     // Built instances abort during rollback. No slot owns unused reservations.
     for (const controller of this.reserved.values()) controller.abort();
     this.reserved.clear();
@@ -113,7 +133,7 @@ export function build(
   cancel?: (reason: Error) => void;
 } {
   const region = createNode();
-  const controller = preparing.controller(saved);
+  const controller = preparing.controller(region, saved);
   const token = Symbol(id);
   try {
     const { fields, created, restored, reset, deleted } = withModelRegion(

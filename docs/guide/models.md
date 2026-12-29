@@ -283,7 +283,7 @@ One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record
 
 When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
 
-If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If the child was deleted before activation or excluded with `serialize: 'ignore'`, the parent receives an already aborted signal. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
+If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If a child is deleted before or during activation, or excluded with `serialize: 'ignore'`, its signal is already aborted when the parent's `restored` fires. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result. `restoreFailed` reports the id, path and error. Other roots can recover independently, and a later activation retries failed ids.
 

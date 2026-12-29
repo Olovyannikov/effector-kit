@@ -132,7 +132,11 @@ const eventMetadata = new Set(['kind', 'id', 'sid', 'shortName', 'targetable']);
 // Before the first creation, row.edit.map(fn) and row.Tasks.map can both
 // be valid. A child command always takes an address, an event operator a
 // callback or configuration. Only build the child graph when used as a unit.
-function earlyMember(local: Port, project: () => object) {
+function earlyMember(
+  local: Port,
+  project: () => object,
+  savedChild: () => boolean,
+) {
   let child: object | undefined;
   const field = (key: string) => Reflect.get((child ??= project()), key);
   const methods = new Map<string, object>();
@@ -169,20 +173,38 @@ function earlyMember(local: Port, project: () => object) {
       // commands. Resolve them like map and filter when wired as units.
       if (typeof method !== 'function') return method;
       const inherited = !Object.hasOwn(event, key);
-
+      let wired = false;
+      const memberTarget = (prop: PropertyKey) => {
+        // Proxy traps must expose fixed properties such as Function.prototype.
+        const descriptor = Object.getOwnPropertyDescriptor(method, prop);
+        if (
+          descriptor?.configurable === false ||
+          (local.kind && local.kind !== 'model')
+        )
+          return method;
+        if (prop === 'graphite') wired = true;
+        return field(key);
+      };
       const member = new Proxy(method, {
-        get: (_, prop) => Reflect.get(field(key), prop),
-        has: (_, prop) => Reflect.has(field(key), prop),
+        get: (_, prop) => Reflect.get(memberTarget(prop), prop),
+        has: (_, prop) => Reflect.has(memberTarget(prop), prop),
         apply(fn, receiver, args) {
-          // A native method's thisArg may itself be an array or have an id.
-          // Only a known child model can disambiguate that direct call.
           if (local.kind === 'model' || (!local.kind && access === 'model'))
             return field(key)(args[0]);
-          if (inherited || local.kind) return Reflect.apply(fn, receiver, args);
           const [param] = args;
+          // A native method's thisArg may itself be an array or have an id.
+          // A detached command has no receiver. For an ambiguous method call,
+          // the saved tree can identify a child before its first activation.
           if (
-            Array.isArray(param) ||
-            (param && typeof param === 'object' && 'id' in param)
+            !local.kind &&
+            args.length === 1 &&
+            (Array.isArray(param) ||
+              (param && typeof param === 'object' && 'id' in param)) &&
+            (!inherited ||
+              wired ||
+              receiver == null ||
+              key === 'constructor' ||
+              savedChild())
           )
             return field(key)(param);
           return Reflect.apply(fn, receiver, args);
@@ -199,6 +221,7 @@ export function facade(
   register: Register,
   add: Add,
   shape: Layout,
+  hasChild?: (path: Selector[]) => boolean,
   path: Selector[] = [],
   projection?: Store<Snapshot>,
   boundary: Boundary = { beginDelete: createEvent(), endDelete: createEvent() },
@@ -355,6 +378,7 @@ export function facade(
         register,
         add,
         branch(shape, key),
+        hasChild,
         childPath(key),
         $tree,
         boundary,
@@ -410,7 +434,13 @@ export function facade(
                   ...delivery,
                   filter: (v, id) => id === v.id,
                 });
-                return local.kind ? local.event : earlyMember(local, child);
+                return local.kind
+                  ? local.event
+                  : earlyMember(
+                      local,
+                      child,
+                      () => hasChild?.(childPath(key)) ?? false,
+                    );
               });
         members.set(key, member);
         return member;

@@ -93,12 +93,28 @@ test.each(['JSON', 'raw'])(
   },
 );
 
-test.each(['raw', 'JSON', 'cold deletion', 'ignored raw', 'ignored JSON'])(
-  'a parent sample restores the selected child signal (%s)',
-  async mode => {
-    const ignored = mode.startsWith('ignored');
+test.each([
+  { raw: true, ignored: false, remove: 'after' },
+  { raw: false, ignored: false, remove: 'after' },
+  { raw: false, ignored: false, remove: 'before' },
+  { raw: false, ignored: false, remove: 'during' },
+  { raw: true, ignored: false, remove: 'during' },
+  { raw: true, ignored: true, remove: 'never' },
+  { raw: false, ignored: true, remove: 'never' },
+])(
+  'parent restores a child signal (raw=$raw, ignored=$ignored, delete=$remove)',
+  async ({ raw, ignored, remove }) => {
     const parents = model(
       () => {
+        const Reader = model(({ restored }) => {
+          if (remove === 'during')
+            sample({
+              clock: restored,
+              fn: () => 't',
+              target: Tasks.instances.delete,
+            });
+          return {};
+        });
         const Tasks = model(
           ({ $signal }) => ({ signal: $signal }),
           ignored ? { serialize: 'ignore' } : {},
@@ -107,6 +123,7 @@ test.each(['raw', 'JSON', 'cold deletion', 'ignored raw', 'ignored JSON'])(
         const $count = createStore(0).on(copy, n => n + 1);
         const $tasks = Tasks.instances.$state;
         return {
+          Reader,
           Tasks,
           copy,
           count: $count,
@@ -128,30 +145,32 @@ test.each(['raw', 'JSON', 'cold deletion', 'ignored raw', 'ignored JSON'])(
     const tasks = parent.Tasks.instances;
     const server = fork();
     await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+    await allSettled(parent.Reader.instances.create, {
+      scope: server,
+      params: { id: 'r' },
+    });
     await allSettled(tasks.create, {
       scope: server,
       params: [{ id: 't' }, { id: 'other' }],
     });
     await allSettled(parent.copy, { scope: server });
     const wire = serialize(server);
-    const values = mode.endsWith('raw')
-      ? wire
-      : JSON.parse(JSON.stringify(wire));
+    const values = raw ? wire : JSON.parse(JSON.stringify(wire));
     for (const scope of [fork({ values }), fork({ values })]) {
-      if (mode === 'cold deletion')
+      if (remove === 'before')
         await allSettled(tasks.delete, { scope, params: 't' });
       await allSettled(parents.activate, { scope });
       const { direct, nested } = scope.getState(parents.$state).p!;
       expect(direct).toBeInstanceOf(AbortSignal);
       expect(nested[0]).toBe(direct);
-      if (!ignored && mode !== 'cold deletion') {
+      if (remove === 'after') {
         expect(direct).toBe(scope.getState(tasks.$state).t!.signal);
         expect(direct?.aborted).toBe(false);
         await allSettled(tasks.delete, { scope, params: 't' });
       }
       expect(direct?.aborted).toBe(true);
-      if (ignored) expect(scope.getState(tasks.$ids)).toEqual([]);
-      else
+      expect(scope.getState(tasks.$ids)).toEqual(ignored ? [] : ['other']);
+      if (!ignored)
         expect(scope.getState(tasks.$state).other!.signal.aborted).toBe(false);
       expect(server.getState(tasks.$state).t!.signal.aborted).toBe(false);
     }

@@ -966,6 +966,63 @@ test.each(['child', 'ref'])(
   },
 );
 
+function onAbort($signal: Store<AbortSignal>, run: () => void) {
+  $signal.watch(signal => signal.addEventListener('abort', () => run()));
+}
+
+function rollbackReaders(
+  mode: string,
+  onStop: () => void,
+  setup: (id: string) => void,
+) {
+  return model(({ id, $signal, created }) => {
+    setup(id);
+    if (id === mode) onAbort($signal, onStop);
+    if (id === 'failed' && mode !== 'nested') throw Error('failed');
+    const Jobs = model(({ id, $signal }) => {
+      onAbort($signal, onStop);
+      if (id === 'fail') throw Error('nested failure');
+      return {};
+    });
+    if (id === 'failed')
+      sample({
+        clock: created,
+        fn: () => ({ id: 'fail' }),
+        target: Jobs.instances.create,
+      });
+    return { Jobs };
+  }).instances;
+}
+
+test.each(['first', 'failed', 'nested'])(
+  'rollback detaches sibling samples before aborting the %s instance',
+  async mode => {
+    const scope = fork();
+    const tick = createEvent();
+    const send = scopeBind(tick, { scope });
+    const other = model({ value: 0 }).instances;
+    const readers = rollbackReaders(mode, send, id => {
+      if (id === 'owner' || id === 'live')
+        sample({
+          clock: tick,
+          fn: () => (id === 'live' ? 'remove' : 'keep'),
+          target: other.delete,
+        });
+    });
+    await allSettled(other.create, {
+      scope,
+      params: [{ id: 'keep' }, { id: 'remove' }],
+    });
+    await allSettled(readers.create, { scope, params: { id: 'live' } });
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'first' }, { id: 'owner' }, { id: 'failed' }],
+    });
+    expect(scope.getState(readers.$ids)).toEqual(['live']);
+    expect(scope.getState(other.$ids)).toEqual(['keep']);
+  },
+);
+
 test('a failed description detaches sample links before abort callbacks run', async () => {
   const tick = createEvent();
   const increment = createEvent();
@@ -975,7 +1032,7 @@ test('a failed description detaches sample links before abort callbacks run', as
   const send = scopeBind(tick, { scope: other });
   const rows = model(({ id, $signal }) => {
     sample({ clock: tick, target: increment });
-    $signal.watch(signal => signal.addEventListener('abort', () => send()));
+    onAbort($signal, send);
     if (id === 'a') throw Error('failed description');
     return {};
   }).instances;
@@ -995,9 +1052,7 @@ test.each(['child', 'ref'])(
       if (kind === 'child')
         child({ parent: Parents, children: Rows, field: 'parent' });
       else ref({ from: Rows, to: Parents, field: 'parent' });
-      $signal.watch(signal =>
-        signal.addEventListener('abort', () => remove('x')),
-      );
+      onAbort($signal, () => remove('x'));
       if (id === 'a') throw Error('failed description');
       return {};
     }).instances;
@@ -1024,29 +1079,14 @@ test.each(['first', 'failed', 'nested'])(
     const rows = Rows.instances;
     const scope = fork();
     const remove = scopeBind(rows.delete, { scope });
-    const readers = model(({ id, $signal, created }) => {
-      if (id === 'owner')
-        child({ parent: Rows, children: Rows, field: 'parent' });
-      if (id === mode)
-        $signal.watch(signal =>
-          signal.addEventListener('abort', () => remove('x')),
-        );
-      if (id === 'failed' && mode !== 'nested') throw Error('failed');
-      const Jobs = model(({ $signal, id }) => {
-        $signal.watch(signal =>
-          signal.addEventListener('abort', () => remove('x')),
-        );
-        if (id === 'fail') throw Error('nested failure');
-        return {};
-      });
-      if (id === 'failed')
-        sample({
-          clock: created,
-          fn: () => ({ id: 'fail' }),
-          target: Jobs.instances.create,
-        });
-      return { Jobs };
-    }).instances;
+    const readers = rollbackReaders(
+      mode,
+      () => remove('x'),
+      id => {
+        if (id === 'owner')
+          child({ parent: Rows, children: Rows, field: 'parent' });
+      },
+    );
     await allSettled(rows.create, {
       scope,
       params: [{ id: 'x' }, { id: 'y', payload: { parent: 'x' } }],

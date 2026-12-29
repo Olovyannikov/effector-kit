@@ -1,6 +1,6 @@
 import { createEvent, createStore, type Scope } from 'effector';
 import type { Instance } from './instance';
-import type { State } from './facade';
+import type { Selector, State } from './facade';
 import { replaceSignals, signalPaths, type SignalPaths } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
@@ -144,6 +144,7 @@ export function record(
 export type Persistence = {
   load: (scope: Scope) => Book;
   commit: (book: Book) => void;
+  hasChild: (path: Selector[]) => boolean;
 };
 export function persistence(sid: string): Persistence {
   const commit = createEvent<Book>();
@@ -158,7 +159,22 @@ export function persistence(sid: string): Persistence {
     },
   ).on(commit, (_, book) => book);
   setSnapshotSid($book, sid);
-  return { commit, load: scope => scope.getState($book) };
+  // An early direct call can precede both activation and schema discovery.
+  // Inspect the current fork's saved path without starting any instance.
+  function hasChild(path: Selector[]) {
+    // eslint-disable-next-line effector/no-getState
+    let book = $book.getState();
+    for (const { model, $id } of path) {
+      // eslint-disable-next-line effector/no-getState
+      const id = $id.getState();
+      if (id === null || !Object.hasOwn(book.instances, id)) return false;
+      const children = book.instances[id]?.children;
+      if (!children || !Object.hasOwn(children, model)) return false;
+      book = children[model]!;
+    }
+    return true;
+  }
+  return { commit, load: scope => scope.getState($book), hasChild };
 }
 
 // A nested delete works directly on the encoded data.

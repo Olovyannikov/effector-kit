@@ -42,6 +42,9 @@ an accessor and Vue returns a computed ref.
   Effector's unit check or graph access selects event metadata instead.
   Reading `instances` identifies a child model. Once the interface is known
   the declared member kind decides every lookup.
+  An early address can also look like the receiver of a native method such
+  as `bind`. A subscription to the command or a saved child path identifies
+  the model before activation. Inspecting the path does not start the child.
 - A model created inside a description belongs to that instance. Returning it
   makes it accessible through the parent's `at` binding. Deleting the parent
   also tears down private children. A captured child interface cannot open a
@@ -81,8 +84,9 @@ an accessor and Vue returns a computed ref.
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks
   are keyed by fork and detached before any abort listener runs. Failed
-  creation closes writers across the whole batch before the first abort
-  listener runs. Cross-model links check their owner's scope and lifetime
+  creation closes writers and detaches subscriptions across the failed
+  batch before the first abort listener runs. Previously committed rows
+  keep their subscriptions. Cross-model links check their owner's scope and lifetime
   even if the description failed before subscription setup.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
@@ -135,8 +139,9 @@ For objects and arrays, serialization records paths to the signals.
 Owner indexes start with the instance and its ancestors. Further indexes
 refer to the optional `descendants` list of paths through child model names
 and ids. Activation reserves each referenced controller before seeding the
-parent and reuses it when building the child. Rollback aborts unused
-reservations too. An empty path or a missing child restores an already
+parent and reuses it when building the child. After restoring the children,
+abort any unclaimed reservations before firing the parent's `restored`.
+Rollback also aborts unused reservations. An empty path or a missing child restores an already
 aborted signal, including when the child uses `serialize: 'ignore'`.
 Only signals belonging to the instance tree get these references.
 Application code handles JSON encoding of external signals.
