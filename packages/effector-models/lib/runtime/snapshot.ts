@@ -1,7 +1,7 @@
 import { createEvent, createStore, type Scope } from 'effector';
 import type { Instance } from './instance';
 import type { Selector, State } from './facade';
-import { replaceSignals, signalPaths, type SignalPaths } from './signals';
+import { createSignalCopier, signalPaths, type SignalPaths } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
 export type Book = {
@@ -106,18 +106,25 @@ function encode(book: Book, tree?: ReturnType<typeof treePaths>): Book {
         (indexes ??= new Map()).set(signal, offset);
         return offset;
       }
-      for (const { group, key, codec, sampled } of inputs) {
+      const samples: Input[] = [];
+      for (const input of inputs) {
+        const { group, key, codec, sampled } = input;
         if (codec?.write) value[group][key] = codec.write(value[group][key]);
-        else if (sampled) {
-          // An empty map distinguishes ordinary saved values from legacy
-          // snapshots which inferred signal positions from the description.
-          value.signals ??= {};
-          const raw = value[group][key];
-          const paths = signalPaths(raw, signals, ownerIndex);
+        else if (sampled) samples.push(input);
+      }
+      if (samples.length) {
+        // An empty map distinguishes ordinary saved values from legacy
+        // snapshots which inferred signal positions from the description.
+        value.signals = {};
+        const raw = samples.map(({ group, key }) => value[group][key]);
+        const locations = signalPaths(raw, signals, ownerIndex);
+        const copy = createSignalCopier();
+        for (const [i, { group, key }] of samples.entries()) {
+          const paths = locations[i];
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];
-          else value[group][key] = replaceSignals(raw, paths);
+          else value[group][key] = copy(raw[i], paths);
         }
       }
       if (row.children)

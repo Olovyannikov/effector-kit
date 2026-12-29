@@ -31,7 +31,7 @@ import {
   withLocalDefaults,
 } from './subscriptions';
 import { abortError } from './errors';
-import { signalPaths, replaceSignals } from './signals';
+import { signalPaths, createSignalCopier } from './signals';
 import type { AtId } from '../at';
 import type { Shape } from './types';
 import type { Saved } from './snapshot';
@@ -562,6 +562,7 @@ export function seed(
   // intermediate values. Invalidate this unpublished region before decoding.
   const ids = stateRefIds.get(region) ?? localRefs(owned(region).members);
   for (const id of ids) delete fork.reg[id];
+  const copy = row.signals && createSignalCopier(signals);
   for (const { key, group, node, codec, sampled } of inputs) {
     const values = row[group];
     const fields = row.signals?.[group];
@@ -575,12 +576,13 @@ export function seed(
     const ref: StateRef = node.meta.stateRef;
     const raw = values[key];
     let decoded = codec?.read ? codec.read(raw) : raw;
-    if (sampled) {
-      // Older snapshots only had a placeholder at the initial signal path.
-      const legacy = !row.signals;
-      const locations = legacy ? signalPaths(ref.current, signals) : paths;
-      if (locations !== undefined)
-        decoded = replaceSignals(raw, locations, signals, legacy);
+    if (sampled && copy) {
+      if (paths !== undefined) decoded = copy(raw, paths);
+    } else if (sampled) {
+      // Older snapshots infer paths independently from each initial value.
+      const [initial] = signalPaths([ref.current], signals);
+      if (initial !== undefined)
+        decoded = createSignalCopier(signals, true)(raw, initial);
     }
     fork.values.idMap[ref.id] = decoded;
     try {

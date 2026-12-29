@@ -285,7 +285,7 @@ One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record
 
 When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
 
-Passing `serialize(server)` directly to `fork({ values })` preserves cycles in sampled objects and arrays. Following a cycle back to the instance's signal gives the same client signal. JSON cannot represent cycles.
+Passing `serialize(server)` directly to `fork({ values })` preserves cycles and shared references in sampled objects and arrays. If two `sample` stores in one instance share an object containing a signal, both point to the same copy in the client. Each client gets its own copy and signal. JSON loses shared references and cannot represent cycles.
 
 If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If a child is deleted before or during activation, or excluded with `serialize: 'ignore'`, its signal is already aborted when the parent's `restored` fires. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
 
