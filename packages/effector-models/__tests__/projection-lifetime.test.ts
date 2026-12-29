@@ -617,6 +617,40 @@ test.each(['map', 'filter'] as const)(
   },
 );
 
+test.each(['graphite', 'map', 'bind'] as const)(
+  'a saved %s command skips delivery on first use after disposal',
+  async key => {
+    const parents = model(() => ({
+      Jobs: model(() => {
+        const run = createEvent();
+        return {
+          graphite: run,
+          map: run,
+          bind: run,
+          count: createStore(0).on(run, n => n + 1),
+        };
+      }),
+    })).instances;
+    const { readers, binding } = readerFor(() => parents.at('p').Jobs[key]);
+    const owner = fork();
+    const scope = fork();
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    const saved = binding.current!;
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    const jobs = parents.at('p').Jobs.instances;
+    await allSettled(jobs.create, { scope, params: { id: 'j' } });
+    await allSettled(readers.delete, { scope: owner, params: 'r' });
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    scopeBind(saved, { scope })({ id: 'j' });
+    const $attempts = createStore(0).on(saved, n => n + 1);
+    await allSettled(saved, { scope, params: { id: 'j' } });
+    expect(scope.getState(jobs.$state).j?.count).toBe(0);
+    await allSettled(binding.current!, { scope, params: { id: 'j' } });
+    expect(scope.getState(jobs.$state).j?.count).toBe(1);
+    expect(scope.getState($attempts)).toBe(1);
+  },
+);
+
 test('a late child binding uses the current local selector for deletion', async () => {
   const parents = model(() => ({
     Jobs: model(() => ({ n: createStore(0) })),

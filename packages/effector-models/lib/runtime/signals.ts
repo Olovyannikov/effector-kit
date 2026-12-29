@@ -38,14 +38,15 @@ export function signalPaths(
   // Map iteration includes newly discovered objects. Each is scanned once.
   for (const source of incoming.keys()) {
     const depth = owners.indexOf(source as AbortSignal);
-    const index =
-      depth >= 0
-        ? depth
-        : source instanceof AbortSignal
-          ? ownerIndex?.(source)
-          : undefined;
-    if (index !== undefined) {
-      paths.set(source, index);
+    if (depth >= 0) {
+      paths.set(source, depth);
+      continue;
+    }
+    if (source instanceof AbortSignal) {
+      const index = ownerIndex?.(source);
+      if (index !== undefined) paths.set(source, index);
+      // External signals are opaque. Node exposes the abort reason through
+      // an enumerable symbol, but copying its fields loses the signal itself.
       continue;
     }
     for (const key of enumerableKeys(source)) {

@@ -1133,6 +1133,11 @@ export type Port = {
   source: EventCallable<any>;
   kind: Kind | undefined;
 };
+
+export function isReleased(port: Port): boolean {
+  return nodeOf(port.event).scope === null;
+}
+
 export function port(name: string): Port {
   const event = createEvent<any>(name);
   const source = createEvent<any>();
