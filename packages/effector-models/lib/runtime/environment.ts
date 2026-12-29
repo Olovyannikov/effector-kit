@@ -8,8 +8,8 @@ import {
   type Packet,
   type Snapshot,
 } from './facade';
-import type { Schema } from './graph';
-import { read, type Instance, type Notice } from './instance';
+import { isClosing, type Schema } from './graph';
+import { read, type Instance, type Notice, type Preparation } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
 import type { Context, Failure, Shape } from './types';
 
@@ -22,6 +22,7 @@ export type Slot = Instance & {
   phase: 'constructed' | 'started' | 'active' | 'closing';
   temporary: boolean;
   pending: Map<Layout, Schema>;
+  preparing?: Preparation;
   failure?: Failure;
 };
 export type Owner = {
@@ -96,6 +97,10 @@ export function attachScope(
   if (scope) definition.forks.set(scope, env);
   else definition.global = env;
   return env;
+}
+
+export function ownerClosing({ owner }: Environment): boolean {
+  return !!owner && isClosing(owner.slot.controller.signal);
 }
 
 export function active(

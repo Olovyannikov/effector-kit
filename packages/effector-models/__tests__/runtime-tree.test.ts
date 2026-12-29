@@ -652,6 +652,103 @@ test('nested commands named like event members can be wired before creation', as
   expect(scope.getState($seen)).toEqual(['map', 'direct']);
 });
 
+test.each(['apply', 'bind', 'call', 'constructor'] as const)(
+  'an early %s command activates the saved child on its first direct call',
+  async key => {
+    function projects() {
+      return model(
+        () => ({
+          Tasks: model(() => {
+            const edit = createEvent();
+            return {
+              apply: edit,
+              bind: edit,
+              call: edit,
+              constructor: edit,
+              count: createStore(0).on(edit, n => n + 1),
+            };
+          }),
+        }),
+        { name: 'projects' },
+      ).instances;
+    }
+    const parents = projects();
+    const server = fork();
+    await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+    await allSettled(parents.at('p').Tasks.instances.create, {
+      scope: server,
+      params: { id: 't' },
+    });
+    const values = JSON.parse(JSON.stringify(serialize(server)));
+    for (const detached of [false, true]) {
+      const tasks = projects().at('p').Tasks;
+      const scope = fork({ values });
+      if (detached) scopeBind(tasks[key], { scope })({ id: 't' });
+      else scopeBind(() => tasks[key]({ id: 't' }), { scope })();
+      expect(scope.getState(tasks.instances.$state).t?.count).toBe(1);
+    }
+  },
+);
+
+test.each(['apply', 'bind', 'call', 'constructor'] as const)(
+  'an observed child %s command reports an attempt before creation',
+  async key => {
+    const parents = model(() => ({
+      Tasks: model(() => {
+        const edit = createEvent();
+        return { apply: edit, bind: edit, call: edit, constructor: edit };
+      }),
+    })).instances;
+    const tasks = parents.at('p').Tasks;
+    const $attempts = createStore(0).on(tasks[key], n => n + 1);
+    const scope = fork();
+    scopeBind(() => tasks[key]({ id: 't' }), { scope })();
+    await allSettled(scope);
+    expect(scope.getState($attempts)).toBe(1);
+    expect(scope.getState(parents.$ids)).toEqual([]);
+  },
+);
+
+test('an early event exposes the native constructor prototype', async () => {
+  const parents = model(() => ({ edit: createEvent<string>() })).instances;
+  const { edit } = parents.at('p');
+  const constructor = edit.constructor;
+  expect(constructor.prototype).toBe(Function.prototype);
+  expect('prototype' in constructor).toBe(true);
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  expect(constructor.prototype).toBe(edit.constructor.prototype);
+});
+
+test.each([{ receiver: { id: 'a' } }, { receiver: [] }])(
+  'early event methods keep their JavaScript receiver $receiver',
+  async ({ receiver }) => {
+    const scope = fork();
+    const parents = model(() => {
+      const edit = createEvent<string>();
+      return { edit, value: createStore('').on(edit, (_, value) => value) };
+    }).instances;
+    const edit: (value: string) => void = parents.at('p').edit;
+    const bound = edit.bind(receiver, 'bound');
+    const unbound = edit.bind(receiver);
+    const { call, apply } = edit;
+    expect(typeof bound).toBe('function');
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    scopeBind(bound, { scope })();
+    expect(scope.getState(parents.$state).p?.value).toBe('bound');
+    scopeBind(unbound, { scope })('later');
+    expect(scope.getState(parents.$state).p?.value).toBe('later');
+    scopeBind(() => Reflect.apply(call, edit, [receiver, 'called']), {
+      scope,
+    })();
+    expect(scope.getState(parents.$state).p?.value).toBe('called');
+    scopeBind(() => Reflect.apply(apply, edit, [receiver, ['applied']]), {
+      scope,
+    })();
+    expect(scope.getState(parents.$state).p?.value).toBe('applied');
+  },
+);
+
 test('early bound events keep their operators and a nested effect can be named map', async () => {
   const Projects = model(() => {
     const Tasks = model(() => ({ map: createEffect((n: number) => n + 1) }));
@@ -710,7 +807,17 @@ test.each(['projected', 'local'])(
   },
 );
 
-test.each(['kind', 'id', 'sid', 'shortName', 'targetable'] as const)(
+test.each([
+  'kind',
+  'id',
+  'sid',
+  'shortName',
+  'targetable',
+  'apply',
+  'call',
+  'bind',
+  'constructor',
+] as const)(
   'a nested command called %s can be wired before creation',
   async key => {
     const parents = model(() => ({
@@ -722,6 +829,10 @@ test.each(['kind', 'id', 'sid', 'shortName', 'targetable'] as const)(
           sid: change,
           shortName: change,
           targetable: change,
+          apply: change,
+          call: change,
+          bind: change,
+          constructor: change,
           value: createStore('').on(change, (_, x) => x),
         };
       }),

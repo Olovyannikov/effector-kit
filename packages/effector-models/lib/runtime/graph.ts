@@ -27,6 +27,7 @@ import {
   unbindSubscriptions,
   withBindingDefaults,
   withGlobalDefaults,
+  withLocalDefaults,
 } from './subscriptions';
 import { abortError } from './errors';
 import { signalPaths, replaceSignals } from './signals';
@@ -79,6 +80,10 @@ let projectionOwner: ProjectionOwner | undefined;
 // Abort listeners run synchronously. Close every writer in the cascade
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
+export function isClosing(signal: AbortSignal): boolean {
+  return closing.has(signal);
+}
+
 const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
 export function closeWrites(signal: AbortSignal): void {
   closing.add(signal);
@@ -212,8 +217,8 @@ export function projectionFactory(kind?: 'relation'): Project {
     }
     // A private child stays scoped. A binding of a shared root can follow
     // other forks, but its lifetime still belongs to the current description.
-    if (!projectionOwner || (owner && !owner.projection))
-      return withGlobalDefaults(create);
+    if (!projectionOwner) return withGlobalDefaults(create);
+    if (owner && !owner.projection) return withLocalDefaults(create);
     const binding = createNode({ regional: true, meta: { isRegion: true } });
     return project(
       binding,
@@ -233,9 +238,11 @@ function project<T>(
 ): T {
   const start = home.family.links.length;
   try {
-    const initialize = owner?.projection
-      ? withBindingDefaults
-      : withGlobalDefaults;
+    const initialize = !owner
+      ? withGlobalDefaults
+      : owner.projection
+        ? withBindingDefaults
+        : withLocalDefaults;
     return initialize(() => withModelRegion(home, owner, create));
   } finally {
     const projection = owner?.projection;
@@ -787,6 +794,20 @@ function beforeWrite(applying: Unit<unknown>): Node {
   return clock;
 }
 
+// A description may fail before prepare isolates its external links.
+// Check the relation owner as well as the destination model's writer.
+function relationGuard() {
+  const accepts = ownerAccess();
+  return accepts && step.filter({ fn: (_, __, stack) => accepts(stack.scope) });
+}
+
+export function relationClock<T>(source: Event<T>): Event<T> {
+  const clock = source.map(value => value);
+  const guard = relationGuard();
+  if (guard) nodeOf(clock).seq.unshift(guard);
+  return clock;
+}
+
 export function prepareChildren(
   parent: Unit<unknown>,
   child: Unit<unknown>,
@@ -797,6 +818,7 @@ export function prepareChildren(
   createNode({
     parent: [from],
     child: [to],
+    node: [relationGuard()],
     family: { owners: [from, to] },
     regional: true,
   });

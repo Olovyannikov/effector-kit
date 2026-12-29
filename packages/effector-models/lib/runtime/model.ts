@@ -12,7 +12,7 @@ import {
   type Selector,
 } from './facade';
 import { closeWrites, dispose, inScope, listen, type Schema } from './graph';
-import { build, read, stop, type Notice } from './instance';
+import { build, read, stop, Preparation, type Notice } from './instance';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
 import { register, type Request } from './spawn';
@@ -23,6 +23,7 @@ import {
   emit,
   enqueue,
   flush,
+  ownerClosing,
   publish,
   report,
   save,
@@ -79,6 +80,7 @@ function construct(
   id: string,
   saved: Saved | undefined,
   temporary: boolean,
+  preparing: Preparation,
 ) {
   const { definition, scope } = env;
   const children = new Map<object, Definition>();
@@ -100,6 +102,7 @@ function construct(
     definition.notify,
     nested,
     env.persistent && !temporary,
+    preparing,
     env.owner?.slot.signals,
     saved,
   );
@@ -109,6 +112,7 @@ function construct(
     owned: [],
     phase: 'constructed',
     pending: new Map(),
+    preparing,
     temporary,
   };
   env.slots.set(id, slot);
@@ -133,12 +137,13 @@ function construct(
     }
     return slot;
   } catch (error) {
+    preparing.close();
     rollback(env, slot);
     throw error;
   }
 }
 
-type Prepared = { slot: Slot; payload: unknown; restoring: boolean };
+type Prepared = { slot: Slot; payload: unknown; saved: Saved | undefined };
 function nestedFailure(owner: Owner, reason: Failure): Failure {
   return {
     id: owner.slot.id,
@@ -156,6 +161,9 @@ function prepareBatch(
   accepted: Map<Layout, Schema> = new Map(),
 ): Prepared[] | Failure {
   const batch: Prepared[] = [];
+  // A nested description can fail before its slot exists. Its first abort
+  // must already see every writer in the surrounding batch as closed.
+  const preparing = env.owner?.slot.preparing ?? new Preparation();
   let id = '';
   const stagedLayouts = new Map<Layout, Schema>();
   let failure: Failure | undefined;
@@ -167,8 +175,8 @@ function prepareBatch(
       const restoring = env.cold.has(id);
       const saved = env.cold.get(id);
       if (restoring && !saved) throw Error('Missing snapshot for ' + id);
-      const slot = construct(env, id, saved, !!request);
-      batch.push({ slot, payload: entry.payload, restoring });
+      const slot = construct(env, id, saved, !!request, preparing);
+      batch.push({ slot, payload: entry.payload, saved });
       for (const shape of env.layouts) {
         validate(
           slot.schema,
@@ -179,9 +187,9 @@ function prepareBatch(
       if (request && slot.schema.get(request.field) !== 'effect')
         throw new TypeError('Expected a local effect: ' + request.field);
     }
-    for (const { slot, payload, restoring } of batch) {
+    for (const { slot, payload, saved } of batch) {
       id = slot.id;
-      if (restoring) {
+      if (saved) {
         for (const child of slot.owned) {
           const staged = prepareBatch(
             child,
@@ -193,9 +201,10 @@ function prepareBatch(
           }
           commit(child, staged);
         }
+        preparing.finishChildren(saved);
       }
       slot.phase = 'started';
-      if (restoring) slot.restored();
+      if (saved) slot.restored();
       else slot.created(payload);
       if (slot.failure) {
         failure = slot.failure;
@@ -212,8 +221,11 @@ function prepareBatch(
     for (const [shape, schema] of stagedLayouts) accepted.set(shape, schema);
     return batch;
   } catch (error) {
+    preparing.close();
     for (const { slot } of batch) rollback(env, slot);
     return failure ?? { id, error, path: [] };
+  } finally {
+    for (const { slot } of batch) delete slot.preparing;
   }
 }
 function commit(env: Environment, batch: Prepared[]) {
@@ -236,9 +248,9 @@ function commit(env: Environment, batch: Prepared[]) {
   }
   const state = { ...env.snapshot.state };
   const children = { ...env.snapshot.children };
-  for (const { slot, restoring } of batch) {
+  for (const { slot, saved } of batch) {
     slot.phase = 'active';
-    if (restoring) env.cold.delete(slot.id);
+    if (saved) env.cold.delete(slot.id);
     else env.order.push(slot.id);
     Object.defineProperty(state, slot.id, {
       value: read(slot, env.scope),
@@ -256,9 +268,9 @@ function commit(env: Environment, batch: Prepared[]) {
     { state, children, ids: env.order.filter(id => env.slots.has(id)) },
     batch.some(v => !v.slot.temporary),
   );
-  for (const { slot, payload, restoring } of batch) {
+  for (const { slot, payload, saved } of batch) {
     const id = slot.id;
-    if (restoring)
+    if (saved)
       emit(env, { type: 'restored', value: { id, state: state[id]! } });
     else
       emit(env, { type: 'created', value: { id, payload, state: state[id]! } });
@@ -472,8 +484,7 @@ function schedule<T>(
         if (selectors.some(({ trySubscribe }) => !trySubscribe(scope)))
           return reject(abortError());
         const local = resolvePath(env, path);
-        if (!local || local.owner?.slot.phase === 'closing')
-          return reject(abortError());
+        if (!local || ownerClosing(local)) return reject(abortError());
         run(local, resolve, reject);
       } catch (error) {
         reject(error);
@@ -572,6 +583,8 @@ export function model<A extends object, C = void>(
   const name = options?.name ?? factorySid() ?? undefined;
   const ignore = options?.serialize === 'ignore';
   const shape = layout();
+  const storage =
+    !collecting && name && !ignore ? persistence(name) : undefined;
   const view = facade(
     (ref, selectors, key) =>
       register(
@@ -582,6 +595,7 @@ export function model<A extends object, C = void>(
       ),
     (selectors, inputs) => add(definition, selectors, inputs),
     shape,
+    storage?.hasChild,
   );
   const notify = createEvent<Notice>();
   const definition: Definition = {
@@ -593,7 +607,7 @@ export function model<A extends object, C = void>(
     name,
     createId: options?.createId,
     ignore,
-    storage: !collecting && name && !ignore ? persistence(name) : undefined,
+    storage,
     forks: new WeakMap(),
   };
   collecting?.set(view.api, definition);
@@ -606,7 +620,7 @@ export function model<A extends object, C = void>(
     const env = active(definition, scope);
     if (!env) return;
     const execute = () => {
-      if (env.owner?.slot.phase === 'closing') return;
+      if (ownerClosing(env)) return;
       const local = resolvePath(env, path, action);
       if (local) apply(local, action);
     };

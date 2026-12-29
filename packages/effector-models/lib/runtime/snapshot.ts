@@ -1,6 +1,6 @@
 import { createEvent, createStore, type Scope } from 'effector';
 import type { Instance } from './instance';
-import type { State } from './facade';
+import type { Selector, State } from './facade';
 import { replaceSignals, signalPaths, type SignalPaths } from './signals';
 import { setSnapshotSid, type Input } from './graph';
 
@@ -13,11 +13,73 @@ export type Saved = {
   state: State;
   private: State;
   children?: Record<string, Book>;
+  descendants?: ChildPath[];
   signals?: Partial<Record<Input['group'], Record<string, SignalPaths>>>;
 };
 const writers = Symbol('writers');
 type Sources = Pick<Instance, 'inputs' | 'signals'>;
 type Live = Saved & { [writers]?: Sources };
+
+type ChildPath = [model: string, id: string][];
+
+// Deleted and ignored children have no entry in the serialized tree. Track
+// ownership independently without retaining the child or its parent's scope.
+const descendants = new WeakMap<AbortSignal, WeakSet<AbortSignal>>();
+export function trackDescendant(
+  signal: AbortSignal,
+  ancestors: AbortSignal[],
+): AbortSignal {
+  for (const owner of ancestors) {
+    let children = descendants.get(owner);
+    if (!children) {
+      children = new WeakSet();
+      descendants.set(owner, children);
+    }
+    children.add(signal);
+  }
+  return signal;
+}
+
+export function descendant(row: Saved, path: ChildPath): Saved | undefined {
+  if (!path.length) return;
+  for (const [model, id] of path) {
+    if (!row.children || !Object.hasOwn(row.children, model)) return;
+    const book = row.children[model]!;
+    if (!Object.hasOwn(book.instances, id)) return;
+    row = book.instances[id]!;
+  }
+  return row;
+}
+
+// Keep existing numeric signal references. Append only the descendants
+// actually sampled by this row, using stable model names and instance ids.
+function descendantIndex(row: Live, encoded: Saved, offset: number) {
+  const indexes = new Map<AbortSignal, number>();
+  const paths = new Map<AbortSignal, ChildPath>();
+  function collect(parent: Live, path: ChildPath) {
+    for (const [model, book] of Object.entries(parent.children ?? {})) {
+      for (const id of book.ids) {
+        const child: Live = book.instances[id]!;
+        const signal = child?.[writers]?.signals[0];
+        if (!signal) continue;
+        const next: ChildPath = [...path, [model, id]];
+        paths.set(signal, next);
+        collect(child, next);
+      }
+    }
+  }
+  collect(row, []);
+  return (signal: AbortSignal) => {
+    const previous = indexes.get(signal);
+    if (previous !== undefined) return previous;
+    const path = paths.get(signal);
+    const list = (encoded.descendants ??= []);
+    const index = offset + list.length;
+    list.push(path ?? []);
+    indexes.set(signal, index);
+    return index;
+  };
+}
 
 function encode(book: Book): Book {
   const instances = Object.fromEntries(
@@ -29,6 +91,7 @@ function encode(book: Book): Book {
         private: { ...row.private },
       };
       const { inputs, signals } = row[writers];
+      let index: ReturnType<typeof descendantIndex> | undefined;
       for (const { group, key, codec, sampled } of inputs) {
         if (codec?.write) value[group][key] = codec.write(value[group][key]);
         else if (sampled) {
@@ -36,7 +99,11 @@ function encode(book: Book): Book {
           // snapshots which inferred signal positions from the description.
           value.signals ??= {};
           const raw = value[group][key];
-          const paths = signalPaths(raw, signals);
+          const paths = signalPaths(raw, signals, signal => {
+            if (!descendants.get(signals[0]!)?.has(signal)) return;
+            index ??= descendantIndex(row, value, signals.length);
+            return index(signal);
+          });
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];
@@ -77,6 +144,7 @@ export function record(
 export type Persistence = {
   load: (scope: Scope) => Book;
   commit: (book: Book) => void;
+  hasChild: (path: Selector[]) => boolean;
 };
 export function persistence(sid: string): Persistence {
   const commit = createEvent<Book>();
@@ -91,7 +159,22 @@ export function persistence(sid: string): Persistence {
     },
   ).on(commit, (_, book) => book);
   setSnapshotSid($book, sid);
-  return { commit, load: scope => scope.getState($book) };
+  // An early direct call can precede both activation and schema discovery.
+  // Inspect the current fork's saved path without starting any instance.
+  function hasChild(path: Selector[]) {
+    // eslint-disable-next-line effector/no-getState
+    let book = $book.getState();
+    for (const { model, $id } of path) {
+      // eslint-disable-next-line effector/no-getState
+      const id = $id.getState();
+      if (id === null || !Object.hasOwn(book.instances, id)) return false;
+      const children = book.instances[id]?.children;
+      if (!children || !Object.hasOwn(children, model)) return false;
+      book = children[model]!;
+    }
+    return true;
+  }
+  return { commit, load: scope => scope.getState($book), hasChild };
 }
 
 // A nested delete works directly on the encoded data.
