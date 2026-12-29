@@ -103,9 +103,11 @@ function placeholder(value: unknown) {
 // to the same branch. Each client needs its own copies of those branches.
 export function createSignalCopier(
   owners?: AbortSignal[],
-  legacy = false,
+  { legacy = false }: { legacy?: boolean } = {},
 ): (value: unknown, paths: SignalPaths) => unknown {
-  const copies = new WeakMap<object, object>();
+  // A deduplicated snapshot can reuse one object for different owners.
+  // Genuine aliases share both the source and its signal paths.
+  const copies = new WeakMap<object, WeakMap<Paths, object>>();
   const stack: { source: object; copy: object; paths: Paths }[] = [];
   function replace(source: unknown, path: SignalPaths): unknown {
     if (typeof path === 'number') {
@@ -113,10 +115,15 @@ export function createSignalCopier(
       return owners ? (owners[path] ?? source) : {};
     }
     if (!isObject(source) || !isObject(path)) return source;
-    const existing = copies.get(source);
+    let byPath = copies.get(source);
+    if (!byPath) {
+      byPath = new WeakMap();
+      copies.set(source, byPath);
+    }
+    const existing = byPath.get(path);
     if (existing) return existing;
     const copy = emptyCopy(source);
-    copies.set(source, copy);
+    byPath.set(path, copy);
     stack.push({ source, copy, paths: path });
     return copy;
   }

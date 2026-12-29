@@ -429,6 +429,37 @@ test.each(['cycle', 'shared branch'])(
   },
 );
 
+test('deduplicated sample values keep their distinct signal owners', async () => {
+  const parents = model(
+    ({ $signal: parent }) => ({
+      signal: parent,
+      Child: model(({ $signal: own }) => ({
+        own,
+        local: sample({ source: own, fn: signal => ({ signal }) }),
+        inherited: sample({ source: parent, fn: signal => ({ signal }) }),
+      })),
+    }),
+    { name: 'parents' },
+  ).instances;
+  const children = parents.at('p').Child.instances;
+  const server = fork();
+  await allSettled(parents.create, { scope: server, params: { id: 'p' } });
+  await allSettled(children.create, { scope: server, params: { id: 'c' } });
+  const values = serialize(server);
+  const { state } = values.parents.instances.p.children.Child.instances.c;
+  // Share the placeholder object but keep each field's signal metadata.
+  state.inherited = state.local;
+
+  const scope = fork({ values });
+  await allSettled(parents.activate, { scope });
+  const { own, local, inherited } = scope.getState(children.$state).c!;
+  expect(local.signal).toBe(own);
+  expect(inherited.signal).toBe(scope.getState(parents.$state).p!.signal);
+  await allSettled(children.delete, { scope, params: 'c' });
+  expect(local.signal.aborted).toBe(true);
+  expect(inherited.signal.aborted).toBe(false);
+});
+
 test('legacy samples infer signal positions separately for the same raw value', async () => {
   const jobs = model(
     ({ $signal }) => ({

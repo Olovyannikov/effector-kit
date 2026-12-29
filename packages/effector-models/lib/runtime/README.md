@@ -150,7 +150,9 @@ direct copy of an instance's abort signal is omitted from the snapshot.
 For objects and arrays, serialization records paths to the signals.
 It scans public and private samples of one instance together, following
 incoming references from the signals to find every branch to copy. Each
-activation copies those branches once per instance. Raw snapshots preserve
+activation reuses a copy when both the object and its signal paths are
+shared. If a snapshot deduplicates placeholders for different owners,
+activation restores each owner's signal separately. Raw snapshots preserve
 cycles and shared references across these stores. JSON requires acyclic
 values and loses shared references.
 Owner indexes start with the instance and its ancestors. Further indexes

@@ -106,25 +106,29 @@ function encode(book: Book, tree?: ReturnType<typeof treePaths>): Book {
         (indexes ??= new Map()).set(signal, offset);
         return offset;
       }
-      const samples: Input[] = [];
-      for (const input of inputs) {
-        const { group, key, codec, sampled } = input;
-        if (codec?.write) value[group][key] = codec.write(value[group][key]);
-        else if (sampled) samples.push(input);
+      const samples: { group: Input['group']; key: string; raw: unknown }[] =
+        [];
+      for (const { group, key, codec, sampled } of inputs) {
+        const raw = value[group][key];
+        if (codec?.write) value[group][key] = codec.write(raw);
+        else if (sampled) samples.push({ group, key, raw });
       }
       if (samples.length) {
         // An empty map distinguishes ordinary saved values from legacy
         // snapshots which inferred signal positions from the description.
         value.signals = {};
-        const raw = samples.map(({ group, key }) => value[group][key]);
-        const locations = signalPaths(raw, signals, ownerIndex);
+        const locations = signalPaths(
+          samples.map(sample => sample.raw),
+          signals,
+          ownerIndex,
+        );
         const copy = createSignalCopier();
-        for (const [i, { group, key }] of samples.entries()) {
+        for (const [i, { group, key, raw }] of samples.entries()) {
           const paths = locations[i];
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];
-          else value[group][key] = copy(raw[i], paths);
+          else value[group][key] = copy(raw, paths);
         }
       }
       if (row.children)

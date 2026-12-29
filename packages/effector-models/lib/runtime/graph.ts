@@ -582,7 +582,7 @@ export function seed(
       // Older snapshots infer paths independently from each initial value.
       const [initial] = signalPaths([ref.current], signals);
       if (initial !== undefined)
-        decoded = createSignalCopier(signals, true)(raw, initial);
+        decoded = createSignalCopier(signals, { legacy: true })(raw, initial);
     }
     fork.values.idMap[ref.id] = decoded;
     try {
