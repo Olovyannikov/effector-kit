@@ -2,7 +2,9 @@ import {
   allSettled,
   attach,
   createEvent,
+  createNode,
   createStore,
+  createWatch,
   createEffect,
   fork,
   launch,
@@ -808,7 +810,7 @@ test.each(['projected', 'local'])(
   },
 );
 
-test.each([
+const childCommandNames = [
   'kind',
   'id',
   'sid',
@@ -821,72 +823,80 @@ test.each([
   'call',
   'bind',
   'constructor',
-] as const)(
-  'a nested command called %s can be wired before creation',
-  async key => {
-    const parents = model(() => ({
-      Tasks: model(() => {
-        const change = createEvent<string>();
-        return {
-          kind: change,
-          id: change,
-          sid: change,
-          shortName: change,
-          targetable: change,
-          compositeName: change,
-          defaultConfig: change,
-          graphite: change,
-          apply: change,
-          call: change,
-          bind: change,
-          constructor: change,
-          value: createStore('').on(change, (_, x) => x),
-        };
-      }),
-    })).instances;
-    const tasks = parents.at('p').Tasks;
-    const command = tasks[key];
-    const start = createEvent();
-    sample({
-      clock: start,
-      fn: () => ({ id: 't', payload: 'seen' }),
-      target: command,
-    });
-    const scope = fork();
-    await allSettled(parents.create, { scope, params: { id: 'p' } });
-    await allSettled(tasks.instances.create, { scope, params: { id: 't' } });
-    expect(command).toBe(tasks[key]);
-    await allSettled(start, { scope });
-    expect(scope.getState(tasks.instances.$state).t?.value).toBe('seen');
-  },
-);
+] as const;
 
-test.each(['graphite', 'compositeName', 'defaultConfig'] as const)(
-  'reading instances disambiguates a child command named %s before creation',
-  async key => {
-    const parents = model(() => ({
-      Tasks: model(() => {
-        const change = createEvent();
-        return {
-          graphite: change,
-          compositeName: change,
-          defaultConfig: change,
-          count: createStore(0).on(change, n => n + 1),
-        };
-      }),
-    })).instances;
-    const tasks = parents.at('p').Tasks;
-    is.unit(tasks);
-    const rows = tasks.instances;
-    const command = tasks[key];
-    const start = createEvent();
-    sample({ clock: start, fn: () => ({ id: 't' }), target: command });
+for (const mode of ['direct', 'after a unit check']) {
+  test.each(childCommandNames)(
+    `a nested command called %s can be wired before creation (${mode})`,
+    async key => {
+      const parents = model(() => ({
+        Tasks: model(() => {
+          const change = createEvent<string>();
+          return {
+            kind: change,
+            id: change,
+            sid: change,
+            shortName: change,
+            targetable: change,
+            compositeName: change,
+            defaultConfig: change,
+            graphite: change,
+            apply: change,
+            call: change,
+            bind: change,
+            constructor: change,
+            values: createStore<string[]>([]).on(change, (values, x) => [
+              ...values,
+              x,
+            ]),
+          };
+        }),
+      })).instances;
+      const tasks = parents.at('p').Tasks;
+      if (mode === 'after a unit check') {
+        is.unit(tasks);
+        void tasks.instances;
+      }
+      const command = tasks[key];
+      const start = createEvent();
+      sample({
+        clock: start,
+        fn: () => ({ id: 't', payload: 'seen' }),
+        target: command,
+      });
+      const scope = fork();
+      await allSettled(parents.create, { scope, params: { id: 'p' } });
+      await allSettled(tasks.instances.create, { scope, params: { id: 't' } });
+      expect(command).toBe(tasks[key]);
+      await allSettled(start, { scope });
+      expect(scope.getState(tasks.instances.$state).t?.values).toEqual([
+        'seen',
+      ]);
+    },
+  );
+}
+
+test.each(['array', 'node'])(
+  'a scoped watch follows an unresolved command before and after creation (%s)',
+  async mode => {
+    const parents = model(() => ({ edit: createEvent<string>() })).instances;
+    const edit = parents.at('p').edit;
+    const start = createEvent<string>();
+    if (mode === 'node') createNode({ parent: [start], child: [edit] });
     const scope = fork();
+    const seen: string[] = [];
+    const stop = createWatch({
+      unit: mode === 'array' ? [edit] : edit,
+      scope,
+      fn: value => seen.push(value),
+    });
+    const target = mode === 'node' ? start : edit;
+    launch({ target, scope, params: 'before' });
     await allSettled(parents.create, { scope, params: { id: 'p' } });
-    await allSettled(rows.create, { scope, params: { id: 't' } });
-    expect(tasks[key]).toBe(command);
-    await allSettled(start, { scope });
-    expect(scope.getState(rows.$state).t?.count).toBe(1);
+    launch({ target, scope: fork(), params: 'other' });
+    launch({ target, scope, params: 'after' });
+    stop();
+    expect(seen).toEqual(['before', 'after']);
   },
 );
 

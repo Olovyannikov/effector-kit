@@ -6,9 +6,24 @@ function isObject(value: unknown): value is object {
   return value !== null && typeof value === 'object';
 }
 
-type Paths = { [key: string]: SignalPaths };
+type Paths = { [key: string | symbol]: SignalPaths };
 
-type Link = { parent: object; key: string };
+type Link = { parent: object; key: string | symbol };
+
+// Raw snapshots can carry symbols and named array properties. Discover and
+// copy the same own enumerable keys, including on sparse arrays.
+function enumerableKeys(source: object) {
+  return Reflect.ownKeys(source).filter(key =>
+    Object.prototype.propertyIsEnumerable.call(source, key),
+  );
+}
+
+function emptyCopy(source: object) {
+  if (!Array.isArray(source)) return {};
+  const copy: unknown[] = [];
+  copy.length = source.length;
+  return copy;
+}
 
 // Follow references in both directions. A back edge can reach a signal
 // through its ancestor even when the signal has not been visited yet.
@@ -33,7 +48,7 @@ export function signalPaths(
       paths.set(source, index);
       continue;
     }
-    for (const key of Object.keys(source)) {
+    for (const key of enumerableKeys(source)) {
       const child = Reflect.get(source, key);
       if (!isObject(child)) continue;
       const links = incoming.get(child);
@@ -77,7 +92,7 @@ export function replaceSignals(
   legacy = false,
 ): unknown {
   const copies = new WeakMap<object, object>();
-  const stack: { copy: object; paths: Paths }[] = [];
+  const stack: { source: object; copy: object; paths: Paths }[] = [];
   function replace(source: unknown, path: SignalPaths): unknown {
     if (typeof path === 'number') {
       if (legacy && !placeholder(source)) return source;
@@ -86,21 +101,22 @@ export function replaceSignals(
     if (!isObject(source) || !isObject(path)) return source;
     const existing = copies.get(source);
     if (existing) return existing;
-    const copy = Array.isArray(source) ? source.slice() : { ...source };
+    const copy = emptyCopy(source);
     copies.set(source, copy);
-    stack.push({ copy, paths: path });
+    stack.push({ source, copy, paths: path });
     return copy;
   }
   const result = replace(value, paths);
   while (stack.length) {
-    const branch = stack.pop()!;
-    for (const [key, path] of Object.entries(branch.paths)) {
-      if (Object.hasOwn(branch.copy, key))
-        Reflect.set(
-          branch.copy,
-          key,
-          replace(Reflect.get(branch.copy, key), path),
-        );
+    const { source, copy, paths } = stack.pop()!;
+    for (const key of enumerableKeys(source)) {
+      const child = Reflect.get(source, key);
+      Object.defineProperty(copy, key, {
+        value: Object.hasOwn(paths, key) ? replace(child, paths[key]!) : child,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
   }
   return result;

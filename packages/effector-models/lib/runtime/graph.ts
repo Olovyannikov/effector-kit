@@ -177,12 +177,17 @@ export function selectionClock<T>(
   return event.filter({ fn: bindingGuard(inputs) });
 }
 
+export interface SelectionCall<Payload> {
+  payload: Payload;
+  context: readonly unknown[];
+}
+
 // Selection commands already run in delivery order. Read the criteria on
 // the same stack so a sample clock cache cannot retain the last patch.
 export function routeSelection<T>(
   clock: Event<T>,
   $context: Store<readonly unknown[]>,
-  target: EventCallable<{ payload: T; context: readonly unknown[] }>,
+  target: EventCallable<SelectionCall<T>>,
 ): void {
   createNode({
     parent: [clock],

@@ -179,13 +179,13 @@ function earlyMember(
         return field(key);
       const method = Reflect.get(event, key);
       if (key === 'graphite') {
-        // A bare launch reads event.graphite without a unit probe. Defer
-        // creating the command until the caller uses it as an event. Effector
-        // itself reads the node's scope, seq and next directly.
+        // launch, createNode and scoped createWatch can read graphite without
+        // a unit probe. Keep the node's id for scope links. Wiring the child
+        // command instead reads its own graphite through the fallback.
         const command = () => field(key);
         const member = new Proxy((params: unknown) => command()(params), {
           get(_, prop) {
-            if (prop !== 'id' && Object.hasOwn(method, prop)) {
+            if (Object.hasOwn(method, prop)) {
               access ??= 'unit';
               return Reflect.get(method, prop);
             }

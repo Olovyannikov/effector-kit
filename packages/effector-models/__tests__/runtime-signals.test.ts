@@ -298,14 +298,16 @@ test.each([
   },
 );
 
-test.each(['self', 'array', 'shared'])(
+test.each(['self', 'array', 'shared', 'named', 'symbol'])(
   'a raw snapshot restores a %s cycle with the client signal on every path',
   async mode => {
+    const self = Symbol('self');
     type Data = {
       signal: AbortSignal;
-      links: Data[];
+      links: Data[] & { back?: Data };
       alias?: Data[];
       self?: Data;
+      [self]?: Data;
       extra: object;
     };
     const extra = { label: 'unchanged' };
@@ -315,9 +317,13 @@ test.each(['self', 'array', 'shared'])(
         data: sample({
           source: $signal,
           fn: signal => {
-            const links: Data[] = [];
+            const links: Data['links'] = [];
             const data: Data = { links, signal, extra };
             if (mode === 'self') data.self = data;
+            else if (mode === 'named') {
+              links.length = 3;
+              links.back = data;
+            } else if (mode === 'symbol') data[self] = data;
             else links.push(data);
             if (mode === 'shared') data.alias = links;
             return data;
@@ -330,7 +336,8 @@ test.each(['self', 'array', 'shared'])(
     await allSettled(jobs.create, { scope: server, params: { id: 'x' } });
     const original = server.getState(jobs.$state).x!;
     const values = serialize(server);
-    const back = (data: Data) => (mode === 'self' ? data.self : data.links[0]);
+    const back = (data: Data) =>
+      data.self ?? data[self] ?? data.links.back ?? data.links[0];
     const saved = values.jobs.instances.x.state.data;
     expect(back(saved)).toBe(saved);
     expect(saved.signal).not.toBe(original.own);
@@ -341,6 +348,10 @@ test.each(['self', 'array', 'shared'])(
       await allSettled(jobs.activate, { scope });
       const { data, own } = scope.getState(jobs.$state).x!;
       expect(back(data)).toBe(data);
+      if (mode === 'named') {
+        expect(data.links).toHaveLength(3);
+        expect(0 in data.links).toBe(false);
+      }
       if (mode === 'shared') expect(data.alias).toBe(data.links);
       expect(data.signal).toBe(own);
       expect(data.extra).toBe(extra);
