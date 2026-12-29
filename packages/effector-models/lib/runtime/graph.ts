@@ -292,20 +292,21 @@ export function projectionFactory(kind?: 'relation'): Project {
         create,
       );
     }
-    // A private child stays scoped. A binding of a shared root can follow
-    // other forks, but its lifetime still belongs to the current description.
     if (!projectionOwner) return withGlobalDefaults(create);
-    if (owner && !owner.projection) return withLocalDefaults(create);
+    // Both private and shared bindings depend on the caller and the source.
+    // Only shared bindings can subscribe in other forks.
+    const source =
+      owner?.signal === projectionOwner.signal ? owner.source : owner;
+    const caller: ProjectionOwner = {
+      scope: projectionOwner.scope,
+      signal: projectionOwner.signal,
+      source,
+    };
+    if (!owner || owner.projection)
+      caller.projection = new SharedProjection(owner?.projection);
+    else if (!source) return withLocalDefaults(create);
     const binding = createNode({ regional: true, meta: { isRegion: true } });
-    return project(
-      binding,
-      {
-        ...projectionOwner,
-        source: owner?.signal === projectionOwner.signal ? owner.source : owner,
-        projection: new SharedProjection(owner?.projection),
-      },
-      create,
-    );
+    return project(binding, caller, create);
   };
 }
 
@@ -325,16 +326,15 @@ function project<T>(
   } finally {
     const projection = owner?.projection;
     const bound = hasBindings(home);
-    if (projection || bound) {
+    if (projection || owner?.source || bound) {
       const graph = owned(home, start);
-      if (projection) {
-        const added = projection.reserve(graph.members);
-        if (owner.source) {
-          for (const { meta } of added)
-            if (meta.op === 'store') selectionSources.set(meta, owner.source);
-        }
-        trackProjection(projection, added, owner.scope ? 'scoped' : 'global');
+      const added = projection?.reserve(graph.members) ?? graph.members;
+      if (owner?.source) {
+        for (const { meta } of added)
+          if (meta.op === 'store') selectionSources.set(meta, owner.source);
       }
+      if (projection)
+        trackProjection(projection, added, owner.scope ? 'scoped' : 'global');
       if (bound) {
         const ids = stateRefIds.get(home);
         if (ids) trackStateRefs(graph, ids);
