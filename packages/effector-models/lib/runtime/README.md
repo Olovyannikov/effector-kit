@@ -136,8 +136,11 @@ an accessor and Vue returns a computed ref.
 - In a fork, the region tracks subscriptions added by lazy projections as
   well as those created during setup. Deletion releases subscriptions before
   clearing the region, even if a clock was cleared earlier. Collecting an
-  abandoned fork releases its positions through a finalizer. Lazy projections
-  hold a weak reference to the fork.
+  abandoned fork releases its positions through a finalizer. A saved command
+  can keep the signal alive after the fork is collected. Check the weak fork
+  reference at delivery for the binding and each selector input, including
+  stores added by lazy projections. This check is independent of finalizer
+  timing. Global owners have no fork to check.
 
 ## Serialization and restoration
 

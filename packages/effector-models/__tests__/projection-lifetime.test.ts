@@ -689,6 +689,79 @@ test.each(['deleted', 'collected'])(
   },
 );
 
+test.each(['at', 'filter'])(
+  'a saved %s command cannot write after its owner fork is collected',
+  async kind => {
+    const rows = model({ n: 1 }).instances;
+    const { readers, binding } = readerFor(() =>
+      kind === 'at'
+        ? rows.at('x').instance.delete
+        : rows.filter(() => true).delete,
+    );
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await expectCollected(async () => {
+      const owner = fork();
+      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+      return new WeakRef(owner);
+    }, 1);
+    await allSettled(binding.current!, { scope });
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
+test.each(['store', 'late selection'])(
+  'an external binding skips a %s after its owner fork is collected',
+  async kind => {
+    const rows = model({ n: 1 }).instances;
+    const { readers, binding } = readerFor(() => ({
+      $id: createStore('x'),
+      selected: rows.filter(() => true),
+    }));
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    let remove!: () => void;
+    await expectCollected(async () => {
+      const owner = fork();
+      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+      const { $id, selected } = binding.current!;
+      const $key =
+        kind === 'store' ? $id : selected.$ids.map(ids => ids[0] ?? null);
+      remove = scopeBind(rows.at($key).instance.delete, { scope });
+      return new WeakRef(owner);
+    }, 1);
+    remove();
+    await allSettled(scope);
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
+test('a collected owner fork disables saved child allocation and spawn', async () => {
+  const parents = model(() => ({
+    Jobs: model(() => ({ runFx: createEffect(async () => 1) })),
+  })).instances;
+  const { readers, binding } = readerFor(() => {
+    const jobs = parents.at('p').Jobs;
+    return { addFx: jobs.instances.addFx, runFx: spawn(jobs.runFx) };
+  });
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  await expectCollected(async () => {
+    const owner = fork();
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    expect(await allSettled(binding.current!.runFx, { scope })).toEqual({
+      status: 'done',
+      value: 1,
+    });
+    return new WeakRef(owner);
+  }, 1);
+  const { runFx, addFx } = binding.current!;
+  const failure = { status: 'fail', value: { name: 'AbortError' } };
+  expect(await allSettled(runFx, { scope })).toMatchObject(failure);
+  expect(await allSettled(addFx, { scope, params: {} })).toMatchObject(failure);
+  expect(scope.getState(parents.at('p').Jobs.instances.$ids)).toEqual([]);
+});
+
 test('a late child binding uses the current local selector for deletion', async () => {
   const parents = model(() => ({
     Jobs: model(() => ({ n: createStore(0) })),
