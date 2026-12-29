@@ -42,11 +42,11 @@ test('nested bindings work before creation, follow the selector and survive repl
   const Projects = projects();
   const select = createEvent<string>();
   const $id = createStore('a').on(select, (_, id) => id);
-  const Tasks = Projects.instances.at($id).Tasks;
+  const Tasks = Projects.instances.at($id).instance.models.Tasks;
   const task = Tasks.instances.at('t');
   const log: string[] = [];
   task.instance.created.watch(v => log.push('created ' + v));
-  task.renamed.watch(v => log.push(v));
+  task.outputs.renamed.watch(v => log.push(v));
   task.instance.deleted.watch(v => log.push('deleted ' + v.title));
   const scope = fork();
   const row = () => scope.getState(task.instance.$state);
@@ -59,7 +59,7 @@ test('nested bindings work before creation, follow the selector and survive repl
     { id: 'b', payload: 'second' },
   ]);
   expect(row()).toEqual({ title: 'first' });
-  expect(is.targetable(task.renamed)).toBe(false);
+  expect(is.targetable(task.outputs.renamed)).toBe(false);
   expect(scope.getState(Projects.instances.$state)).toEqual({
     a: { count: 1 },
     b: { count: 1 },
@@ -102,8 +102,8 @@ test('a sibling instance can expose the state and command of its own task bindin
   });
   const scope = fork();
   const project = Projects.instances.at('p');
-  const tasks = project.Tasks.instances;
-  const readers = project.Readers.instances;
+  const tasks = project.instance.models.Tasks.instances;
+  const readers = project.instance.models.Readers.instances;
   await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
   await allSettled(tasks.create, { scope, params: { id: 't' } });
   await allSettled(readers.create, {
@@ -134,11 +134,11 @@ test('a nested binding receives final events for the task selected before each d
       })),
     })),
   }));
-  const Projects = Groups.instances.at('g').Projects;
-  const tasks = Projects.instances.at('p').Tasks.instances;
+  const Projects = Groups.instances.at('g').instance.models.Projects;
+  const tasks = Projects.instances.at('p').instance.models.Tasks.instances;
   const first = tasks.at(tasks.$ids.map(ids => ids[0] ?? null));
   const $log = createStore<string[]>([])
-    .on(first.closed, (log, id) => [...log, 'closed ' + id])
+    .on(first.outputs.closed, (log, id) => [...log, 'closed ' + id])
     .on(first.instance.deleted, (log, row) => [...log, 'deleted ' + row.title]);
   const scope = fork();
   await allSettled(Groups.instances.create, { scope, params: { id: 'g' } });
@@ -165,7 +165,7 @@ test('deleting the last task reports its removal even when the selected project 
   const $active = Projects.instances.$state.map(
     state => Object.keys(state).find(id => state[id]!.count > 0) ?? null,
   );
-  const tasks = Projects.instances.at($active).Tasks.instances;
+  const tasks = Projects.instances.at($active).instance.models.Tasks.instances;
   const $removed = createStore<string[]>([]).on(tasks.deleted, (log, task) => [
     ...log,
     task.state.title,
@@ -205,19 +205,19 @@ test.each([null, 'b'])(
       return {
         Tasks,
         selectedId: $id,
-        closed: task.closed.map(id => id),
+        closed: task.outputs.closed.map(id => id),
         removed: task.instance.deleted.map(row => row.title),
       };
     });
     const project = Projects.instances.at('p');
-    const task = project.Tasks.instances.at(
+    const task = project.instance.models.Tasks.instances.at(
       project.instance.$state.map(row => row?.selectedId ?? null),
     );
     const $local = createStore<string[]>([])
-      .on(project.closed, (log, id) => [...log, 'closed ' + id])
-      .on(project.removed, (log, id) => [...log, 'deleted ' + id]);
+      .on(project.outputs.closed, (log, id) => [...log, 'closed ' + id])
+      .on(project.outputs.removed, (log, id) => [...log, 'deleted ' + id]);
     const $external = createStore<string[]>([])
-      .on(task.closed, (log, id) => [...log, 'closed ' + id])
+      .on(task.outputs.closed, (log, id) => [...log, 'closed ' + id])
       .on(task.instance.deleted, (log, row) => [
         ...log,
         'deleted ' + row.title,
@@ -250,7 +250,7 @@ test.each(['selection', 'tasks'])(
       return { removed: task.instance.deleted.map(row => row.title) };
     });
     const $removed = createStore<string[]>([]).on(
-      Projects.removed,
+      Projects.outputs.removed,
       (log, { payload }) => [...log, payload],
     );
     const scope = fork();
@@ -284,11 +284,11 @@ test.each([
     const entries = [{ id: 'selector' }, { id: 'x' }];
     await allSettled(Rows.instances.create, { scope, params: entries });
     const row = Rows.instances.at($selected);
-    const task = row.Tasks.instances.at('t');
+    const task = row.instance.models.Tasks.instances.at('t');
     const $log = createStore<string[]>([])
-      .on(row.closed, (log, id) => [...log, 'row ' + id])
+      .on(row.outputs.closed, (log, id) => [...log, 'row ' + id])
       .on(row.instance.deleted, log => [...log, 'deleted'])
-      .on(task.closed, (log, id) => [...log, 'task ' + id])
+      .on(task.outputs.closed, (log, id) => [...log, 'task ' + id])
       .on(task.instance.deleted, log => [...log, 'task deleted']);
     await allSettled(Rows.instances.delete, { scope, params: [first, second] });
     expect(scope.getState($log)).toEqual([
@@ -326,7 +326,7 @@ test('a batch captures the selection in every project before the first abort', a
     return { removed: task.instance.deleted.map(row => row.title) };
   });
   const $removed = createStore<string[]>([]).on(
-    Projects.removed,
+    Projects.outputs.removed,
     (log, { id, payload }) => [...log, id + '/' + payload],
   );
   const scope = fork();
@@ -362,15 +362,15 @@ test('an abort cannot restart deletion in another closing project', async () => 
     return { Tasks, removed: first.instance.deleted.map(row => row.title) };
   });
   const $removed = createStore<string[]>([]).on(
-    Projects.removed,
+    Projects.outputs.removed,
     (log, { id, payload }) => [...log, id + '/' + payload],
   );
-  const second = Projects.instances.at('q').Tasks.instances;
+  const second = Projects.instances.at('q').instance.models.Tasks.instances;
   const $children = createStore<string[]>([]).on(
     second.deleted,
     (log, { id }) => [...log, id],
   );
-  const survivor = Projects.instances.at('r').Tasks.instances;
+  const survivor = Projects.instances.at('r').instance.models.Tasks.instances;
   const scope = fork();
   await allSettled(Projects.instances.create, {
     scope,
@@ -389,7 +389,7 @@ test('a nested spawn reports deletion to the binding selected during the run', a
       runFx: createEffect(() => 'done'),
     })),
   }));
-  const Jobs = Projects.instances.at('p').Jobs;
+  const Jobs = Projects.instances.at('p').instance.models.Jobs;
   const runFx = spawn(Jobs.runFx, { key: () => 'export' });
   const job = Jobs.instances.at(Jobs.instances.$ids.map(ids => ids[0] ?? null));
   const $deleted = createStore('').on(
@@ -419,7 +419,7 @@ test('a child failure rolls back the full batch and reports the path', () => {
     deleted.watch(() => log.push('cleanup parent ' + id));
     return { Tasks };
   });
-  const a = Projects.instances.at('a').Tasks;
+  const a = Projects.instances.at('a').instance.models.Tasks;
   a.instances.created.watch(() => log.push('created child'));
   Projects.instances.created.watch(() => log.push('created parent'));
   const failures: unknown[] = [];
@@ -466,8 +466,8 @@ test('parent deletion sees child state, cleans private children and finishes bot
     });
     return { Visible };
   });
-  const Visible = Projects.instances.at('a').Visible;
-  Visible.instances.at('visible').bye.watch(() => log.push('bye'));
+  const Visible = Projects.instances.at('a').instance.models.Visible;
+  Visible.instances.at('visible').outputs.bye.watch(() => log.push('bye'));
   Visible.instances.deleted.watch(() => log.push('deleted child'));
   Projects.instances.deleted.watch(() => log.push('deleted parent'));
   Projects.instances.create({ id: 'a' });
@@ -487,7 +487,7 @@ test('Food cancels a nested payment when its placement closes', async () => {
     const Payments = model(() => ({ payFx: createEffect(async () => true) }));
     return { Payments };
   });
-  const Payments = Placements.instances.at('order').Payments;
+  const Payments = Placements.instances.at('order').instance.models.Payments;
   const payFx = spawn(Payments.payFx, {
     key: () => 'card',
   });
@@ -504,7 +504,7 @@ test('Food cancels a nested payment when its placement closes', async () => {
 test('parent projections and child membership change together', () => {
   const Projects = projects();
   const project = Projects.instances.at('a');
-  const Tasks = project.Tasks;
+  const Tasks = project.instance.models.Tasks;
   const values: string[] = [];
   const logFx = createEffect((v: string) => {
     values.push(v);
@@ -537,15 +537,15 @@ test('a command issued through a three-level binding activates a cold root', () 
   );
   const task = Groups.instances
     .at('g')
-    .Projects.instances.at('p')
-    .Tasks.instances.at('t');
+    .instance.models.Projects.instances.at('p')
+    .instance.models.Tasks.instances.at('t');
   const server = fork();
   scopeBind(Groups.instances.create, { scope: server })({ id: 'g' });
   const client = fork({
     values: JSON.parse(JSON.stringify(serialize(server))),
   });
   const seen: string[] = [];
-  task.renamed.watch(value => seen.push(value));
+  task.outputs.renamed.watch(value => seen.push(value));
   scopeBind(task.rename, { scope: client })('updated');
   expect(seen).toEqual(['updated']);
   expect(client.getState(task.instance.$state)).toEqual({ title: 'updated' });
@@ -567,8 +567,10 @@ test('failed construction does not lock the public child interface', () => {
     });
     return { Items };
   });
-  const item = Groups.instances.at('good').Items.instances.at('i');
-  const run = item.run;
+  const item = Groups.instances
+    .at('good')
+    .instance.models.Items.instances.at('i');
+  const run = Reflect.get(item.outputs, 'run');
   Groups.instances.create([{ id: 'good' }, { id: 'bad' }]);
   failed = false;
   Groups.instances.create({ id: 'good' });
@@ -586,7 +588,7 @@ test('deleting the parent on child creation cancels the queued child effect', as
       }),
     })),
   }));
-  const Tasks = Projects.instances.at('p').Tasks;
+  const Tasks = Projects.instances.at('p').instance.models.Tasks;
   const runFx = spawn(Tasks.runFx);
   sample({
     clock: Tasks.instances.created,
@@ -625,10 +627,10 @@ test('nested commands named like event members can be wired before creation', as
     });
     return { Tasks };
   });
-  const Tasks = Projects.instances.at('p').Tasks;
+  const Tasks = Projects.instances.at('p').instance.models.Tasks;
   const keys = ['map', 'filter', 'watch', 'name'] as const;
   const commands = keys.map(key => Tasks[key]);
-  const mapped = Tasks.filterMap;
+  const mapped = Tasks.outputs.filterMap;
   const $seen = createStore<string[]>([]).on(mapped, (acc, { payload }) => [
     ...acc,
     payload,
@@ -678,13 +680,13 @@ test.each(['apply', 'bind', 'call', 'constructor'] as const)(
     const parents = projects();
     const server = fork();
     await allSettled(parents.create, { scope: server, params: { id: 'p' } });
-    await allSettled(parents.at('p').Tasks.instances.create, {
+    await allSettled(parents.at('p').instance.models.Tasks.instances.create, {
       scope: server,
       params: { id: 't' },
     });
     const values = JSON.parse(JSON.stringify(serialize(server)));
     for (const detached of [false, true]) {
-      const tasks = projects().at('p').Tasks;
+      const tasks = projects().at('p').instance.models.Tasks;
       const scope = fork({ values });
       if (detached) scopeBind(tasks[key], { scope })({ id: 't' });
       else scopeBind(() => tasks[key]({ id: 't' }), { scope })();
@@ -702,7 +704,7 @@ test.each(['apply', 'bind', 'call', 'constructor'] as const)(
         return { apply: edit, bind: edit, call: edit, constructor: edit };
       }),
     })).instances;
-    const tasks = parents.at('p').Tasks;
+    const tasks = parents.at('p').instance.models.Tasks;
     const $attempts = createStore(0).on(tasks[key], n => n + 1);
     const scope = fork();
     scopeBind(() => tasks[key]({ id: 't' }), { scope })();
@@ -765,7 +767,7 @@ test('early bound events keep their operators and a nested effect can be named m
   );
   const seen: number[] = [];
   const stop = even.watch(n => seen.push(n));
-  const mapFx = spawn(project.Tasks.map);
+  const mapFx = spawn(project.instance.models.Tasks.map);
   const scope = fork();
   await allSettled(Projects.instances.create, { scope, params: { id: 'p' } });
   await allSettled(project.edit, { scope, params: 2 });
@@ -790,7 +792,8 @@ test.each(['projected', 'local'])(
     const owner = fork();
     const other = fork();
     await allSettled(parents.create, { scope: owner, params: { id: 'p' } });
-    const tasks = mode === 'local' ? child : parents.at('p').Child;
+    const tasks =
+      mode === 'local' ? child : parents.at('p').instance.models.Child;
     const runFx = spawn(tasks.runFx);
     const rows = tasks.instances;
     const aborted = { status: 'fail', value: { name: 'AbortError' } };
@@ -852,7 +855,7 @@ for (const mode of ['direct', 'after a unit check']) {
           };
         }),
       })).instances;
-      const tasks = parents.at('p').Tasks;
+      const tasks = parents.at('p').instance.models.Tasks;
       if (mode === 'after a unit check') {
         is.unit(tasks);
         void tasks.instances;
@@ -937,7 +940,7 @@ test('reading instances identifies a nested model after a unit check', async () 
   const parents = model(() => ({
     Tasks: model(() => ({ id: createEvent<string>() })),
   })).instances;
-  const tasks = parents.at('p').Tasks;
+  const tasks = parents.at('p').instance.models.Tasks;
   is.unit(tasks);
   const rows = tasks.instances;
   const id = tasks.id;

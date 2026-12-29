@@ -1,3 +1,4 @@
+import { validRoot } from './validate';
 import type { EventCallable, Scope } from 'effector';
 import {
   branch,
@@ -8,7 +9,8 @@ import {
   type Packet,
   type Snapshot,
 } from './facade';
-import { isClosing, type Schema } from './graph';
+import { inherit } from './lifetime';
+import { isClosing, type Schema } from '../effector/graph';
 import { read, type Instance, type Notice, type Preparation } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
 import type { Context, Shape } from './types';
@@ -70,7 +72,9 @@ export function attachScope(
   if (owner?.key)
     for (const shape of owner.env.layouts)
       layouts.push(branch(shape, owner.key));
-  const order = book ? [...new Set(book.ids)] : [];
+  if (book !== undefined && !validRoot(book))
+    throw TypeError('Invalid root snapshot');
+  const order = book ? [...book.ids] : [];
   const env: Environment = {
     definition,
     scope,
@@ -128,26 +132,44 @@ export function enqueue(queue: Job[], job: Job): void {
     queue.length = 0;
   }
 }
+// A private store can change without changing the public snapshot. Invalidate
+// the owning branch explicitly, including private children of a public row.
+const savedRows = new WeakMap<Slot, Saved>();
+const savedBooks = new WeakMap<Environment, Book>();
+function invalidate(env: Environment, slot?: Slot) {
+  if (slot) savedRows.delete(slot);
+  savedBooks.delete(env);
+  if (env.owner) invalidate(env.owner.env, env.owner.slot);
+}
 function bookFor(env: Environment): Book {
+  const prior = savedBooks.get(env);
+  if (prior) return prior;
   const ids = env.order.filter(id => !env.slots.get(id)?.temporary);
   const instances = Object.fromEntries(
     ids.map(id => {
       const slot = env.slots.get(id);
       if (slot?.phase !== 'active') return [id, env.cold.get(id)!];
+      const cached = savedRows.get(slot);
+      if (cached) return [id, cached];
       const children = Object.fromEntries(
         slot.owned
           .filter(child => child.persistent)
           .map(child => [child.owner!.name!, bookFor(child)]),
       );
-      return [id, record(env.scope!, slot, children)];
+      const next = record(env.scope!, slot, children);
+      savedRows.set(slot, next);
+      return [id, next];
     }),
   );
-  return env.lastId
+  const book = env.lastId
     ? { ids, instances, lastId: env.lastId }
     : { ids, instances };
+  savedBooks.set(env, book);
+  return book;
 }
 export function save(env: Environment): void {
   if (!env.persistent || !env.scope) return;
+  invalidate(env);
   if (env.owner) {
     if (env.owner.slot.phase === 'active') save(env.owner.env);
   } else env.definition.storage!.commit(bookFor(env));
@@ -163,6 +185,8 @@ export function publish(
   next: Snapshot,
   persist: boolean = true,
 ): void {
+  if (persist) invalidate(env);
+  inherit(env.snapshot, next);
   env.snapshot = next;
   env.definition.view.commit(next);
   const owner = env.owner;
@@ -175,6 +199,7 @@ export function publish(
 // projections at the same boundary, whichever notification arrives first.
 function refresh(env: Environment, slot: Slot, persist: boolean) {
   const { id } = slot;
+  if (persist) invalidate(env, slot);
   const { state, children } = env.snapshot;
   const row = read(slot, env.scope, state[id]);
   const changed = [...slot.children].some(
@@ -219,7 +244,10 @@ export function report(
   const slot = env.slots.get(id);
   if (!slot || slot.token !== token) return;
   if (key === null) {
-    if (slot.phase === 'active' && !slot.temporary) save(env);
+    if (slot.phase === 'active' && !slot.temporary) {
+      invalidate(env, slot);
+      save(env);
+    }
     return;
   }
   const kind = slot.schema.get(key);

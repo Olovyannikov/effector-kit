@@ -14,7 +14,7 @@ reference application.
   `spawn(Payments.payFx)`. Local stores track each effect's progress.
   The placement reserves dishes in parallel, runs its nested payment and
   confirms the order. Follow the active payment
-  through `Placements.instances.at($restaurantName).Payments`.
+  through `Placements.instances.at($restaurantName).instance.models.Payments`.
 - A failed step triggers compensation in reverse order. Open the app with
   `?fail=reserve` and order duck breast to see the rollback.
 

@@ -38,12 +38,13 @@ sample({ clock: renamed, target: row.rename });
 const _text: Store<string | null> = row.instance.$state.map(
   v => v?.title ?? null,
 );
-const _n: Event<number> = row.uploaded;
-const _output: Event<{ id: string; payload: number }> = Uploads.uploaded;
+const _n: Event<number> = row.outputs.uploaded;
+const _output: Event<{ id: string; payload: number }> =
+  Uploads.outputs.uploaded;
 // @ts-expect-error an input event is not a local effect
 spawn(Uploads.rename);
 // @ts-expect-error a derived event is not a local effect
-spawn(Uploads.uploaded);
+spawn(Uploads.outputs.uploaded);
 // @ts-expect-error a regular effect lacks reference to the model
 spawn(createEffect(async (p: number) => p));
 // @ts-expect-error create params and effect input differ
@@ -51,7 +52,7 @@ spawn(Other.uploadFx);
 // @ts-expect-error wrong payload mapper
 spawn(Other.uploadFx, { payload: file => ({ title: file.id.length }) });
 // @ts-expect-error outgoing event is read-only
-sample({ clock: createEvent<number>(), target: row.uploaded });
+sample({ clock: createEvent<number>(), target: row.outputs.uploaded });
 // @ts-expect-error command is addressable, not an ordinary local call
 Uploads.rename('test');
 // @ts-expect-error reserved
@@ -90,13 +91,13 @@ const parent = Inline.instances.at('p');
 parent.clear();
 // @ts-expect-error a parameterless command must not accept a string
 parent.clear('unexpected');
-parent.Child.instances.create({ id: 'c' });
-parent.Child.instances.at('c').reset();
+parent.instance.models.Child.instances.create({ id: 'c' });
+parent.instance.models.Child.instances.at('c').reset();
 // @ts-expect-error parameterless child commands also retain void
-parent.Child.instances.at('c').reset(123);
-parent.Named.instances.create({ id: 'n', payload: 'Name' });
+parent.instance.models.Child.instances.at('c').reset(123);
+parent.instance.models.Named.instances.create({ id: 'n', payload: 'Name' });
 // @ts-expect-error explicitly typed creation data remains required
-parent.Named.instances.create({ id: 'n' });
+parent.instance.models.Named.instances.create({ id: 'n' });
 
 const _ids: Promise<string[]> = Uploads.instances.addFx({
   payload: { id: '1', name: 'file' },
@@ -105,6 +106,8 @@ Uploads.instances.addFx([{ payload: { id: '1', name: 'file' } }]);
 row.instance.create({ id: '2', name: 'updated' });
 row.instance.reset();
 row.instance.delete();
+Uploads.instances.resetAll();
+// @ts-expect-error a targeted reset needs an address
 Uploads.instances.reset();
 Uploads.instances.reset(['a', 'b']);
 Uploads.instances.created.map(({ state }) => state.title.toUpperCase());

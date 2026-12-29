@@ -11,6 +11,8 @@ export function generateIds(
   const ids: string[] = [];
   const seen = new Set<string>();
   while (ids.length < count) {
+    if (lastId >= Number.MAX_SAFE_INTEGER)
+      throw new RangeError('Model id counter exhausted');
     const id = createId(++lastId);
     if (rejectRepeats && typeof id !== 'string')
       throw new TypeError('Expected a string id');

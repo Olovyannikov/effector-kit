@@ -56,7 +56,7 @@ test('Exports reports scoped progress, rejects key collisions, releases a cancel
   const exportFx = spawn(Exports.runFx, { key: format => format });
   const run = scopeBind(exportFx, { scope: a });
   const failures: unknown[] = [];
-  Exports.failed.watch(v => failures.push(v));
+  Exports.outputs.failed.watch(v => failures.push(v));
   const first = run('pdf');
   expect(a.getState($ids)).toEqual(['pdf']);
   expect(b.getState($ids)).toEqual([]);

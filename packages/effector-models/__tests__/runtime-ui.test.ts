@@ -53,9 +53,21 @@ function verify(
   instance.reset();
   expect(scope.getState(Notes.instances.$state).a?.title).toBe('');
   expect(current()?.title).toBe('B');
+  const stale = current()!.edit;
   current()!.instance.delete();
   expect(scope.getState(Notes.instances.$ids)).toEqual(['a']);
   expect(current()).toBeNull();
+  scopeBind(Notes.instances.create, { scope })({ id: 'b' });
+  const replacement = current()!;
+  const attempts: string[] = [];
+  Notes.edit.watch(value => {
+    if ('payload' in value) attempts.push(value.payload);
+  });
+  stale('stale');
+  expect(attempts).toEqual([]);
+  expect(current()?.title).toBe('');
+  replacement.edit('fresh');
+  expect(attempts).toEqual(['fresh']);
 }
 test('Vue follows a reactive id in the provider from a cold mount', () => {
   const Notes = notes(),
@@ -101,4 +113,27 @@ test('Solid follows a reactive id in the provider from a cold mount', () => {
   } finally {
     dispose();
   }
+});
+test('strict mode requires an explicit provider in Vue and Solid', () => {
+  const Notes = notes();
+  const app = createApp({ render: () => null });
+  const effects = effectScope();
+  try {
+    expect(() =>
+      app.runWithContext(() =>
+        effects.run(() => useVueModel(Notes, 'a', { forceScope: true })),
+      ),
+    ).toThrow(/scope|provider/i);
+  } finally {
+    effects.stop();
+  }
+  createRoot(dispose => {
+    try {
+      expect(() => useSolidModel(Notes, 'a', { forceScope: true })).toThrow(
+        /scope|provider/i,
+      );
+    } finally {
+      dispose();
+    }
+  });
 });

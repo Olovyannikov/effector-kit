@@ -18,6 +18,16 @@
 
 Повторный `create` пропускает существующий id. Для изменения используйте `upsert` или передайте полное новое значение. События `created` и `deleted` приходят отдельно на каждый id. Весь массив сгенерированных id доступен в `addFx.doneData`. Замените `autoCreate` явным `upsert`, а `applied` и `missed` при необходимости — событиями приложения. При `renamed` обновляйте выбранный id. Перед переходом замените алиасы в сохранённых ссылках на реальные id. После переименования старый id перестаёт работать.
 
+### Функциональные модели и интерфейс
+
+| Раньше | Теперь |
+| --- | --- |
+| `Notes.edited`, `note.edited` | `Notes.outputs.edited`, `note.outputs.edited` |
+| `project.Tasks` | `project.instance.models.Tasks` |
+| `instances.reset()` | `instances.resetAll()` |
+
+Переименуйте поле `outputs`, если оно есть в описании. Для одной привязки сохраните `instance.reset()`. Вынесите общие для разных скоупов привязки на уровень модуля. Используйте `at`, чтобы следовать за адресом после удаления и повторного создания. Команды из UI перестают действовать после удаления и восстановления. До загрузки старых снимков замените сохранённые значения с сигналами на производные сторы или кодеки приложения.
+
 ## Перенос снимков {#snapshots}
 
 Используйте одинаковые сборки на сервере и клиенте. У коллекции с именем `todos` был SID `effector-models:todos`. Для гидратации из старых данных укажите этот SID целиком как новое имя. При чтении алиасы игнорируются, пропущенный счётчик начинается с нуля. Для явного восстановления преобразуйте снимок.
@@ -83,7 +93,7 @@ Editors.instances.delete('main')
 | `Editors.events.edit` | `Editors.edit` |
 | `Editors.at($id).events.edit` | `Editors.instances.at($id).edit` |
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
-| `Editors.emitted.edited` | `Editors.edited` |
+| `Editors.emitted.edited` | `Editors.outputs.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
 | `Payments.effect(handler)` | `spawn(Payments.payFx)` |
 
@@ -91,7 +101,7 @@ Editors.instances.delete('main')
 
 ## Проверьте подписки {#events}
 
-Подписка на `Editors.edit` видит попытку отправки команды, даже если id неизвестен. Чтобы сохранить поведение `Editors.emitted.edit`, верните из описания `edited: edit.map(text => text)`, как в примере выше, и подпишитесь на `Editors.edited`. Оно сообщит о каждом локальном событии и передаст id. Подробнее о [командах и событиях](./models#commands).
+Подписка на `Editors.edit` видит попытку отправки команды, даже если id неизвестен. Чтобы сохранить поведение `Editors.emitted.edit`, верните из описания `edited: edit.map(text => text)`, как в примере выше, и подпишитесь на `Editors.outputs.edited`. Оно сообщит о каждом локальном событии и передаст id. Подробнее о [командах и событиях](./models#commands).
 
 Теперь `Editors.instances.deleted` передаёт по одному `{ id, state }` для каждого удалённого активного экземпляра. Раньше в `Editors.deleted` приходил массив id. Уберите `destroyOnDelete` и вызовы `destroy`. Рантайм освобождает юниты при удалении экземпляра.
 

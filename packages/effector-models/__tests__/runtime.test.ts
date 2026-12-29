@@ -31,13 +31,15 @@ test('subscribes before the first instance, even from a shorter lived region', a
   });
   const a = Rows.instances.at('a');
   const foreign = createNode();
-  const added = withRegion(foreign, () => a.added);
+  const added = withRegion(foreign, () => a.outputs.added);
   clearNode(foreign, { deep: true });
   expect(builds).toBe(0);
   const scope = fork();
   const $log = createStore<number[]>([]).on(added, (log, v) => [...log, v]);
   const wrongTarget = createEvent<number>();
-  sample({ clock: wrongTarget, target: added as typeof wrongTarget });
+  expect(() =>
+    sample({ clock: wrongTarget, target: added as typeof wrongTarget }),
+  ).toThrow(/target/);
   await allSettled(a.add, { scope, params: 10 });
   expect(scope.getState(a.instance.$state)).toBeNull();
   await allSettled(Rows.instances.create, {
@@ -50,7 +52,7 @@ test('subscribes before the first instance, even from a shorter lived region', a
   });
   expect(builds).toBe(2);
   expect(is.targetable(added)).toBe(false);
-  expect(added).toBe(a.added);
+  expect(added).toBe(a.outputs.added);
   await allSettled(wrongTarget, { scope, params: 20 });
   await allSettled(a.add, { scope, params: 5 });
   const previous = scope.getState(Rows.instances.$state).a;
@@ -88,8 +90,12 @@ test('one publication per batch, every output, and deletion uses the old selecti
     fn: (ids, { id }) => 'create ' + id + ids.length,
     target: logFx,
   });
-  sample({ clock: Rows.ready, fn: ({ payload }) => payload, target: logFx });
-  sample({ clock: selected.bye, target: logFx });
+  sample({
+    clock: Rows.outputs.ready,
+    fn: ({ payload }) => payload,
+    target: logFx,
+  });
+  sample({ clock: selected.outputs.bye, target: logFx });
   sample({
     clock: selected.instance.deleted,
     fn: state => state.$v,
@@ -179,13 +185,13 @@ test('command attempts are separate from delivery and multiple outputs keep thei
     calls.push(v);
   });
   sample({
-    clock: Rows.first,
+    clock: Rows.outputs.first,
     source: Rows.instances.$state,
     fn: (rows, v) => v.id + v.payload + rows[v.id]?.$n,
     target: logFx,
   });
   sample({
-    clock: Rows.second,
+    clock: Rows.outputs.second,
     source: Rows.instances.$state,
     fn: (rows, v) => v.id + v.payload + rows[v.id]?.$n,
     target: logFx,

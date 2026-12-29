@@ -1,5 +1,6 @@
 import {
   allSettled,
+  combine,
   createEvent,
   createStore,
   createEffect,
@@ -156,7 +157,9 @@ test('bad nested data remains retryable, restores bottom up, and preserves origi
   allow = true;
   resume();
   expect(scope.getState($ids)).toEqual(['a', 'b', 'c']);
-  expect(scope.getState(at('b').Tasks.instances.$state)).toEqual({
+  expect(
+    scope.getState(at('b').instance.models.Tasks.instances.$state),
+  ).toEqual({
     t: { title: 'bad' },
   });
   expect(log.slice(4)).toEqual(['child b', 'parent b']);
@@ -200,7 +203,7 @@ test.each(['activate', 'reset', 'command', 'create', 'after commit'])(
               target: Tasks.instances.create,
             });
           else if (mode === 'reset')
-            sample({ clock: restored, target: Tasks.instances.reset });
+            sample({ clock: restored, target: Tasks.instances.resetAll });
           else if (mode === 'activate')
             sample({ clock: restored, target: Tasks.instances.activate });
           return {};
@@ -230,8 +233,8 @@ test.each(['activate', 'reset', 'command', 'create', 'after commit'])(
     const project = projects.at('p');
     const scope = await projectClient(
       projects.create,
-      project.Reader.instances.create,
-      project.Tasks.instances.create,
+      project.instance.models.Reader.instances.create,
+      project.instance.models.Tasks.instances.create,
       ['t'],
     );
     const failed = vi.fn();
@@ -253,7 +256,9 @@ test.each(['activate', 'reset', 'command', 'create', 'after commit'])(
     expect(attempts).toBe(2);
     expect(published).toHaveBeenCalledTimes(1);
     expect(scope.getState(projects.$state)).toEqual({ p: { count: 1 } });
-    expect(scope.getState(project.Tasks.instances.$state)).toEqual({
+    expect(
+      scope.getState(project.instance.models.Tasks.instances.$state),
+    ).toEqual({
       t: { value: 7 },
     });
   },
@@ -280,7 +285,7 @@ test.each([
               target: Tasks.run,
             });
           else if (mode === 'reset')
-            sample({ clock: restored, target: Tasks.instances.reset });
+            sample({ clock: restored, target: Tasks.instances.resetAll });
           else if (mode !== 'automatic')
             sample({ clock: restored, target: Tasks.instances.activate });
           return {};
@@ -310,10 +315,10 @@ test.each([
       { name: 'projects' },
     ).instances;
     const project = projects.at('p');
-    const tasks = project.Tasks.instances;
+    const tasks = project.instance.models.Tasks.instances;
     const scope = await projectClient(
       projects.create,
-      project.Reader.instances.create,
+      project.instance.models.Reader.instances.create,
       tasks.create,
       ['a', 'b'],
     );
@@ -348,7 +353,7 @@ test.each(['command', 'reset'])(
             target: Tasks.instances.create,
           });
           if (mode === 'reset')
-            sample({ clock: restored, target: Tasks.instances.reset });
+            sample({ clock: restored, target: Tasks.instances.resetAll });
           else
             sample({
               clock: restored,
@@ -380,8 +385,8 @@ test.each(['command', 'reset'])(
     const project = projects.at('p');
     const scope = await projectClient(
       projects.create,
-      project.Reader.instances.create,
-      project.Tasks.instances.create,
+      project.instance.models.Reader.instances.create,
+      project.instance.models.Tasks.instances.create,
       ['a', 'b'],
     );
     await allSettled(rows.create, { scope, params: { id: 'x' } });
@@ -573,7 +578,7 @@ test('deleting a nested cold row edits only its own snapshot without describing 
     },
     { name: 'groups' },
   );
-  const Rows = Groups.instances.at('g').Rows;
+  const Rows = Groups.instances.at('g').instance.models.Rows;
   const row = { state: { name: 'kept' }, private: {} };
   const values = {
     groups: {
@@ -641,7 +646,7 @@ test('raw activation keeps external signals opaque even when their reason contai
   const client = fork({ values: serialize(server) });
   await allSettled(jobs.activate, { scope: client });
   const { own, data } = client.getState(jobs.$state).a!;
-  expect(data.signal).toBe(own);
+  expect(data.signal).toBe(original.own);
   expect(own).not.toBe(original.own);
   expect(data.external).toBe(original.data.external);
   expect(data.external.aborted).toBe(true);
@@ -676,7 +681,7 @@ test('activation ignores private signal copies from an older snapshot', async ()
   expect(serialize(scope)).not.toHaveProperty('jobs.instances.a.private.copy');
 });
 
-test('activation preserves an explicit null in direct and wrapped signal samples', async () => {
+test('activation preserves an explicit null in direct and wrapped signal projections', async () => {
   const jobs = model(
     ({ $signal }) => {
       const disable = createEvent();
@@ -685,14 +690,12 @@ test('activation preserves an explicit null in direct and wrapped signal samples
       return {
         disable,
         enabled: $enabled,
-        direct: sample({
-          source,
-          fn: ({ enabled, signal }) => (enabled ? signal : null),
-        }),
-        data: sample({
-          source,
-          fn: ({ enabled, signal }) => ({ signal: enabled ? signal : null }),
-        }),
+        direct: combine(source, ({ enabled, signal }) =>
+          enabled ? signal : null,
+        ),
+        data: combine(source, ({ enabled, signal }) => ({
+          signal: enabled ? signal : null,
+        })),
       };
     },
     { name: 'jobs' },
@@ -711,19 +714,16 @@ test('activation preserves an explicit null in direct and wrapped signal samples
   });
 });
 
-test('activation reads a sampled signal exposed by an enumerable getter', async () => {
+test('activation derives a fresh signal exposed by an enumerable getter', async () => {
   const jobs = model(
     ({ $signal }) => ({
       signal: $signal,
-      data: sample({
-        source: $signal,
-        fn: signal => ({
-          get signal() {
-            return signal;
-          },
-          title: 'draft',
-        }),
-      }),
+      data: $signal.map(signal => ({
+        get signal() {
+          return signal;
+        },
+        title: 'draft',
+      })),
     }),
     { name: 'jobs' },
   ).instances;

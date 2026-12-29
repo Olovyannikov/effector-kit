@@ -1,3 +1,4 @@
+import { lifetimeStore } from './lifetime';
 import {
   createEvent,
   type Effect,
@@ -7,7 +8,7 @@ import {
 import type { ObjectModel } from '../object';
 import type { ModelMembers, ModelUnion } from '../relations';
 import { internal } from '../model';
-import { listen } from './graph';
+import { listen } from '../effector/graph';
 import { commandNames } from './facade';
 import type { Row } from './types';
 
@@ -28,9 +29,7 @@ export type View<A> = Row<A> & { readonly instance: Instance } & {
 };
 
 export type ObjectView<S, P> = S & {
-  readonly [K in keyof P]: (
-    payload: unknown extends P[K] ? void : P[K],
-  ) => void;
+  readonly [K in keyof P]: (payload: P[K]) => void;
 } & {
   readonly instance: Instance & {
     update(payload: Partial<S> | ((state: S) => S)): void;
@@ -63,16 +62,28 @@ export function kindOf(address: Address): string | undefined {
   return typeof address === 'string' ? undefined : address?.kind;
 }
 
-type Call = { model: object; key: string; params: unknown };
-// The hook always binds the same event, even before the interface is known.
-// Calling the actual command here also preserves its public attempt event.
+type Call = {
+  source: Source;
+  kind: string | undefined;
+  token: symbol;
+  execute: (id: string) => void;
+};
+// Resolve identity in the provider's scope immediately before the public
+// attempt. A stale callback must not even launch the model command.
 export const invoke: EventCallable<Call> = createEvent<Call>();
-listen(invoke, ({ model, key, params }) => Reflect.get(model, key)(params));
+listen(invoke, ({ source, kind, token, execute }, scope) => {
+  const $lookup = lifetimeStore(source.instances.$state);
+  // eslint-disable-next-line effector/no-getState
+  const lookup = scope ? scope.getState($lookup) : $lookup.getState();
+  const current = lookup(kind)?.addresses.get(token);
+  if (current !== undefined) execute(current);
+});
 
 export function commands(
   source: Source,
   id: string,
   kind: string | undefined,
+  token: symbol,
   send: (call: Call) => void,
 ): object {
   const model =
@@ -84,16 +95,18 @@ export function commands(
   const keys = data
     ? Object.keys(model).filter(key => key !== 'api' && key !== 'instances')
     : commandNames(model);
+  const run = (execute: (id: string) => void) =>
+    send({ source, kind, token, execute });
   const bound = Object.fromEntries(
     keys.map(key => [
       key,
-      (payload: unknown) => send({ model, key, params: { id, payload } }),
+      (payload: unknown) => run(id => Reflect.get(model, key)({ id, payload })),
     ]),
   );
   const instance = {
     id,
-    reset: () => send({ model: instances, key: 'reset', params: id }),
-    delete: () => send({ model: instances, key: 'delete', params: id }),
+    reset: () => run(id => Reflect.get(instances, 'reset')(id)),
+    delete: () => run(id => Reflect.get(instances, 'delete')(id)),
   };
   if (!data) return { ...bound, instance };
   return {
@@ -102,9 +115,9 @@ export function commands(
     instance: {
       ...instance,
       update: (payload: unknown) =>
-        send({ model: instances, key: 'update', params: { id, payload } }),
+        run(id => Reflect.get(instances, 'update')({ id, payload })),
       rename: (to: string) =>
-        send({ model: instances, key: 'rename', params: { from: id, to } }),
+        run(id => Reflect.get(instances, 'rename')({ from: id, to })),
     },
   };
 }

@@ -170,7 +170,8 @@ export const orderPlaced = placeOrderFx.done.map(
 sample({ clock: orderPlaced, target: Orders.instances.delete });
 
 const placement = Placements.instances.at($restaurantName);
-const payment = placement.Payments.instances.at($restaurantName);
+const payment =
+  placement.instance.models.Payments.instances.at($restaurantName);
 type PlacementState = StoreValue<typeof Placements.instances.$state>[string];
 type PaymentState = NonNullable<StoreValue<typeof payment.instance.$state>>;
 

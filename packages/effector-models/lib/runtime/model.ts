@@ -1,6 +1,6 @@
 import { createEvent, scopeBind, type Effect } from 'effector';
 import { generateIds } from '../ids';
-import { factorySid } from '../factory-sid';
+import { factorySid } from '../effector/factory-sid';
 import {
   facade,
   layout,
@@ -11,8 +11,15 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import { closeWrites, dispose, inScope, listen, type Schema } from './graph';
+import {
+  closeWrites,
+  dispose,
+  inScope,
+  listen,
+  type Schema,
+} from '../effector/graph';
 import { build, read, stop, Preparation, type Notice } from './instance';
+import { expire } from './lifetime';
 import { persistence, removeSaved, type Saved } from './snapshot';
 import { abortError, KeyTakenError } from './errors';
 import { register, type Request } from './spawn';
@@ -64,12 +71,14 @@ function rollback(env: Environment, slot: Slot) {
 }
 
 function validate(schema: Schema, expected: Schema | undefined) {
-  if (
-    expected &&
-    (schema.size !== expected.size ||
-      [...schema].some(([key, kind]) => expected.get(key) !== kind))
-  ) {
-    throw Error('Inconsistent instance interface');
+  if (!expected) return;
+  for (const key of new Set([...expected.keys(), ...schema.keys()])) {
+    const actual = schema.get(key),
+      wanted = expected.get(key);
+    if (actual !== wanted)
+      throw Error(
+        `Inconsistent instance interface at "${key}", expected ${wanted ?? 'absent'}, received ${actual ?? 'absent'}`,
+      );
   }
 }
 // A closure over the slot here would also retain its child environments
@@ -187,8 +196,6 @@ function prepareBatch(
           activate(child, child.order);
           preparing.throwIfFailed();
         }
-        preparing.finishChildren(slot.controller.signal);
-        preparing.throwIfFailed();
       }
       slot.phase = 'started';
       if (saved) slot.restored();
@@ -307,19 +314,20 @@ function activate(env: Environment, ids: readonly string[]) {
   for (const value of errors) emit(env, { type: 'restoreFailed', value });
 }
 
-function beginCascade(batch: Slot[]) {
+function beginCascade(env: Environment, batch: Slot[]) {
   // A local binding can depend on its parent or a sibling. Capture every
   // selection before any abort or deleted handler can change those stores.
   const closing: Slot[] = [];
-  function collect(slot: Slot) {
+  function collect(owner: Environment, slot: Slot) {
+    expire(owner.snapshot, slot.id);
     closing.push(slot);
     for (const child of slot.owned) {
       if (!child.slots.size) continue;
       child.definition.view.beginDelete();
-      for (const item of child.slots.values()) collect(item);
+      for (const item of child.slots.values()) collect(child, item);
     }
   }
-  for (const slot of batch) collect(slot);
+  for (const slot of batch) collect(env, slot);
   for (const slot of closing) {
     slot.phase = 'closing';
     closeWrites(slot.controller.signal, slot.region);
@@ -353,7 +361,7 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     )
       views.push(owner.env.definition.view);
     for (const view of views) view.beginDelete();
-    beginCascade(batch);
+    beginCascade(env, batch);
   }
   for (const slot of batch) {
     stop(slot);
@@ -438,7 +446,7 @@ function apply(env: Environment, action: Action) {
           items.flatMap(item => list(item.id)),
         );
       for (const item of items) {
-        for (const id of list(item.id)) {
+        for (const id of new Set(list(item.id))) {
           if (ownerClosing(env)) return;
           const slot = env.slots.get(id);
           const kind = slot?.schema.get(action.key);
@@ -569,6 +577,7 @@ function start(
 export function model<A extends object, C = void>(
   describe: (ctx: Context<C>) => A &
     ([A] extends [Shape] ? unknown : never) & {
+      outputs?: never;
       instance?: never;
       instances?: never;
       then?: never;
@@ -592,7 +601,6 @@ export function model<A extends object, C = void>(
       ),
     (selectors, inputs) => add(definition, selectors, inputs),
     shape,
-    storage?.hasChild,
   );
   const notify = createEvent<Notice>();
   const definition: Definition = {
@@ -614,7 +622,16 @@ export function model<A extends object, C = void>(
     enqueue(env.notices, () => report(env, notice));
   });
   listen(view.dispatch, ({ path, action }, scope) => {
-    const env = active(definition, scope);
+    let env: Environment | undefined;
+    try {
+      env = active(definition, scope);
+    } catch (error) {
+      view.deliver({
+        path: [],
+        message: { type: 'restoreFailed', value: { id: '', path: [], error } },
+      });
+      return;
+    }
     if (!env) return;
     const execute = () => {
       if (ownerClosing(env)) return;

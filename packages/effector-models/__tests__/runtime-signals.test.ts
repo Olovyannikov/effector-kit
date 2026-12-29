@@ -23,18 +23,15 @@ test('the signal at a fixed path still belongs to the selected parent', async ()
           useParent,
           own,
           inherited: $inherited,
-          data: sample({
-            source,
-            fn: ({ own, parent, inherited }) => ({
-              signal: inherited ? parent : own,
-            }),
-          }),
+          data: combine(source, ({ own, parent, inherited }) => ({
+            signal: inherited ? parent : own,
+          })),
         };
       }),
     }),
     { name: 'm' },
   ).instances;
-  const child = parents.at('p').Child.instances;
+  const child = parents.at('p').instance.models.Child.instances;
   const server = fork();
   await allSettled(parents.create, { scope: server, params: { id: 'p' } });
   await allSettled(child.create, { scope: server, params: { id: 'a' } });
@@ -64,14 +61,12 @@ test.each(['JSON', 'raw'])(
           enabled: $enabled,
           enable,
           own: $signal,
-          direct: sample({
-            source,
-            fn: ({ signal, enabled }) => (enabled ? signal : null),
-          }),
-          data: sample({
-            source,
-            fn: ({ signal, enabled }) => ({ signal: enabled ? signal : null }),
-          }),
+          direct: combine(source, ({ signal, enabled }) =>
+            enabled ? signal : null,
+          ),
+          data: combine(source, ({ signal, enabled }) => ({
+            signal: enabled ? signal : null,
+          })),
         };
       },
       { name: 'jobs' },
@@ -128,25 +123,17 @@ test.each([
           Tasks,
           copy,
           count: $count,
-          direct: sample({
-            clock: $count,
-            source: $tasks,
-            fn: rows => rows.t?.signal ?? null,
-          }),
-          nested: sample({
-            clock: $count,
-            source: $tasks,
-            fn: rows => [rows.t?.signal ?? null],
-          }),
+          direct: $tasks.map(rows => rows.t?.signal ?? null),
+          nested: $tasks.map(rows => [rows.t?.signal ?? null]),
         };
       },
       { name: 'projects' },
     ).instances;
     const parent = parents.at('p');
-    const tasks = parent.Tasks.instances;
+    const tasks = parent.instance.models.Tasks.instances;
     const server = fork();
     await allSettled(parents.create, { scope: server, params: { id: 'p' } });
-    await allSettled(parent.Reader.instances.create, {
+    await allSettled(parent.instance.models.Reader.instances.create, {
       scope: server,
       params: { id: 'r' },
     });
@@ -162,14 +149,14 @@ test.each([
         await allSettled(tasks.delete, { scope, params: 't' });
       await allSettled(parents.activate, { scope });
       const { direct, nested } = scope.getState(parents.$state).p!;
-      expect(direct).toBeInstanceOf(AbortSignal);
+      if (remove !== 'after') expect(direct).toBeNull();
       expect(nested[0]).toBe(direct);
       if (remove === 'after') {
         expect(direct).toBe(scope.getState(tasks.$state).t!.signal);
         expect(direct?.aborted).toBe(false);
         await allSettled(tasks.delete, { scope, params: 't' });
       }
-      expect(direct?.aborted).toBe(true);
+      if (remove === 'after') expect(direct?.aborted).toBe(true);
       expect(scope.getState(tasks.$ids)).toEqual(ignored ? [] : ['other']);
       if (!ignored)
         expect(scope.getState(tasks.$state).other!.signal.aborted).toBe(false);
@@ -187,7 +174,8 @@ test.each(['raw', 'JSON'])(
           sample({
             clock: restored,
             fn: () => 'f',
-            target: Tasks.instances.at('t').Files.instances.delete,
+            target:
+              Tasks.instances.at('t').instance.models.Files.instances.delete,
           });
           return {};
         });
@@ -197,21 +185,19 @@ test.each(['raw', 'JSON'])(
         }));
         const copy = createEvent();
         const $count = createStore(0).on(copy, n => n + 1);
-        const $selected = sample({
-          clock: $count,
-          source: Tasks.instances.$state,
-          fn: rows => rows.t?.signal ?? null,
-        });
+        const $selected = Tasks.instances.$state.map(
+          rows => rows.t?.signal ?? null,
+        );
         return { Reader, Tasks, copy, count: $count, selected: $selected };
       },
       { name: 'projects' },
     ).instances;
     const parent = parents.at('p');
-    const tasks = parent.Tasks.instances;
-    const files = tasks.at('t').Files.instances;
+    const tasks = parent.instance.models.Tasks.instances;
+    const files = tasks.at('t').instance.models.Files.instances;
     const server = fork();
     await allSettled(parents.create, { scope: server, params: { id: 'p' } });
-    await allSettled(parent.Reader.instances.create, {
+    await allSettled(parent.instance.models.Reader.instances.create, {
       scope: server,
       params: { id: 'r' },
     });
@@ -239,7 +225,7 @@ test.each([
   { raw: true, readerFirst: true },
   { raw: false, readerFirst: true },
 ])(
-  'sibling samples use the same client signal (raw=$raw, readerFirst=$readerFirst)',
+  'sibling projections use the same client signal (raw=$raw, readerFirst=$readerFirst)',
   async ({ raw, readerFirst }) => {
     const parents = model(
       () => {
@@ -247,11 +233,9 @@ test.each([
           return model(() => {
             const copy = createEvent();
             const $count = createStore(0).on(copy, n => n + 1);
-            const $selected = sample({
-              clock: $count,
-              source: Tasks.instances.$state,
-              fn: rows => ({ signal: rows.t?.signal ?? null }),
-            });
+            const $selected = Tasks.instances.$state.map(rows => ({
+              signal: rows.t?.signal ?? null,
+            }));
             return { copy, count: $count, selected: $selected };
           });
         }
@@ -263,10 +247,10 @@ test.each([
     ).instances;
     const server = fork();
     const parent = parents.at('p');
-    const reader = parent.Reader.instances.at('r');
-    const tasks = parent.Tasks.instances;
+    const reader = parent.instance.models.Reader.instances.at('r');
+    const tasks = parent.instance.models.Tasks.instances;
     await allSettled(parents.create, { scope: server, params: { id: 'p' } });
-    await allSettled(parent.Reader.instances.create, {
+    await allSettled(parent.instance.models.Reader.instances.create, {
       scope: server,
       params: { id: 'r' },
     });
@@ -293,14 +277,12 @@ test.each([
     const cold = fork({ values });
     await allSettled(tasks.delete, { scope: cold, params: 't' });
     await allSettled(parents.activate, { scope: cold });
-    expect(
-      cold.getState(reader.instance.$state)!.selected.signal?.aborted,
-    ).toBe(true);
+    expect(cold.getState(reader.instance.$state)!.selected.signal).toBeNull();
   },
 );
 
 test.each(['self', 'array', 'shared', 'named', 'symbol'])(
-  'a raw snapshot restores a %s cycle with the client signal on every path',
+  'a derived value rebuilds a %s cycle with the client signal on every path',
   async mode => {
     const self = Symbol('self');
     type Data = {
@@ -315,20 +297,17 @@ test.each(['self', 'array', 'shared', 'named', 'symbol'])(
     const jobs = model(
       ({ $signal }) => ({
         own: $signal,
-        data: sample({
-          source: $signal,
-          fn: signal => {
-            const links: Data['links'] = [];
-            const data: Data = { links, signal, extra };
-            if (mode === 'self') data.self = data;
-            else if (mode === 'named') {
-              links.length = 3;
-              links.back = data;
-            } else if (mode === 'symbol') data[self] = data;
-            else links.push(data);
-            if (mode === 'shared') data.alias = links;
-            return data;
-          },
+        data: $signal.map(signal => {
+          const links: Data['links'] = [];
+          const data: Data = { links, signal, extra };
+          if (mode === 'self') data.self = data;
+          else if (mode === 'named') {
+            links.length = 3;
+            links.back = data;
+          } else if (mode === 'symbol') data[self] = data;
+          else links.push(data);
+          if (mode === 'shared') data.alias = links;
+          return data;
         }),
       }),
       { name: 'jobs' },
@@ -339,9 +318,7 @@ test.each(['self', 'array', 'shared', 'named', 'symbol'])(
     const values = serialize(server);
     const back = (data: Data) =>
       data.self ?? data[self] ?? data.links.back ?? data.links[0];
-    const saved = values.jobs.instances.x.state.data;
-    expect(back(saved)).toBe(saved);
-    expect(saved.signal).not.toBe(original.own);
+    expect(values.jobs.instances.x.state).not.toHaveProperty('data');
     expect(back(original.data)).toBe(original.data);
     expect(original.data.signal).toBe(original.own);
     const clients = [fork({ values }), fork({ values })];
@@ -369,22 +346,19 @@ test.each(['self', 'array', 'shared', 'named', 'symbol'])(
 );
 
 test.each(['cycle', 'shared branch'])(
-  'raw activation preserves a %s across public and private samples',
+  'raw activation preserves a %s across public and private projections',
   async mode => {
     type Link = { signal: AbortSignal; parent?: { link: Link } };
     const jobs = model(
       ({ $signal }) => {
-        const $root = sample({
-          source: $signal,
-          fn: signal => {
-            const link: Link = { signal };
-            const root = { link };
-            if (mode === 'cycle') link.parent = root;
-            return root;
-          },
+        const $root = $signal.map(signal => {
+          const link: Link = { signal };
+          const root = { link };
+          if (mode === 'cycle') link.parent = root;
+          return root;
         });
-        const $link = sample({ source: $root, fn: root => root.link });
-        const $alias = sample({ source: $root, sid: 'alias' });
+        const $link = $root.map(root => root.link);
+        const $alias = $root.map(root => root);
         return {
           own: $signal,
           root: $root,
@@ -405,9 +379,8 @@ test.each(['cycle', 'shared branch'])(
     expect(original.same).toBe(true);
     const values = serialize(server);
     const saved = values.jobs.instances.a;
-    expect(saved.state.root.link).toBe(saved.state.link);
-    expect(saved.private.alias).toBe(saved.state.root);
-    expect(saved.state.link.signal).not.toBe(original.own);
+    expect(saved.state).toEqual({});
+    expect(saved.private).toEqual({});
     const clients = [fork({ values }), fork({ values })];
     for (const scope of clients) {
       await allSettled(jobs.activate, { scope });
@@ -429,26 +402,25 @@ test.each(['cycle', 'shared branch'])(
   },
 );
 
-test('deduplicated sample values keep their distinct signal owners', async () => {
+test('derived values keep their distinct signal owners', async () => {
   const parents = model(
     ({ $signal: parent }) => ({
       signal: parent,
       Child: model(({ $signal: own }) => ({
         own,
-        local: sample({ source: own, fn: signal => ({ signal }) }),
-        inherited: sample({ source: parent, fn: signal => ({ signal }) }),
+        local: own.map(signal => ({ signal })),
+        inherited: parent.map(signal => ({ signal })),
       })),
     }),
     { name: 'parents' },
   ).instances;
-  const children = parents.at('p').Child.instances;
+  const children = parents.at('p').instance.models.Child.instances;
   const server = fork();
   await allSettled(parents.create, { scope: server, params: { id: 'p' } });
   await allSettled(children.create, { scope: server, params: { id: 'c' } });
   const values = serialize(server);
   const { state } = values.parents.instances.p.children.Child.instances.c;
-  // Share the placeholder object but keep each field's signal metadata.
-  state.inherited = state.local;
+  expect(state).toEqual({});
 
   const scope = fork({ values });
   await allSettled(parents.activate, { scope });
@@ -460,7 +432,7 @@ test('deduplicated sample values keep their distinct signal owners', async () =>
   expect(inherited.signal.aborted).toBe(false);
 });
 
-test('legacy samples infer signal positions separately for the same raw value', async () => {
+test('legacy sample values stay opaque, including empty objects', async () => {
   const jobs = model(
     ({ $signal }) => ({
       own: $signal,
@@ -482,10 +454,11 @@ test('legacy samples infer signal positions separately for the same raw value', 
   });
   await allSettled(jobs.activate, { scope });
   const { own, first, second } = scope.getState(jobs.$state).a!;
-  expect(first.left).toBe(own);
+  expect(first.left).toBe(raw.left);
   expect(first.right).toBe(raw.right);
   expect(second.left).toBe(raw.left);
-  expect(second.right).toBe(own);
+  expect(second.right).toBe(raw.right);
+  expect(own).toBeInstanceOf(AbortSignal);
 });
 
 test('adding more samples of one object does not rescan its signal', async () => {
@@ -543,7 +516,7 @@ test('raw snapshots keep a foreign abort signal with an enumerable reason intact
   const client = fork({ values: serialize(server) });
   await allSettled(jobs.activate, { scope: client });
   const { own, data } = client.getState(jobs.$state).a!;
-  expect(data.signal).toBe(own);
+  expect(data.signal).toBe(original.own);
   expect(own).not.toBe(original.own);
   expect(data.external).toBe(original.data.external);
   expect(data.external.reason).toBe(original.data.external.reason);
@@ -567,16 +540,16 @@ test('a raw snapshot preserves the reason of an external aborted signal', async 
   expect(client.getState(jobs.$state).a!.signal.reason).toBe('timeout');
 });
 
-test('failed activation aborts a sampled descendant before its description runs', async () => {
+test('failed activation aborts prepared children and retries with fresh signals', async () => {
   let fail = false;
   const observed: AbortSignal[] = [];
   const parents = model(
     () => {
-      const Reader = model(({ restored }) => {
-        sample({ clock: restored, source: $selected }).watch(signal => {
-          if (signal) observed.push(signal);
-        });
-        return {};
+      const Reader = model(({ $signal, restored }) => {
+        sample({ clock: restored, source: $signal }).watch(signal =>
+          observed.push(signal),
+        );
+        return { signal: $signal };
       });
       const Middle = model(() => {
         if (fail) throw Error('failed activation');
@@ -585,11 +558,9 @@ test('failed activation aborts a sampled descendant before its description runs'
       const Tasks = model(({ $signal }) => ({ signal: $signal }));
       const copy = createEvent();
       const $count = createStore(0).on(copy, n => n + 1);
-      const $selected = sample({
-        clock: $count,
-        source: Tasks.instances.$state,
-        fn: rows => rows.t?.signal ?? null,
-      });
+      const $selected = Tasks.instances.$state.map(
+        rows => rows.t?.signal ?? null,
+      );
       return {
         Reader,
         Middle,
@@ -604,7 +575,11 @@ test('failed activation aborts a sampled descendant before its description runs'
   const parent = parents.at('p');
   const server = fork();
   await allSettled(parents.create, { scope: server, params: { id: 'p' } });
-  for (const child of [parent.Reader, parent.Middle, parent.Tasks]) {
+  for (const child of [
+    parent.instance.models.Reader,
+    parent.instance.models.Middle,
+    parent.instance.models.Tasks,
+  ]) {
     await allSettled(child.instances.create, {
       scope: server,
       params: { id: 't' },
@@ -621,7 +596,7 @@ test('failed activation aborts a sampled descendant before its description runs'
   fail = false;
   await allSettled(parents.activate, { scope: client });
   expect(observed[1]).toBe(
-    client.getState(parent.Tasks.instances.$state).t!.signal,
+    client.getState(parent.instance.models.Reader.instances.$state).t!.signal,
   );
   expect(observed[1]!.aborted).toBe(false);
   await allSettled(parents.delete, { scope: client, params: 'p' });
@@ -657,7 +632,7 @@ test.each(['current', 'legacy'])(
     const jobs = model(
       ({ $signal }) => ({
         own: $signal,
-        data: sample({ source: $signal, fn: signal => ({ signal }) }),
+        data: $signal.map(signal => ({ signal })),
       }),
       { name: 'm' },
     ).instances;
@@ -669,7 +644,8 @@ test.each(['current', 'legacy'])(
     const values = parser.parse(JSON.stringify(serialize(server)));
     frame.remove();
     expect(Object.getPrototypeOf(values)).not.toBe(Object.prototype);
-    if (mode === 'legacy') delete values.m.instances.a.signals;
+    if (mode === 'legacy')
+      values.m.instances.a.signals = { state: { data: { signal: 0 } } };
     const scope = fork({ values });
     await allSettled(jobs.activate, { scope });
     const row = scope.getState(jobs.$state).a!;

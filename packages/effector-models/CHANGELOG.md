@@ -4,6 +4,10 @@
 
 ### Breaking changes
 
+- Subscribe to functional events under `outputs` and select children through `instance.models`. Call `instances.resetAll()` for a full reset.
+- Share repeated bindings per owner and address. Instance-local projections stay in their scope. UI commands follow a rename and expire on deletion or restore. All three adapters accept `forceScope`.
+- Validate snapshots and relation ownership. Use application codecs for embedded signals. Normalize partial nested lists with `reconcile` and handle `failed`.
+
 - Replace `collection` with `model(initial, reducers, options)`. Extend object models with `.api(reducers)`. Functional models still accept options second.
 - Address both forms through `instances`, use `payload` and call commands directly. Duplicate creation skips existing ids. Lifecycle events are per id. Use `addFx` for generated ids and `reset` for initial values.
 - Replace `lens` with `filter` and `sortBy`, relation `key` with `field`, and the old adapter hooks with `useModel` or store subscriptions. Use canonical ids after renaming.

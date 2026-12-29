@@ -271,7 +271,7 @@ test('a null binding never resets or deletes the whole list', async () => {
     a: { stock: 0 },
     b: { stock: 7 },
   });
-  await allSettled(i.reset, { scope, params: undefined });
+  await allSettled(i.resetAll, { scope });
   expect(scope.getState(i.$state)).toMatchObject({
     a: { stock: 0 },
     b: { stock: 0 },

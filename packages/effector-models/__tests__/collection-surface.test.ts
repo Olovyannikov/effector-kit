@@ -61,6 +61,6 @@ describe('публичная поверхность коллекции', () => {
   test('у модели управление экземплярами отделено от команд', () => {
     const Counters = model(() => ({}), { serialize: 'ignore' });
 
-    expect(Object.keys(Counters)).toEqual(['instances']);
+    expect(Object.keys(Counters)).toEqual(['instances', 'outputs']);
   });
 });

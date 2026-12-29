@@ -155,7 +155,8 @@ test('union skips unrelated selectors and still routes cascades and duplicate bi
     params: { kind: 'a', id: 'a' },
   });
   expect(readId).not.toHaveBeenCalled();
-  expect(scope.getState($removed)).toBe(3);
+  // The same selector returns the same event, so the second reducer replaces the first.
+  expect(scope.getState($removed)).toBe(2);
   expect(scope.getState(C.instances.$ids)).toEqual([]);
 });
 

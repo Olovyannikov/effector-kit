@@ -1,5 +1,5 @@
+import { validObject } from './runtime/validate';
 import {
-  createEffect,
   createEvent,
   createStore,
   launch,
@@ -10,16 +10,19 @@ import {
   type StoreWritable,
 } from 'effector';
 
-import { type At, type AtId, atOf } from './at';
+import { type At, type AtId } from './at';
 import { abortError } from './runtime/errors';
 import {
-  guardObjectWrites,
+  forkSeed,
+  ownerAccess,
+  commandClock,
   queueRows,
   relationClock,
   relationHooks,
   reduceTo,
   setSnapshotSid,
-} from './runtime/graph';
+} from './effector/graph';
+import { inherit } from './runtime/lifetime';
 import { generateIds } from './ids';
 
 export type Instances<State> = Record<string, State>;
@@ -33,6 +36,9 @@ export type ObjectSnapshot<State> = {
   ids: string[];
   instances: Instances<State>;
   lastId: number;
+};
+export type SnapshotInput<S> = Omit<ObjectSnapshot<S>, 'lastId'> & {
+  lastId?: number;
 };
 export function snapshotOf<S>({
   ids,
@@ -370,30 +376,10 @@ export function setOwn<Value>(
   });
 }
 
-const toList = (ids: Ids): readonly string[] =>
+export const toList = (ids: Ids): readonly string[] =>
   typeof ids === 'string' ? [ids] : ids;
-const toArray = <T>(value: T | T[]): T[] =>
+export const toArray = <T>(value: T | T[]): T[] =>
   Array.isArray(value) ? value : [value];
-
-// Убирает алиасы по условию; ссылка сохраняется, если убирать нечего.
-const withoutAliases = (
-  aliases: Record<string, string>,
-  isRemoved: (alias: string, id: string) => boolean,
-): Record<string, string> => {
-  let next = aliases;
-
-  for (const [alias, id] of Object.entries(aliases)) {
-    if (isRemoved(alias, id)) {
-      if (next === aliases) {
-        next = { ...aliases };
-      }
-
-      delete next[alias];
-    }
-  }
-
-  return next;
-};
 
 const sameFields = (a: object, b: object): boolean => {
   const keys = Object.keys(a);
@@ -427,7 +413,7 @@ export function collectionState<State>(
     : { ids, instances, aliases, lastId };
 }
 
-type Fact<State = any> =
+export type Fact<State = any> =
   | {
       type: 'created';
       payload: string[];
@@ -443,23 +429,9 @@ type Fact<State = any> =
 // (не сериализуются и не засеваются), поэтому лежат рядом, по ссылке на объект состояния.
 const factsOf = new WeakMap<object, Fact[]>();
 
-// Две записи подряд в одной команде: факты первой идут перед фактами второй.
-function withFacts<State>(
-  first: CollectionState<State>,
-  second: CollectionState<State>,
-): CollectionState<State> {
-  const facts = [...(factsOf.get(first) ?? []), ...(factsOf.get(second) ?? [])];
-
-  if (facts.length > 0) {
-    factsOf.set(second, facts);
-  }
-
-  return second;
-}
-
 // Факты читаются один раз: состояние, записанное в стор повторно (откат к снимку),
 // не должно сообщать о них заново.
-function takeFacts(state: object): Fact[] {
+export function takeFacts(state: object): Fact[] {
   const facts = factsOf.get(state) ?? [];
 
   factsOf.delete(state);
@@ -522,7 +494,7 @@ function mergeFacts<State>(
   return merged;
 }
 
-function commit<State>(
+export function commit<State>(
   state: CollectionState<State>,
   next: Partial<CollectionState<State>>,
   facts: Fact[] = [],
@@ -575,7 +547,7 @@ export function writtenAfter(
 }
 
 // Применяет функцию к существующим экземплярам. Ссылка на словарь меняется, только если поменялся экземпляр.
-function applyTo<State>(
+export function applyTo<State>(
   state: CollectionState<State>,
   action: string,
   ids: Ids,
@@ -658,7 +630,7 @@ function applyTo<State>(
 }
 
 // Удаляет экземпляры по настоящим id вместе с их алиасами.
-function removeFrom<State>(
+export function removeFrom<State>(
   state: CollectionState<State>,
   ids: readonly string[],
 ): CollectionState<State> {
@@ -676,97 +648,189 @@ function removeFrom<State>(
     delete instances[id];
   }
 
-  const names = Object.keys(state.aliases).filter(alias =>
-    real.includes(state.aliases[alias]!),
-  );
-
+  const removed = new Set(real);
   return commit(
     state,
     {
-      ids: state.ids.filter(id => !real.includes(id)),
+      ids: state.ids.filter(id => !removed.has(id)),
       instances,
-      aliases: withoutAliases(state.aliases, alias => names.includes(alias)),
     },
-    // Все id, которые перестали вести к экземпляру: настоящие и следом алиасы.
-    [{ type: 'deleted', payload: [...real, ...names] }],
+    [{ type: 'deleted', payload: real }],
   );
 }
 
-/**
- * Коллекция: много простых записей одной формы, хранимых как данные, — с
- * редьюсерами, связями и линзами, без юнитов на каждую запись. Дополнение к модели
- * для нормализованных данных.
- */
-export function collection<
-  State extends object,
-  Payloads extends Record<string, unknown> = Record<never, unknown>,
->(config: CollectionConfig<State, Payloads>): Collection<State, Payloads> {
-  return buildCollection(config);
+export function renameIn<State>(
+  state: CollectionState<State>,
+  from: string,
+  to: string,
+): CollectionState<State> {
+  const instances = { ...state.instances };
+  setOwn(instances, to, state.instances[from]!);
+  delete instances[from];
+
+  // Экземпляр остаётся на своём месте в порядке id.
+  const ids = state.ids
+    .filter(id => id !== to)
+    .map(id => (id === from ? to : id));
+
+  return commit(state, { ids, instances }, [
+    { type: 'renamed', payload: { from, to } },
+  ]);
 }
 
-// Legacy collections replace duplicate ids. Object models use the same writer
-// but have their own creation, persistence and conflict policies.
-export function buildCollection<
-  State extends object,
-  Payloads extends Record<string, unknown> = Record<never, unknown>,
->(
-  config: CollectionConfig<State, Payloads>,
-  object?: {
+export type Writer<State extends object> = Pick<
+  Collection<State, Record<never, unknown>>,
+  | 'name'
+  | 'defaults'
+  | '$state'
+  | '$instances'
+  | '$aliases'
+  | '$ids'
+  | 'delete'
+  | 'deleted'
+  | 'rename'
+  | 'renamed'
+  | 'move'
+  | 'clear'
+  | 'seed'
+  | typeof internal
+>;
+type Adding<State> = {
+  items: (Partial<State> | undefined)[];
+  ids?: string[];
+  error?: unknown;
+};
+type Storage<State extends object> = {
+  rows: Writer<State>;
+  $state: StoreWritable<CollectionState<State>>;
+  on: <Payload>(
+    clock: Event<Payload>,
+    reducer: (
+      state: CollectionState<State>,
+      payload: Payload,
+    ) => CollectionState<State>,
+  ) => void;
+  stamp: (previous: State | undefined, next: State) => void;
+  reduceAdd: (
+    state: CollectionState<State>,
+    items: Adding<State>['items'],
+  ) => [CollectionState<State>, string[]];
+  facts: Event<Fact[]>;
+};
+
+export function createWriter<State extends object>(
+  config: {
+    name: string;
+    defaults: State;
+    createId?: (index: number) => string;
+  },
+  object: {
     sid: string | null;
-    restore: EventCallable<ObjectSnapshot<State>>;
+    restore: EventCallable<SnapshotInput<State>>;
     created: EventCallable<Created<State>>;
     deleted: EventCallable<Deleted<State>>;
     renamed: EventCallable<RenameParams>;
     applying: EventCallable<CollectionState<State>>;
   },
-): Collection<State, Payloads> {
-  const { name, defaults } = config;
-  const accepts = object && guardObjectWrites(object.restore);
-  const reducers: Partial<Reducers<State, Payloads>> = config.events ?? {};
+): Storage<State> {
+  const { name } = config;
+  const accepts = ownerAccess();
 
   // Все записи — редьюсеры одного стора. Так команды, пришедшие подряд в одном такте,
   // выполняются по очереди и каждая видит результат предыдущей.
   const $state = createStore<CollectionState<State>, any>(
     { ids: [], instances: {}, aliases: {} },
-    object?.sid === null
+    object.sid === null
       ? { name: `${name}/$state`, serialize: 'ignore' }
-      : object
-        ? {
-            sid: object.sid,
-            name: `${name}/$state`,
-            serialize: {
-              write: snapshotOf,
-              read: ({
-                ids,
-                instances,
-                lastId = 0,
-              }: ObjectSnapshot<State>) => ({
-                ids,
-                instances,
-                lastId,
-                aliases: {},
-              }),
+      : {
+          sid: object.sid,
+          name: `${name}/$state`,
+          serialize: {
+            write: snapshotOf,
+            read: (value: ObjectSnapshot<State>) => {
+              if (!validObject(value))
+                throw TypeError('Invalid object snapshot');
+              const { ids, instances, lastId = 0 } = value;
+              return { ids, instances, lastId, aliases: {} };
             },
-          }
-        : { sid: `effector-models:${name}`, name: `${name}/$state` },
+          },
+        },
   );
-  if (object?.sid) setSnapshotSid($state, object.sid);
-  const restore = createEvent<CollectionState<State>>({
-    name: `${name}/restore`,
-  });
-
-  $state.on(restore, (_, state) => state);
-  if (object) {
-    // A sample clock would retain the entire previous snapshot after restore.
-    $state.on(object.applying, (_, next) => next);
-    $state.on(object.restore, (current, { ids, instances, lastId }) => ({
+  const $seed = forkSeed($state);
+  if (object.sid) setSnapshotSid($state, object.sid);
+  // A sample clock would retain the entire previous snapshot after restore.
+  $state.on(object.applying, (_, next) => next);
+  $state.on(commandClock(object.restore), (current, value) => {
+    if (!validObject(value)) return current;
+    const { ids, instances, lastId } = value;
+    return {
       ids,
       instances,
       aliases: {},
       lastId: Math.max(current.lastId ?? 0, lastId ?? 0),
-    }));
-  }
+    };
+  });
 
+  const storage = attachWriter(config, {
+    $state,
+    $seed,
+    applying: object.applying,
+    accepts,
+    connect: (clock, reduce) =>
+      reduceTo($state, clock, reduce, object.applying, accepts),
+  });
+  const { facts } = storage;
+  // A replacement closes the old binding before opening the new one.
+  queueRows(
+    facts,
+    batch => batch.find(f => f.type === 'deleted')?.rows,
+    object.deleted,
+  );
+  queueRows(
+    facts,
+    batch => batch.find(f => f.type === 'created')?.rows,
+    object.created,
+  );
+  queueRows(
+    facts,
+    batch => {
+      const move = batch.find(f => f.type === 'renamed');
+      return move && [move.payload];
+    },
+    object.renamed,
+  );
+
+  return storage;
+}
+
+// Common row operations and relation ordering. The caller owns persistence,
+// event delivery and conflict handling.
+export function attachWriter<State extends object>(
+  config: {
+    name: string;
+    defaults: State;
+    createId?: (index: number) => string;
+  },
+  storage: {
+    $state: StoreWritable<CollectionState<State>>;
+    $seed: StoreWritable<CollectionState<State>>;
+    applying?: Event<unknown>;
+    accepts?: ReturnType<typeof ownerAccess>;
+    connect: Storage<State>['on'];
+    replaceExisting?: boolean;
+    reconcile?: (
+      state: CollectionState<State>,
+      facts: Fact[],
+    ) => CollectionState<State>;
+    onOccupied?: (
+      state: CollectionState<State>,
+      from: string,
+      to: string,
+    ) => CollectionState<State>;
+  },
+): Storage<State> {
+  const { name, defaults } = config;
+  const { $state, $seed, accepts, replaceExisting } = storage;
   const $instances = $state.map(state => state.instances);
   const $aliases = $state.map(state => state.aliases);
   const $ids = $state.map(state => state.ids);
@@ -784,38 +848,10 @@ export function buildCollection<
           | undefined,
     );
 
-  if (object) {
-    // A replacement closes the old binding before opening the new one.
-    queueRows(
-      facts,
-      batch => batch.find(f => f.type === 'deleted')?.rows,
-      object.deleted,
-    );
-    queueRows(
-      facts,
-      batch => batch.find(f => f.type === 'created')?.rows,
-      object.created,
-    );
-    queueRows(
-      facts,
-      batch => {
-        const move = batch.find(f => f.type === 'renamed');
-        return move && [move.payload];
-      },
-      object.renamed,
-    );
-  }
   const createdFact = (ids: string[], inputs: CreateParams<State>[]): Fact[] =>
-    ids.length
-      ? [{ type: 'created', payload: ids, ...(object ? { inputs } : {}) }]
-      : [];
-  const created = factOf('created');
+    ids.length ? [{ type: 'created', payload: ids, inputs }] : [];
   const deleted = factOf('deleted');
   const renamed = factOf('renamed');
-  const missed = factOf('missed');
-  const applied = factOf('applied') as Event<Applied<State>>;
-  const implicit = config.autoCreate ? defaults : undefined;
-
   // Реакции модели на собственные факты (дерево, ссылка на себя).
   type Hook = (
     state: CollectionState<State>,
@@ -838,6 +874,7 @@ export function buildCollection<
 
     let current = after;
     const queue = takeFacts(current);
+    if (storage.reconcile) current = storage.reconcile(current, queue);
     const seen: Fact<State>[] = [];
 
     while (queue.length > 0) {
@@ -853,18 +890,15 @@ export function buildCollection<
         const next = hook(current, fact.payload as never);
 
         if (next !== current) {
-          queue.push(...takeFacts(next));
-          current = next;
+          const facts = takeFacts(next);
+          current = storage.reconcile?.(next, facts) ?? next;
+          queue.push(...facts);
         }
       }
     }
 
     if (seen.length > 0) {
-      const merged = mergeFacts(
-        seen,
-        current.instances,
-        object ? before.instances : undefined,
-      );
+      const merged = mergeFacts(seen, current.instances, before.instances);
 
       for (const fact of merged) {
         if (fact.type === 'deleted' || fact.type === 'renamed') {
@@ -886,16 +920,19 @@ export function buildCollection<
     <Payload>(reducer: Write<Payload>): Write<Payload> =>
     (state, payload) => {
       now += 1;
-      return settle(state, reducer(state, payload));
+      const next = settle(state, reducer(state, payload));
+      inherit(
+        state,
+        next,
+        factsOf.get(next)?.find(f => f.type === 'renamed')?.payload,
+      );
+      return next;
     };
   const on = <Payload>(
     clock: Event<Payload>,
     reducer: Write<Payload>,
   ): void => {
-    const reduce = write(reducer);
-    if (object) {
-      reduceTo($state, clock, reduce, object.applying, accepts);
-    } else $state.on(clock, reduce);
+    storage.connect(clock, write(reducer));
   };
 
   // Поля, на которые опираются связи: для них запоминается момент записи.
@@ -920,9 +957,6 @@ export function buildCollection<
     writtenAt.set(next, record);
   };
 
-  const create = createEvent<CreateParams<State> | CreateParams<State>[]>({
-    name: `${name}/create`,
-  });
   const reduceCreate = (
     state: CollectionState<State>,
     params: CreateParams<State> | CreateParams<State>[],
@@ -936,11 +970,11 @@ export function buildCollection<
     const instances = { ...state.instances };
     const added: string[] = [];
 
-    const inputs = object ? ([] as CreateParams<State>[]) : undefined;
+    const inputs: CreateParams<State>[] = [];
     for (const item of items) {
       const { id, data } = item;
-      if (object && Object.hasOwn(instances, id)) continue;
-      inputs?.push(item);
+      if (!replaceExisting && Object.hasOwn(instances, id)) continue;
+      inputs.push(item);
       // Существующий id заменяется на своём месте.
       if (!Object.hasOwn(instances, id)) {
         added.push(id);
@@ -952,26 +986,15 @@ export function buildCollection<
       stamp(undefined, instance);
     }
 
-    if (object && !added.length) return state;
-    // Экземпляр, созданный с id алиаса, вытесняет алиас: настоящий id всегда важнее.
+    if (!replaceExisting && !added.length) return state;
     return commit(
       state,
-      {
-        ids: added.length > 0 ? [...state.ids, ...added] : state.ids,
-        instances,
-        aliases: withoutAliases(state.aliases, alias =>
-          items.some(item => item.id === alias),
-        ),
-      },
-      createdFact(added, inputs ?? items),
+      { ids: added.length ? [...state.ids, ...added] : state.ids, instances },
+      createdFact(added, inputs),
     );
   };
-  on(create, reduceCreate);
 
   const createId = config.createId ?? ((index: number) => `${name}-${index}`);
-  const add = createEvent<Partial<State> | Partial<State>[] | void>({
-    name: `${name}/add`,
-  });
   // Выдаёт id и создаёт экземпляры; возвращает состояние и выданные id.
   const reduceAdd = (
     state: CollectionState<State>,
@@ -987,7 +1010,7 @@ export function buildCollection<
       createId,
       id =>
         Object.hasOwn(state.instances, id) || Object.hasOwn(state.aliases, id),
-      !!object,
+      !replaceExisting,
     );
     const created = ids.map((id, index) => {
       const data = items[index];
@@ -997,17 +1020,8 @@ export function buildCollection<
     return [commit(next, { lastId }, takeFacts(next)), ids];
   };
 
-  const toItems = (params: Partial<State> | Partial<State>[] | void) =>
-    params === undefined ? [undefined] : toArray(params);
-  on(add, (state, params) => reduceAdd(state, toItems(params))[0]);
-
   // Every allocation carries its own result, even when several calls share a tick.
-  interface Adding {
-    items: (Partial<State> | undefined)[];
-    ids?: string[];
-    error?: unknown;
-  }
-  const added = createEvent<Adding>({ name: `${name}/addFx.add` });
+  const added = createEvent<Adding<State>>({ name: `${name}/addFx.add` });
 
   on(added, (state, adding) => {
     try {
@@ -1020,35 +1034,20 @@ export function buildCollection<
     }
   });
 
-  function issued(adding: Adding) {
+  function issued(adding: Adding<State>) {
     if ('error' in adding) throw adding.error;
     if (!adding.ids && accepts) throw abortError();
     if (!adding.ids) throw Error('Allocation did not run');
     return adding.ids;
   }
 
-  function allocate(items: Adding['items']) {
-    const adding: Adding = { items };
+  function allocate(items: Adding<State>['items']) {
+    const adding: Adding<State> = { items };
     // A nested launch would run the next addFx handler recursively. The
     // current graph drains synchronously before the promise reads the ids.
     launch({ target: added, params: adding, defer: true });
     return Promise.resolve(adding).then(issued);
   }
-  const addFx = createEffect<
-    Partial<State> | Partial<State>[] | void,
-    string[]
-  >({
-    name: `${name}/addFx`,
-    handler: params => {
-      const adding: Adding = { items: toItems(params) };
-      added(adding);
-      return issued(adding);
-    },
-  });
-
-  const upsert = createEvent<CreateParams<State> | CreateParams<State>[]>({
-    name: `${name}/upsert`,
-  });
   const reduceUpsert = (
     state: CollectionState<State>,
     params: CreateParams<State> | CreateParams<State>[],
@@ -1086,9 +1085,7 @@ export function buildCollection<
       createdFact(added, items),
     );
   };
-  on(upsert, reduceUpsert);
 
-  const set = createEvent<CreateParams<State>[]>({ name: `${name}/set` });
   const reduceSet = (
     state: CollectionState<State>,
     items: CreateParams<State>[],
@@ -1121,16 +1118,13 @@ export function buildCollection<
 
     const added = ids.filter(id => !Object.hasOwn(state.instances, id));
     const gone = state.ids.filter(id => !Object.hasOwn(instances, id));
-    const goneAliases = Object.keys(state.aliases).filter(alias =>
-      gone.includes(state.aliases[alias]!),
-    );
     const sameOrder =
       ids.length === state.ids.length &&
       ids.every((id, index) => id === state.ids[index]);
     const facts: Fact[] = createdFact(added, items);
 
     if (gone.length > 0) {
-      facts.push({ type: 'deleted', payload: [...gone, ...goneAliases] });
+      facts.push({ type: 'deleted', payload: gone });
     }
 
     return commit(
@@ -1138,24 +1132,10 @@ export function buildCollection<
       {
         ids: sameOrder ? state.ids : ids,
         instances: changed || gone.length > 0 ? instances : state.instances,
-        // Алиас уходит вместе со своим экземпляром; настоящий id вытесняет алиас с тем же именем.
-        aliases: withoutAliases(
-          state.aliases,
-          (alias, target) =>
-            gone.includes(target) || Object.hasOwn(instances, alias),
-        ),
       },
       facts,
     );
   };
-  on(set, reduceSet);
-
-  const update = createEvent<UpdateParams<State>>({ name: `${name}/update` });
-  on(update, (state, { id, data }) =>
-    applyTo(state, 'update', id, stamp, implicit, instance =>
-      typeof data === 'function' ? data(instance) : { ...instance, ...data },
-    ),
-  );
 
   const remove = createEvent<Ids>({ name: `${name}/delete` });
   const reduceDelete = (state: CollectionState<State>, ids: Ids) =>
@@ -1181,49 +1161,10 @@ export function buildCollection<
       return state;
     }
 
-    // Id занят другим экземпляром: тот удаляется по всем правилам — с фактом
-    // `deleted`, каскадом и ссылками, — и только потом id переходит к этому.
-    if (Object.hasOwn(state.instances, to)) {
-      if (object) return state;
-      const cleared = removeFrom(state, [to]);
-
-      return withFacts(cleared, renameIn(cleared, from, to));
-    }
-
+    if (Object.hasOwn(state.instances, to))
+      return storage.onOccupied?.(state, from, to) ?? state;
     return renameIn(state, from, to);
   });
-
-  function renameIn(
-    state: CollectionState<State>,
-    from: string,
-    to: string,
-  ): CollectionState<State> {
-    const instances = { ...state.instances };
-    setOwn(instances, to, state.instances[from]!);
-    delete instances[from];
-
-    // Экземпляр остаётся на своём месте в порядке id.
-    const ids = state.ids
-      .filter(id => id !== to)
-      .map(id => (id === from ? to : id));
-
-    // Алиасы переезжают за экземпляром; алиас с id `to` вытесняется настоящим id.
-    let aliases = withoutAliases(state.aliases, alias => alias === to);
-
-    for (const [alias, id] of Object.entries(aliases)) {
-      if (id === from) {
-        if (aliases === state.aliases) {
-          aliases = { ...state.aliases };
-        }
-
-        setOwn(aliases, alias, to);
-      }
-    }
-
-    return commit(state, { ids, instances, aliases }, [
-      { type: 'renamed', payload: { from, to } },
-    ]);
-  }
 
   const move = createEvent<MoveParams>({ name: `${name}/move` });
   on(move, (state, params) => {
@@ -1271,62 +1212,13 @@ export function buildCollection<
 
   const clear = createEvent<void>({ name: `${name}/clear` });
   on(clear, state => {
-    const gone = [...state.ids, ...Object.keys(state.aliases)];
+    const gone = state.ids;
 
     return gone.length === 0
       ? state
-      : commit(state, { ids: [], instances: {}, aliases: {} }, [
+      : commit(state, { ids: [], instances: {} }, [
           { type: 'deleted', payload: gone },
         ]);
-  });
-
-  const alias = createEvent<AliasParams | AliasParams[]>({
-    name: `${name}/alias`,
-  });
-  on(alias, (state, params) => {
-    let aliases = state.aliases;
-
-    for (const { alias: given, id } of toArray(params)) {
-      const target = resolveAlias(aliases, id);
-
-      // Настоящий id нельзя перекрыть алиасом.
-      if (
-        !Object.hasOwn(state.instances, target) ||
-        Object.hasOwn(state.instances, given) ||
-        (Object.hasOwn(aliases, given) && aliases[given] === target)
-      ) {
-        continue;
-      }
-
-      if (aliases === state.aliases) {
-        aliases = { ...state.aliases };
-      }
-
-      setOwn(aliases, given, target);
-    }
-
-    return commit(state, { aliases });
-  });
-
-  const unalias = createEvent<Ids>({ name: `${name}/unalias` });
-  on(unalias, (state, ids) => {
-    const removed = toList(ids).filter(item =>
-      Object.hasOwn(state.aliases, item),
-    );
-
-    if (removed.length === 0) {
-      return state;
-    }
-
-    // Снятый алиас больше не ведёт к экземпляру: связи узнают об этом из `deleted`,
-    // как об удалённом id.
-    return commit(
-      state,
-      {
-        aliases: withoutAliases(state.aliases, item => removed.includes(item)),
-      },
-      [{ type: 'deleted', payload: removed }],
-    );
   });
 
   const applyLink = <Payload>(
@@ -1431,72 +1323,38 @@ export function buildCollection<
     }
   };
 
-  const events = {} as Record<
-    string,
-    EventCallable<{ id: Ids; payload?: unknown }>
-  >;
-
-  for (const [action, reducer] of Object.entries(reducers)) {
-    const event = createEvent<{ id: Ids; payload?: unknown }>({
-      name: `${name}/${action}`,
-    });
-    on(event, (state, { id, payload }) =>
-      applyTo(state, action, id, stamp, implicit, instance =>
-        (reducer as (state: State, payload: unknown) => State | null)(
-          instance,
-          payload,
-        ),
-      ),
-    );
-    events[action] = event;
-  }
-
-  return {
+  const rows: Writer<State> = {
     name,
     defaults,
     $state,
     $instances,
     $ids,
     $aliases,
-    alias,
-    unalias,
-    create,
-    add,
-    addFx,
-    upsert,
-    set,
-    created,
-    update,
     delete: remove,
     deleted,
     rename,
     renamed,
     move,
     clear,
-    events: events as Collection<State, Payloads>['events'],
-    missed,
-    at: id => atOf({ $instances, $aliases, events: events as never }, id),
-    applied,
-    restore,
     seed: (
       instances: Instances<State>,
       aliases: Record<string, string> = {},
       lastId?: number,
     ) => {
-      // A seed exposes the writable store to a new fork. A private model
-      // already belongs to one instance, so only restore can initialize it.
+      // Private storage is already tied to the scope of its owning instance.
       if (accepts) throw Error('Cannot seed a private object model');
-      return [$state, collectionState(instances, aliases, lastId)];
+      return [$seed, collectionState(instances, aliases, lastId)];
     },
     [internal]: {
-      applying: object?.applying,
+      applying: storage.applying,
       allocate,
       link,
       react,
-      reducers,
+      reducers: {},
       track: (field: string) => {
         tracked.add(field);
       },
     },
   };
+  return { rows, $state, on, stamp, reduceAdd, facts };
 }

@@ -1,15 +1,18 @@
+import { trackMembers } from './runtime/lifetime';
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
 import {
+  relationHooks,
   commandClock,
+  interfaceAccess,
   orderCommand,
   prepareChildren,
   projectionFactory,
   reconcile,
-} from './runtime/graph';
+} from './effector/graph';
 
 import {
   type Instances,
-  type Collection,
+  type Writer,
   internal,
   resolveAlias,
   setOwn,
@@ -18,18 +21,15 @@ import {
 
 /** Часть модели, нужная связям: события экземпляров не участвуют, подходит любая модель с таким состоянием. */
 export type CollectionLike<State extends object> = Pick<
-  Collection<State, Record<never, unknown>>,
+  Writer<State>,
   | '$instances'
   | '$ids'
   | '$aliases'
-  | 'create'
-  | 'upsert'
   | 'delete'
   | 'deleted'
   | 'clear'
   | 'rename'
   | 'renamed'
-  | 'update'
   | typeof internal
 >;
 
@@ -65,7 +65,10 @@ type RefKeys<State, Item> = {
 
 // --- union -------------------------------------------------------------------
 
-export type UnionModels = Record<string, AnyModel>;
+export type UnionModels = Record<
+  string,
+  AnyModel & { readonly update: EventCallable<any> }
+>;
 export type ModelMembers = Record<string, DataModel<any>>;
 type Members = Record<
   string,
@@ -74,7 +77,7 @@ type Members = Record<
 
 export interface ModelUnion<M extends ModelMembers> {
   readonly '~kind': 'union';
-  readonly models: M;
+  readonly models: Readonly<M>;
   readonly instances: {
     readonly $state: Store<UnionInstances<M>>;
     readonly delete: EventCallable<UnionRef<M> | readonly UnionRef<M>[]>;
@@ -124,10 +127,8 @@ export interface Union<Models extends UnionModels> {
   readonly delete: EventCallable<UnionRef<Models> | UnionRef<Models>[]>;
 }
 
-export function rowsOf<S extends object>(
-  model: DataModel<S>,
-): Collection<S, Record<never, unknown>> {
-  return model.instances[internal] as Collection<S, Record<never, unknown>>;
+export function rowsOf<S extends object>(model: DataModel<S>): Writer<S> {
+  return model.instances[internal] as Writer<S>;
 }
 
 function storage(model: AnyModel | DataModel<any>): AnyModel {
@@ -149,9 +150,14 @@ export function union<M extends ModelMembers>(
   models: M & ValidKinds<M>,
 ): ModelUnion<M>;
 export function union(models: ModelMembers): ModelUnion<ModelMembers> {
+  models = Object.freeze({ ...models });
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
-  const accepted = commandClock(remove);
+  const accepted = commandClock(
+    remove,
+    [],
+    interfaceAccess(Object.values(models)),
+  );
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
       throw new TypeError('Expected object models in union');
@@ -169,6 +175,7 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
       Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
     ),
   );
+  trackMembers($state, stores, inRegion);
   return {
     '~kind': 'union',
     models,
@@ -311,9 +318,40 @@ export type ModelChild<S extends object> = {
  * Дочерние экземпляры принадлежат родителю: хранят его id в поле `field`
  * и удаляются вместе с ним. Переименование родителя переносит детей.
  */
+type Rule = {
+  field: string;
+  kind: 'child' | 'ref';
+  targets: Map<string | undefined, AnyModel>;
+};
+const rules = new WeakMap<AnyModel, ReturnType<typeof relationHooks<Rule>>>();
+function claim(from: AnyModel, rule: Rule) {
+  let registry = rules.get(from);
+  if (!registry) {
+    registry = relationHooks<Rule>(true);
+    rules.set(from, registry);
+  }
+  for (const current of registry.active()) {
+    if (current.field !== rule.field) continue;
+    if (
+      current.kind !== rule.kind ||
+      current.targets.size !== rule.targets.size ||
+      [...rule.targets].some(
+        ([key, value]) => current.targets.get(key) !== value,
+      )
+    )
+      throw Error('Conflicting relation for field ' + rule.field);
+  }
+  registry.add(rule);
+}
+
 export function child<Parent extends object, State extends object>(
   config: ModelChildConfig<Parent, State>,
 ): ModelChild<State> {
+  claim(rowsOf(config.children), {
+    field: config.field,
+    kind: 'child',
+    targets: new Map([[undefined, rowsOf(config.parent)]]),
+  });
   const relation = collectionChild({
     parent: rowsOf(config.parent),
     children: rowsOf(config.children),
@@ -372,15 +410,18 @@ export function collectionChild<Parent extends object, State extends object>(
 
   children[internal].react(parent, 'deleted', {
     to: 'deleteWhere',
-    fn: ids => state => {
-      const parentId = parentOf(state);
+    fn: ids => {
+      const removed = new Set(ids);
+      return state => {
+        const parentId = parentOf(state);
 
-      return (
-        typeof parentId === 'string' &&
-        ids.includes(parentId) &&
-        // Ребёнок, записанный уже после удаления, относится к новому родителю с тем же id.
-        !writtenAfter(state, key, ids)
-      );
+        return (
+          typeof parentId === 'string' &&
+          removed.has(parentId) &&
+          // Ребёнок, записанный уже после удаления, относится к новому родителю с тем же id.
+          !writtenAfter(state, key, ids)
+        );
+      };
     },
   });
 
@@ -504,6 +545,11 @@ export function ref<
   State extends object,
   Target extends DataModel<any> | ModelUnion<any>,
 >({ from, field, to }: ModelRefConfig<State, Target>): Ref<Target> {
+  claim(rowsOf(from), {
+    field,
+    kind: 'ref',
+    targets: new Map(refTargets(to).map(target => [target.kind, target.model])),
+  });
   return connectRef(rowsOf(from), field, to);
 }
 
@@ -622,10 +668,11 @@ function connectRef<State extends object, Target extends RefDestination>(
     from[internal].react(target, 'deleted', {
       to: 'patch',
       fn: deleted => instances => {
+        const removed = new Set(deleted);
         const isRemoved = (item: unknown) => {
           const id = read(item);
 
-          return id !== undefined && deleted.includes(id);
+          return id !== undefined && removed.has(id);
         };
 
         return rewrite(instances, deleted, value => {

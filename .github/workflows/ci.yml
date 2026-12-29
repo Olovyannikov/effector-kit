@@ -32,6 +32,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Structural assertions are deterministic. Timings and heap deltas are informational.
+      - if: matrix.effector == 'lockfile'
+        run: node --expose-gc scripts/bench/models.mjs
       - run: pnpm docs:build
 
   minimum-effector:

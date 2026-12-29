@@ -17,26 +17,20 @@ import {
   withModelRegion,
   type Input,
   type Schema,
-} from './graph';
+} from '../effector/graph';
 import { abortError } from './errors';
 import type { Context, Failure, Shape } from './types';
 import type { State, Packet } from './facade';
-import { descendant, trackDescendant, type Saved } from './snapshot';
+import { type Saved } from './snapshot';
 import type { Owner } from './environment';
 
 type Change = { key: string | null; value: unknown };
 export type Notice = Change & { id: string; token: symbol };
 export type Instance = ReturnType<typeof build>;
 
-// Parent stores are seeded before the child descriptions run. Reserve each
-// referenced controller within this activation, never on a shared snapshot.
 export class Preparation {
   private failure?: Failure;
   private readonly regions = new Map<AbortSignal, Node>();
-  private readonly controllers = new Map<Saved, AbortController>();
-  private readonly pending = new Map<AbortSignal, Set<AbortController>>();
-  private readonly originals = new Map<AbortSignal, Saved>();
-
   // A sibling can trigger activation through a separate Effector launch.
   // Keep the first failure on the same batch whose subscriptions we closed.
   fail(owner: Owner | undefined, id: string, error: unknown): Failure {
@@ -55,60 +49,10 @@ export class Preparation {
     if (this.failure) throw this.failure.error;
   }
 
-  controller(
-    region: Node,
-    id: string,
-    owner?: Owner,
-    saved?: Saved,
-  ): AbortController {
-    // A cold delete copies each row on the path to the removed child.
-    // Resolve reservations against the original tree for this activation.
-    const parent = owner && this.originals.get(owner.slot.controller.signal);
-    const row =
-      saved && parent && owner?.name
-        ? (descendant(parent, [[owner.name, id]]) ?? saved)
-        : saved;
-    const controller =
-      (row && this.controllers.get(row)) ?? new AbortController();
-    if (row) {
-      this.controllers.set(row, controller);
-      this.originals.set(controller.signal, row);
-    }
+  controller(region: Node): AbortController {
+    const controller = new AbortController();
     this.regions.set(controller.signal, region);
     return controller;
-  }
-
-  owners(ancestors: AbortSignal[]): AbortSignal[] {
-    const row = this.originals.get(ancestors[0]!);
-    if (!row?.descendants) return ancestors;
-    const children = row.descendants.map((path, index) => {
-      const relative = row.relatives?.[index];
-      // A sibling may still be waiting for its turn when this row starts.
-      // Only their shared root can retire an unused sibling reservation.
-      const owners = relative ? ancestors.slice(-1) : ancestors;
-      const owner = owners[0]!;
-      const child = descendant(this.originals.get(owner)!, relative ?? path);
-      if (!child) return trackDescendant(AbortSignal.abort(), owners);
-      const controller = this.controllers.get(child) ?? new AbortController();
-      this.controllers.set(child, controller);
-      if (!this.regions.has(controller.signal)) {
-        const waiting = this.pending.get(owner) ?? new Set();
-        waiting.add(controller);
-        this.pending.set(owner, waiting);
-      }
-      return trackDescendant(controller.signal, owners);
-    });
-    return [...ancestors, ...children];
-  }
-
-  // A sibling's restored handler can delete a saved child before it starts.
-  // At this point every surviving descendant has claimed its controller.
-  finishChildren(signal: AbortSignal): void {
-    const waiting = this.pending.get(signal);
-    if (!waiting) return;
-    this.pending.delete(signal);
-    for (const controller of waiting)
-      if (!this.regions.has(controller.signal)) controller.abort();
   }
 
   close(): void {
@@ -117,11 +61,7 @@ export class Preparation {
     for (const [signal, region] of this.regions) {
       closeWrites(signal, region);
     }
-    // Built instances abort during rollback. No slot owns unused reservations.
-    for (const owner of this.pending.keys()) this.finishChildren(owner);
     this.regions.clear();
-    this.controllers.clear();
-    this.originals.clear();
   }
 }
 
@@ -178,15 +118,17 @@ export function build(
 } {
   const region = createNode();
   const ancestors = owner?.slot.signals ?? [];
-  const controller = preparing.controller(region, id, owner, saved);
+  const controller = preparing.controller(region);
   const token = Symbol(id);
+  const lifetime = {
+    scope: scope && new WeakRef(scope),
+    signal: new WeakRef(controller.signal),
+    region: new WeakRef(region),
+  };
   try {
     const { fields, created, restored, reset, deleted } = withModelRegion(
       region,
-      {
-        scope: scope && new WeakRef(scope),
-        signal: new WeakRef(controller.signal),
-      },
+      lifetime,
       () => {
         const [created, onCreate] = lifecycle<unknown>();
         const [restored, onRestore] = lifecycle<void>();
@@ -206,7 +148,7 @@ export function build(
         return { fields, created, restored, reset, deleted };
       },
     );
-    trackDescendant(controller.signal, ancestors);
+
     // Ignored subtrees still inherit the nearest persisted owners.
     const signals = persist ? [controller.signal, ...ancestors] : ancestors;
     const { schema, inputs } = prepare(
@@ -215,9 +157,9 @@ export function build(
       fields,
       nested,
       persist ? signals : [],
+      lifetime,
     );
-    if (scope && saved !== undefined)
-      seed(region, scope, inputs, saved, preparing.owners(signals));
+    if (scope && saved !== undefined) seed(region, scope, inputs, saved);
     withRegion(region, () =>
       connect(target, fields, inputs, schema, id, token),
     );

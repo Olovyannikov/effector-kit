@@ -37,8 +37,8 @@ import {
 
 const CAFE = 'Кафе у дома';
 const BELLA = 'La Bella Vita';
-const bellaPayments = Placements.instances.at(BELLA).Payments;
-const cafePayments = Placements.instances.at(CAFE).Payments;
+const bellaPayments = Placements.instances.at(BELLA).instance.models.Payments;
+const cafePayments = Placements.instances.at(CAFE).instance.models.Payments;
 
 type Handlers = Map<Effect<any, any, any>, (params: any) => unknown>;
 

@@ -158,3 +158,20 @@ function useSelected(ref: MixedRef | null) {
   useModel(Mixed, { kind: 'other', id: 'x' });
 }
 void useSelected;
+
+const TypedInputs = model(
+  { value: 0 },
+  {
+    accept: (s, value: unknown) => (typeof value === 'number' ? { value } : s),
+    maybe: (s, value: number | undefined) =>
+      value === undefined ? s : { value },
+  },
+);
+TypedInputs.accept({ id: 'a', payload: 123 });
+TypedInputs.maybe({ id: 'a' });
+TypedInputs.instances.at('a').accept('anything');
+// @ts-expect-error reset requires an address
+TypedInputs.instances.reset();
+TypedInputs.instances.restore({ ids: [], instances: {} });
+// @ts-expect-error a reducer has at most one payload
+model({ n: 1 }, { add: (row, a: number, b: number) => ({ n: row.n + a + b }) });
