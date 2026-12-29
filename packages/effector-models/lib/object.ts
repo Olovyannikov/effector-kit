@@ -8,6 +8,7 @@ import {
   type StoreWritable,
 } from 'effector';
 import {
+  commandClock,
   createModelEffect,
   followSelection,
   instanceBinding,
@@ -255,7 +256,7 @@ function register<S extends object>(
 ) {
   const event = createEvent<Batch<Call>>(action);
   rows[internal].link(
-    event,
+    commandClock(event),
     {
       to: 'applySelected',
       fn: input => {

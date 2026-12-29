@@ -185,12 +185,13 @@ function bindingGuard(inputs: readonly Store<unknown>[]) {
   return () => hasLiveOwners(owner) && available.every(check => check());
 }
 
-export function selectionClock<T>(
+// Keep attempts observable on the public event. Check the command owner
+// before mapping payloads, reading selectors or writing to a shared model.
+export function commandClock<T>(
   event: Event<T>,
-  inputs: readonly Store<unknown>[],
+  inputs: readonly Store<unknown>[] = [],
 ): Event<T> {
   if (!projectionOwner && !inputs.length) return event;
-  // Filter before sample reads its source and initializes released refs.
   return event.filter({ fn: bindingGuard(inputs) });
 }
 

@@ -1,7 +1,8 @@
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
 import {
-  prepareChildren,
+  commandClock,
   orderCommand,
+  prepareChildren,
   projectionFactory,
   reconcile,
 } from './runtime/graph';
@@ -150,6 +151,7 @@ export function union<M extends ModelMembers>(
 export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
+  const accepted = commandClock(remove);
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
       throw new TypeError('Expected object models in union');
@@ -157,7 +159,7 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     if (Object.hasOwn(rows.defaults, 'kind') || Object.hasOwn(member, 'kind'))
       throw new TypeError('Union member conflicts with kind: ' + kind);
     setOwn(stores, kind, rows.$instances);
-    const matching = remove.filterMap(refs => idsOfKind(refs, kind));
+    const matching = accepted.filterMap(refs => idsOfKind(refs, kind));
     rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);

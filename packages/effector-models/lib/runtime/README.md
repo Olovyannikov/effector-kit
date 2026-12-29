@@ -90,10 +90,14 @@ an accessor and Vue returns a computed ref.
   created during abort inherit the same write restrictions as stores that
   existed when deletion began.
   Selections check their inputs before sampling to avoid repopulating a
-  released store in the fork. Reactive selection commands read their inputs
-  on the delivery stack. A persistent sample clock would keep the last update
-  payload alive in the fork. Deletion events use the id captured at the
-  start of the batch, even when the selector is released in that batch.
+  released store in the fork. Extensions, unions and normalizers use the
+  same check on their command events before running reducers or mapping
+  documents. The public event still reports the attempt. The destination
+  model checks its own scope separately. Reactive selection commands read
+  their inputs on the delivery stack. A persistent sample clock would keep
+  the last update payload alive in the fork. Deletion events use the id
+  captured at the start of the batch, even when the selector is released
+  in that batch.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks

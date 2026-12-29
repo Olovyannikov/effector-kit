@@ -12,7 +12,15 @@ import {
   type Scope,
 } from 'effector';
 import { expect, test, vi } from 'vitest';
-import { model, spawn, child, union, ref, type Context } from '../lib';
+import {
+  model,
+  spawn,
+  child,
+  union,
+  ref,
+  normalize,
+  type Context,
+} from '../lib';
 import { collect } from './collect';
 
 function registry(scope: Scope) {
@@ -1416,50 +1424,197 @@ test.each(['rollback', 'delete', 'active'])(
   },
 );
 
-test.each(['delete', 'rollback', 'active'])(
+function sharedObjectCommands(scope: Scope) {
+  const Products = model({ n: 1 });
+  const Orders = model({ n: 1 });
+  const Notes = model({ n: 1 });
+  async function seed() {
+    for (const rows of [Products, Orders, Notes])
+      await allSettled(rows.instances.create, { scope, params: { id: 'x' } });
+  }
+  function bind() {
+    const extended = Products.api({ discard: () => null });
+    const group = union({ Orders });
+    const document = normalize(Notes, {});
+    return scopeBind(
+      () => {
+        extended.discard({ id: 'x' });
+        group.instances.delete({ kind: 'Orders', id: 'x' });
+        document.set([]);
+      },
+      { scope },
+    );
+  }
+  function ids() {
+    return {
+      api: scope.getState(Products.instances.$ids),
+      union: scope.getState(Orders.instances.$ids),
+      normalize: scope.getState(Notes.instances.$ids),
+    };
+  }
+  return { seed, bind, ids };
+}
+
+test('object commands on shared models stop writing when their owner fork is collected', async () => {
+  const scope = fork();
+  const { seed, bind, ids } = sharedObjectCommands(scope);
+  const { readers, binding } = readerFor(bind);
+  await seed();
+  await expectReaderCollected(readers, async () => {
+    binding.current!();
+    await allSettled(scope);
+    expect(ids()).toEqual({ api: [], union: [], normalize: [] });
+  });
+  await seed();
+  binding.current!();
+  await allSettled(scope);
+  expect(ids()).toEqual({ api: ['x'], union: ['x'], normalize: ['x'] });
+});
+
+test.each(['first', 'second'] as const)(
+  'inherited api commands keep their own lifetimes when the %s owner fork is collected',
+  async collected => {
+    const Root = model(
+      { calls: '' },
+      { base: row => ({ calls: row.calls + 'R' }) },
+    );
+    const first = readerFor(() =>
+      Root.api({ appendA: row => ({ calls: row.calls + 'A' }) }),
+    );
+    const second = readerFor(() =>
+      first.binding.current!.api({
+        appendB: row => ({ calls: row.calls + 'B' }),
+      }),
+    );
+    const run = createEvent();
+    async function calls() {
+      const scope = fork({
+        values: [Root.instances.seed({ x: { calls: '' } })],
+      });
+      await allSettled(run, { scope });
+      return scope.getState(Root.instances.$state).x?.calls;
+    }
+
+    const live = fork();
+    await expectCollected(async () => {
+      const owner = fork();
+      await allSettled(first.readers.create, {
+        scope: collected === 'first' ? owner : live,
+        params: { id: 'a' },
+      });
+      await allSettled(second.readers.create, {
+        scope: collected === 'second' ? owner : live,
+        params: { id: 'b' },
+      });
+      const row = second.binding.current!.instances.at('x');
+      sample({ clock: run, target: [row.base, row.appendA, row.appendB] });
+      expect(await calls()).toBe('RAB');
+      return new WeakRef(owner);
+    }, 1);
+    expect(await calls()).toBe(collected === 'first' ? 'RB' : 'RA');
+    if (collected === 'first')
+      await allSettled(second.readers.delete, { scope: live, params: 'b' });
+    else await allSettled(first.readers.delete, { scope: live, params: 'a' });
+    expect(await calls()).toBe('R');
+  },
+);
+
+test('a closing normalizer skips document mapping but still reports command attempts', async () => {
+  const Rows = model({ n: 1 });
+  const scope = fork();
+  const id = vi.fn((key: string) => key);
+  const makeDocument = () => normalize(Rows, { id, data: () => ({ n: 2 }) });
+  let document!: ReturnType<typeof makeDocument>;
+  const readers = model(({ $signal }) => {
+    document = makeDocument();
+    const send = scopeBind(
+      () => {
+        document.set(['x']);
+        document.upsert('y');
+      },
+      { scope },
+    );
+    onAbort($signal, send);
+    return {};
+  }).instances;
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  const $count = createStore(0).on([document.set, document.upsert], n => n + 1);
+  await allSettled(readers.delete, { scope, params: 'r' });
+  expect(scope.getState($count)).toBe(2);
+  expect(id).not.toHaveBeenCalled();
+  expect(scope.getState(Rows.instances.$ids)).toEqual([]);
+});
+
+const siblingAbortModes = ['delete', 'rollback', 'active'] as const;
+
+async function runOnSiblingAbort(
+  scope: Scope,
+  mode: (typeof siblingAbortModes)[number],
+  bind: () => () => void,
+) {
+  let remove!: () => void;
+  const readers = model(({ id, $signal }) => {
+    if (id === 'trigger') onAbort($signal, () => remove());
+    if (id === 'owner') remove = bind();
+    if (id === 'fail') throw Error('rollback');
+    return {};
+  }).instances;
+  const batch = [{ id: 'trigger' }, { id: 'owner' }];
+  if (mode === 'rollback') batch.push({ id: 'fail' });
+  await allSettled(readers.create, { scope, params: batch });
+  if (mode !== 'rollback')
+    await allSettled(readers.delete, {
+      scope,
+      params: mode === 'active' ? ['trigger'] : ['trigger', 'owner'],
+    });
+}
+
+test.each(siblingAbortModes)(
+  'an abort listener can use shared object commands only while their owner is live (%s)',
+  async mode => {
+    const scope = fork();
+    const { seed, bind, ids } = sharedObjectCommands(scope);
+    await seed();
+    await runOnSiblingAbort(scope, mode, bind);
+    const expected = mode === 'active' ? [] : ['x'];
+    expect(ids()).toEqual({
+      api: expected,
+      union: expected,
+      normalize: expected,
+    });
+  },
+);
+
+test.each(siblingAbortModes)(
   'saved commands check the binding owner even with shared inputs (%s)',
   async mode => {
     const scope = fork();
     const rows = model({ value: 0 }).instances;
     const tasks = model(() => ({})).instances;
     const $id = createStore('x');
-    let remove!: () => void;
-    const readers = model(({ id, $signal }) => {
-      if (id === 'trigger') onAbort($signal, () => remove());
-      if (id === 'owner') {
-        const row = rows.at($id).instance;
-        const task = tasks.at($id).instance;
-        const plain = rows.filter((_, id) => id === 'y').delete;
-        const reactive = rows.filter(
-          $id,
-          (_, key, id) => key === 'x' && id === 'z',
-        ).delete;
-        remove = scopeBind(
-          () => {
-            row.delete();
-            task.delete();
-            plain();
-            reactive();
-          },
-          { scope },
-        );
-      }
-      if (id === 'fail') throw Error('rollback');
-      return {};
-    }).instances;
     await allSettled(rows.create, {
       scope,
       params: [{ id: 'x' }, { id: 'y' }, { id: 'z' }],
     });
     await allSettled(tasks.create, { scope, params: { id: 'x' } });
-    const batch = [{ id: 'trigger' }, { id: 'owner' }];
-    if (mode === 'rollback') batch.push({ id: 'fail' });
-    await allSettled(readers.create, { scope, params: batch });
-    if (mode !== 'rollback')
-      await allSettled(readers.delete, {
-        scope,
-        params: mode === 'active' ? ['trigger'] : ['trigger', 'owner'],
-      });
+    await runOnSiblingAbort(scope, mode, () => {
+      const row = rows.at($id).instance;
+      const task = tasks.at($id).instance;
+      const plain = rows.filter((_, id) => id === 'y').delete;
+      const reactive = rows.filter(
+        $id,
+        (_, key, id) => key === 'x' && id === 'z',
+      ).delete;
+      return scopeBind(
+        () => {
+          row.delete();
+          task.delete();
+          plain();
+          reactive();
+        },
+        { scope },
+      );
+    });
     expect(scope.getState(rows.$ids)).toEqual(
       mode === 'active' ? [] : ['x', 'y', 'z'],
     );

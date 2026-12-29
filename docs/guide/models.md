@@ -248,6 +248,8 @@ If the instance that supplied a selector is deleted, stop using bindings and sel
 
 During deletion or rollback, instances stop listening to shared clocks before the first abort callback runs. Commands through their bindings and selections are already blocked, even when `at($id)` uses a shared store or `filter` has no reactive input. A selector owned by a closing instance cannot direct a write, even if the callback is the first reader of `$ids`. Local `deleted` handlers can still read the last projected values.
 
+The same lifetime applies to commands added by `.api()`, `union` and `normalize` inside a description. Once the owner starts closing or its scope is garbage collected, those commands skip writes to shared models. A normalizer also skips its `id` and `data` callbacks. Commands inherited from the original model keep their own lifetime.
+
 For shared root models, the stores of `union`, `child` and `ref` follow the reading scope, even when you first access `ref.$idsByTarget` after creation. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Delete and rename rules declared inside an instance only apply in its scope during its lifetime. This includes trees where parent and child belong to the same model. Declare a relation at module level if its rules should apply in every scope.
 
 Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.

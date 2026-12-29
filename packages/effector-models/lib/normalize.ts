@@ -1,6 +1,6 @@
 import { createEvent, type EventCallable } from 'effector';
 
-import { orderCommands } from './runtime/graph';
+import { commandClock, orderCommands } from './runtime/graph';
 import { internal, type CreateParams } from './model';
 import {
   rowsOf,
@@ -218,8 +218,8 @@ export function normalizeRows<Input>(
   // Traverse each document once, even when it feeds several models.
   const set = createEvent<Input[]>();
   const upsert = createEvent<Input | Input[]>();
-  const replace = set.map(collect);
-  const merge = upsert.map(input =>
+  const replace = commandClock(set).map(collect);
+  const merge = commandClock(upsert).map(input =>
     collect(Array.isArray(input) ? input : [input]),
   );
   for (const target of models) {

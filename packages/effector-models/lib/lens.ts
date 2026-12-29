@@ -8,11 +8,11 @@ import {
 } from 'effector';
 import {
   bindingSource,
+  commandClock,
   orderCommand,
   projectionFactory,
   reconcile,
   routeSelection,
-  selectionClock,
   type SelectionCall,
 } from './runtime/graph';
 
@@ -232,7 +232,7 @@ function createLens<
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
     if (mode === 'selection') orderCommand(event);
-    const accepted = selectionClock(event, deps);
+    const accepted = commandClock(event, deps);
 
     if (deps.length === 0) {
       model[internal].link(
