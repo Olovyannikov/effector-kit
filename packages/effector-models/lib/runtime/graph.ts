@@ -83,9 +83,10 @@ let projectionOwner: ProjectionOwner | undefined;
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
 const closingStores = new WeakSet<Node['meta']>();
-// Refinements compute directly from the root collection. Their stores
-// have no map/combine edge to the original selection's lifetime.
-const selectionSources = new WeakMap<Node['meta'], ProjectionOwner>();
+// A selector may be used outside its owner's fork. Refinements also depend
+// on earlier owners that have no map/combine edge to the resulting store.
+type SelectorOwner = Pick<ProjectionOwner, 'scope' | 'source'>;
+const selectorOwners = new WeakMap<Node['meta'], SelectorOwner>();
 export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
 }
@@ -112,6 +113,8 @@ export function closeWrites(signal: AbortSignal, region: Node): void {
 }
 
 function isLive(owner: ProjectionOwner) {
+  // A saved command can keep the signal reachable after the fork is gone.
+  if (scopeReleased(owner.scope)) return false;
   const signal = owner.signal.deref();
   return !!signal && !signal.aborted && !closing.has(signal);
 }
@@ -329,9 +332,9 @@ function project<T>(
     if (projection || owner?.source || bound) {
       const graph = owned(home, start);
       const added = projection?.reserve(graph.members) ?? graph.members;
-      if (owner?.source) {
+      if (owner?.scope || owner?.source) {
         for (const { meta } of added)
-          if (meta.op === 'store') selectionSources.set(meta, owner.source);
+          if (meta.op === 'store') selectorOwners.set(meta, owner);
       }
       if (projection)
         trackProjection(projection, added, owner.scope ? 'scoped' : 'global');
@@ -410,12 +413,11 @@ function selectorGuard($store: Store<unknown>): () => boolean {
     }
   }
   const available = () =>
-    inputs.every(
-      meta =>
-        meta.stateRef !== null &&
-        !closingStores.has(meta) &&
-        hasLiveOwners(selectionSources.get(meta)),
-    );
+    inputs.every(meta => {
+      if (meta.stateRef === null || closingStores.has(meta)) return false;
+      const owner = selectorOwners.get(meta);
+      return !scopeReleased(owner?.scope) && hasLiveOwners(owner?.source);
+    });
   selectorGuards.set(node, available);
   return available;
 }
@@ -675,16 +677,19 @@ export function prepare(
   if (scope) trackStateRefs(graph);
   trackBindingInputs(members, !!scope);
   bindSubscriptions(region, graph, scope);
-  const owner = scope && new WeakRef(scope);
+  const owner: SelectorOwner = { scope: scope && new WeakRef(scope) };
   const schema: Schema = new Map();
   for (const node of members) {
     if (containers.has(node)) continue;
     // Model effects resolve shared bindings in the caller's scope. A raw
     // effect created by the description belongs only to this instance.
     if (node.meta.op === 'effect' && !localEffects.has(node))
-      node.seq.unshift(instanceEffectGuard(owner));
+      node.seq.unshift(effectGuard(scope => ownsScope(owner.scope, scope)));
     // Per-lifetime state is transient. A user SID must not overwrite a neighbour.
     if (node.meta.op === 'store') {
+      // Nested projections may already have registered a longer owner chain.
+      if (owner.scope && !selectorOwners.has(node.meta))
+        selectorOwners.set(node.meta, owner);
       delete node.meta.storeChange;
       delete node.meta.warnSerialize;
       delete node.meta.stateRef.sid;
@@ -759,10 +764,11 @@ export function createModelEffect<P, D, F = Error>(
   handler: (params: P) => Promise<D>,
   localCommand = false,
 ): Effect<P, D, F> {
-  const owner = ownerAccess();
+  const owner = projectionOwner;
   if (!owner && !localCommand) return createEffect<P, D, F>(handler);
+  const inOwnerScope = ownerAccess();
 
-  // The binding's region governs disposal. The handler resolves the actual
+  // The effect's region governs disposal. The handler resolves the actual
   // model in the calling fork, including projections of a shared root.
   // Capture just the effect's refs (inFlight, pending and the inner counter)
   // before application code can attach more stores.
@@ -777,8 +783,12 @@ export function createModelEffect<P, D, F = Error>(
     if (ref) pending.delete(ref);
   }
   if (owner) {
+    // A spawn can wrap a longer-lived binding. Check the effect's own
+    // lifetime here while allowing calls from other forks.
+    const node = nodeOf(runFx);
+    node.seq.unshift(effectGuard(() => hasLiveOwners(owner)));
     // Deletion can disconnect pending before a shared job settles.
-    localEffects.set(nodeOf(runFx), () => {
+    localEffects.set(node, () => {
       for (const ref of pending) {
         const scope = ref.deref();
         if (scope) release(scope);
@@ -793,7 +803,7 @@ export function createModelEffect<P, D, F = Error>(
       step.compute({
         fn: (busy, _, stack) => {
           const scope = stack.scope as Fork | undefined;
-          if (!scope || owner?.(scope)) return;
+          if (!scope || inOwnerScope?.(scope)) return;
           if (!busy) return release(scope);
           const ref = refs.get(scope) ?? new WeakRef(scope);
           refs.set(scope, ref);
@@ -819,10 +829,10 @@ const rejectReleased = step.filter({
   fn: (call, _, stack) => rejectCall(call, stack),
 });
 
-function instanceEffectGuard(owner: WeakRef<Scope> | undefined) {
+function effectGuard(accepts: Access) {
   return step.filter({
     fn: (call, _, stack) => {
-      return ownsScope(owner, stack.scope) || rejectCall(call, stack);
+      return accepts(stack.scope) || rejectCall(call, stack);
     },
   });
 }

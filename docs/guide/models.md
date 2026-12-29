@@ -174,6 +174,8 @@ The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a 
 
 A `spawn` effect created inside a model description belongs to that instance. Deleting the instance cancels its running child jobs. Calling the saved effect again rejects with `AbortError`, even if you reuse the parent's id.
 
+The effect and its child binding can belong to different instances. Keep both owning scopes reachable. Once either instance starts closing or its scope is garbage collected, new calls reject with `AbortError` before creating a temporary instance. This includes calls from an `abort` listener.
+
 In [Notes](./examples#notes-optimistic-creation), user actions control the lifetime of a dialog. Open it with `instances.create` and close it with `instances.delete` when the user answers. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
 
 <a id="setup-effect-queries"></a>
@@ -235,6 +237,8 @@ Each project owns the models declared synchronously inside it, including private
 Use `project.Tasks` across scopes. The local `Tasks` inside the description belongs to one project in one scope. In another scope its commands are ignored and `addFx` and `spawn` reject with `AbortError`.
 
 If an instance creates a binding to a shared root, other scopes can use that binding until the instance is deleted. Read one of its stores or send a command through the binding to start receiving updates in that scope. The same rule applies in the global graph. Reading a selection does not subscribe the scope to its refinements or sibling bindings. After the owner is deleted, a saved `spawn` for a bound child rejects with `AbortError`.
+
+Keep a reference to the owning scope while using a binding or selector from another scope. If the garbage collector reclaims the owning scope, saved commands skip delivery and child `addFx` and `spawn` reject with `AbortError`. Delete instances explicitly when you need their abort and deletion handlers to run.
 
 If one instance creates a selection and another refines it with `filter` or `sortBy`, deleting either instance stops writes through the refined selection. This applies to both shared and private models. A binding that takes its id from the refined selection's `$ids` also stops accepting commands and receiving `instance.deleted` for later deletions.
 

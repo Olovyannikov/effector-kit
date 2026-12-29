@@ -110,8 +110,10 @@ an accessor and Vue returns a computed ref.
   graph. A root projection reads current global inputs at construction.
   Instance sample links stay local. Effector createWatch without a scope
   remains global.
-  A saved spawn checks the binding lifetime before reading its selectors
-  and again when the queued job starts. Disposal resets the current value
+  A saved spawn checks its own owner at the effect entry point, before
+  Effector counts the call. The binding can have a different owner. Check
+  its lifetime before reading selectors and again when the queued job
+  starts. Disposal resets the current value
   of global binding stores and clears cached values in participating forks.
   A fork that only read seeded data exposes its registry on its first
   model write, so cleanup waits for that write.
@@ -136,8 +138,11 @@ an accessor and Vue returns a computed ref.
 - In a fork, the region tracks subscriptions added by lazy projections as
   well as those created during setup. Deletion releases subscriptions before
   clearing the region, even if a clock was cleared earlier. Collecting an
-  abandoned fork releases its positions through a finalizer. Lazy projections
-  hold a weak reference to the fork.
+  abandoned fork releases its positions through a finalizer. A saved command
+  can keep the signal alive after the fork is collected. Check the weak fork
+  reference at delivery for the binding and each selector input, including
+  stores added by lazy projections. This check is independent of finalizer
+  timing. Global owners have no fork to check.
 
 ## Serialization and restoration
 
