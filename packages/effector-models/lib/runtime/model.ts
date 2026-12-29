@@ -52,7 +52,7 @@ function release(env: Environment, slot: Slot) {
 function rollback(env: Environment, slot: Slot) {
   const started = slot.phase !== 'constructed';
   slot.phase = 'closing';
-  closeWrites(slot.controller.signal);
+  closeWrites(slot.controller.signal, slot.region);
   if (started) stop(slot);
   else slot.controller.abort();
   for (const child of slot.owned) {
@@ -103,7 +103,7 @@ function construct(
     nested,
     env.persistent && !temporary,
     preparing,
-    env.owner?.slot.signals,
+    env.owner,
     saved,
   );
   const slot: Slot = {
@@ -201,7 +201,7 @@ function prepareBatch(
           }
           commit(child, staged);
         }
-        preparing.finishChildren(saved);
+        preparing.finishChildren(slot.controller.signal);
       }
       slot.phase = 'started';
       if (saved) slot.restored();
@@ -328,7 +328,7 @@ function beginCascade(batch: Slot[]) {
   for (const slot of batch) collect(slot);
   for (const slot of closing) {
     slot.phase = 'closing';
-    closeWrites(slot.controller.signal);
+    closeWrites(slot.controller.signal, slot.region);
     slot.buffer = [];
   }
   for (const slot of closing) slot.controller.abort();

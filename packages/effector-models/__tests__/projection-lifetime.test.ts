@@ -994,6 +994,147 @@ function rollbackReaders(
   }).instances;
 }
 
+test.each(['rollback', 'delete', 'active'])(
+  'an abort callback checks the lifetime of a sibling selector (%s)',
+  async mode => {
+    const scope = fork();
+    const rows = model({ value: 0 }).instances;
+    const projects = model(() => ({
+      Jobs: model(() => ({ runFx: createEffect(() => 1) })),
+    })).instances;
+    let $id!: Store<string>;
+    const tick = createEvent();
+    const send = scopeBind(
+      () => {
+        rows.at($id).instance.delete();
+        tick();
+      },
+      { scope },
+    );
+    const readers = model(({ id, $signal }) => {
+      if (id === 'owner') $id = createStore('x');
+      if (id === 'trigger') {
+        onAbort($signal, send);
+        if (mode === 'rollback') throw Error('failed');
+      }
+      return {};
+    }).instances;
+    await allSettled(rows.create, {
+      scope,
+      params: [{ id: 'x' }, { id: 'y' }],
+    });
+    await allSettled(projects.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'owner' }, { id: 'trigger' }],
+    });
+    if (mode === 'rollback') {
+      expect(scope.getState(rows.$ids)).toEqual(['x', 'y']);
+      return;
+    }
+    const jobs = projects.at($id).Jobs;
+    const runFx = spawn(jobs.runFx);
+    const $results = createStore<string[]>([])
+      .on([jobs.instances.addFx.done, runFx.done], list => [...list, 'ok'])
+      .on([jobs.instances.addFx.fail, runFx.fail], (list, { error }) => [
+        ...list,
+        error instanceof Error ? error.name : 'unknown',
+      ]);
+    const selected = rows.filter(
+      $id.map(id => id),
+      (_, key, id) => key === 'x' && id === 'y',
+    );
+    sample({
+      clock: tick,
+      target: [selected.delete, jobs.instances.addFx, runFx],
+    });
+    await allSettled(readers.delete, {
+      scope,
+      params: mode === 'active' ? ['trigger'] : ['owner', 'trigger'],
+    });
+    expect(scope.getState(rows.$ids)).toEqual(
+      mode === 'active' ? [] : ['x', 'y'],
+    );
+    expect(scope.getState($results)).toEqual(
+      mode === 'active' ? ['ok', 'ok'] : ['AbortError', 'AbortError'],
+    );
+  },
+);
+
+test('deleted reads the last projection before the binding is released', async () => {
+  const rows = model({ value: 0 }).instances;
+  const scope = fork();
+  const remove = scopeBind(rows.delete, { scope });
+  const readers = model(({ deleted, $signal }) => {
+    const $row = rows.at('x').instance.$state;
+    onAbort($signal, () => remove('x'));
+    return { current: $row, last: sample({ clock: deleted, source: $row }) };
+  });
+  const $last = createStore<number[]>([]).on(
+    readers.last,
+    (log, { payload }) => [...log, payload?.value ?? -1],
+  );
+  await allSettled(rows.create, {
+    scope,
+    params: { id: 'x', payload: { value: 1 } },
+  });
+  await allSettled(readers.instances.create, {
+    scope,
+    params: { id: 'reader' },
+  });
+  expect(scope.getState(readers.instances.$state).reader?.current?.value).toBe(
+    1,
+  );
+  await allSettled(readers.instances.delete, { scope, params: 'reader' });
+  expect(scope.getState($last)).toEqual([1]);
+});
+
+test.each(['first', 'last', 'nested'])(
+  'deletion detaches closing samples before the %s abort callback',
+  async mode => {
+    const scope = fork();
+    const tick = createEvent();
+    const send = scopeBind(tick, { scope });
+    const rows = model({ value: 0 }).instances;
+    const readers = model(({ id, $signal, created }) => {
+      if (id === 'trigger') onAbort($signal, send);
+      function listen() {
+        sample({
+          clock: tick,
+          fn: () => (id === 'active' ? 'remove' : 'keep'),
+          target: rows.delete,
+        });
+      }
+      const Child = model(() => {
+        listen();
+        return {};
+      });
+      if (id !== 'trigger') {
+        if (mode === 'nested')
+          sample({
+            clock: created,
+            fn: () => ({ id: 'c' }),
+            target: Child.instances.create,
+          });
+        else listen();
+      }
+      return { Child };
+    }).instances;
+    await allSettled(rows.create, {
+      scope,
+      params: [{ id: 'keep' }, { id: 'remove' }],
+    });
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'trigger' }, { id: 'owner' }, { id: 'active' }],
+    });
+    const ids = mode === 'first' ? ['trigger', 'owner'] : ['owner', 'trigger'];
+    await allSettled(readers.delete, { scope, params: ids });
+    expect(scope.getState(readers.$ids)).toEqual(['active']);
+    expect(scope.getState(rows.$ids)).toEqual(['keep']);
+  },
+);
+
 test.each(['first', 'failed', 'nested'])(
   'rollback detaches sibling samples before aborting the %s instance',
   async mode => {

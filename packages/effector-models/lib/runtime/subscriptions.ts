@@ -614,6 +614,13 @@ export function bindSubscriptions(
     );
 }
 
+// Stop shared clocks before abort. Keep the last store values until local
+// deleted handlers have run and disposal can release the projections.
+export function detachSubscriptions(region: Node): void {
+  const live = bindings.get(region);
+  if (live) releaseAll(live.entries, live.routes);
+}
+
 export function unbindSubscriptions(region: Node): void {
   const live = bindings.get(region);
   if (!live) return;

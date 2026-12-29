@@ -83,11 +83,13 @@ an accessor and Vue returns a computed ref.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks
-  are keyed by fork and detached before any abort listener runs. Failed
-  creation closes writers and detaches subscriptions across the failed
-  batch before the first abort listener runs. Previously committed rows
-  keep their subscriptions. Cross-model links check their owner's scope and lifetime
-  even if the description failed before subscription setup.
+  are keyed by fork. Both deletion and rollback close writers, block
+  selectors and disconnect external clocks across the affected batch
+  before the first abort listener runs. Other rows keep their subscriptions.
+  Local deletion handlers can still read the last projection. Disposal
+  releases its values after those handlers run. Cross-model links check
+  their owner's scope and lifetime even if the description failed before
+  subscription setup.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
   Initializing an instance-owned projection does not subscribe the global
@@ -138,11 +140,14 @@ direct copy of an instance's abort signal is omitted from the snapshot.
 For objects and arrays, serialization records paths to the signals.
 Owner indexes start with the instance and its ancestors. Further indexes
 refer to the optional `descendants` list of paths through child model names
-and ids. Activation reserves each referenced controller before seeding the
-parent and reuses it when building the child. After restoring the children,
-abort any unclaimed reservations before firing the parent's `restored`.
-Rollback also aborts unused reservations. An empty path or a missing child restores an already
-aborted signal, including when the child uses `serialize: 'ignore'`.
+and ids. A reference to another branch adds a root-relative path in
+`relatives` at the same index and leaves the descendant path empty.
+Each activation resolves owners in the original snapshot, even if a nested
+deletion copies a row. A reader can reserve a controller before the owner
+starts or reuse it afterwards. The parent aborts unclaimed reservations
+before its `restored` event. For references across branches the root does
+this after all children have had a chance to start. Rollback also aborts
+unused reservations. An expired or ignored owner yields an aborted signal.
 Only signals belonging to the instance tree get these references.
 Application code handles JSON encoding of external signals.
 Only older snapshots without signal metadata infer paths from the initial

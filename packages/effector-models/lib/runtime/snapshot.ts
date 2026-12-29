@@ -14,6 +14,7 @@ export type Saved = {
   private: State;
   children?: Record<string, Book>;
   descendants?: ChildPath[];
+  relatives?: Record<number, ChildPath>;
   signals?: Partial<Record<Input['group'], Record<string, SignalPaths>>>;
 };
 const writers = Symbol('writers');
@@ -51,11 +52,10 @@ export function descendant(row: Saved, path: ChildPath): Saved | undefined {
   return row;
 }
 
-// Keep existing numeric signal references. Append only the descendants
-// actually sampled by this row, using stable model names and instance ids.
-function descendantIndex(row: Live, encoded: Saved, offset: number) {
-  const indexes = new Map<AbortSignal, number>();
-  const paths = new Map<AbortSignal, ChildPath>();
+// Index one root instance lazily. All branches use the same paths even
+// when the sampled signal belongs to a sibling declared later.
+function treePaths(root: Live) {
+  let paths: Map<AbortSignal, ChildPath> | undefined;
   function collect(parent: Live, path: ChildPath) {
     for (const [model, book] of Object.entries(parent.children ?? {})) {
       for (const id of book.ids) {
@@ -63,25 +63,21 @@ function descendantIndex(row: Live, encoded: Saved, offset: number) {
         const signal = child?.[writers]?.signals[0];
         if (!signal) continue;
         const next: ChildPath = [...path, [model, id]];
-        paths.set(signal, next);
+        paths!.set(signal, next);
         collect(child, next);
       }
     }
   }
-  collect(row, []);
   return (signal: AbortSignal) => {
-    const previous = indexes.get(signal);
-    if (previous !== undefined) return previous;
-    const path = paths.get(signal);
-    const list = (encoded.descendants ??= []);
-    const index = offset + list.length;
-    list.push(path ?? []);
-    indexes.set(signal, index);
-    return index;
+    if (!paths) {
+      paths = new Map();
+      collect(root, []);
+    }
+    return paths.get(signal);
   };
 }
 
-function encode(book: Book): Book {
+function encode(book: Book, tree?: ReturnType<typeof treePaths>): Book {
   const instances = Object.fromEntries(
     book.ids.map(id => {
       const row: Live = book.instances[id]!;
@@ -91,7 +87,25 @@ function encode(book: Book): Book {
         private: { ...row.private },
       };
       const { inputs, signals } = row[writers];
-      let index: ReturnType<typeof descendantIndex> | undefined;
+      const pathFor = tree ?? treePaths(row);
+      let indexes: Map<AbortSignal, number> | undefined;
+      function ownerIndex(signal: AbortSignal) {
+        if (!descendants.get(signals[signals.length - 1]!)?.has(signal)) return;
+        const previous = indexes?.get(signal);
+        if (previous !== undefined) return previous;
+        const path = pathFor(signal);
+        const list = (value.descendants ??= []);
+        const index = list.length;
+        if (path && !descendants.get(signals[0]!)?.has(signal)) {
+          // Keep the numeric offsets stable. Older readers see a missing
+          // child instead of resolving this path against the wrong branch.
+          (value.relatives ??= {})[index] = path;
+          list.push([]);
+        } else list.push(path?.slice(signals.length - 1) ?? []);
+        const offset = signals.length + index;
+        (indexes ??= new Map()).set(signal, offset);
+        return offset;
+      }
       for (const { group, key, codec, sampled } of inputs) {
         if (codec?.write) value[group][key] = codec.write(value[group][key]);
         else if (sampled) {
@@ -99,11 +113,7 @@ function encode(book: Book): Book {
           // snapshots which inferred signal positions from the description.
           value.signals ??= {};
           const raw = value[group][key];
-          const paths = signalPaths(raw, signals, signal => {
-            if (!descendants.get(signals[0]!)?.has(signal)) return;
-            index ??= descendantIndex(row, value, signals.length);
-            return index(signal);
-          });
+          const paths = signalPaths(raw, signals, ownerIndex);
           if (paths === undefined) continue;
           (value.signals[group] ??= Object.create(null))[key] = paths;
           if (typeof paths === 'number') delete value[group][key];
@@ -114,7 +124,7 @@ function encode(book: Book): Book {
         value.children = Object.fromEntries(
           Object.entries(row.children).map(([name, child]) => [
             name,
-            encode(child),
+            encode(child, pathFor),
           ]),
         );
       return [id, value];
