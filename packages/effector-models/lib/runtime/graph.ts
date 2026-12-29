@@ -75,6 +75,7 @@ type ProjectionOwner = {
   scope: WeakRef<Scope> | undefined;
   signal: WeakRef<AbortSignal>;
   projection?: SharedProjection;
+  source?: ProjectionOwner | undefined;
 };
 let projectionOwner: ProjectionOwner | undefined;
 
@@ -82,6 +83,9 @@ let projectionOwner: ProjectionOwner | undefined;
 // before the first listener can send a command to a sibling.
 const closing = new WeakSet<AbortSignal>();
 const closingStores = new WeakSet<Node['meta']>();
+// Refinements compute directly from the root collection. Their stores
+// have no map/combine edge to the original selection's lifetime.
+const selectionSources = new WeakMap<Node['meta'], ProjectionOwner>();
 export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
 }
@@ -110,6 +114,16 @@ export function closeWrites(signal: AbortSignal, region: Node): void {
 function isLive(owner: ProjectionOwner) {
   const signal = owner.signal.deref();
   return !!signal && !signal.aborted && !closing.has(signal);
+}
+
+// A refinement can belong to a different instance than its source. Its
+// own region stays open, but writes require every owner in the chain.
+function hasLiveOwners(owner: ProjectionOwner | undefined) {
+  while (owner) {
+    if (!isLive(owner)) return false;
+    owner = owner.source;
+  }
+  return true;
 }
 
 // Self-relations must settle in the original write. Store instance hooks
@@ -165,7 +179,7 @@ function ownerAccess(): Access | undefined {
 function bindingGuard(inputs: readonly Store<unknown>[]) {
   const owner = projectionOwner;
   const available = inputs.map(selectorGuard);
-  return () => (!owner || isLive(owner)) && available.every(check => check());
+  return () => hasLiveOwners(owner) && available.every(check => check());
 }
 
 export function selectionClock<T>(
@@ -278,19 +292,21 @@ export function projectionFactory(kind?: 'relation'): Project {
         create,
       );
     }
-    // A private child stays scoped. A binding of a shared root can follow
-    // other forks, but its lifetime still belongs to the current description.
     if (!projectionOwner) return withGlobalDefaults(create);
-    if (owner && !owner.projection) return withLocalDefaults(create);
+    // Both private and shared bindings depend on the caller and the source.
+    // Only shared bindings can subscribe in other forks.
+    const source =
+      owner?.signal === projectionOwner.signal ? owner.source : owner;
+    const caller: ProjectionOwner = {
+      scope: projectionOwner.scope,
+      signal: projectionOwner.signal,
+      source,
+    };
+    if (!owner || owner.projection)
+      caller.projection = new SharedProjection(owner?.projection);
+    else if (!source) return withLocalDefaults(create);
     const binding = createNode({ regional: true, meta: { isRegion: true } });
-    return project(
-      binding,
-      {
-        ...projectionOwner,
-        projection: new SharedProjection(owner?.projection),
-      },
-      create,
-    );
+    return project(binding, caller, create);
   };
 }
 
@@ -310,14 +326,15 @@ function project<T>(
   } finally {
     const projection = owner?.projection;
     const bound = hasBindings(home);
-    if (projection || bound) {
+    if (projection || owner?.source || bound) {
       const graph = owned(home, start);
+      const added = projection?.reserve(graph.members) ?? graph.members;
+      if (owner?.source) {
+        for (const { meta } of added)
+          if (meta.op === 'store') selectionSources.set(meta, owner.source);
+      }
       if (projection)
-        trackProjection(
-          projection,
-          projection.reserve(graph.members),
-          owner.scope ? 'scoped' : 'global',
-        );
+        trackProjection(projection, added, owner.scope ? 'scoped' : 'global');
       if (bound) {
         const ids = stateRefIds.get(home);
         if (ids) trackStateRefs(graph, ids);
@@ -393,7 +410,12 @@ function selectorGuard($store: Store<unknown>): () => boolean {
     }
   }
   const available = () =>
-    inputs.every(meta => meta.stateRef !== null && !closingStores.has(meta));
+    inputs.every(
+      meta =>
+        meta.stateRef !== null &&
+        !closingStores.has(meta) &&
+        hasLiveOwners(selectionSources.get(meta)),
+    );
   selectorGuards.set(node, available);
   return available;
 }

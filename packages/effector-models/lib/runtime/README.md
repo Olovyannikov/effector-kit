@@ -82,9 +82,13 @@ an accessor and Vue returns a computed ref.
   before a reader can cache a selector. The selection can be created later
   or by another instance. Commands check the binding owner, the selector
   and its inputs before delivery. A shared id can outlive a binding, and
-  a static filter has no input store to check. Lazy stores created during
-  abort inherit the same write restrictions as stores that existed when
-  deletion began.
+  a static filter has no input store to check. When another instance refines
+  a selection with `filter` or `sortBy`, writes require both owners to be
+  live. Private selections track the same owners without subscribing across
+  forks. A binding that derives its id from the refinement also stops
+  accepting commands and reporting deletions in later batches. Lazy stores
+  created during abort inherit the same write restrictions as stores that
+  existed when deletion began.
   Selections check their inputs before sampling to avoid repopulating a
   released store in the fork. Reactive selection commands read their inputs
   on the delivery stack. A persistent sample clock would keep the last update
