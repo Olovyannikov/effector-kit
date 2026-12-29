@@ -44,15 +44,12 @@ import { model as functional, type ModelOptions } from './runtime/model';
 import type { Cmd } from './runtime/types';
 
 import { track } from './runtime/lifetime';
-const reserved = [
-  'api',
-  'instance',
-  'instances',
-  'then',
-  'toJSON',
-  '@@unitShape',
-] as const;
-type Reserved = (typeof reserved)[number];
+import { protocolKeys, modelKeys } from './runtime/schema';
+type Reserved =
+  | 'api'
+  | (typeof modelKeys)[number]
+  | (typeof protocolKeys)[number];
+const reserved: readonly Reserved[] = ['api', ...modelKeys, ...protocolKeys];
 type Free<K extends PropertyKey> = { [F in K]?: never };
 type Data<S extends object> = S &
   (S extends Function | readonly unknown[] ? never : unknown) &
@@ -273,7 +270,7 @@ type CommandsMap = Record<string, EventCallable<Batch<Call>>>;
 function register<S extends object>(
   rows: Writer<S>,
   action: string,
-  access: (() => boolean) | undefined,
+  access: ReturnType<typeof interfaceAccess>,
   reduce: (s: S, p: unknown) => S | null,
 ) {
   const event = createEvent<Batch<Call>>(action);

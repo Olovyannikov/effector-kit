@@ -91,6 +91,11 @@ an accessor and Vue returns a computed ref.
   the last update payload alive in the fork. Deletion events use the id
   captured at the start of the batch, even when the selector is released
   in that batch.
+  A derived interface keeps all its upstream owners, including the owner
+  of an extension that shares its storage with a module-level model.
+  Projections that combine different scopes stay empty. Disposing a source
+  invalidates cached reads in surviving projections and removes self-relation
+  hooks. The remaining owner cannot revive those projections by writing.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks

@@ -107,14 +107,40 @@ export class LocalProjection {
       }
     return added;
   }
-  track(members: Set<Node>, owner: WeakRef<Scope> | undefined): void {
+  private owner: WeakRef<Scope> | undefined;
+  private dependencies?: Map<
+    Set<WeakRef<LocalProjection>>,
+    WeakRef<LocalProjection>
+  >;
+  dependOn(users: Set<WeakRef<LocalProjection>>): void {
+    this.dependencies ??= new Map();
+    if (this.dependencies.has(users)) return;
+    const ref = new WeakRef(this);
+    users.add(ref);
+    this.dependencies.set(users, ref);
+  }
+  invalidate(): void {
+    const scope = this.owner?.deref() as
+      | (Scope & { reg: Registry })
+      | undefined;
+    if (scope) for (const id of this.ids) delete scope.reg[id];
+    this.release();
+  }
+  available: (() => boolean) | undefined;
+  track(
+    members: Set<Node>,
+    owner: WeakRef<Scope> | undefined,
+    available?: () => boolean,
+  ): void {
+    this.available = available;
+    this.owner = owner;
     const remember = this.remember.bind(this);
     const local = owner?.deref();
     const expected = local && new WeakRef(routesFor(local));
     for (const { meta } of members) {
       if (meta.op !== 'store') continue;
       const ref: StateRef = meta.stateRef;
-      if (!owner) {
+      if (!owner && (!available || available())) {
         refreshGlobal(ref);
         this.globals.add(new WeakRef(ref));
       }
@@ -131,7 +157,8 @@ export class LocalProjection {
             type: 'map',
             from: routesRef,
             fn: (routes: Routes) => {
-              allowed = expected?.deref() === routes;
+              allowed =
+                expected?.deref() === routes && (!available || available());
               if (!allowed) remember(routes);
               return initial;
             },
@@ -143,6 +170,10 @@ export class LocalProjection {
     }
   }
   release(): void {
+    if (this.dependencies) {
+      for (const [users, ref] of this.dependencies) users.delete(ref);
+      this.dependencies.clear();
+    }
     for (const weak of this.globals) {
       const ref = weak.deref();
       if (ref) ref.current = (ref as StateRef & { initial: unknown }).initial;
@@ -203,7 +234,11 @@ function dispatch(
     }
     const active = group.listeners.get((routes ??= routesFor()));
     if (active)
-      for (const node of active) visit.call(receiver, node, index++, this);
+      for (const node of active) {
+        const available = projections.get(node)?.available;
+        if (!available || available())
+          visit.call(receiver, node, index++, this);
+      }
   }
 }
 

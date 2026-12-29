@@ -1,3 +1,4 @@
+import { reservedField, type Schema } from '../runtime/schema';
 import {
   clearNode,
   createEffect,
@@ -32,7 +33,7 @@ import {
   withGlobalDefaults,
 } from './subscriptions';
 import { abortError } from '../runtime/errors';
-import { dictionary } from '../runtime/validate';
+import { validSaved } from '../runtime/validate';
 import type { AtId } from '../at';
 import type { Shape } from '../runtime/types';
 import type { Saved } from '../runtime/snapshot';
@@ -88,6 +89,18 @@ const closingStores = new WeakSet<Node['meta']>();
 // A selector may be used outside its owner's fork. Refinements also depend
 // on earlier owners that have no map/combine edge to the resulting store.
 
+// A cached scope read bypasses the before steps. Invalidate those refs when
+// a secondary owner dies, after its deletion handlers have seen the last row.
+const dependents = new WeakMap<Node, Set<WeakRef<LocalProjection>>>();
+function trackSources(projection: LocalProjection, owner: ProjectionOwner) {
+  for (let source = owner.source; source; source = source.source) {
+    const region = source.region.deref();
+    if (!region) continue;
+    const users = dependents.get(region) ?? new Set();
+    dependents.set(region, users);
+    projection.dependOn(users);
+  }
+}
 const selectorOwners = new WeakMap<Node['meta'], ProjectionOwner>();
 export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
@@ -101,7 +114,7 @@ function closeProjection(region: Node, members: Set<Node>) {
   detachSubscriptions(region);
 }
 
-const relationCleanup = new WeakMap<AbortSignal, (() => void)[]>();
+const relationCleanup = new WeakMap<AbortSignal, Set<() => void>>();
 export function closeWrites(signal: AbortSignal, region: Node): void {
   if (closing.has(signal)) return;
   closing.add(signal);
@@ -152,10 +165,9 @@ export function relationHooks<T>(validateShared = false): {
         shared.push(hook);
         return;
       }
-      const signal = projectionOwner.signal.deref();
-      if (!signal || !isLive(projectionOwner)) return;
+      if (!liveIn(projectionOwner, projectionOwner.scope?.deref())) return;
       local ??= new WeakMap();
-      const key = currentRoutes();
+      const key = currentRoutes(projectionOwner.scope?.deref());
       const hooks = local.get(key) ?? new Set<T>();
       local.set(key, hooks);
       if (locals && !hooks.size) {
@@ -165,15 +177,31 @@ export function relationHooks<T>(validateShared = false): {
         collected?.register(hooks, ref, hooks);
       }
       hooks.add(hook);
-      const cleanup = relationCleanup.get(signal) ?? [];
-      cleanup.push(() => {
+      // A self-relation runs in the writer, without a separate event
+      // carrying a scope guard. Remove it when any of its owners closes.
+      const signals: WeakRef<AbortSignal>[] = [];
+      function detach() {
+        for (const ref of signals) {
+          const signal = ref.deref();
+          if (signal) relationCleanup.get(signal)?.delete(detach);
+        }
         hooks.delete(hook);
         if (locals && !hooks.size) {
           locals.delete(refs.get(hooks)!);
           collected?.unregister(hooks);
         }
-      });
-      relationCleanup.set(signal, cleanup);
+      }
+      for (
+        let owner: ProjectionOwner | undefined = projectionOwner;
+        owner;
+        owner = owner.source
+      ) {
+        signals.push(owner.signal);
+        const signal = owner.signal.deref()!;
+        const cleanup = relationCleanup.get(signal) ?? new Set();
+        cleanup.add(detach);
+        relationCleanup.set(signal, cleanup);
+      }
     },
     active() {
       if (locals && !projectionOwner) {
@@ -185,7 +213,7 @@ export function relationHooks<T>(validateShared = false): {
         }
         return all;
       }
-      const hooks = local?.get(currentRoutes());
+      const hooks = local?.get(currentRoutes(projectionOwner?.scope?.deref()));
       return hooks?.size ? [...shared, ...hooks] : shared;
     },
   };
@@ -201,10 +229,17 @@ function ownsScope(
   return owner ? !!scope && owner.deref() === scope : !scope;
 }
 
+function liveIn(owner: ProjectionOwner | undefined, scope: Scope | undefined) {
+  while (owner) {
+    if (!isLive(owner) || !ownsScope(owner.scope, scope)) return false;
+    owner = owner.source;
+  }
+  return true;
+}
 export function ownerAccess(): Access | undefined {
   const owner = projectionOwner;
   if (!owner) return;
-  return scope => isLive(owner) && ownsScope(owner.scope, scope);
+  return scope => liveIn(owner, scope);
 }
 
 // A shared input can outlive the binding that selected it.
@@ -215,23 +250,53 @@ function bindingGuard(inputs: readonly Store<unknown>[]) {
 }
 
 // Shared storage cannot tell which extension supplied an interface.
-const interfaceOwners = new WeakMap<object, () => boolean>();
+// Keep the lifetime information, not just a command predicate. A derived
+// interface must also be able to place its projections in the owning graph.
+const interfaceOwners = new WeakMap<object, ProjectionOwner>();
+function joinOwners(owners: Iterable<ProjectionOwner | undefined>) {
+  const unique = new Map<WeakRef<AbortSignal>, ProjectionOwner>();
+  for (let owner of owners) {
+    while (owner) {
+      unique.set(owner.signal, owner);
+      owner = owner.source;
+    }
+  }
+  let source: ProjectionOwner | undefined;
+  for (const owner of [...unique.values()].reverse()) {
+    source = owner.source === source ? owner : { ...owner, source };
+  }
+  return source;
+}
 export function interfaceAccess(
   upstream: readonly object[],
-): (() => boolean) | undefined {
-  const owner = projectionOwner;
-  const checks = upstream
-    .map(item => interfaceOwners.get(item))
-    .filter(fn => fn !== undefined);
-  if (!owner && !checks.length) return undefined;
-  return () => hasLiveOwners(owner) && checks.every(check => check());
+): ProjectionOwner | undefined {
+  return joinOwners([
+    projectionOwner,
+    ...upstream.map(item => interfaceOwners.get(item)),
+  ]);
 }
 export function ownInterface<T extends object>(
   value: T,
-  access: (() => boolean) | undefined,
+  owner: ProjectionOwner | undefined,
 ): T {
-  if (access) interfaceOwners.set(value, access);
+  if (owner) interfaceOwners.set(value, owner);
   return value;
+}
+
+// A late declaration needs the same owner for its reactions and lazy index.
+// Re-enter the existing region so disposal also removes the new links.
+export function declareRelation<T extends object>(
+  inputs: readonly object[],
+  create: () => T,
+): T {
+  const owner = interfaceAccess(inputs);
+  if (!owner) return create();
+  const region = owner.region.deref();
+  if (!region || !isLive(owner)) throw Error('Model region has been released');
+  const value = projectionOwner
+    ? withModelRegion(region, owner, create)
+    : project(region, owner, create);
+  return ownInterface(value, owner);
 }
 
 // Keep attempts observable on the public event. Check the command owner
@@ -239,11 +304,11 @@ export function ownInterface<T extends object>(
 export function commandClock<T>(
   event: Event<T>,
   inputs: readonly Store<unknown>[] = [],
-  access?: (() => boolean) | undefined,
+  access?: ProjectionOwner | undefined,
 ): Event<T> {
   if (!projectionOwner && !inputs.length && !access) return event;
   const allowed = bindingGuard(inputs);
-  return event.filter({ fn: () => (!access || access()) && allowed() });
+  return event.filter({ fn: () => hasLiveOwners(access) && allowed() });
 }
 
 export interface SelectionCall<Payload> {
@@ -298,7 +363,7 @@ export function withModelRegion<T>(
 
 type Project = <T>(
   create: () => T,
-  region?: 'owner' | 'caller' | 'child',
+  region?: 'owner' | 'caller' | 'child' | 'binding',
   inputs?: readonly Store<unknown>[],
 ) => T;
 
@@ -310,7 +375,10 @@ export function ownedSelector($store: Store<unknown>): boolean {
   return selectorOwner($store) !== undefined;
 }
 
-export function projectionFactory(kind?: 'relation'): Project {
+export function projectionFactory(
+  kind?: 'relation',
+  upstream?: ProjectionOwner,
+): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
   // A relation index can be built after prepare. Give its pure stores their
@@ -318,45 +386,50 @@ export function projectionFactory(kind?: 'relation'): Project {
   const owner =
     kind === 'relation' && projectionOwner
       ? {
-          ...projectionOwner,
+          ...(upstream ?? projectionOwner),
           projection: new LocalProjection(),
         }
       : projectionOwner;
   return (create, region = 'owner', inputs = []) => {
     // A refinement declared after the description may still depend on a
     // selector local to that description. Keep it in the selector's region.
-    if (!projectionOwner && !owner) {
-      for (const $input of inputs) {
-        const source = selectorOwner($input);
-        const home = source?.region.deref();
-        if (source && home && isLive(source))
-          return project(
-            home,
-            { ...source, projection: new LocalProjection() },
-            create,
-          );
-      }
-    }
     if (home.scope === null) throw Error('Model region has been released');
     if (scopeReleased(owner?.scope))
       throw Error('Model scope has been released');
-    if (region !== 'caller' || (owner && !projectionOwner)) {
+    if (region === 'binding' && !owner && !projectionOwner)
+      return withGlobalDefaults(create);
+    const dependency = inputs.length
+      ? joinOwners([upstream, ...inputs.map(selectorOwner)])
+      : upstream;
+    if (!projectionOwner && !owner && dependency) {
+      const region = dependency.region.deref();
+      if (!region || !isLive(dependency))
+        throw Error('Model region has been released');
+      return project(
+        region,
+        { ...dependency, projection: new LocalProjection() },
+        create,
+      );
+    }
+    if (
+      region === 'child' ||
+      region === 'owner' ||
+      (owner && !projectionOwner)
+    ) {
       if (region === 'owner' || !owner) return project(home, owner, create);
       return project(
         home,
-        { ...owner, projection: new LocalProjection() },
+        {
+          ...joinOwners([owner, dependency])!,
+          projection: new LocalProjection(),
+        },
         create,
       );
     }
     if (!projectionOwner) return withGlobalDefaults(create);
     // Both private and shared bindings depend on the caller and the source.
-    const source =
-      owner?.signal === projectionOwner.signal ? owner.source : owner;
     const caller: ProjectionOwner = {
-      scope: projectionOwner.scope,
-      signal: projectionOwner.signal,
-      region: projectionOwner.region,
-      source,
+      ...joinOwners([projectionOwner, owner, dependency])!,
     };
     caller.projection = new LocalProjection();
     const binding = createNode({ regional: true, meta: { isRegion: true } });
@@ -387,7 +460,14 @@ function project<T>(
       }
       if (projection) {
         localRefs(added, projection.ids);
-        projection.track(added, owner.scope);
+        if (owner.source) trackSources(projection, owner);
+        projection.track(
+          added,
+          owner.scope,
+          owner.source
+            ? () => liveIn(owner.source, owner.scope?.deref())
+            : undefined,
+        );
       }
       if (bound) {
         const ids = stateRefIds.get(home);
@@ -420,40 +500,44 @@ export function instanceBinding<R>(
     const cached =
       typeof id === 'string' ? cache.keys.get(id) : cache.selectors.get(id);
     if (cached !== undefined) return cached;
-    const binding = inModel(() => {
-      // A binding needs its own read hook. Commands must read the source
-      // directly, before map runs on an unbatched selection change.
-      if (typeof id !== 'string' && !projectionOwner?.projection) {
-        const source = selectorOwner(id);
-        const region = source?.region.deref();
-        if (!source || !region || !isLive(source)) return create(id, id);
-        // Keep the command and captured deletion routes in the caller's region.
-        // Only the projected address belongs to the selector's owner.
-        const $visible = project(
-          region,
-          { ...source, projection: new LocalProjection() },
-          () => {
-            const $visible = id.map(value => value);
-            const ref = nodeOf($visible).meta.stateRef;
-            ref.initial = null;
-            if (source.scope) ref.current = null;
-            return $visible;
-          },
-        );
-        return create(id, $visible);
-      }
-      const $source =
-        typeof id === 'string'
-          ? createStore<string | null>(id, { serialize: 'ignore' })
-          : id;
-      const $public = $source.map(value => value);
-      if (projectionOwner?.projection) {
-        const ref = nodeOf($public).meta.stateRef;
-        ref.initial = null;
-        if (projectionOwner.scope) ref.current = null;
-      }
-      return create($source, $public);
-    }, 'caller');
+    const binding = inModel(
+      () => {
+        // A binding needs its own read hook. Commands must read the source
+        // directly, before map runs on an unbatched selection change.
+        if (typeof id !== 'string' && !projectionOwner?.projection) {
+          const source = selectorOwner(id);
+          const region = source?.region.deref();
+          if (!source || !region || !isLive(source)) return create(id, id);
+          // Keep the command and captured deletion routes in the caller's region.
+          // Only the projected address belongs to the selector's owner.
+          const $visible = project(
+            region,
+            { ...source, projection: new LocalProjection() },
+            () => {
+              const $visible = id.map(value => value);
+              const ref = nodeOf($visible).meta.stateRef;
+              ref.initial = null;
+              if (source.scope) ref.current = null;
+              return $visible;
+            },
+          );
+          return create(id, $visible);
+        }
+        const $source =
+          typeof id === 'string'
+            ? createStore<string | null>(id, { serialize: 'ignore' })
+            : id;
+        const $public = $source.map(value => value);
+        if (projectionOwner?.projection) {
+          const ref = nodeOf($public).meta.stateRef;
+          ref.initial = null;
+          if (projectionOwner.scope) ref.current = null;
+        }
+        return create($source, $public);
+      },
+      'binding',
+      typeof id === 'string' ? [] : [id],
+    );
     if (typeof id === 'string') cache.keys.set(id, binding);
     else cache.selectors.set(id, binding);
     return binding;
@@ -488,12 +572,11 @@ function selectorGuard($store: Store<unknown>): () => boolean {
 // A map or combine created later has no owner of its own.
 function selectorOwner($store: Store<unknown>) {
   const { meta } = nodeOf($store);
-  const direct = selectorOwners.get(meta);
-  if (direct || !meta.stateRef) return direct;
-  for (const input of selectorInputs(meta.stateRef)) {
-    const owner = selectorOwners.get(input);
-    if (owner) return owner;
-  }
+  if (!meta.stateRef) return selectorOwners.get(meta);
+  return joinOwners([
+    selectorOwners.get(meta),
+    ...selectorInputs(meta.stateRef).map(input => selectorOwners.get(input)),
+  ]);
 }
 function selectorInputs(source: StateRef) {
   const refs = new Set([source]);
@@ -556,9 +639,6 @@ function owned(region: Node, start = 0) {
   return { members, containers };
 }
 
-export type Kind = 'model' | 'store' | 'command' | 'effect' | 'output';
-export type Schema = Map<string, Kind>;
-
 export type Input = {
   key: string;
   group: 'state' | 'private';
@@ -581,13 +661,7 @@ export function seed(
   row: Saved,
 ): void {
   const fork = scope as Fork;
-  if (
-    !dictionary(row) ||
-    !dictionary(row.state) ||
-    (row.private !== undefined && !dictionary(row.private)) ||
-    (row.children !== undefined && !dictionary(row.children))
-  )
-    throw TypeError('Invalid instance snapshot');
+  if (!validSaved(row)) throw TypeError('Invalid instance snapshot');
   // Constructing a chain of map/combine inside an active fork can cache
   // intermediate values. Invalidate this unpublished region before decoding.
   const ids = stateRefIds.get(region) ?? localRefs(owned(region).members);
@@ -683,17 +757,7 @@ export function prepare(
     }
   }
   for (const [key, unit] of Object.entries(fields)) {
-    if (
-      [
-        'instances',
-        'instance',
-        'outputs',
-        'then',
-        'toJSON',
-        '@@unitShape',
-      ].includes(key)
-    )
-      throw Error('Reserved model field: ' + key);
+    if (reservedField(key)) throw Error('Reserved model field: ' + key);
     if (nested.has(unit)) {
       schema.set(key, 'model');
       continue;
@@ -841,6 +905,11 @@ function effectGuard(accepts: Access) {
 }
 
 export function dispose(region: Node, owner?: Scope): void {
+  const users = dependents.get(region);
+  if (users) {
+    for (const ref of users) ref.deref()?.invalidate();
+    dependents.delete(region);
+  }
   unbindSubscriptions(region);
   // Include lazy projections and partially constructed instances as well.
   const { members } = owned(region);

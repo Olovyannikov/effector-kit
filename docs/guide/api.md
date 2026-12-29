@@ -39,6 +39,8 @@ function model<A, C = void>(
 
 Callable events and effects become commands. A list of ids delivers once per distinct id in order. An array of commands preserves repeated deliveries. Omit `payload` when its type permits `undefined`. Subscribe to `Model.outputs.name` for `{ id, payload }` or `binding.outputs.name` for the payload alone. Use `binding.instance.models` for children. The binding exposes `instance.$id`, `instance.$state`, `instance.created` (input), `instance.restored` and `instance.deleted` (row state).
 
+Deleting a nested row before activation checks the saved path. If the nested snapshot is malformed, `instances.restoreFailed` reports the failure and the saved tree stays unchanged.
+
 When activation encounters a malformed root snapshot, `instances.restoreFailed` carries `id: ''` and `path: []`. If one saved instance fails to restore, the event identifies the failing path. You can retry that instance with `instances.activate()` or a command addressed to its id.
 
 The development version adds `instance.create(payload)`, `instance.reset()` and `instance.delete()`. Each uses the selected id at call time and skips the call when it is `null`.
@@ -126,6 +128,8 @@ const $stepIds = steps.$idsByParent
 ```
 
 ## normalize {#normalize}
+
+A normalizer created from an instance-local extension requires that instance to be alive in the calling scope. Outside that scope a command attempt is observable, but no mapper runs and no rows change.
 
 Use `set` for complete documents and `upsert` for patches. `reconcile` patches supplied parents and replaces only the nested lists present in the input. An empty list clears its children. An omitted list stays unchanged. Moves preserve identity. An incompatible parent fails at declaration. Two parents claiming the same child in one document trigger `failed` with `{ operation, input, error }` before any writes. Unbatched observers can see intermediate writes.
 

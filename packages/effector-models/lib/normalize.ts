@@ -5,7 +5,12 @@ import {
   type EventCallable,
 } from 'effector';
 
-import { commandClock, route, orderCommand } from './effector/graph';
+import {
+  interfaceAccess,
+  commandClock,
+  route,
+  orderCommand,
+} from './effector/graph';
 import { internal, setOwn, type CreateParams } from './model';
 import {
   rowsOf,
@@ -111,6 +116,12 @@ type Document<S, R extends Relations> = DocumentRow<S> & {
 };
 
 type AnyModel = CollectionLike<any>;
+// The document mapper always owns a fresh plain object. Defining an
+// own property explicitly is only necessary for inherited keys.
+function putField(data: Record<string, unknown>, key: string, value: unknown) {
+  if (Object.hasOwn(Object.prototype, key)) setOwn(data, key, value);
+  else data[key] = value;
+}
 type Level = {
   target: AnyModel;
   id?: (item: unknown, context: NormalizeContext) => string;
@@ -154,7 +165,7 @@ export function normalize<Input>(
   model: DataModel<any>,
   spec: ModelSpec<any, any, any> | { nested?: Relations },
 ): Normalizer<Input> {
-  return normalizeRows<Input>(rowsOf(model), spec, true);
+  return normalizeRows<Input>(rowsOf(model), spec, model);
 }
 
 export function normalizeRows<Input>(
@@ -163,8 +174,9 @@ export function normalizeRows<Input>(
     | NormalizeSpec<any, any, any>
     | ModelSpec<any, any, any>
     | { nested?: Relations },
-  ordered = false,
+  model?: DataModel<any>,
 ): Normalizer<Input> {
+  const interfaces: object[] = model ? [model] : [];
   const inputs: Store<unknown>[] = [];
   const models = new Set<AnyModel>();
 
@@ -179,6 +191,7 @@ export function normalizeRows<Input>(
     for (const [name, nested] of Object.entries(config.nested ?? {})) {
       if (!nested) continue;
       const handle = 'relation' in nested ? nested.relation : nested;
+      interfaces.push(handle);
       const relation =
         internal in handle ? (handle[internal] as Child<any>) : handle;
       const child = relation.children;
@@ -200,6 +213,7 @@ export function normalizeRows<Input>(
     return level;
   }
   const plan = prepare(root, spec);
+  const access = interfaceAccess(interfaces);
 
   function collect(input: readonly unknown[], reconcile: boolean) {
     type Group = {
@@ -215,6 +229,15 @@ export function normalizeRows<Input>(
       level: Level,
       parent: { id: string; key: string } | null,
     ) {
+      const group = groups.get(level.target)!;
+      let owners: Map<string, string> | undefined;
+      if (parent) {
+        owners = group.owners.get(parent.key);
+        if (!owners) {
+          owners = new Map();
+          group.owners.set(parent.key, owners);
+        }
+      }
       list.forEach((value, index) => {
         const item = value as Record<string, unknown>;
         const context = { parentId: parent?.id ?? null, index };
@@ -222,23 +245,21 @@ export function normalizeRows<Input>(
         if (typeof id !== 'string') throw new TypeError('Expected a string id');
         const data: Record<string, unknown> = level.data
           ? { ...level.data(item, context) }
-          : Object.fromEntries(
-              Object.entries(item).filter(
-                ([key]) =>
-                  !level.nested.has(key) &&
-                  (key !== 'id' || level.id !== undefined),
-              ),
-            );
-        const group = groups.get(level.target)!;
-        if (parent) {
-          const owners =
-            group.owners.get(parent.key) ?? new Map<string, string>();
+          : {};
+        if (!level.data) {
+          // Skip structural keys before reading them. The traversal below
+          // consumes each nested list once, including getter-backed lists.
+          for (const key of Object.keys(item)) {
+            if ((key === 'id' && !level.id) || level.nested.has(key)) continue;
+            putField(data, key, item[key]);
+          }
+        }
+        if (parent && owners) {
           const previous = owners.get(id);
           if (previous !== undefined && previous !== parent.id)
             throw Error('Conflicting parents for ' + id);
           owners.set(id, parent.id);
-          group.owners.set(parent.key, owners);
-          setOwn(data, parent.key, parent.id);
+          putField(data, parent.key, parent.id);
         }
         group.rows.push({ id, data });
         for (const [name, child] of level.nested) {
@@ -269,8 +290,8 @@ export function normalizeRows<Input>(
   }>();
   function make<P extends Input | Input[]>(operation: Operation) {
     const command = createEvent<P>();
-    if (ordered) orderCommand(command);
-    const prepared = commandClock(command, inputs).map(input => {
+    if (model) orderCommand(command);
+    const prepared = commandClock(command, inputs, access).map(input => {
       try {
         return {
           groups: collect(

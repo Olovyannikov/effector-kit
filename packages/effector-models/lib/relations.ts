@@ -2,8 +2,10 @@ import { trackMembers } from './runtime/lifetime';
 import { combine, createEvent, type EventCallable, type Store } from 'effector';
 import {
   relationHooks,
+  declareRelation,
   commandClock,
   interfaceAccess,
+  ownInterface,
   orderCommand,
   prepareChildren,
   projectionFactory,
@@ -153,11 +155,8 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   models = Object.freeze({ ...models });
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
-  const accepted = commandClock(
-    remove,
-    [],
-    interfaceAccess(Object.values(models)),
-  );
+  const access = interfaceAccess(Object.values(models));
+  const accepted = commandClock(remove, [], access);
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
       throw new TypeError('Expected object models in union');
@@ -169,18 +168,21 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);
-  const inRegion = projectionFactory('relation');
+  const inRegion = projectionFactory('relation', access);
   const $state = inRegion(() =>
     combine(Object.values(stores), states =>
       Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
     ),
   );
   trackMembers($state, stores, inRegion);
-  return {
-    '~kind': 'union',
-    models,
-    instances: { $state, delete: orderCommand(remove) },
-  };
+  return ownInterface(
+    {
+      '~kind': 'union' as const,
+      models,
+      instances: { $state, delete: orderCommand(remove) },
+    },
+    access,
+  );
 }
 
 export function collectionUnion<Models extends UnionModels>(
@@ -347,17 +349,19 @@ function claim(from: AnyModel, rule: Rule) {
 export function child<Parent extends object, State extends object>(
   config: ModelChildConfig<Parent, State>,
 ): ModelChild<State> {
-  claim(rowsOf(config.children), {
-    field: config.field,
-    kind: 'child',
-    targets: new Map([[undefined, rowsOf(config.parent)]]),
+  return declareRelation([config.parent, config.children], () => {
+    claim(rowsOf(config.children), {
+      field: config.field,
+      kind: 'child',
+      targets: new Map([[undefined, rowsOf(config.parent)]]),
+    });
+    const relation = collectionChild({
+      parent: rowsOf(config.parent),
+      children: rowsOf(config.children),
+      key: config.field,
+    });
+    return { $idsByParent: relation.$idsByParent, [internal]: relation };
   });
-  const relation = collectionChild({
-    parent: rowsOf(config.parent),
-    children: rowsOf(config.children),
-    key: config.field,
-  });
-  return { $idsByParent: relation.$idsByParent, [internal]: relation };
 }
 
 export function collectionChild<Parent extends object, State extends object>(
@@ -545,12 +549,16 @@ export function ref<
   State extends object,
   Target extends DataModel<any> | ModelUnion<any>,
 >({ from, field, to }: ModelRefConfig<State, Target>): Ref<Target> {
-  claim(rowsOf(from), {
-    field,
-    kind: 'ref',
-    targets: new Map(refTargets(to).map(target => [target.kind, target.model])),
+  return declareRelation([from, to], () => {
+    claim(rowsOf(from), {
+      field,
+      kind: 'ref',
+      targets: new Map(
+        refTargets(to).map(target => [target.kind, target.model]),
+      ),
+    });
+    return connectRef(rowsOf(from), field, to);
   });
-  return connectRef(rowsOf(from), field, to);
 }
 
 export function collectionRef<

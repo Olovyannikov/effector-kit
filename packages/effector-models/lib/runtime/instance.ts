@@ -1,3 +1,4 @@
+import { type Schema } from './schema';
 import {
   createEvent,
   createNode,
@@ -16,7 +17,6 @@ import {
   seed,
   withModelRegion,
   type Input,
-  type Schema,
 } from '../effector/graph';
 import { abortError } from './errors';
 import type { Context, Failure, Shape } from './types';
