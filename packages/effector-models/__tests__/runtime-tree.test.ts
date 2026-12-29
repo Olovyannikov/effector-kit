@@ -2,9 +2,12 @@ import {
   allSettled,
   attach,
   createEvent,
+  createNode,
   createStore,
+  createWatch,
   createEffect,
   fork,
+  launch,
   sample,
   scopeBind,
   serialize,
@@ -807,52 +810,117 @@ test.each(['projected', 'local'])(
   },
 );
 
-test.each([
+const childCommandNames = [
   'kind',
   'id',
   'sid',
   'shortName',
   'targetable',
+  'compositeName',
+  'defaultConfig',
+  'graphite',
   'apply',
   'call',
   'bind',
   'constructor',
-] as const)(
-  'a nested command called %s can be wired before creation',
-  async key => {
-    const parents = model(() => ({
-      Tasks: model(() => {
-        const change = createEvent<string>();
-        return {
-          kind: change,
-          id: change,
-          sid: change,
-          shortName: change,
-          targetable: change,
-          apply: change,
-          call: change,
-          bind: change,
-          constructor: change,
-          value: createStore('').on(change, (_, x) => x),
-        };
-      }),
-    })).instances;
-    const tasks = parents.at('p').Tasks;
-    const command = tasks[key];
-    const start = createEvent();
-    sample({
-      clock: start,
-      fn: () => ({ id: 't', payload: 'seen' }),
-      target: command,
-    });
+] as const;
+
+for (const mode of ['direct', 'after a unit check']) {
+  test.each(childCommandNames)(
+    `a nested command called %s can be wired before creation (${mode})`,
+    async key => {
+      const parents = model(() => ({
+        Tasks: model(() => {
+          const change = createEvent<string>();
+          return {
+            kind: change,
+            id: change,
+            sid: change,
+            shortName: change,
+            targetable: change,
+            compositeName: change,
+            defaultConfig: change,
+            graphite: change,
+            apply: change,
+            call: change,
+            bind: change,
+            constructor: change,
+            values: createStore<string[]>([]).on(change, (values, x) => [
+              ...values,
+              x,
+            ]),
+          };
+        }),
+      })).instances;
+      const tasks = parents.at('p').Tasks;
+      if (mode === 'after a unit check') {
+        is.unit(tasks);
+        void tasks.instances;
+      }
+      const command = tasks[key];
+      const start = createEvent();
+      sample({
+        clock: start,
+        fn: () => ({ id: 't', payload: 'seen' }),
+        target: command,
+      });
+      const scope = fork();
+      await allSettled(parents.create, { scope, params: { id: 'p' } });
+      await allSettled(tasks.instances.create, { scope, params: { id: 't' } });
+      expect(command).toBe(tasks[key]);
+      await allSettled(start, { scope });
+      expect(scope.getState(tasks.instances.$state).t?.values).toEqual([
+        'seen',
+      ]);
+    },
+  );
+}
+
+test.each(['array', 'node'])(
+  'a scoped watch follows an unresolved command before and after creation (%s)',
+  async mode => {
+    const parents = model(() => ({ edit: createEvent<string>() })).instances;
+    const edit = parents.at('p').edit;
+    const start = createEvent<string>();
+    if (mode === 'node') createNode({ parent: [start], child: [edit] });
     const scope = fork();
+    const seen: string[] = [];
+    const stop = createWatch({
+      unit: mode === 'array' ? [edit] : edit,
+      scope,
+      fn: value => seen.push(value),
+    });
+    const target = mode === 'node' ? start : edit;
+    launch({ target, scope, params: 'before' });
     await allSettled(parents.create, { scope, params: { id: 'p' } });
-    await allSettled(tasks.instances.create, { scope, params: { id: 't' } });
-    expect(command).toBe(tasks[key]);
-    await allSettled(start, { scope });
-    expect(scope.getState(tasks.instances.$state).t?.value).toBe('seen');
+    launch({ target, scope: fork(), params: 'other' });
+    launch({ target, scope, params: 'after' });
+    stop();
+    expect(seen).toEqual(['before', 'after']);
   },
 );
+
+test('a direct graph launch still activates an unresolved event', async () => {
+  const parents = model(
+    () => {
+      const edit = createEvent<string>();
+      return { edit, value: createStore('').on(edit, (_, value) => value) };
+    },
+    { name: 'projects' },
+  ).instances;
+  const edit = parents.at('p').edit;
+  const scope = fork({
+    values: {
+      projects: {
+        ids: ['p'],
+        instances: { p: { state: { value: 'old' }, private: {} } },
+      },
+    },
+  });
+  launch({ target: edit, scope, params: 'updated' });
+  await allSettled(scope);
+  expect(scope.getState(parents.$state).p?.value).toBe('updated');
+});
 
 test('Effector can use a bound event before the interface is known', async () => {
   const parents = model(() => ({ edit: createEvent<string>() })).instances;

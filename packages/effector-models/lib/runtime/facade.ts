@@ -127,7 +127,15 @@ function lazy(home: object, lookup: (key: string) => object, shape: Layout) {
   });
 }
 
-const eventMetadata = new Set(['kind', 'id', 'sid', 'shortName', 'targetable']);
+const eventMetadata = new Set([
+  'kind',
+  'id',
+  'sid',
+  'shortName',
+  'targetable',
+  'compositeName',
+  'defaultConfig',
+]);
 
 // Before the first creation, row.edit.map(fn) and row.Tasks.map can both
 // be valid. A child command always takes an address, an event operator a
@@ -141,19 +149,20 @@ function earlyMember(
   const field = (key: string) => Reflect.get((child ??= project()), key);
   const methods = new Map<string, object>();
   // Until the first creation, Tasks.kind may be a command while edit.kind
-  // is event metadata. Effector 23 checks 'kind' in unit before reading its
-  // metadata, or accesses graphite directly when wiring a graph.
+  // is event metadata. Effector 23 probes for kind or graphite when wiring
+  // a unit. Reading instances explicitly identifies a child model.
   let access: 'unit' | 'model' | undefined;
   return new Proxy(local.event, {
     has(event, key) {
-      if (key === 'kind') access ??= 'unit';
+      if (key === 'kind' || key === 'graphite') access ??= 'unit';
       return Reflect.has(event, key);
     },
     get(event, key) {
       if (
         typeof key !== 'string' ||
         key === 'then' ||
-        (local.kind && local.kind !== 'model')
+        (local.kind && local.kind !== 'model') ||
+        (key === 'graphite' && access === 'unit' && !local.kind)
       )
         return Reflect.get(event, key);
       const cached = methods.get(key);
@@ -161,6 +170,7 @@ function earlyMember(
       if (key === 'instances') access = 'model';
       if (
         local.kind === 'model' ||
+        access === 'model' ||
         !(key in event) ||
         key === 'name' ||
         key === 'length' ||
@@ -168,7 +178,25 @@ function earlyMember(
       )
         return field(key);
       const method = Reflect.get(event, key);
-      if (key === 'graphite') access ??= 'unit';
+      if (key === 'graphite') {
+        // launch, createNode and scoped createWatch can read graphite without
+        // a unit probe. Keep the node's id for scope links. Wiring the child
+        // command instead reads its own graphite through the fallback.
+        const command = () => field(key);
+        const member = new Proxy((params: unknown) => command()(params), {
+          get(_, prop) {
+            if (Object.hasOwn(method, prop)) {
+              access ??= 'unit';
+              return Reflect.get(method, prop);
+            }
+            return Reflect.get(command(), prop);
+          },
+          has: (_, prop) => Reflect.has(command(), prop),
+        });
+        methods.set(key, member);
+        registerEarly(member, command);
+        return member;
+      }
       // Inherited methods such as apply, call and bind can also name
       // commands. Resolve them like map and filter when wired as units.
       if (typeof method !== 'function') return method;

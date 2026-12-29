@@ -37,9 +37,10 @@ an accessor and Vue returns a computed ref.
 - The first successful batch defines the interface. Reading an event earlier
   creates a stable handle. Commands represent attempts. A derived event such
   as `renamed` reports actual delivery.
-- Before the first creation, a direct read of `kind`, `id`, `sid`, `shortName`
-  or `targetable` on an unresolved binding member selects a child command.
-  Effector's unit check or graph access selects event metadata instead.
+- Before the first creation, a direct read of `kind`, `id`, `sid`, `shortName`,
+  `targetable`, `compositeName`, `defaultConfig` or `graphite` on an unresolved
+  binding member selects a child command. Effector's unit checks select
+  event metadata. A bare launch can read the node through `graphite`.
   Reading `instances` identifies a child model. Once the interface is known
   the declared member kind decides every lookup.
   An early address can also look like the receiver of a native method such
@@ -81,7 +82,9 @@ an accessor and Vue returns a computed ref.
   abort inherit the same write restrictions as stores that existed when
   deletion began.
   Selections check their inputs before sampling to avoid repopulating a
-  released store in the fork. Deletion events use the id captured at the
+  released store in the fork. Reactive selection commands read their inputs
+  on the delivery stack. A persistent sample clock would keep the last update
+  payload alive in the fork. Deletion events use the id captured at the
   start of the batch, even when the selector is released in that batch.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
@@ -141,6 +144,9 @@ omitted.
 Effector 23 treats some stores returned by `sample` as source stores. A
 direct copy of an instance's abort signal is omitted from the snapshot.
 For objects and arrays, serialization records paths to the signals.
+It follows incoming references from the signals to find every branch to
+copy, including cycles. Raw snapshots preserve those cycles. A JSON round
+trip requires acyclic values.
 Owner indexes start with the instance and its ancestors. Further indexes
 refer to the optional `descendants` list of paths through child model names
 and ids. A reference to another branch adds a root-relative path in

@@ -11,7 +11,9 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
+  routeSelection,
   selectionClock,
+  type SelectionCall,
 } from './runtime/graph';
 
 import {
@@ -140,11 +142,6 @@ type Select<State> = (
   context: Context,
 ) => string[];
 
-interface Call<Payload> {
-  payload: Payload;
-  context: Context;
-}
-
 const noContext: Context = [];
 
 const toStore = (source: unknown): Store<unknown> => {
@@ -231,7 +228,7 @@ function createLens<
   // сохраняют поведение sample с объединением вызовов за один такт.
   const command = <Payload>(
     to: 'applySelected' | 'deleteSelected',
-    fn: (call: Call<Payload>) => unknown,
+    fn: (call: SelectionCall<Payload>) => unknown,
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
     if (mode === 'selection') orderCommand(event);
@@ -250,15 +247,17 @@ function createLens<
       return event;
     }
 
-    const target = { to, fn } as ModelLink<State, Call<Payload>>;
-    const called = createEvent<Call<Payload>>();
-    sample({
-      clock: accepted,
-      source: [...deps],
-      fn: (context, payload) => ({ payload, context }),
-      target: called,
-      batch: mode !== 'selection',
-    });
+    const target = { to, fn } as ModelLink<State, SelectionCall<Payload>>;
+    const called = createEvent<SelectionCall<Payload>>();
+    if (mode === 'selection')
+      routeSelection(accepted, combine([...deps]), called);
+    else
+      sample({
+        clock: accepted,
+        source: [...deps],
+        fn: (context, payload) => ({ payload, context }),
+        target: called,
+      });
     model[internal].link(called, target, true);
 
     return event;

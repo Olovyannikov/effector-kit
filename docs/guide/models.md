@@ -246,7 +246,7 @@ For shared root models, the stores of `union`, `child` and `ref` follow the read
 
 Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
 
-Before the first project exists, you can wire child commands such as `project.Tasks.kind` directly. If you also inspect the binding with Effector's unit checks, read `project.Tasks.instances` first to identify the child model. Wait for the first successful creation before reading event metadata directly.
+Before the first project exists, you can wire child commands such as `project.Tasks.kind`, `project.Tasks.graphite`, `project.Tasks.compositeName` and `project.Tasks.defaultConfig` directly. If you also inspect the binding with Effector's unit checks, read `project.Tasks.instances` first to identify the child model. Wait for the first successful creation before reading event metadata directly.
 
 If a binding selects the first task, deleting that task can move the selection to the next one. The binding still receives `instance.deleted` and events derived from the deleted task's `deleted` event.
 
@@ -284,6 +284,8 @@ client.getState(Drafts.instances.$state).a?.text // 'Draft'
 One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
 
 When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
+
+Passing `serialize(server)` directly to `fork({ values })` preserves cycles in sampled objects and arrays. Following a cycle back to the instance's signal gives the same client signal. JSON cannot represent cycles.
 
 If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If a child is deleted before or during activation, or excluded with `serialize: 'ignore'`, its signal is already aborted when the parent's `restored` fires. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
 
