@@ -9,7 +9,7 @@ import {
   serialize,
 } from 'effector';
 import { expect, test, vi } from 'vitest';
-import { model, spawn, KeyTakenError, type Context } from '../lib';
+import { model, spawn, KeyTakenError, type Context, type Model } from '../lib';
 
 test('Notes restores source stores, codecs and private changes without repeating the save', async () => {
   let saves = 0;
@@ -161,6 +161,241 @@ test('bad nested data remains retryable, restores bottom up, and preserves origi
   });
   expect(log.slice(4)).toEqual(['child b', 'parent b']);
 });
+
+type Create = Model<void, object>['instances']['create'];
+
+async function projectClient(
+  createProject: Create,
+  createReader: Create,
+  createTasks: Create,
+  ids: string[],
+) {
+  const scope = fork();
+  await allSettled(createProject, { scope, params: { id: 'p' } });
+  await allSettled(createReader, { scope, params: { id: 'r' } });
+  await allSettled(createTasks, { scope, params: ids.map(id => ({ id })) });
+  return fork({ values: serialize(scope) });
+}
+
+test.each(['activate', 'reset', 'command', 'create', 'after commit'])(
+  'a failed sibling activation rolls back the root until retry (%s)',
+  async mode => {
+    const tick = createEvent();
+    const error = Error('decode');
+    let attempts = 0;
+    const resumed = vi.fn();
+    const projects = model(
+      ({ restored }) => {
+        const Reader = model(({ restored }) => {
+          if (mode === 'command')
+            sample({
+              clock: restored,
+              fn: () => ({ id: 't' }),
+              target: Tasks.run,
+            });
+          else if (mode === 'create')
+            sample({
+              clock: restored,
+              fn: () => ({ id: 't' }),
+              target: Tasks.instances.create,
+            });
+          else if (mode === 'reset')
+            sample({ clock: restored, target: Tasks.instances.reset });
+          else if (mode === 'activate')
+            sample({ clock: restored, target: Tasks.instances.activate });
+          return {};
+        });
+        const Tasks = model(() => ({
+          run: createEvent(),
+          value: createStore(7, {
+            serialize: {
+              write: value => value,
+              read: raw => {
+                if (++attempts === 1) throw error;
+                return Number(raw);
+              },
+            },
+          }),
+        }));
+        if (mode === 'after commit')
+          sample({
+            clock: Reader.instances.restored,
+            target: Tasks.instances.activate,
+          });
+        restored.watch(resumed);
+        return { Reader, Tasks, count: createStore(0).on(tick, n => n + 1) };
+      },
+      { name: 'projects' },
+    ).instances;
+    const project = projects.at('p');
+    const scope = await projectClient(
+      projects.create,
+      project.Reader.instances.create,
+      project.Tasks.instances.create,
+      ['t'],
+    );
+    const failed = vi.fn();
+    const published = vi.fn();
+    projects.restoreFailed.watch(failed);
+    projects.restored.watch(published);
+    await allSettled(projects.activate, { scope });
+    expect(attempts).toBe(1);
+    expect(resumed).not.toHaveBeenCalled();
+    expect(published).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledExactlyOnceWith({
+      id: 'p',
+      path: [{ model: 'Tasks', id: 't' }],
+      error,
+    });
+    expect(scope.getState(projects.$ids)).toEqual([]);
+    await allSettled(projects.activate, { scope });
+    await allSettled(tick, { scope });
+    expect(attempts).toBe(2);
+    expect(published).toHaveBeenCalledTimes(1);
+    expect(scope.getState(projects.$state)).toEqual({ p: { count: 1 } });
+    expect(scope.getState(project.Tasks.instances.$state)).toEqual({
+      t: { value: 7 },
+    });
+  },
+);
+
+test.each([
+  'automatic',
+  'activate',
+  'command',
+  'reset',
+  'remove earlier',
+  'during commit',
+])(
+  'nested activation publishes only surviving tasks after a sibling deletion (%s)',
+  async mode => {
+    const built: string[] = [];
+    const projects = model(
+      () => {
+        const Reader = model(({ restored }) => {
+          if (mode === 'command')
+            sample({
+              clock: restored,
+              fn: () => ({ id: ['a', 'b'] }),
+              target: Tasks.run,
+            });
+          else if (mode === 'reset')
+            sample({ clock: restored, target: Tasks.instances.reset });
+          else if (mode !== 'automatic')
+            sample({ clock: restored, target: Tasks.instances.activate });
+          return {};
+        });
+        const Tasks = model(({ id, restored }) => {
+          built.push(id);
+          if (
+            mode !== 'during commit' &&
+            id === (mode === 'remove earlier' ? 'b' : 'a')
+          )
+            sample({
+              clock: restored,
+              fn: () => (id === 'a' ? 'b' : 'a'),
+              target: Tasks.instances.delete,
+            });
+          return { run: createEvent(), value: createStore(id) };
+        });
+        if (mode === 'during commit')
+          sample({
+            clock: Tasks.instances.restored,
+            filter: ({ id }) => id === 'a',
+            fn: () => 'b',
+            target: Tasks.instances.delete,
+          });
+        return { Reader, Tasks };
+      },
+      { name: 'projects' },
+    ).instances;
+    const project = projects.at('p');
+    const tasks = project.Tasks.instances;
+    const scope = await projectClient(
+      projects.create,
+      project.Reader.instances.create,
+      tasks.create,
+      ['a', 'b'],
+    );
+    built.length = 0;
+    const restored: string[] = [];
+    tasks.restored.watch(({ id }) => restored.push(id));
+    await allSettled(projects.activate, { scope });
+    const kept = mode === 'remove earlier' ? 'b' : 'a';
+    expect(scope.getState(tasks.$state)).toEqual({ [kept]: { value: kept } });
+    expect(scope.getState(tasks.$ids)).toEqual([kept]);
+    expect(restored).toEqual([kept]);
+    expect(built).toEqual(
+      mode === 'remove earlier' || mode === 'during commit'
+        ? ['a', 'b']
+        : ['a'],
+    );
+  },
+);
+
+test.each(['command', 'reset'])(
+  'a failed nested activation blocks %s for already restored siblings until retry',
+  async mode => {
+    const rows = model({ value: 0 }).instances;
+    const calls: string[] = [];
+    let fail = true;
+    const projects = model(
+      () => {
+        const Reader = model(({ restored }) => {
+          sample({
+            clock: restored,
+            fn: () => ({ id: 'a' }),
+            target: Tasks.instances.create,
+          });
+          if (mode === 'reset')
+            sample({ clock: restored, target: Tasks.instances.reset });
+          else
+            sample({
+              clock: restored,
+              fn: () => ({ id: ['a', 'b'] }),
+              target: Tasks.run,
+            });
+          return {};
+        });
+        const Tasks = model(({ id, reset }) => {
+          const run = createEvent();
+          const clock = mode === 'reset' ? reset : run;
+          clock.watch(() => calls.push(id));
+          sample({ clock, fn: () => 'x', target: rows.delete });
+          const $value = createStore(1, {
+            serialize: {
+              write: n => n,
+              read: n => {
+                if (id === 'b' && fail) throw Error('decode');
+                return Number(n);
+              },
+            },
+          });
+          return { run, value: $value };
+        });
+        return { Reader, Tasks };
+      },
+      { name: 'projects' },
+    ).instances;
+    const project = projects.at('p');
+    const scope = await projectClient(
+      projects.create,
+      project.Reader.instances.create,
+      project.Tasks.instances.create,
+      ['a', 'b'],
+    );
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(projects.activate, { scope });
+    expect(scope.getState(projects.$ids)).toEqual([]);
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+    expect(calls).toEqual([]);
+    fail = false;
+    await allSettled(projects.activate, { scope });
+    expect(scope.getState(projects.$ids)).toEqual(['p']);
+    expect(scope.getState(rows.$ids)).toEqual([]);
+    expect(calls).toEqual(['a', 'b']);
+  },
+);
 
 test('a cold id is reserved for spawn and deletes without construction or lifecycle events', async () => {
   let builds = 0;

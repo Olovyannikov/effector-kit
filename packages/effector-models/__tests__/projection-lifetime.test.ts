@@ -1061,6 +1061,84 @@ test.each(['rollback', 'delete', 'active'])(
   },
 );
 
+test.each(['delete', 'rollback', 'active'])(
+  'saved commands check the binding owner even with shared inputs (%s)',
+  async mode => {
+    const scope = fork();
+    const rows = model({ value: 0 }).instances;
+    const tasks = model(() => ({})).instances;
+    const $id = createStore('x');
+    let remove!: () => void;
+    const readers = model(({ id, $signal }) => {
+      if (id === 'trigger') onAbort($signal, () => remove());
+      if (id === 'owner') {
+        const row = rows.at($id).instance;
+        const task = tasks.at($id).instance;
+        const plain = rows.filter((_, id) => id === 'y').delete;
+        const reactive = rows.filter(
+          $id,
+          (_, key, id) => key === 'x' && id === 'z',
+        ).delete;
+        remove = scopeBind(
+          () => {
+            row.delete();
+            task.delete();
+            plain();
+            reactive();
+          },
+          { scope },
+        );
+      }
+      if (id === 'fail') throw Error('rollback');
+      return {};
+    }).instances;
+    await allSettled(rows.create, {
+      scope,
+      params: [{ id: 'x' }, { id: 'y' }, { id: 'z' }],
+    });
+    await allSettled(tasks.create, { scope, params: { id: 'x' } });
+    const batch = [{ id: 'trigger' }, { id: 'owner' }];
+    if (mode === 'rollback') batch.push({ id: 'fail' });
+    await allSettled(readers.create, { scope, params: batch });
+    if (mode !== 'rollback')
+      await allSettled(readers.delete, {
+        scope,
+        params: mode === 'active' ? ['trigger'] : ['trigger', 'owner'],
+      });
+    expect(scope.getState(rows.$ids)).toEqual(
+      mode === 'active' ? [] : ['x', 'y', 'z'],
+    );
+    expect(scope.getState(tasks.$ids)).toEqual(mode === 'active' ? [] : ['x']);
+  },
+);
+
+test.each([true, false])(
+  'a selection first read during abort cannot address another row (preloaded=%s)',
+  async preloaded => {
+    const rows = model({ value: 0 }).instances;
+    const scope = fork();
+    const readers = model(({ $signal }) => {
+      const selected = rows.filter(() => true);
+      if (preloaded) void selected.$ids;
+      onAbort(
+        $signal,
+        scopeBind(
+          () => {
+            const $id = selected.$ids.map(ids => ids[0] ?? null);
+            rows.at($id).instance.delete();
+          },
+          { scope },
+        ),
+      );
+      return {};
+    }).instances;
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.create, { scope, params: { id: 'r' } });
+    await allSettled(readers.delete, { scope, params: 'r' });
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
 test('deleted reads the last projection before the binding is released', async () => {
   const rows = model({ value: 0 }).instances;
   const scope = fork();
