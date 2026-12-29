@@ -110,8 +110,10 @@ an accessor and Vue returns a computed ref.
   graph. A root projection reads current global inputs at construction.
   Instance sample links stay local. Effector createWatch without a scope
   remains global.
-  A saved spawn checks the binding lifetime before reading its selectors
-  and again when the queued job starts. Disposal resets the current value
+  A saved spawn checks its own owner at the effect entry point, before
+  Effector counts the call. The binding can have a different owner. Check
+  its lifetime before reading selectors and again when the queued job
+  starts. Disposal resets the current value
   of global binding stores and clears cached values in participating forks.
   A fork that only read seeded data exposes its registry on its first
   model write, so cleanup waits for that write.

@@ -684,7 +684,7 @@ export function prepare(
     // Model effects resolve shared bindings in the caller's scope. A raw
     // effect created by the description belongs only to this instance.
     if (node.meta.op === 'effect' && !localEffects.has(node))
-      node.seq.unshift(instanceEffectGuard(owner.scope));
+      node.seq.unshift(effectGuard(scope => ownsScope(owner.scope, scope)));
     // Per-lifetime state is transient. A user SID must not overwrite a neighbour.
     if (node.meta.op === 'store') {
       // Nested projections may already have registered a longer owner chain.
@@ -764,10 +764,11 @@ export function createModelEffect<P, D, F = Error>(
   handler: (params: P) => Promise<D>,
   localCommand = false,
 ): Effect<P, D, F> {
-  const owner = ownerAccess();
+  const owner = projectionOwner;
   if (!owner && !localCommand) return createEffect<P, D, F>(handler);
+  const inOwnerScope = ownerAccess();
 
-  // The binding's region governs disposal. The handler resolves the actual
+  // The effect's region governs disposal. The handler resolves the actual
   // model in the calling fork, including projections of a shared root.
   // Capture just the effect's refs (inFlight, pending and the inner counter)
   // before application code can attach more stores.
@@ -782,8 +783,12 @@ export function createModelEffect<P, D, F = Error>(
     if (ref) pending.delete(ref);
   }
   if (owner) {
+    // A spawn can wrap a longer-lived binding. Check the effect's own
+    // lifetime here while allowing calls from other forks.
+    const node = nodeOf(runFx);
+    node.seq.unshift(effectGuard(() => hasLiveOwners(owner)));
     // Deletion can disconnect pending before a shared job settles.
-    localEffects.set(nodeOf(runFx), () => {
+    localEffects.set(node, () => {
       for (const ref of pending) {
         const scope = ref.deref();
         if (scope) release(scope);
@@ -798,7 +803,7 @@ export function createModelEffect<P, D, F = Error>(
       step.compute({
         fn: (busy, _, stack) => {
           const scope = stack.scope as Fork | undefined;
-          if (!scope || owner?.(scope)) return;
+          if (!scope || inOwnerScope?.(scope)) return;
           if (!busy) return release(scope);
           const ref = refs.get(scope) ?? new WeakRef(scope);
           refs.set(scope, ref);
@@ -824,10 +829,10 @@ const rejectReleased = step.filter({
   fn: (call, _, stack) => rejectCall(call, stack),
 });
 
-function instanceEffectGuard(owner: WeakRef<Scope> | undefined) {
+function effectGuard(accepts: Access) {
   return step.filter({
     fn: (call, _, stack) => {
-      return ownsScope(owner, stack.scope) || rejectCall(call, stack);
+      return accepts(stack.scope) || rejectCall(call, stack);
     },
   });
 }

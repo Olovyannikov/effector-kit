@@ -174,6 +174,8 @@ The key is released before `exportFx.done` or `exportFx.fail` fires. Deleting a 
 
 A `spawn` effect created inside a model description belongs to that instance. Deleting the instance cancels its running child jobs. Calling the saved effect again rejects with `AbortError`, even if you reuse the parent's id.
 
+The effect and its child binding can belong to different instances. Keep both owning scopes reachable. Once either instance starts closing or its scope is garbage collected, new calls reject with `AbortError` before creating a temporary instance. This includes calls from an `abort` listener.
+
 In [Notes](./examples#notes-optimistic-creation), user actions control the lifetime of a dialog. Open it with `instances.create` and close it with `instances.delete` when the user answers. In [Food](./examples#food-order), stores track the progress of local effects with `.on`.
 
 <a id="setup-effect-queries"></a>

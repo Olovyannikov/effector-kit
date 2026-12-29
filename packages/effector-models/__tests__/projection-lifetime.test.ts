@@ -38,6 +38,18 @@ function readerFor<T>(bind: () => T) {
   return { readers, binding };
 }
 
+async function expectReaderCollected(
+  readers: ReturnType<typeof readerFor>['readers'],
+  beforeCollect?: () => void | Promise<void>,
+) {
+  await expectCollected(async () => {
+    const owner = fork();
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    await beforeCollect?.();
+    return new WeakRef(owner);
+  }, 1);
+}
+
 function rowFixture(mode: 'object' | 'functional') {
   const rows =
     mode === 'object'
@@ -700,11 +712,7 @@ test.each(['at', 'filter'])(
     );
     const scope = fork();
     await allSettled(rows.create, { scope, params: { id: 'x' } });
-    await expectCollected(async () => {
-      const owner = fork();
-      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
-      return new WeakRef(owner);
-    }, 1);
+    await expectReaderCollected(readers);
     await allSettled(binding.current!, { scope });
     expect(scope.getState(rows.$ids)).toEqual(['x']);
   },
@@ -721,15 +729,12 @@ test.each(['store', 'late selection'])(
     const scope = fork();
     await allSettled(rows.create, { scope, params: { id: 'x' } });
     let remove!: () => void;
-    await expectCollected(async () => {
-      const owner = fork();
-      await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    await expectReaderCollected(readers, () => {
       const { $id, selected } = binding.current!;
       const $key =
         kind === 'store' ? $id : selected.$ids.map(ids => ids[0] ?? null);
       remove = scopeBind(rows.at($key).instance.delete, { scope });
-      return new WeakRef(owner);
-    }, 1);
+    });
     remove();
     await allSettled(scope);
     expect(scope.getState(rows.$ids)).toEqual(['x']);
@@ -746,21 +751,83 @@ test('a collected owner fork disables saved child allocation and spawn', async (
   });
   const scope = fork();
   await allSettled(parents.create, { scope, params: { id: 'p' } });
-  await expectCollected(async () => {
-    const owner = fork();
-    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+  await expectReaderCollected(readers, async () => {
     expect(await allSettled(binding.current!.runFx, { scope })).toEqual({
       status: 'done',
       value: 1,
     });
-    return new WeakRef(owner);
-  }, 1);
+  });
   const { runFx, addFx } = binding.current!;
   const failure = { status: 'fail', value: { name: 'AbortError' } };
   expect(await allSettled(runFx, { scope })).toMatchObject(failure);
   expect(await allSettled(addFx, { scope, params: {} })).toMatchObject(failure);
   expect(scope.getState(parents.at('p').Jobs.instances.$ids)).toEqual([]);
 });
+
+test('a separate spawn owner must stay live even with a live child binding', async () => {
+  const run = vi.fn(async () => 42);
+  const parents = model(() => ({
+    Jobs: model(() => ({ runFx: createEffect(run) })),
+  })).instances;
+  const scope = fork();
+  await allSettled(parents.create, { scope, params: { id: 'p' } });
+  const source = readerFor(() => parents.at('p').Jobs);
+  const owner = fork();
+  await allSettled(source.readers.create, {
+    scope: owner,
+    params: { id: 'a' },
+  });
+  const jobs = source.binding.current!;
+  const $created = createStore(0).on(jobs.instances.created, n => n + 1);
+  const { readers, binding } = readerFor(() => spawn(jobs.runFx));
+  await expectReaderCollected(readers, async () => {
+    expect(await allSettled(binding.current!, { scope })).toEqual({
+      status: 'done',
+      value: 42,
+    });
+  });
+  expect(await allSettled(binding.current!, { scope })).toMatchObject({
+    status: 'fail',
+    value: { name: 'AbortError' },
+  });
+  expect(scope.getState($created)).toBe(1);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await allSettled(spawn(jobs.runFx), { scope })).toEqual({
+    status: 'done',
+    value: 42,
+  });
+  expect(owner.getState(source.readers.$ids)).toEqual(['a']);
+});
+
+test.each(['same', 'another'])(
+  'a shared child cannot start while the spawn owner is closing (%s fork)',
+  async kind => {
+    const run = vi.fn(async () => 42);
+    const parents = model(() => ({
+      Jobs: model(() => ({ runFx: createEffect(run) })),
+    })).instances;
+    const jobs = parents.at('p').Jobs;
+    const $created = createStore(0).on(jobs.instances.created, n => n + 1);
+    const scope = fork();
+    const owner = kind === 'same' ? scope : fork();
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    let attempt!: Promise<unknown>;
+    const readers = model(({ $signal }) => {
+      const runFx = spawn(jobs.runFx);
+      const start = scopeBind(runFx, { scope });
+      onAbort($signal, () => {
+        attempt = start().catch(error => error);
+      });
+      return { runFx };
+    }).instances;
+    await allSettled(readers.create, { scope: owner, params: { id: 'r' } });
+    await allSettled(readers.delete, { scope: owner, params: 'r' });
+    expect(await attempt).toMatchObject({ name: 'AbortError' });
+    await allSettled(scope);
+    expect(scope.getState($created)).toBe(0);
+    expect(run).not.toHaveBeenCalled();
+  },
+);
 
 test('a late child binding uses the current local selector for deletion', async () => {
   const parents = model(() => ({
