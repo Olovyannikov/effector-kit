@@ -163,7 +163,7 @@ test('clearing a shared input preserves derived fields and live combine inputs',
 });
 
 test.each(['single', 'multiple'])(
-  'recreating a row skips an already cleared effect (%s)',
+  'recreating a row rejects an already cleared effect (%s)',
   async kind => {
     const tick = createEvent<number>();
     const source = createEvent<number>();
@@ -184,20 +184,25 @@ test.each(['single', 'multiple'])(
     await create();
     await allSettled(source, { scope, params: 1 });
     await allSettled(tick, { scope, params: 1 });
+    const $failures = createStore(0).on(
+      Rows.instances.createFailed,
+      n => n + 1,
+    );
     clearNode(workFx);
     await allSettled(Rows.instances.delete, { scope, params: 'row' });
     await create();
+    expect(scope.getState($failures)).toBe(1);
     await allSettled(source, { scope, params: 2 });
     await allSettled(tick, { scope, params: 3 });
     await allSettled(Rows.instances.delete, { scope, params: 'row' });
     expect(calls).toEqual([1]);
-    expect(scope.getState($last)).toBe(kind === 'single' ? 0 : 2);
+    expect(scope.getState($last)).toBe(kind === 'multiple' ? 1 : 0);
     expect(scope.getState(Rows.instances.$ids)).toEqual([]);
   },
 );
 
 test.each(['source', 'clock'])(
-  'recreating a split keeps live cases and skips cleared effects (%s)',
+  'recreating a split fails if a target was cleared (%s)',
   async mode => {
     const source = createEvent<string>();
     const tick = createEvent();
@@ -223,20 +228,25 @@ test.each(['source', 'clock'])(
     }
     await create();
     await send('before');
+    const $failures = createStore(0).on(
+      Rows.instances.createFailed,
+      n => n + 1,
+    );
     clearNode(workFx);
     await allSettled(Rows.instances.delete, { scope, params: 'row' });
     await create();
+    expect(scope.getState($failures)).toBe(1);
     await send('removed');
     await send('both');
     await send('after');
-    expect(scope.getState($log)).toEqual(['before', 'both', 'after']);
+    expect(scope.getState($log)).toEqual(['before']);
     expect(cases.removed).toBe(workFx);
     expect(cases.both).toEqual([workFx, received]);
   },
 );
 
 test.each(['one', 'all'])(
-  'recreating a split with %s of its clocks cleared keeps the instance usable',
+  'recreating a split with %s of its clocks cleared rejects creation',
   async cleared => {
     const first = createEvent();
     const second = createEvent();
@@ -262,9 +272,9 @@ test.each(['one', 'all'])(
     if (cleared === 'all') clearNode(second);
     await allSettled(Rows.instances.delete, { scope, params: 'r' });
     await create();
-    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    expect(scope.getState(Rows.instances.$ids)).toEqual([]);
     await allSettled(second, { scope });
-    expect(scope.getState($count)).toBe(cleared === 'all' ? 1 : 2);
+    expect(scope.getState($count)).toBe(1);
   },
 );
 
@@ -301,7 +311,7 @@ test.each(['store', 'shape'])(
     clearNode(kind === 'store' ? $route : $allowed);
     await allSettled(Rows.instances.delete, { scope, params: 'r' });
     await create();
-    expect(scope.getState(Rows.instances.$ids)).toEqual(['r']);
+    expect(scope.getState(Rows.instances.$ids)).toEqual([]);
     await allSettled(source, { scope, params: 'after' });
     expect(scope.getState($count)).toBe(1);
   },
@@ -324,7 +334,7 @@ test('a sample cannot read a source cleared before creation', async () => {
 });
 
 test.each(['array', 'merge'])(
-  'a %s clock keeps live inputs when another was cleared before creation',
+  'a %s clock rejects creation when an input was cleared before creation',
   async kind => {
     const removed = createEvent<number>();
     const live = createEvent<number>();
@@ -344,7 +354,7 @@ test.each(['array', 'merge'])(
     });
     await allSettled(removed, { scope, params: 1 });
     await allSettled(live, { scope, params: 2 });
-    expect(scope.getState($log)).toEqual([2]);
+    expect(scope.getState($log)).toEqual([]);
   },
 );
 

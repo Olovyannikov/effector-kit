@@ -1,4 +1,4 @@
-import { combine, is, type Store } from 'effector';
+import { createStore, combine, is, type Store } from 'effector';
 
 import type { LensSource, LensSourceValue } from './lens';
 import type { Instances } from './model';
@@ -28,7 +28,7 @@ interface Entry {
   source: unknown;
   result: unknown;
   /** Значение зависит от других экземпляров: по одному своему экземпляру его не узнать. */
-  linked: boolean;
+  dependencies: Map<string, unknown>;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -127,17 +127,17 @@ function computeRows(
     get: ComputedGet<unknown>,
   ): unknown => (withSource ? fn(state, source, id, get) : fn(state, id, get));
 
-  // Память — по самому объекту экземпляра: он неизменяем, так что запись верна в любом
-  // scope, а когда экземпляр заменён, запись уходит вместе с ним.
-  const cache = new WeakMap<object, Entry>();
-
+  // The same immutable row can be seeded into forks with different links.
+  const $cache = createStore(null, { serialize: 'ignore' }).map(
+    () => new WeakMap<object, Entry>(),
+  );
   const compute = (
     instances: Instances<unknown>,
     source: unknown,
+    cache: WeakMap<object, Entry>,
   ): Instances<unknown> => {
     const results: Instances<unknown> = {};
     const pending = new Set<string>();
-    let used = false;
 
     const resolve = (id: string): unknown => {
       if (Object.hasOwn(results, id)) {
@@ -158,48 +158,33 @@ function computeRows(
       const key = typeof state === 'object' && state !== null ? state : null;
       const known = key === null ? undefined : cache.get(key);
 
-      // Экземпляр и источник те же, чужие значения не читались — результат прежний.
-      if (
-        known !== undefined &&
-        !known.linked &&
-        known.source === source &&
-        known.id === id
-      ) {
-        Object.defineProperty(results, id, {
-          value: known.result,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-
-        return known.result;
-      }
-
       pending.add(id);
-
-      const outer = used;
-
-      used = false;
-
-      const fresh = call(state, source, id, other => {
-        used = true;
-
-        return resolve(other);
-      });
-      const linked = used;
-
-      used = outer || linked;
-      pending.delete(id);
-
-      const result =
-        known !== undefined && sameResult(fresh, known.result)
-          ? known.result
-          : fresh;
-
-      if (key !== null) {
-        cache.set(key, { id, source, result, linked });
+      // A missing address is also a dependency. Follow only the previous
+      // reads until a value changes, then replace the entire dependency set.
+      let valid =
+        known !== undefined &&
+        Object.is(known.source, source) &&
+        known.id === id;
+      if (valid && known)
+        for (const [other, value] of known.dependencies) {
+          if (!Object.is(resolve(other), value)) {
+            valid = false;
+            break;
+          }
+        }
+      let result = known?.result;
+      if (!valid) {
+        const dependencies = new Map<string, unknown>();
+        const fresh = call(state, source, id, other => {
+          const value = resolve(other);
+          dependencies.set(other, value);
+          return value;
+        });
+        result =
+          known && sameResult(fresh, known.result) ? known.result : fresh;
+        if (key) cache.set(key, { id, source, result, dependencies });
       }
-
+      pending.delete(id);
       Object.defineProperty(results, id, {
         value: result,
         enumerable: true,
@@ -238,8 +223,10 @@ function computeRows(
 
   const $instances =
     $source === undefined
-      ? target.$instances.map(instances => compute(instances, undefined))
-      : combine(target.$instances, $source, compute);
+      ? combine(target.$instances, $cache, (instances, cache) =>
+          compute(instances, undefined, cache),
+        )
+      : combine(target.$instances, $source, $cache, compute);
 
   return $instances;
 }

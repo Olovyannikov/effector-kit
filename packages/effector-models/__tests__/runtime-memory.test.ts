@@ -64,7 +64,7 @@ test('repeated disposal frees local data while preserving neighbouring state', a
     return { view: $view, received };
   });
   const binding = Rows.instances.at('cycle');
-  void binding.received;
+  void binding.outputs.received;
   const scope = fork();
   const create = scopeBind(Rows.instances.create, { scope });
   const remove = scopeBind(Rows.instances.delete, { scope });
@@ -177,7 +177,7 @@ test('a root binding created inside a fork does not retain the fork or its data'
       params: { id: 'c', payload },
     });
     const $row = scopeBind(
-      () => parent.Child.instances.at($id).instance.$state,
+      () => parent.instance.models.Child.instances.at($id).instance.$state,
       { scope },
     )();
     expect(scope.getState($row)?.data).toBe(payload);
@@ -203,7 +203,7 @@ test('a disposed child binding cannot add subscriptions through a lazy descendan
   await allSettled(child!.instances.create, { scope, params: { id: 'c' } });
   const binding = child!.instances.at('c');
   await allSettled(Parent.instances.delete, { scope, params: 'p' });
-  expect(() => binding.Tasks.instances.at($id)).toThrow(
+  expect(() => binding.instance.models.Tasks.instances.at($id)).toThrow(
     'Model region has been released',
   );
   expect(nodeOf($id).next).toHaveLength(baseline);
@@ -272,7 +272,9 @@ test('external clocks release abandoned nested bindings and still update a live 
   expect(live.getState(project.instance.$state)).toEqual({
     selected: { count: 1 },
   });
-  expect(live.getState(project.Tasks.instances.$items)).toEqual([{ count: 1 }]);
+  expect(live.getState(project.instance.models.Tasks.instances.$items)).toEqual(
+    [{ count: 1 }],
+  );
 });
 
 test.each(['direct', 'object', 'combine', 'map'] as const)(
@@ -392,7 +394,7 @@ test('a persisted child releases its payload on parent deletion', async () => {
     { name: 'groups' },
   );
   const scope = fork();
-  const items = Groups.instances.at('g').Items;
+  const items = Groups.instances.at('g').instance.models.Items;
   const cycle = () => {
     const payload = { n: 123 };
     scopeBind(Groups.instances.create, { scope })({ id: 'g', payload });
@@ -680,7 +682,7 @@ test.each(['object', 'projected child'])(
     const rows = withRegion(region, () =>
       mode === 'object'
         ? model({ n: 1 }).instances
-        : parent.instances.at('p').Child.instances,
+        : parent.instances.at('p').instance.models.Child.instances,
     );
     clearNode(region, { deep: true });
     const before = nodeOf($id).next.length;
@@ -833,14 +835,15 @@ test.each(['inside', 'outside'])(
   },
 );
 
-test('deleting a binding during a shared job releases counters in the calling fork', async () => {
+test('foreign spawn rejects before starting a shared job', async () => {
   const other = fork();
-  let finish!: () => void;
+  let started = false;
   const job = model(() => ({
     loadFx: createEffect(
       () =>
         new Promise<void>(resolve => {
-          finish = resolve;
+          started = true;
+          resolve();
         }),
     ),
   }));
@@ -854,10 +857,11 @@ test('deleting a binding during a shared job releases counters in the calling fo
     const scope = fork();
     await allSettled(parents.create, { scope, params: { id: 'p' } });
     const pending = scopeBind(run, { scope: other })();
-    expect(other.getState(run.pending)).toBe(true);
+    expect(await pending.catch(error => error.name)).toBe('AbortError');
+    expect(started).toBe(false);
+    expect(other.getState(run.pending)).toBe(false);
     await allSettled(parents.delete, { scope, params: 'p' });
-    finish();
-    await pending;
+
     await allSettled(other);
     return new WeakRef(run);
   }

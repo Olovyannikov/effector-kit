@@ -9,7 +9,12 @@ on:
       - 'scripts/release/*.mjs'
       - '.github/workflows/package.yml'
   pull_request:
-    paths: ['packages/effector-models/**', 'packages/effector-forms/**']
+    paths:
+      [
+        'packages/effector-models/**',
+        'packages/effector-forms/**',
+        'scripts/release/*.mjs',
+      ]
   workflow_dispatch:
     inputs:
       publish:
@@ -40,7 +45,7 @@ jobs:
       - run: pnpm --filter "./packages/*" typecheck
       - run: pnpm --filter "./packages/*" test
       - run: pnpm --filter "./packages/*" build
-      # Installs the packed tarballs into an empty project: ESM, CJS and types.
+      # Check packed ESM, CJS, declarations and hydration in all three adapters.
       - run: node scripts/release/smoke.mjs
       # Publishes on every push to main every package whose version from
       # package.json is not on npm yet, so a release is "bump the version and

@@ -91,6 +91,10 @@ function NoteView({ id }: { id: string }) {
 
 In the development version, React, Solid and Vue accept both forms of `model` and object model unions through `useModel`. Each view exposes `instance.id`, `instance.reset()` and `instance.delete()`. Object models also support `instance.update(patch)` and `instance.rename(to)`.
 
+Access functional outputs through `binding.outputs` and children through `binding.instance.models`. Use `instances.reset(idOrIds)` for a selection and `instances.resetAll()` for all rows. Repeated `at` calls share a binding for the same address, interface and owner. Declare shared bindings at module level.
+
+For SSR, activate saved instances before hydration and use `useModel(model, id, { forceScope: true })` inside a provider. UI callbacks follow a rename and expire on deletion or restore. Keep live signals out of persisted values. For nested documents, `reconcile` replaces supplied lists and preserves omitted lists. Observe `failed` for preparation errors.
+
 ## Object models
 
 ```ts

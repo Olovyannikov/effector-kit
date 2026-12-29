@@ -113,7 +113,7 @@ for (const [label, describe] of Object.entries(descriptions)) {
   const after = await heap();
   const perInstance = (after - before) / COUNT / 1024;
 
-  console.log(`${label}: ${perInstance.toFixed(0)} KB per instance`);
+  console.log(`${label}: ${perInstance.toFixed(0)} KiB per instance`);
 }
 
 // Compare the cost of storing the same data without creating any bindings.

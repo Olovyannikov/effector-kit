@@ -22,8 +22,8 @@ export type Row<A> = {
     ? S
     : never;
 };
-export type Address<P> = [P] extends [void]
-  ? { id: string; payload?: undefined }
+export type Address<P> = undefined extends P
+  ? { id: string; payload?: P }
   : { id: string; payload: P };
 export type Cmd<P> =
   | Address<P>
@@ -34,35 +34,39 @@ declare const modelRef: unique symbol;
 export type FxCommand<C, P, D> = EventCallable<Cmd<P>> & {
   readonly [effectRef]: [C, P, D];
 };
-type Member<C, U, At extends boolean> = U extends Nested
-  ? At extends true
-    ? U
-    : never
-  : U extends Effect<infer P, infer D, any>
-    ? At extends true
+type Commands<C, A, Bound extends boolean> = {
+  readonly [
+    K in keyof A as A[K] extends Effect<any, any, any> | EventCallable<any>
+      ? K
+      : never
+  ]: A[K] extends Effect<infer P, infer D, any>
+    ? Bound extends true
       ? EventCallable<P>
       : FxCommand<C, P, D>
-    : U extends EventCallable<infer P>
-      ? EventCallable<At extends true ? P : Cmd<P>>
-      : U extends Event<infer P>
-        ? Event<At extends true ? P : { id: string; payload: P }>
-        : never;
-type Members<C, A, At extends boolean> = {
+    : A[K] extends EventCallable<infer P>
+      ? EventCallable<Bound extends true ? P : Cmd<P>>
+      : never;
+};
+type Outputs<A, Bound extends boolean> = {
   readonly [
-    K in keyof A as A[K] extends Store<any>
+    K in keyof A as A[K] extends EventCallable<any> | Effect<any, any, any>
       ? never
-      : A[K] extends Nested
-        ? At extends true
-          ? K
-          : never
-        : K
-  ]: Member<C, A[K], At>;
+      : A[K] extends Event<any>
+        ? K
+        : never
+  ]: A[K] extends Event<infer P>
+    ? Event<Bound extends true ? P : { id: string; payload: P }>
+    : never;
 };
 type Input<C> = undefined extends C ? { payload?: C } : { payload: C };
 type Creation<C> = Input<C> & { id: string };
 type Optional<C, T> = undefined extends C ? T | void : T;
-export type At<C, A> = Members<C, A, true> & {
+export type At<C, A> = Commands<C, A, true> & {
+  readonly outputs: Outputs<A, true>;
   readonly instance: {
+    readonly models: {
+      readonly [K in keyof A as A[K] extends Nested ? K : never]: A[K];
+    };
     $id: Store<string | null>;
     $state: Store<Row<A> | null>;
     create: EventCallable<Optional<C, C>>;
@@ -78,7 +82,8 @@ export type Failure = {
   error: unknown;
   path: readonly { model: string; id: string }[];
 };
-export type Model<C, A> = Members<C, A, false> & {
+export type Model<C, A> = Commands<C, A, false> & {
+  readonly outputs: Outputs<A, false>;
   readonly [modelRef]: [C, A];
   readonly instances: {
     $ids: Store<string[]>;
@@ -86,7 +91,8 @@ export type Model<C, A> = Members<C, A, false> & {
     $items: Store<Row<A>[]>;
     $count: Store<number>;
     create: EventCallable<Creation<C> | readonly Creation<C>[]>;
-    reset: EventCallable<string | readonly string[] | void>;
+    reset: EventCallable<string | readonly string[]>;
+    readonly resetAll: EventCallable<void>;
     addFx: Effect<
       Optional<C, Input<C> | readonly Input<C>[]>,
       string[],

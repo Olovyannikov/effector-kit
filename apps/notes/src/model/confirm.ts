@@ -15,7 +15,7 @@ export const Confirmations = model(
 );
 
 perform({
-  clock: Confirmations.answered,
+  clock: Confirmations.outputs.answered,
   target: {
     close: Confirmations.instances.delete,
     remove: Notes.instances.delete,

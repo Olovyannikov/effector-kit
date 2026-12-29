@@ -26,7 +26,7 @@ test.each(['object', 'functional', 'nested'])(
       const parents = model(() => ({ Rows: createRows() })).instances;
       parents.create({ id: 'p' });
       scopeBind(parents.create, { scope })({ id: 'p' });
-      return parents.at('p').Rows.instances;
+      return parents.at('p').instance.models.Rows.instances;
     }
     const instances = rows();
     instances.create({ id: 'x', payload: { title: 'public' } });
@@ -47,11 +47,12 @@ test('a nested binding created in a description keeps the caller’s row in its 
   const parents = model(() => ({ Rows: createRows() })).instances;
   const scope = fork();
   await allSettled(parents.create, { scope, params: { id: 'p' } });
-  await allSettled(parents.at('p').Rows.instances.create, {
+  await allSettled(parents.at('p').instance.models.Rows.instances.create, {
     scope,
     params: { id: 'x', payload: { title: 'private' } },
   });
-  const bind = () => parents.at('p').Rows.instances.at('x').instance.$state;
+  const bind = () =>
+    parents.at('p').instance.models.Rows.instances.at('x').instance.$state;
   let $row: ReturnType<typeof bind> | undefined;
   const readers = model(() => {
     $row = bind();
@@ -78,20 +79,24 @@ test('a lazy projection first read in a functional instance belongs to its origi
 
 test('unrelated forks cannot evict unchanged index groups', async () => {
   const Parent = model({ name: '' });
-  const Rows = model({ parent: null as string | null, done: false });
+  const Rows = model({
+    reference: null as string | null,
+    parent: null as string | null,
+    done: false,
+  });
   const { $idsByParent } = child({
     parent: Parent,
     children: Rows,
     field: 'parent',
   });
-  const { $idsByTarget } = ref({ from: Rows, field: 'parent', to: Parent });
+  const { $idsByTarget } = ref({ from: Rows, field: 'reference', to: Parent });
   const rows = Rows.instances;
   const selected = rows.filter(row => row.parent === 'p');
   async function seed(id: string) {
     const scope = fork();
     await allSettled(rows.create, {
       scope,
-      params: { id, payload: { parent: 'p' } },
+      params: { id, payload: { parent: 'p', reference: 'p' } },
     });
     return {
       scope,
@@ -224,11 +229,11 @@ test('first access to a nested model in a fork leaves its global projection empt
   const scope = fork();
   await allSettled(Parents.instances.create, { scope, params: { id: 'p' } });
   const readFx = createEffect(() => {
-    const children = parent.Children.instances;
+    const children = parent.instance.models.Children.instances;
     return [children.$items, children.$count];
   });
   await allSettled(readFx, { scope });
-  const children = parent.Children.instances;
+  const children = parent.instance.models.Children.instances;
 
   expect(scope.getState(children.$items)).toEqual([{ key: 'secret' }]);
   expect(children.$items.getState()).toEqual([]);
@@ -250,8 +255,9 @@ test('a late child binding keeps deeper projections out of global defaults', asy
   });
   const scope = fork();
   const $id = createStore('c');
-  const tasks = Parents.instances.at('p').Child.instances.at('c')
-    .Tasks.instances;
+  const tasks = Parents.instances
+    .at('p')
+    .instance.models.Child.instances.at('c').instance.models.Tasks.instances;
   await allSettled(Parents.instances.create, { scope, params: { id: 'p' } });
   await allSettled(child!.instances.create, { scope, params: { id: 'c' } });
   await allSettled(tasks.create, {
@@ -259,7 +265,7 @@ test('a late child binding keeps deeper projections out of global defaults', asy
     params: { id: 't', payload: 'private' },
   });
 
-  const late = child!.instances.at($id).Tasks.instances;
+  const late = child!.instances.at($id).instance.models.Tasks.instances;
   const $row = late.at('t').instance.$state;
   expect(scope.getState($row)).toEqual({ title: 'private' });
   expect(scope.getState(late.$items)).toEqual([{ title: 'private' }]);

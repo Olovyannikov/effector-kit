@@ -50,12 +50,16 @@ const exportFx = spawn(Exports.runFx);
 
 - Declare root models and bindings once. Define nested models inside the parent description. Deleting the parent also releases its children.
 - `Dialogs.instances.$ids` lists active ids and `Dialogs.instances.$state` contains the returned store values. `useModel(Dialogs, id)` gives values and bound commands, or `null`.
-- `Dialogs.answer({ id: 'a', payload: true })` sends a command. Subscribe to `Dialogs.answered` for actual delivery with `{ id, payload }`. The binding `dialog.answered` carries just the payload.
+- `Dialogs.answer({ id: 'a', payload: true })` sends a command. Subscribe to `Dialogs.outputs.answered` for actual delivery with `{ id, payload }`. The binding `dialog.outputs.answered` carries just the payload.
 - `exportFx('Report')` creates a temporary instance, calls its local `runFx` and releases the key before the outer effect settles.
 - For SSR, give the root a unique name or configure the Effector compiler plugin with `factories: ['@effector-tools/models']`. Run `await allSettled(Dialogs.instances.activate, { scope })` after `fork({ values })` and before hydration. Use `created` for initial requests and `restored` for restoration.
 - The model runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2.
 
 **Upgrading from 0.12** requires matching server and client versions. Version saved data separately or clear old snapshots. The previous core is available as `@effector-tools/models/legacy`. The UI adapters use the new model. See the [migration guide](https://olovyannikov.github.io/effector-kit/guide/migration-0-13).
+
+Access functional outputs through `binding.outputs` and children through `binding.instance.models`. Use `instances.reset(idOrIds)` for a selection and `instances.resetAll()` for all rows. Repeated `at` calls share a binding for the same address, interface and owner. Declare shared bindings at module level.
+
+For SSR, activate saved instances before hydration and use `useModel(model, id, { forceScope: true })` inside a provider. UI callbacks follow a rename and expire on deletion or restore. Keep live signals out of persisted values. For nested documents, `reconcile` replaces supplied lists and preserves omitted lists. Observe `failed` for preparation errors.
 
 ## Object models
 

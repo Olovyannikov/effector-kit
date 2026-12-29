@@ -3,29 +3,26 @@ import {
   createEvent,
   type EventCallable,
   is,
-  sample,
   type Store,
 } from 'effector';
 import {
-  bindingSource,
   commandClock,
+  ownedSelector,
   orderCommand,
   projectionFactory,
   reconcile,
   routeSelection,
   type SelectionCall,
-} from './runtime/graph';
+} from './effector/graph';
 
 import {
   internal,
-  resolveAlias,
-  type InstanceEventParams,
-  type Collection,
+  type Writer,
   type ModelLink,
   type CollectionState,
 } from './model';
 
-/** Источник для условия линзы: стор или объект со сторами, как в `combine`. */
+/** Источник для условия выборки: стор или объект со сторами, как в `combine`. */
 export type LensSource = Store<any> | Record<string, Store<any>>;
 
 /** Значение источника: значение стора или объект значений. */
@@ -38,26 +35,6 @@ export type LensSourceValue<Source> =
           ? Value
           : never;
       };
-
-/** Payload события выборки: тот же, что у события экземпляра, но без id. */
-type SelectionPayload<Payload> =
-  InstanceEventParams<Payload> extends { payload: infer Required }
-    ? Required
-    : InstanceEventParams<Payload> extends { payload?: infer Optional }
-      ? unknown extends Optional
-        ? void
-        : Optional | void
-      : void;
-
-/** Линза на поле выбранных экземпляров: прочитать его и записать. */
-export interface FieldLens<Value> {
-  /** Значения поля у выбранных экземпляров, в их порядке. */
-  readonly $values: Store<Value[]>;
-  /** Записывает значение в поле каждого выбранного экземпляра. */
-  readonly set: EventCallable<Value>;
-  /** Применяет функцию к полю каждого выбранного экземпляра. */
-  readonly over: EventCallable<(value: Value) => Value>;
-}
 
 type Filter<State, Result> = {
   (predicate: (state: State, id: string) => boolean): Result;
@@ -79,60 +56,15 @@ type SortBy<State, Result> = {
   ): Result;
 };
 
-/**
- * Линза — описание выборки экземпляров модели. Сама она ничего не хранит и не делает:
- * из неё берутся сторы (что выбрано сейчас) и события (что сделать с выбранным).
- *
- * Выборка вычисляется в момент записи, по текущему состоянию модели, — поэтому событие
- * линзы можно ставить в `target` напрямую, без `source` и без списка id.
- */
-export interface Lens<
-  State extends object,
-  Payloads extends Record<string, unknown>,
-> {
-  /**
-   * Сужает выборку условием. С источником условие видит и другие сторы — фильтр из
-   * интерфейса, экземпляры другой модели:
-   *
-   * ```ts
-   * lens(Todos).where($filter, (todo, filter) => filter === 'all' || todo.completed);
-   * ```
-   *
-   * Запись через такую линзу читает источник как `sample` с `source`.
-   */
-  readonly where: Filter<State, Lens<State, Payloads>>;
-  /** Сужает выборку перечисленными id; порядок остаётся порядком модели. */
-  readonly only: (ids: readonly string[]) => Lens<State, Payloads>;
-  /**
-   * Упорядочивает выборку функцией сравнения, как `Array.prototype.sort`; экземпляры,
-   * которые она считает равными, остаются в порядке модели. Сама модель не меняется.
-   */
-  readonly sortBy: SortBy<State, Lens<State, Payloads>>;
-  /** Первый из выбранных. */
-  readonly first: () => Lens<State, Payloads>;
-  /** Последний из выбранных. */
-  readonly last: () => Lens<State, Payloads>;
-  /** Линза на поле выбранных экземпляров. */
-  readonly field: <K extends keyof State & string>(
-    key: K,
-  ) => FieldLens<State[K]>;
-
-  /** Id выбранных экземпляров; обновляется, только когда меняется набор или порядок. */
+export interface Selection<S extends object> {
   readonly $ids: Store<string[]>;
-  /** Выбранные экземпляры; обновляется, только когда меняется хотя бы один из них. */
-  readonly $items: Store<State[]>;
+  readonly $items: Store<S[]>;
   readonly $count: Store<number>;
-
-  /** Дополняет поля или применяет функцию к каждому выбранному экземпляру. */
-  readonly update: EventCallable<Partial<State> | ((state: State) => State)>;
-  /** Удаляет выбранные экземпляры. */
+  readonly update: EventCallable<Partial<S> | ((state: S) => S)>;
   readonly delete: EventCallable<void>;
-  /** События экземпляра, применённые к каждому выбранному. */
-  readonly events: {
-    readonly [K in keyof Payloads]: EventCallable<
-      SelectionPayload<Payloads[K]>
-    >;
-  };
+  readonly $state: Store<Record<string, S>>;
+  readonly filter: Filter<S, Selection<S>>;
+  readonly sortBy: SortBy<S, Selection<S>>;
 }
 
 // Значения сторов-источников, в порядке их добавления.
@@ -145,9 +77,9 @@ type Select<State> = (
 const noContext: Context = [];
 
 const toStore = (source: unknown): Store<unknown> => {
-  if (is.store(source)) return bindingSource(source);
+  if (is.store(source)) return source;
   const stores = source as Record<string, Store<unknown>>;
-  for (const $store of Object.values(stores)) bindingSource($store);
+
   return combine(stores);
 };
 
@@ -161,7 +93,7 @@ function stable<T>($items: Store<T[]>): Store<T[]> {
   );
 }
 
-// Свойство, которое вычисляется при первом обращении: юниты линзы создаются,
+// Свойство, которое вычисляется при первом обращении: юниты выборки создаются,
 // только если они нужны, и только один раз.
 function lazy<Target extends object, Key extends string, Value>(
   inRegion: ReturnType<typeof projectionFactory>,
@@ -185,17 +117,12 @@ function lazy<Target extends object, Key extends string, Value>(
   });
 }
 
-function createLens<
-  State extends object,
-  Payloads extends Record<string, unknown>,
->(
-  model: Collection<State, Payloads>,
-  select: Select<State>,
-  // Сторы, от которых зависит выборка: их значения приходят в `select` вторым аргументом.
-  deps: readonly Store<unknown>[],
-  mode: 'lens' | 'selection',
-): Lens<State, Payloads> {
-  const inRegion = projectionFactory();
+export function selection<State extends object>(
+  model: Writer<State>,
+  inRegion: ReturnType<typeof projectionFactory>,
+  select: Select<State> = state => state.ids,
+  deps: readonly Store<unknown>[] = [],
+): Selection<State> {
   const narrow = (
     next: (
       ids: string[],
@@ -203,12 +130,12 @@ function createLens<
       context: Context,
     ) => string[],
     dep?: Store<unknown>,
-  ): Lens<State, Payloads> =>
-    createLens(
+  ): Selection<State> =>
+    selection(
       model,
+      projectionFactory(),
       (state, context) => next(select(state, context), state, context),
       dep === undefined ? deps : [...deps, dep],
-      mode,
     );
 
   // Значение источника, добавленного этим шагом: оно последнее среди своих.
@@ -224,14 +151,12 @@ function createLens<
           compute(state as CollectionState<State>, context),
         );
 
-  // У выборок зависимости читаются на шаге записи. Старые линзы с источниками
-  // сохраняют поведение sample с объединением вызовов за один такт.
   const command = <Payload>(
     to: 'applySelected' | 'deleteSelected',
     fn: (call: SelectionCall<Payload>) => unknown,
   ): EventCallable<Payload> => {
     const event = createEvent<Payload>();
-    if (mode === 'selection') orderCommand(event);
+    orderCommand(event);
     const accepted = commandClock(event, deps);
 
     if (deps.length === 0) {
@@ -249,15 +174,7 @@ function createLens<
 
     const target = { to, fn } as ModelLink<State, SelectionCall<Payload>>;
     const called = createEvent<SelectionCall<Payload>>();
-    if (mode === 'selection')
-      routeSelection(accepted, combine([...deps]), called);
-    else
-      sample({
-        clock: accepted,
-        source: [...deps],
-        fn: (context, payload) => ({ payload, context }),
-        target: called,
-      });
+    routeSelection(accepted, combine([...deps]), called);
     model[internal].link(called, target, true);
 
     return event;
@@ -273,114 +190,96 @@ function createLens<
       change: change(payload),
     }));
 
-  const lens = {
-    where: (...args: unknown[]) => {
-      if (args.length === 1) {
-        const predicate = args[0] as (state: State, id: string) => boolean;
+  function refine(args: unknown[], create: () => Selection<State>) {
+    const inputs = sources(args);
+    const selection = inRegion(create, 'caller', inputs);
+    // A selector can disappear while an external caller still holds the
+    // selection. Build attempts now so they can be called after teardown.
+    if (inputs.some(ownedSelector)) {
+      void selection.update;
+      void selection.delete;
+    }
+    return selection;
+  }
 
-        return narrow((ids, state) =>
-          ids.filter(id => predicate(state.instances[id]!, id)),
+  function sources(args: unknown[]): Store<unknown>[] {
+    if (args.length === 1) return [];
+    const source = args[0] as LensSource;
+    return is.store(source) ? [source] : Object.values(source);
+  }
+
+  const view = {
+    filter: (...args: unknown[]) =>
+      refine(args, () => {
+        if (args.length === 1) {
+          const predicate = args[0] as (state: State, id: string) => boolean;
+
+          return narrow((ids, state) =>
+            ids.filter(id => predicate(state.instances[id]!, id)),
+          );
+        }
+
+        const predicate = args[1] as (
+          state: State,
+          source: unknown,
+          id: string,
+        ) => boolean;
+
+        return narrow(
+          (ids, state, context) =>
+            ids.filter(id => predicate(state.instances[id]!, own(context), id)),
+          toStore(args[0]),
         );
-      }
-
-      const predicate = args[1] as (
-        state: State,
-        source: unknown,
-        id: string,
-      ) => boolean;
-
-      return narrow(
-        (ids, state, context) =>
-          ids.filter(id => predicate(state.instances[id]!, own(context), id)),
-        toStore(args[0]),
-      );
-    },
-    // Алиас годится, как и id: он означает свой настоящий экземпляр.
-    only: allowed =>
-      narrow((ids, state) => {
-        const set = new Set(allowed.map(id => resolveAlias(state.aliases, id)));
-
-        return ids.filter(id => set.has(id));
       }),
-    sortBy: (...args: unknown[]) => {
-      if (args.length === 1) {
-        const compare = args[0] as (a: State, b: State) => number;
+    sortBy: (...args: unknown[]) =>
+      refine(args, () => {
+        if (args.length === 1) {
+          const compare = args[0] as (a: State, b: State) => number;
 
-        return narrow((ids, state) =>
-          [...ids].sort((a, b) =>
-            compare(state.instances[a]!, state.instances[b]!),
-          ),
+          return narrow((ids, state) =>
+            [...ids].sort((a, b) =>
+              compare(state.instances[a]!, state.instances[b]!),
+            ),
+          );
+        }
+
+        const compare = args[1] as (
+          a: State,
+          b: State,
+          source: unknown,
+        ) => number;
+
+        return narrow(
+          (ids, state, context) =>
+            [...ids].sort((a, b) =>
+              compare(state.instances[a]!, state.instances[b]!, own(context)),
+            ),
+          toStore(args[0]),
         );
-      }
-
-      const compare = args[1] as (
-        a: State,
-        b: State,
-        source: unknown,
-      ) => number;
-
-      return narrow(
-        (ids, state, context) =>
-          [...ids].sort((a, b) =>
-            compare(state.instances[a]!, state.instances[b]!, own(context)),
-          ),
-        toStore(args[0]),
-      );
-    },
-    first: () => narrow(ids => ids.slice(0, 1)),
-    last: () => narrow(ids => ids.slice(-1)),
-
-    field: key => {
-      const focus = {} as FieldLens<State[typeof key]>;
-      const write = (instance: State, value: State[typeof key]): State =>
-        Object.is(instance[key], value)
-          ? instance
-          : { ...instance, [key]: value };
-
-      lazy(inRegion, focus, '$values', () =>
-        stable(
-          derive((state, context) =>
-            select(state, context).map(id => state.instances[id]![key]),
-          ),
-        ),
-      );
-      lazy(inRegion, focus, 'set', () =>
-        applies<State[typeof key]>(
-          'update',
-          value => instance => write(instance, value),
-        ),
-      );
-      lazy(inRegion, focus, 'over', () =>
-        applies<(value: State[typeof key]) => State[typeof key]>(
-          'update',
-          change => instance => write(instance, change(instance[key])),
-        ),
-      );
-
-      return focus;
-    },
-  } as Lens<State, Payloads>;
-
-  lazy(inRegion, lens, '$ids', () => stable(derive(select)));
-  lazy(inRegion, lens, '$items', () =>
+      }),
+  } as Selection<State>;
+  lazy(inRegion, view, '$ids', () => stable(derive(select)));
+  lazy(inRegion, view, '$items', () =>
     stable(
-      derive((state, context) =>
-        select(state, context).map(id => state.instances[id]!),
+      combine(view.$ids, model.$instances, (ids, rows) =>
+        ids.map(id => rows[id]!),
       ),
     ),
   );
-  lazy(inRegion, lens, '$count', () =>
-    derive((state, context) => select(state, context).length),
+  lazy(inRegion, view, '$count', () => view.$ids.map(ids => ids.length));
+  lazy(inRegion, view, '$state', () =>
+    combine(view.$ids, view.$items, (ids, rows) =>
+      Object.fromEntries(ids.map((id, i) => [id, rows[i]!])),
+    ),
   );
-
-  lazy(inRegion, lens, 'update', () =>
+  lazy(inRegion, view, 'update', () =>
     applies<Partial<State> | ((state: State) => State)>(
       'update',
       data => instance =>
         typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
-  lazy(inRegion, lens, 'delete', () =>
+  lazy(inRegion, view, 'delete', () =>
     command<void>(
       'deleteSelected',
       ({ context }) =>
@@ -388,107 +287,5 @@ function createLens<
           select(state, context),
     ),
   );
-  lazy(inRegion, lens, 'events', () => {
-    const events: Record<string, EventCallable<unknown>> = {};
-
-    for (const [action, reducer] of Object.entries(model[internal].reducers)) {
-      events[action] = applies<unknown>(
-        action,
-        payload => instance =>
-          (reducer as (state: State, payload: unknown) => State | null)(
-            instance,
-            payload,
-          ),
-      );
-    }
-
-    return events;
-  });
-
-  return lens;
-}
-
-/**
- * Линза на все экземпляры модели. Сужается через `where`, `only`, `first`, `last`;
- * `field` даёт линзу на поле выбранных экземпляров.
- *
- * ```ts
- * const completed = lens(Todos).where(todo => todo.completed);
- *
- * sample({ clock: completedCleared, target: completed.delete });
- * sample({ clock: allToggled, target: lens(Todos).field('completed').set });
- * ```
- *
- * Линзы, как и любые юниты, объявляются на уровне модуля.
- */
-export function lens<
-  State extends object,
-  Payloads extends Record<string, unknown>,
->(collection: Collection<State, Payloads>): Lens<State, Payloads> {
-  return createLens(collection, state => state.ids, [], 'lens');
-}
-
-// Object models use the same selection and write path as lenses. The public
-// surface only exposes the ordered stores and the two selection commands.
-type DataLens<S extends object> = Lens<S, Record<never, unknown>>;
-export interface Selection<S extends object> {
-  readonly $ids: Store<string[]>;
-  readonly $items: Store<S[]>;
-  readonly $count: Store<number>;
-  readonly update: EventCallable<Partial<S> | ((state: S) => S)>;
-  readonly delete: EventCallable<void>;
-  readonly $state: Store<Record<string, S>>;
-  readonly filter: Filter<S, Selection<S>>;
-  readonly sortBy: SortBy<S, Selection<S>>;
-}
-
-export function selection<S extends object>(
-  rows: Collection<S, Record<never, unknown>>,
-  inModel: ReturnType<typeof projectionFactory>,
-): Selection<S> {
-  function project(
-    source: DataLens<S>,
-    inRegion = projectionFactory(),
-  ): Selection<S> {
-    let $state: Store<Record<string, S>> | undefined;
-    return {
-      filter: (...args: unknown[]) =>
-        inRegion(
-          () => project(Reflect.apply(source.where, source, args)),
-          'caller',
-        ),
-      sortBy: (...args: unknown[]) =>
-        inRegion(
-          () => project(Reflect.apply(source.sortBy, source, args)),
-          'caller',
-        ),
-      get $state() {
-        return ($state ??= inRegion(() =>
-          combine(source.$ids, source.$items, (ids, items) =>
-            Object.fromEntries(ids.map((id, index) => [id, items[index]!])),
-          ),
-        ));
-      },
-      get $ids() {
-        return source.$ids;
-      },
-      get $items() {
-        return source.$items;
-      },
-      get $count() {
-        return source.$count;
-      },
-      get update() {
-        return source.update;
-      },
-      get delete() {
-        return source.delete;
-      },
-    };
-  }
-  // With a reactive source, keep every command even within a single tick.
-  return project(
-    createLens(rows, state => state.ids, [], 'selection'),
-    inModel,
-  );
+  return view;
 }

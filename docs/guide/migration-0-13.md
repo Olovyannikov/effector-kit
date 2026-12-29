@@ -18,6 +18,16 @@ This section covers the development branch. Keep 0.13 installed until all collec
 
 Duplicate `create` now skips existing ids. Use `upsert` for a patch or supply a full replacement value. `created` and `deleted` fire once per id. Use `addFx.doneData` for the whole generated batch. Replace `autoCreate` with explicit `upsert`. Replace `applied` and `missed` with domain events where needed. Update any external selection on `renamed`. Resolve old aliases to canonical ids in stored references before upgrading. An old id stops working after rename.
 
+### Functional models and UI
+
+| Previous access | New access |
+| --- | --- |
+| `Notes.edited`, `note.edited` | `Notes.outputs.edited`, `note.outputs.edited` |
+| `project.Tasks` | `project.instance.models.Tasks` |
+| `instances.reset()` | `instances.resetAll()` |
+
+Rename any functional field named `outputs`. Keep `instance.reset()` for a single binding. Move cross-scope bindings to module scope. Use `at` to follow an address across deletion and recreation. UI commands expire on deletion and restore. Replace persisted signal samples with derived values or application codecs before loading old snapshots.
+
 ## Migrate snapshots {#snapshots}
 
 Use matching server and client builds. A collection named `todos` used the SID `effector-models:todos`. To hydrate the old payload directly, pass that full SID as the new name. The reader ignores aliases and defaults a missing counter to zero. For explicit restore, migrate the snapshot as follows.
@@ -83,7 +93,7 @@ Replace `Editor.keyed('editors')` with the `Editors` declaration above. Reuse th
 | `Editors.events.edit` | `Editors.edit` |
 | `Editors.at($id).events.edit` | `Editors.instances.at($id).edit` |
 | `Editors.at($id).$state` | `Editors.instances.at($id).instance.$state` |
-| `Editors.emitted.edited` | `Editors.edited` |
+| `Editors.emitted.edited` | `Editors.outputs.edited` |
 | `createEffect(p => Exports.spawn.runFx(p))` | `spawn(Exports.runFx)` |
 | `Payments.effect(handler)` | `spawn(Payments.payFx)` |
 
@@ -91,7 +101,7 @@ Move the asynchronous operation into a local effect like `payFx` in [Food](./exa
 
 ## Review event subscriptions {#events}
 
-A subscription to `Editors.edit` observes a command attempt, even for an unknown id. For the old `Editors.emitted.edit` behaviour, return `edited: edit.map(text => text)` as above and subscribe to `Editors.edited`. It reports each local event with its id. See [commands and events](./models#commands).
+A subscription to `Editors.edit` observes a command attempt, even for an unknown id. For the old `Editors.emitted.edit` behaviour, return `edited: edit.map(text => text)` as above and subscribe to `Editors.outputs.edited`. It reports each local event with its id. See [commands and events](./models#commands).
 
 `Editors.instances.deleted` emits one `{ id, state }` per deleted active instance. Previously `Editors.deleted` emitted an array of ids. Remove `destroyOnDelete` and manual `destroy` calls. The runtime disposes of the instance on deletion.
 

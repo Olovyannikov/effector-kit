@@ -55,7 +55,7 @@ test('reset only affects opted-in local units, including a changing selection', 
   expect(a.getState(selected.$state)).toEqual({ title: 'new', changes: 0 });
   await allSettled(i.reset, { scope: a, params: ['a', 'missing'] });
   expect(a.getState(i.$items).map(v => v.title)).toEqual(['', 'new']);
-  await allSettled(i.reset, { scope: a, params: undefined });
+  await allSettled(i.resetAll, { scope: a });
   expect(a.getState(i.$items).map(v => v.title)).toEqual(['', '']);
   expect(b.getState(i.$items).map(v => v.title)).toEqual(['A', 'B']);
 });
@@ -217,7 +217,7 @@ test('nested additions follow selection, preserve counters on cold deletion and 
   const $selected = createStore<string | null>(null, {
     serialize: 'ignore',
   }).on(select, (_, v) => v);
-  const i = Projects.instances.at($selected).Editors.instances;
+  const i = Projects.instances.at($selected).instance.models.Editors.instances;
   const server = fork();
   await allSettled(Projects.instances.create, {
     scope: server,

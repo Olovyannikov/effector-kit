@@ -1,14 +1,14 @@
 // Historical regression tests exercise the private writer and its old bindings.
 // No package entry point exposes these helpers.
 export { model } from '../../lib';
+export { collection } from './collection';
 export {
-  collection,
   collectionState,
   resolveAlias,
   type Ids,
   type MoveParams,
 } from '../../lib/model';
-export { lens } from '../../lib/lens';
+export { lens } from './lens';
 export { collectionComputed as computed } from '../../lib/computed';
 import {
   normalizeRows,

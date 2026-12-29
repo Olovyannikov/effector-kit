@@ -48,7 +48,7 @@ test('a React hook can use a nested binding made before either model exists', as
     });
     return { Rows };
   });
-  const Rows = Groups.instances.at('g').Rows;
+  const Rows = Groups.instances.at('g').instance.models.Rows;
   const { result } = renderHook(() => useModel(Rows, 'a'), {
     wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
   });
@@ -267,4 +267,60 @@ test('a reference list rerenders only when the selected target gains or loses a 
   });
   expect(result.current).toBeNull();
   expect(renders).toBe(3);
+});
+
+test('callbacks follow a rename and expire before an attempt on a replacement', () => {
+  const rows = model({ n: 0 }, { inc: s => ({ n: s.n + 1 }) });
+  const i = rows.instances;
+  i.create({ id: 'a' });
+  const { result, unmount } = renderHook(() => useModel(rows, 'a'));
+  const old = result.current!;
+  const calls: string[] = [];
+  rows.inc.watch(call => {
+    if ('id' in call) calls.push(String(call.id));
+  });
+  act(() => {
+    old.instance.rename('b');
+    old.inc();
+  });
+  expect(i.$state.getState().b?.n).toBe(1);
+  unmount();
+  old.inc();
+  i.delete('b');
+  i.create([{ id: 'b' }, { id: 'a' }]);
+  old.inc();
+  expect(calls).toEqual(['b', 'b']);
+  const hook = renderHook(() => useModel(rows, 'a'));
+  const previous = hook.result.current!;
+  act(() => i.restore(i.$snapshot.getState()));
+  act(() => previous.inc());
+  expect(calls).toEqual(['b', 'b']);
+  act(() => hook.result.current!.inc());
+  expect(calls).toEqual(['b', 'b', 'a']);
+});
+test('functional callbacks expire on same-tick recreation', () => {
+  const rows = model(() => ({ inc: createEvent() }));
+  const i = rows.instances;
+  i.create({ id: 'a' });
+  const { result } = renderHook(() => useModel(rows, 'a'));
+  const old = result.current!;
+  const calls: string[] = [];
+  rows.inc.watch(call => {
+    if ('id' in call) calls.push(String(call.id));
+  });
+  act(() => {
+    i.delete('a');
+    i.create({ id: 'a' });
+    old.inc();
+  });
+  expect(calls).toEqual([]);
+  act(() => result.current!.inc());
+  expect(calls).toEqual(['a']);
+});
+
+test('strict mode requires a provider even for an empty selection', () => {
+  const rows = model({ n: 0 });
+  expect(() =>
+    renderHook(() => useModel(rows, null, { forceScope: true })),
+  ).toThrow(/scope|Provider/i);
 });

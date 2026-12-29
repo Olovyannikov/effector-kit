@@ -17,21 +17,22 @@ import {
   projectionFactory,
   publish,
   route,
-} from './runtime/graph';
+} from './effector/graph';
 import { type AtId } from './at';
 import { selection, type Selection } from './lens';
-import { factorySid } from './factory-sid';
+import { factorySid } from './effector/factory-sid';
 import {
-  buildCollection,
+  createWriter,
   internal,
   snapshotOf,
   setOwn,
   type ObjectSnapshot,
+  type SnapshotInput,
   type Created,
   type Deleted,
   type Ids,
   type Instances,
-  type Collection,
+  type Writer,
   type CollectionState,
   type CreateParams,
   type MoveParams,
@@ -40,6 +41,7 @@ import {
 import { model as functional, type ModelOptions } from './runtime/model';
 import type { Cmd } from './runtime/types';
 
+import { track } from './runtime/lifetime';
 const reserved = [
   'api',
   'instance',
@@ -55,17 +57,19 @@ type Data<S extends object> = S &
   Free<Reserved>;
 type Payloads = Record<string, unknown>;
 type Empty = Record<never, unknown>;
-type Actions<S, P extends Payloads, Used> = {
+type Arguments = Record<string, [payload?: unknown]>;
+type PayloadOf<P extends Arguments> = {
+  [K in keyof P]: P[K] extends [] ? void : P[K][0];
+};
+type Actions<S, P extends Arguments, Used> = {
   [K in keyof P]: K extends Reserved | keyof S | keyof Used
     ? never
-    : (state: S, payload: P[K]) => S | null;
+    : (state: S, ...args: P[K]) => S | null;
 };
 type Commands<P, Bound extends boolean> = {
-  readonly [K in keyof P]: EventCallable<
-    Bound extends true ? Param<P[K]> : Cmd<Param<P[K]>>
-  >;
+  readonly [K in keyof P]: EventCallable<Bound extends true ? P[K] : Cmd<P[K]>>;
 };
-type Param<T> = unknown extends T ? void : T;
+
 type Input<S> = { payload?: Partial<S> };
 type Entry<S> = Input<S> & { id: string };
 type Batch<T> = T | readonly T[];
@@ -90,9 +94,9 @@ export type ObjectModel<
   S extends object,
   P extends Payloads = Empty,
 > = Commands<P, false> & {
-  api<N extends Payloads = Empty>(
+  api<N extends Arguments = Empty>(
     reducers: Actions<S, N, P>,
-  ): ObjectModel<S, P & N>;
+  ): ObjectModel<S, P & PayloadOf<N>>;
   readonly instances: {
     readonly [internal]: { readonly defaults: S };
     readonly filter: Selection<S>['filter'];
@@ -102,7 +106,7 @@ export type ObjectModel<
     readonly $items: Store<S[]>;
     readonly $count: Store<number>;
     readonly $snapshot: Store<ObjectSnapshot<S>>;
-    readonly restore: EventCallable<ObjectSnapshot<S>>;
+    readonly restore: EventCallable<SnapshotInput<S>>;
     readonly seed: (
       state: Instances<S>,
     ) => [StoreWritable<CollectionState<S>>, CollectionState<S>];
@@ -114,7 +118,8 @@ export type ObjectModel<
     readonly upsert: EventCallable<Batch<Entry<S>>>;
     readonly set: EventCallable<readonly Entry<S>[]>;
     readonly addFx: Effect<Batch<Input<S>> | void, string[]>;
-    readonly reset: EventCallable<Ids | void>;
+    readonly reset: EventCallable<Ids>;
+    readonly resetAll: EventCallable<void>;
     readonly clear: EventCallable<void>;
     readonly move: EventCallable<MoveParams>;
     readonly rename: EventCallable<RenameParams>;
@@ -125,11 +130,11 @@ export type ObjectModel<
 
 type ObjectFactory = {
   <S extends object>(initial: Data<S>): ObjectModel<S>;
-  <S extends object, P extends Payloads = Empty>(
+  <S extends object, P extends Arguments = Empty>(
     initial: Data<S>,
     reducers: Actions<S, P, Empty>,
     options?: ObjectModelOptions,
-  ): ObjectModel<S, P>;
+  ): ObjectModel<S, PayloadOf<P>>;
 };
 
 // A callable first argument always describes a graph. No option or data
@@ -173,8 +178,8 @@ function entries<S>(values: Batch<Entry<S>>): CreateParams<S>[] {
 }
 
 function operations<S extends object>(
-  rows: Collection<S, Empty>,
-  restore: EventCallable<ObjectSnapshot<S>>,
+  rows: Writer<S>,
+  restore: EventCallable<SnapshotInput<S>>,
 ) {
   // Connect directly to the writer, so create and commands in one tick
   // arrive at the same graph depth.
@@ -182,7 +187,8 @@ function operations<S extends object>(
   const upsert = createEvent<Batch<Entry<S>>>();
   const set = createEvent<readonly Entry<S>[]>();
   const update = createEvent<{ id: Ids; payload: Patch<S> }>();
-  const reset = createEvent<Ids | void>();
+  const reset = createEvent<Ids>();
+  const resetAll = createEvent();
   const { link } = rows[internal];
   link(create, { to: 'create', fn: entries<S> }, true);
   link(upsert, { to: 'upsert', fn: entries<S> }, true);
@@ -208,7 +214,19 @@ function operations<S extends object>(
       to: 'applySelected',
       fn: ids => ({
         action: 'reset',
-        select: state => (ids === undefined ? state.ids : idsOf(ids)),
+        select: () => idsOf(ids ?? []),
+        change: () => ({ ...rows.defaults }),
+      }),
+    },
+    true,
+  );
+  link(
+    resetAll,
+    {
+      to: 'applySelected',
+      fn: () => ({
+        action: 'reset',
+        select: state => state.ids,
         change: () => ({ ...rows.defaults }),
       }),
     },
@@ -229,6 +247,7 @@ function operations<S extends object>(
       set,
       update,
       reset,
+      resetAll,
       restore,
       delete: rows.delete,
       clear: rows.clear,
@@ -250,7 +269,7 @@ function idsOf(ids: Ids): string[] {
 type Call = { id: Ids; payload?: unknown };
 type CommandsMap = Record<string, EventCallable<Batch<Call>>>;
 function register<S extends object>(
-  rows: Collection<S, Empty>,
+  rows: Writer<S>,
   action: string,
   reduce: (s: S, p: unknown) => S | null,
 ) {
@@ -304,12 +323,12 @@ function objectModel<S extends object>(
   checkKeys(initial);
 
   const name = options.name ?? factorySid();
-  const restore = createEvent<ObjectSnapshot<S>>();
+  const restore = createEvent<SnapshotInput<S>>();
   const created = createEvent<Created<S>>();
   const deleted = createEvent<Deleted<S>>();
   const renamed = createEvent<RenameParams>();
   const applying = createEvent<CollectionState<S>>();
-  const rows = buildCollection(
+  const { rows } = createWriter(
     {
       name: name ?? 'model',
       defaults: initial,
@@ -325,6 +344,7 @@ function objectModel<S extends object>(
     },
   );
   const inModel = projectionFactory();
+  track(rows.$instances, rows.$state, inModel);
   const all = selection(rows, inModel);
   const shared = {
     ...operations(rows, restore),
@@ -345,7 +365,7 @@ function objectModel<S extends object>(
     }
 
     function at($id: Store<string | null>, $publicId: Store<string | null>) {
-      const $state = combine($id, shared.$state, (key, states) =>
+      const $state = combine($publicId, shared.$state, (key, states) =>
         key !== null && Object.hasOwn(states, key) ? states[key]! : null,
       );
       function bind<P, T>(

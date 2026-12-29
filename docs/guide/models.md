@@ -61,9 +61,9 @@ const $draft = note.instance.$state
 note.edit('Final')
 ```
 
-`at` also accepts a string. Declare bindings once. Each command reads the current id. A missing selection gives `null` state and skips delivery. A binding follows a replacement instance with the same id. For a collection use [`Todos.at(id)`](./collections#at).
+`at` also accepts a string. Declare bindings once. Each command reads the current id. A missing selection gives `null` state and skips delivery. A binding follows a replacement instance with the same id. For a collection use [`Todos.instances.at(id)`](./collections#at).
 
-In the development version, `note.instance.reset()` fires the local `reset` event. Here `$text` returns to the empty string. Other stores keep their values unless they handle `reset`. Use `Notes.instances.reset(['a', 'b'])` for several notes or `Notes.instances.reset()` for all of them.
+In the development version, `note.instance.reset()` fires the local `reset` event. Here `$text` returns to the empty string. Other stores keep their values unless they handle `reset`. Use `Notes.instances.reset(['a', 'b'])` for several notes or `Notes.instances.resetAll()` for all of them.
 
 When you have no id yet, `Notes.instances.addFx({ payload: 'Draft' })` resolves to an array of generated ids. Pass `[{ payload: 'Draft' }, { payload: 'Plan' }]` for two notes. A creation failure rejects the entire batch.
 
@@ -73,13 +73,13 @@ When you have no id yet, `Notes.instances.addFx({ payload: 'Draft' })` resolves 
 
 ```ts
 const logged = createEvent<{ id: string; payload: string }>()
-sample({ clock: Notes.edited, target: logged })
+sample({ clock: Notes.outputs.edited, target: logged })
 
 Notes.edit({ id: ['a', 'b'], payload: 'Shared' })
 Notes.edit([{ id: 'a', payload: 'A' }, { id: 'b', payload: 'B' }])
 ```
 
-A callable event or effect becomes a command. `Notes.edit` reports the attempt, even if an id is missing. Return a derived event such as `edited` to observe actual delivery. `Notes.edited` fires once per local emission with `{ id, payload }`. `note.edited` carries just the text. These subscriptions work before the first creation.
+A callable event or effect becomes a command. `Notes.edit` reports the attempt, even if an id is missing. Return a derived event such as `edited` to observe actual delivery. `Notes.outputs.edited` fires once per local emission with `{ id, payload }`. `note.outputs.edited` carries just the text. These subscriptions work before the first creation.
 
 ### Shared events and stores {#shared-units}
 
@@ -119,7 +119,7 @@ function Editor({ id }: { id: string }) {
 
 In the development version, both model forms expose `instance.id`, `instance.reset()` and `instance.delete()`. Object models also have `instance.update(patch)` and `instance.rename(to)`. For a [union](./api#union), pass a `{ kind, id }` reference and check `view.kind` to narrow the fields and commands.
 
-Solid returns an accessor and Vue returns a computed ref. A saved command stays bound to its original id. To reset the currently selected note after a switch, read the view inside the handler.
+Solid returns an accessor and Vue returns a computed ref. Use `useModel(Model, id, { forceScope: true })` with a provider for SSR. A saved command follows its original instance across selection changes, unmount and rename. Deletion or a successful restore invalidates the callback, even when the same id reappears immediately.
 
 ```ts
 import { useModel as useSolidModel } from '@effector-tools/models/solid'
@@ -228,21 +228,19 @@ const Projects = model(() => {
 
 const project = Projects.instances.at('p')
 Projects.instances.create({ id: 'p' })
-project.Tasks.instances.create({ id: 't' })
+project.instance.models.Tasks.instances.create({ id: 't' })
 Projects.instances.delete('p')
 ```
 
 Each project owns the models declared synchronously inside it, including private ones. Deleting a project disposes of its tasks. A sibling project can have its own task `t`.
 
-Use `project.Tasks` across scopes. The local `Tasks` inside the description belongs to one project in one scope. In another scope its commands are ignored and `addFx` and `spawn` reject with `AbortError`.
+Use `project.instance.models.Tasks` across scopes. The local `Tasks` inside the description belongs to one project in one scope. In another scope its commands are ignored and `addFx` and `spawn` reject with `AbortError`.
 
-If an instance creates a binding to a shared root, other scopes can use that binding until the instance is deleted. Read one of its stores or send a command through the binding to start receiving updates in that scope. The same rule applies in the global graph. Reading a selection does not subscribe the scope to its refinements or sibling bindings. After the owner is deleted, a saved `spawn` for a bound child rejects with `AbortError`.
-
-Keep a reference to the owning scope while using a binding or selector from another scope. If the garbage collector reclaims the owning scope, saved commands skip delivery and child `addFx` and `spawn` reject with `AbortError`. Delete instances explicitly when you need their abort and deletion handlers to run.
+Declare shared bindings at module level. Bindings, selections and indexes created by an instance belong to its scope. In another scope their projections are empty. Attempts remain observable, but selectors and writes are skipped. The global graph is a separate context. Child `addFx` and `spawn` reject with `AbortError`.
 
 If one instance creates a selection and another refines it with `filter` or `sortBy`, deleting either instance stops writes through the refined selection. This applies to both shared and private models. A binding that takes its id from the refined selection's `$ids` also stops accepting commands and receiving `instance.deleted` for later deletions.
 
-Commands read the current id directly, including when a change to the id store triggers a command through `sample` with `batch: false`. Selectors built with `map` or `combine` over shared stores follow the reading scope, even if a different instance creates the binding later.
+An unbatched command reads the current id directly. Calling `at` again with the same string or selector store in the same interface and owner returns the same binding. Registering a second reducer for the same store and event replaces the first.
 
 If the instance that supplied a selector is deleted, stop using bindings and selections that depend on it. They may still display the last value. Commands through them skip delivery, and child `addFx` and `spawn` reject with `AbortError`. Keep the selector at module level if it must outlive the instance. A local effect captured directly from the description also rejects direct calls in another scope or after deletion. Use the model command to address a replacement instance.
 
@@ -250,11 +248,11 @@ During deletion or rollback, instances stop listening to shared clocks before th
 
 The same lifetime applies to commands added by `.api()`, `union` and `normalize` inside a description. Once the owner starts closing or its scope is garbage collected, those commands skip writes to shared models. A normalizer also skips its `id` and `data` callbacks. Commands inherited from the original model keep their own lifetime.
 
-For shared root models, the stores of `union`, `child` and `ref` follow the reading scope, even when you first access `ref.$idsByTarget` after creation. Reading them does not install cascade rules or `sample` reactions from the owning instance in that scope. Delete and rename rules declared inside an instance only apply in its scope during its lifetime. This includes trees where parent and child belong to the same model. Declare a relation at module level if its rules should apply in every scope.
+A relation declared inside an instance only maintains links during that lifetime and in that scope. Declare shared relations at module level.
 
 Effector's `createWatch` without a `scope` observes all scopes. Pass the intended scope explicitly to limit the subscription.
 
-Before the first project exists, you can wire child commands such as `project.Tasks.kind`, `project.Tasks.graphite`, `project.Tasks.compositeName` and `project.Tasks.defaultConfig` directly. If you also inspect the binding with Effector's unit checks, read `project.Tasks.instances` first to identify the child model. Wait for the first successful creation before reading event metadata directly.
+Even before creation, `project.instance.models.Tasks.map` addresses a child command called `map`. A derived event such as `note.outputs.edited` is read-only from the first access. The first successful creation batch fixes the public keys and their kinds across scopes.
 
 If a binding selects the first task, deleting that task can move the selection to the next one. The binding still receives `instance.deleted` and events derived from the deleted task's `deleted` event.
 
@@ -291,13 +289,7 @@ client.getState(Drafts.instances.$state).a?.text // 'Draft'
 
 One root SID holds `{ ids, instances, lastId? }` for the whole tree. Each record contains `state` for returned source stores, `private` for private stores with SIDs and optionally `children` for nested models. Derived values are recomputed. Keep field names and private SIDs stable. For the [Farfetched query](#setup-queries-inside), pass `name: 'details'` to `createFarfetchedQuery` to give its private stores stable SIDs.
 
-When a store produced by `sample` contains an instance's `$signal`, the optional `signals` field records where it appears and which instance owns it. Activation uses the corresponding client signal. For example, a child that switched to its parent's signal before serialization keeps that choice. Deleting the child leaves the parent's signal active. An explicit `null` stays `null`.
-
-Passing `serialize(server)` directly to `fork({ values })` preserves cycles and shared references in sampled objects and arrays. If two `sample` stores in one instance share an object containing a `$signal` from the same instance tree, both point to the same copy on the client. Each client gets its own copy and signal. External `AbortSignal` objects stay shared by reference. JSON loses shared references and cannot represent cycles.
-
-If a parent samples a descendant's signal, the snapshot also records the model names and ids along the path to that descendant in `descendants`. If a child is deleted before or during activation, or excluded with `serialize: 'ignore'`, its signal is already aborted when the parent's `restored` fires. Snapshots without this field still load, but an older JSON snapshot cannot identify the child that owned a signal.
-
-Within one root instance, a sample can also hold a signal from a sibling branch. The optional `relatives` field records the path from the root to the owner. Each client restores its own signal regardless of which sibling starts first. Older readers treat these references as aborted.
+Test persistence with a JSON round trip. Activation creates fresh cancellation signals. Keep live signals in derived stores such as `combine({ title: $title, signal: $signal })`. If a source store embeds signals in its values, use a codec or exclude it with `serialize: 'ignore'`. Applications own migrations of older sampled values.
 
 Reading stores leaves saved instances inactive. Call `activate` before hydrating the UI. A command also activates its addressed saved instance. Deleting an inactive id discards its snapshot without running the description. Restoration proceeds from children to parent. Start initial queries on `created` so that `restored` can reuse the saved result.
 
@@ -307,7 +299,7 @@ If a child fails to activate, the root stays inactive and `restoreFailed` report
 
 The runtime uses Effector graph and scope internals. Compatibility checks cover 23.4.4, 23.5.0 and 23.5.2. Test other versions before upgrading. Unsubscribe manual watchers and release external resources on deletion. For large flat datasets prefer [object models](./collections).
 
-On Node 24, `pnpm bench:memory` measured about 48 KB per instance for a store and event, 78 KB for one effect, 161 KB for Submission, 857 KB for a Farfetched query and 1605 KB for an effector-refetch query. Measure your own descriptions before choosing a list size.
+On Node 24.11.1 with Effector 23.5.2, `pnpm bench:memory` measured about 54 KiB per instance for a store and event, 85 KiB for one effect, 167 KiB for Submission, 889 KiB for a Farfetched query and 1,703 KiB for an effector-refetch query. Measure your own descriptions before choosing a list size.
 
 ## Examples
 

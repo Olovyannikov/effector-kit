@@ -41,9 +41,10 @@ export default tseslint.config(
       // `instance(key)` reads the units `add` created for the key. Only a key that came
       // from `fork({ values })` gets its units on the first read — once per process,
       // cached, not on every render.
+      // lifetimeStore reads an existing store from the model registry.
       'effector/no-units-spawn-in-render': [
         'error',
-        { detectCustomFactories: { allowlist: ['instance'] } },
+        { detectCustomFactories: { allowlist: ['instance', 'lifetimeStore'] } },
       ],
     },
   },

@@ -63,6 +63,7 @@ try {
     'vue',
     '@types/react',
     'typescript',
+    'jsdom@26',
   ]);
 
   copyFileSync(join(root, 'scripts/release/forms.mjs'), join(dir, 'forms.mjs'));
@@ -174,7 +175,7 @@ for (const adapter of [react, solid, vue]) expectExports(adapter, 'useModel');
   const job = Jobs.instances.at('j');
   const scope = fork();
   let edited;
-  createWatch({ unit: Jobs.edited, scope, fn: data => (edited = data) });
+  createWatch({ unit: Jobs.outputs.edited, scope, fn: data => (edited = data) });
   await allSettled(Jobs.instances.create, { scope, params: { id: 'j', payload: 1 } });
   await allSettled(job.edit, { scope, params: 2 });
   if (edited?.id !== 'j' || edited.payload !== 2) throw new Error('edit failed');
@@ -404,8 +405,8 @@ const Projects = model(() => ({
 }));
 const project = Projects.instances.at('p');
 project.clear();
-project.Tasks.instances.create({ id: 't' });
-project.Tasks.instances.at('t').reset();
+project.instance.models.Tasks.instances.create({ id: 't' });
+project.instance.models.Tasks.instances.at('t').reset();
 // @ts-expect-error inline parameterless commands must retain void
 project.clear('unexpected');
 // @ts-expect-error a numeric payload is required
@@ -526,6 +527,12 @@ export function solidFormChecks() {
     );
   }
 
+  copyFileSync(
+    join(root, 'scripts/release/hydrate.mjs'),
+    join(dir, 'hydrate.mjs'),
+  );
+  run('node', ['hydrate.mjs', 'server']);
+  run('node', ['--conditions=browser', 'hydrate.mjs', 'client']);
   run('node', ['esm.mjs']);
   run('node', ['cjs.cjs']);
   run('npx', ['tsc', '-p', 'tsconfig.bundler.json']);

@@ -1,5 +1,6 @@
 import {
   allSettled,
+  combine,
   createEffect,
   createEvent,
   createStore,
@@ -59,7 +60,7 @@ test('a captured child addFx still settles after its owner is deleted', async ()
   const other = fork();
   await allSettled(parents.create, { scope, params: { id: 'p' } });
   const add = local.instances.addFx;
-  const projected = parents.at('p').Tasks.instances.addFx;
+  const projected = parents.at('p').instance.models.Tasks.instances.addFx;
   await allSettled(parents.delete, { scope, params: 'p' });
   expect(await allSettled(add, { scope: other, params: {} })).toMatchObject(
     aborted,
@@ -75,7 +76,7 @@ test('a captured child addFx still settles after its owner is deleted', async ()
   });
 });
 
-test('sampled signals use the new lifetime without replacing saved sibling values', async () => {
+test('derived signals use the new lifetime without replacing saved sibling values', async () => {
   const jobs = model(
     ({ $signal }) => {
       const edit = createEvent<string>();
@@ -84,8 +85,8 @@ test('sampled signals use the new lifetime without replacing saved sibling value
         edit,
         title: $title,
         signal: $signal,
-        data: sample({ source: { signal: $signal, title: $title } }),
-        nested: sample({ source: $signal, fn: signal => [{ signal }] }),
+        data: combine({ signal: $signal, title: $title }),
+        nested: $signal.map(signal => [{ signal }]),
       };
     },
     { name: 'jobs' },
@@ -103,7 +104,7 @@ test('sampled signals use the new lifetime without replacing saved sibling value
     expect(row.data.signal).toBe(row.signal);
     expect(row.nested[0]!.signal).toBe(row.signal);
   }
-  expect(values.jobs.instances.a.state.data.signal).toEqual({});
+  expect(values.jobs.instances.a.state).toEqual({ title: 'Draft' });
   const first = a.getState(jobs.$state).a!.data.signal;
   await allSettled(jobs.delete, { scope: a, params: 'a' });
   expect(first.aborted).toBe(true);
@@ -121,7 +122,7 @@ test('a child can sample its restored parent signal independently of its own', a
     }),
     { name: 'parents' },
   ).instances;
-  const child = parents.at('p').Child.instances;
+  const child = parents.at('p').instance.models.Child.instances;
   const scope = fork();
   await allSettled(parents.create, { scope, params: { id: 'p' } });
   await allSettled(child.create, { scope, params: { id: 'c' } });
@@ -223,9 +224,9 @@ test('private seed cannot expose a writable store to another fork', async () => 
   expect(other.getState(root.$state)).toEqual({ a: { n: 2 } });
 });
 
-test('cross-fork projected child addFx follows the target fork', async () => {
+test('foreign projected child commands cannot write', async () => {
   const projects = model(() => ({ Tasks: model(() => ({})) })).instances;
-  const bind = () => projects.at('p').Tasks.instances;
+  const bind = () => projects.at('p').instance.models.Tasks.instances;
   let tasks!: ReturnType<typeof bind>;
   const reader = model(() => {
     tasks = bind();
@@ -237,14 +238,17 @@ test('cross-fork projected child addFx follows the target fork', async () => {
     await allSettled(projects.create, { scope, params: { id: 'p' } });
   await allSettled(reader.create, { scope: a, params: { id: 'r' } });
   await allSettled(tasks.create, { scope: b, params: { id: 'ok' } });
-  expect(b.getState(projects.at('p').Tasks.instances.$ids)).toEqual(['ok']);
+  expect(
+    b.getState(projects.at('p').instance.models.Tasks.instances.$ids),
+  ).toEqual([]);
   const result = await allSettled(tasks.addFx, { scope: b, params: {} });
-  expect(result.status).toBe('done');
-  expect(b.getState(projects.at('p').Tasks.instances.$ids)).toEqual([
-    'ok',
-    'model-1',
-  ]);
-  expect(a.getState(projects.at('p').Tasks.instances.$ids)).toEqual([]);
+  expect(result).toMatchObject(aborted);
+  expect(
+    b.getState(projects.at('p').instance.models.Tasks.instances.$ids),
+  ).toEqual([]);
+  expect(
+    a.getState(projects.at('p').instance.models.Tasks.instances.$ids),
+  ).toEqual([]);
 });
 
 test('a live local addFx reports foreign failures in the graph', async () => {

@@ -1,7 +1,12 @@
-import { createEvent, type EventCallable } from 'effector';
+import {
+  createEvent,
+  type Event,
+  type Store,
+  type EventCallable,
+} from 'effector';
 
-import { commandClock, orderCommands } from './runtime/graph';
-import { internal, type CreateParams } from './model';
+import { commandClock, route, orderCommand } from './effector/graph';
+import { internal, setOwn, type CreateParams } from './model';
 import {
   rowsOf,
   type Child,
@@ -60,7 +65,14 @@ export type NestedSpec<Input> =
     >)
   | { relation: Child<any>; recursive: true };
 
+type Operation = 'set' | 'upsert' | 'reconcile';
 export interface Normalizer<Input> {
+  readonly reconcile: EventCallable<Input | Input[]>;
+  readonly failed: Event<{
+    operation: Operation;
+    input: Input | Input[];
+    error: unknown;
+  }>;
   /**
    * Заменяет содержимое всех затронутых моделей документом — как `model.set`:
    * пропавшее удаляется, новое создаётся, неизменённое сохраняет ссылку.
@@ -142,7 +154,7 @@ export function normalize<Input>(
   model: DataModel<any>,
   spec: ModelSpec<any, any, any> | { nested?: Relations },
 ): Normalizer<Input> {
-  return orderCommands(normalizeRows<Input>(rowsOf(model), spec));
+  return normalizeRows<Input>(rowsOf(model), spec, true);
 }
 
 export function normalizeRows<Input>(
@@ -151,13 +163,16 @@ export function normalizeRows<Input>(
     | NormalizeSpec<any, any, any>
     | ModelSpec<any, any, any>
     | { nested?: Relations },
+  ordered = false,
 ): Normalizer<Input> {
+  const inputs: Store<unknown>[] = [];
   const models = new Set<AnyModel>();
 
   // Resolve the public relation handles once. Recursive children reuse
   // the mappers and nested relations of their parent level.
   function prepare(target: AnyModel, config: typeof spec): Level {
     models.add(target);
+    inputs.push(target.$instances);
     const level: Level = { target, nested: new Map() };
     if ('id' in config) level.id = config.id;
     if ('data' in config) level.data = config.data;
@@ -168,6 +183,12 @@ export function normalizeRows<Input>(
         internal in handle ? (handle[internal] as Child<any>) : handle;
       const child = relation.children;
       const recursive = 'recursive' in nested && nested.recursive;
+      if (
+        relation.parent.$aliases !== target.$aliases ||
+        (recursive && child !== target)
+      )
+        throw TypeError('Invalid parent for nested relation ' + name);
+      inputs.push(relation.$idsByParent);
       if (recursive) models.add(child);
       level.nested.set(name, {
         key: relation.key,
@@ -180,9 +201,15 @@ export function normalizeRows<Input>(
   }
   const plan = prepare(root, spec);
 
-  function collect(input: readonly unknown[]) {
-    const groups = new Map<AnyModel, CreateParams<object>[]>();
-    for (const target of models) groups.set(target, []);
+  function collect(input: readonly unknown[], reconcile: boolean) {
+    type Group = {
+      rows: CreateParams<object>[];
+      owners: Map<string, Map<string, string>>;
+      lists: Map<string, Set<string>>;
+    };
+    const groups = new Map<AnyModel, Group>();
+    for (const target of models)
+      groups.set(target, { rows: [], owners: new Map(), lists: new Map() });
     function walk(
       list: readonly unknown[],
       level: Level,
@@ -202,12 +229,30 @@ export function normalizeRows<Input>(
                   (key !== 'id' || level.id !== undefined),
               ),
             );
-        if (parent) data[parent.key] = parent.id;
-        groups.get(level.target)!.push({ id, data });
+        const group = groups.get(level.target)!;
+        if (parent) {
+          const owners =
+            group.owners.get(parent.key) ?? new Map<string, string>();
+          const previous = owners.get(id);
+          if (previous !== undefined && previous !== parent.id)
+            throw Error('Conflicting parents for ' + id);
+          owners.set(id, parent.id);
+          group.owners.set(parent.key, owners);
+          setOwn(data, parent.key, parent.id);
+        }
+        group.rows.push({ id, data });
         for (const [name, child] of level.nested) {
           const children = item[name];
-          if (Array.isArray(children))
-            walk(children, child.level, { id, key: child.key });
+          if (children === undefined) continue;
+          if (!Array.isArray(children))
+            throw TypeError('Expected list for ' + name);
+          if (reconcile) {
+            const { lists } = groups.get(child.level.target)!;
+            const parents = lists.get(child.key) ?? new Set<string>();
+            parents.add(id);
+            lists.set(child.key, parents);
+          }
+          walk(children, child.level, { id, key: child.key });
         }
       });
     }
@@ -215,24 +260,72 @@ export function normalizeRows<Input>(
     return groups;
   }
 
-  // Traverse each document once, even when it feeds several models.
-  const set = createEvent<Input[]>();
-  const upsert = createEvent<Input | Input[]>();
-  const replace = commandClock(set).map(collect);
-  const merge = commandClock(upsert).map(input =>
-    collect(Array.isArray(input) ? input : [input]),
-  );
-  for (const target of models) {
-    target[internal].link(
-      replace,
-      { to: 'set', fn: groups => groups.get(target)! },
-      true,
-    );
-    target[internal].link(
-      merge,
-      { to: 'upsert', fn: groups => groups.get(target)! },
-      true,
-    );
+  // Prepare all writes before any writer is scheduled. A move occurs in the
+  // upsert phase, so the subsequent removal cannot invalidate its identity.
+  const failed = createEvent<{
+    operation: Operation;
+    input: Input | Input[];
+    error: unknown;
+  }>();
+  function make<P extends Input | Input[]>(operation: Operation) {
+    const command = createEvent<P>();
+    if (ordered) orderCommand(command);
+    const prepared = commandClock(command, inputs).map(input => {
+      try {
+        return {
+          groups: collect(
+            Array.isArray(input) ? input : [input],
+            operation === 'reconcile',
+          ),
+        };
+      } catch (error) {
+        return { failure: { operation, input, error } };
+      }
+    });
+    const ready = prepared.filterMap(result => result.groups);
+    const rejected = prepared.filterMap(result => result.failure);
+    route(rejected, failed, value => value);
+    for (const target of models) {
+      target[internal].link(
+        ready,
+        {
+          to: operation === 'set' ? 'set' : 'upsert',
+          fn: groups => groups.get(target)!.rows,
+        },
+        true,
+      );
+    }
+    if (operation === 'reconcile')
+      for (const target of models) {
+        target[internal].link(
+          ready,
+          {
+            to: 'deleteSelected',
+            fn: groups => state => {
+              const { lists, owners } = groups.get(target)!;
+              if (!lists.size) return [];
+              return state.ids.filter(id => {
+                for (const [key, parents] of lists) {
+                  const parent = state.instances[id][key];
+                  if (
+                    parents.has(parent) &&
+                    owners.get(key)?.get(id) !== parent
+                  )
+                    return true;
+                }
+                return false;
+              });
+            },
+          },
+          true,
+        );
+      }
+    return command;
   }
-  return { set, upsert };
+  return {
+    set: make<Input[]>('set'),
+    upsert: make<Input | Input[]>('upsert'),
+    reconcile: make<Input | Input[]>('reconcile'),
+    failed: failed.map(x => x),
+  };
 }

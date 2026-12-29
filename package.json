@@ -17,6 +17,7 @@
     "docs:demos": "node ./scripts/docs/build-demos.mjs",
     "docs:llms": "node ./scripts/docs/build-llms.mjs",
     "release:smoke": "node ./scripts/release/smoke.mjs",
+    "bench:models": "pnpm --filter @effector-tools/models build && node --expose-gc ./scripts/bench/models.mjs",
     "bench:memory": "pnpm --filter @effector-tools/models build && node --expose-gc ./scripts/bench/memory.mjs"
   },
   "dependencies": {

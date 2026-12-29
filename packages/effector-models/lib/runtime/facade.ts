@@ -12,12 +12,12 @@ import {
   port,
   projectionFactory,
   instanceBinding,
-  commandResolver,
-  setKind,
+  type Kind,
   type Port,
   type Schema,
-} from './graph';
-import { registerEarly } from './spawn';
+} from '../effector/graph';
+
+import { track } from './lifetime';
 import type { Failure } from './types';
 
 export type Entry = { id: string; payload?: unknown };
@@ -55,11 +55,11 @@ type Register = (ref: object, path: Selector[], key: string) => void;
 
 export type Layout = {
   schema?: Schema;
-  early: Map<string, WeakRef<Port>[]>;
+
   children: Map<string, Layout>;
 };
 export function layout(): Layout {
-  return { early: new Map(), children: new Map() };
+  return { children: new Map() };
 }
 export function branch(parent: Layout, key: string): Layout {
   let child = parent.children.get(key);
@@ -72,13 +72,6 @@ export function branch(parent: Layout, key: string): Layout {
 export function learn(layout: Layout, schema: Schema): void {
   if (layout.schema) return;
   layout.schema = schema;
-  for (const [key, refs] of layout.early) {
-    for (const ref of refs) {
-      const handle = ref.deref();
-      if (handle) setKind(handle, schema.get(key));
-    }
-  }
-  layout.early.clear();
 }
 
 type Boundary = {
@@ -101,152 +94,43 @@ export function commandNames(model: object): string[] {
     : [];
 }
 
-function lazy(home: object, lookup: (key: string) => object, shape: Layout) {
+// Only materialize fields when read. Before discovery the namespace fixes
+// how the field can be used, independent of the order of property reads.
+function lazy(
+  home: object,
+  shape: Layout,
+  kind: 'command' | 'output' | 'model',
+  lookup: (key: string) => object,
+) {
+  const fields = new Map<string, object>();
+  const matches = (value?: Kind) =>
+    kind === value || (kind === 'command' && value === 'effect');
   return new Proxy(home, {
     get(target, key) {
       if (typeof key !== 'string' || Object.hasOwn(target, key))
         return Reflect.get(target, key);
-      if (['then', 'toJSON', '@@unitShape'].includes(key)) return undefined;
-      const kind = shape.schema?.get(key);
-      if (shape.schema && (!kind || kind === 'store')) return undefined;
-      return lookup(key);
+      if (['then', 'toJSON', '@@unitShape'].includes(key)) return;
+      if (shape.schema && !matches(shape.schema.get(key))) return;
+      let field = fields.get(key);
+      if (!field) {
+        field = lookup(key);
+        fields.set(key, field);
+      }
+      return field;
     },
     ownKeys(target) {
       const keys = Reflect.ownKeys(target);
-      for (const [name, kind] of shape.schema ?? [])
-        if (kind !== 'store' && kind !== 'model') keys.push(name);
+      for (const [key, value] of shape.schema ?? [])
+        if (matches(value)) keys.push(key);
       return keys;
     },
     getOwnPropertyDescriptor(target, key) {
       return (
         Reflect.getOwnPropertyDescriptor(target, key) ??
-        (typeof key === 'string' && shape.schema?.has(key)
+        (typeof key === 'string' && matches(shape.schema?.get(key))
           ? { configurable: true, enumerable: true }
           : undefined)
       );
-    },
-  });
-}
-
-const eventMetadata = new Set([
-  'kind',
-  'id',
-  'sid',
-  'shortName',
-  'targetable',
-  'compositeName',
-  'defaultConfig',
-]);
-
-// Before the first creation, row.edit.map(fn) and row.Tasks.map can both
-// be valid. A child command always takes an address, an event operator a
-// callback or configuration. Only build the child graph when used as a unit.
-function earlyMember(
-  local: Port,
-  project: () => object,
-  savedChild: () => boolean,
-) {
-  let child: object | undefined;
-  const field = (key: string) => Reflect.get((child ??= project()), key);
-  const resolveCommand = commandResolver(local, field);
-  const methods = new Map<string, object>();
-  // Until the first creation, Tasks.kind may be a command while edit.kind
-  // is event metadata. Effector 23 probes for kind or graphite when wiring
-  // a unit. Reading instances explicitly identifies a child model.
-  let access: 'unit' | 'model' | undefined;
-  return new Proxy(local.event, {
-    has(event, key) {
-      if (key === 'kind' || key === 'graphite') access ??= 'unit';
-      return Reflect.has(event, key);
-    },
-    get(event, key) {
-      if (
-        typeof key !== 'string' ||
-        key === 'then' ||
-        (local.kind && local.kind !== 'model') ||
-        (key === 'graphite' && access === 'unit' && !local.kind)
-      )
-        return Reflect.get(event, key);
-      const cached = methods.get(key);
-      if (cached) return cached;
-      if (key === 'instances') access = 'model';
-      if (
-        local.kind === 'model' ||
-        access === 'model' ||
-        !(key in event) ||
-        key === 'name' ||
-        key === 'length' ||
-        (access !== 'unit' && eventMetadata.has(key))
-      )
-        return field(key);
-      const method = Reflect.get(event, key);
-      if (key !== 'graphite' && typeof method !== 'function') return method;
-      // A saved command can first be used after disposal. Keep attempts
-      // observable on its own event without reopening the released binding.
-      let resolved: EventCallable<unknown> | undefined;
-      const command = () => (resolved ??= resolveCommand(key));
-      const remember = (member: object) => {
-        methods.set(key, member);
-        registerEarly(member, () => field(key));
-        return member;
-      };
-      if (key === 'graphite') {
-        // launch, createNode and scoped createWatch can read graphite without
-        // a unit probe. Keep the node's id for scope links. Wiring the child
-        // command instead reads its own graphite through the fallback.
-        const member = new Proxy((params: unknown) => command()(params), {
-          get(_, prop) {
-            if (Object.hasOwn(method, prop)) {
-              access ??= 'unit';
-              return Reflect.get(method, prop);
-            }
-            return Reflect.get(command(), prop);
-          },
-          has: (_, prop) => Reflect.has(command(), prop),
-        });
-        return remember(member);
-      }
-      // Inherited methods such as apply, call and bind can also name
-      // commands. Resolve them like map and filter when wired as units.
-      const inherited = !Object.hasOwn(event, key);
-      let wired = false;
-      const memberTarget = (prop: PropertyKey) => {
-        // Proxy traps must expose fixed properties such as Function.prototype.
-        const descriptor = Object.getOwnPropertyDescriptor(method, prop);
-        if (
-          descriptor?.configurable === false ||
-          (local.kind && local.kind !== 'model')
-        )
-          return method;
-        if (prop === 'graphite') wired = true;
-        return command();
-      };
-      const member = new Proxy(method, {
-        get: (_, prop) => Reflect.get(memberTarget(prop), prop),
-        has: (_, prop) => Reflect.has(memberTarget(prop), prop),
-        apply(fn, receiver, args) {
-          if (local.kind === 'model' || (!local.kind && access === 'model'))
-            return command()(args[0]);
-          const [param] = args;
-          // A native method's thisArg may itself be an array or have an id.
-          // A detached command has no receiver. For an ambiguous method call,
-          // the saved tree can identify a child before its first activation.
-          if (
-            !local.kind &&
-            args.length === 1 &&
-            (Array.isArray(param) ||
-              (param && typeof param === 'object' && 'id' in param)) &&
-            (!inherited ||
-              wired ||
-              receiver == null ||
-              key === 'constructor' ||
-              savedChild())
-          )
-            return command()(param);
-          return Reflect.apply(fn, receiver, args);
-        },
-      });
-      return remember(member);
     },
   });
 }
@@ -255,7 +139,7 @@ export function facade(
   register: Register,
   add: Add,
   shape: Layout,
-  hasChild?: (path: Selector[]) => boolean,
+
   path: Selector[] = [],
   projection?: Store<Snapshot>,
   boundary: Boundary = { beginDelete: createEvent(), endDelete: createEvent() },
@@ -266,7 +150,8 @@ export function facade(
   const create = createEvent<Entry | readonly Entry[]>();
   const remove = createEvent<string | readonly string[]>();
   const activate = createEvent();
-  const reset = createEvent<string | readonly string[] | void>();
+  const reset = createEvent<string | readonly string[]>();
+  const resetAll = createEvent();
   const created = createEvent<Entry & Result>();
   const restored = createEvent<Result>();
   const deleted = createEvent<Result>();
@@ -279,6 +164,7 @@ export function facade(
   const $ids = $snapshot.map(s => s.ids);
   const $state = $snapshot.map(s => s.state);
   const inModel = projectionFactory();
+  track($state, $snapshot, inModel);
   const roots = new Map<string, Port>();
 
   route(create, dispatch, params => ({
@@ -287,7 +173,11 @@ export function facade(
   }));
   route(reset, dispatch, params => ({
     path: [],
-    action: { type: 'reset' as const, params },
+    action: { type: 'reset' as const, params: params ?? [] },
+  }));
+  route(resetAll, dispatch, () => ({
+    path: [],
+    action: { type: 'reset' as const, params: undefined },
   }));
   route(remove, dispatch, params => ({
     path: [],
@@ -308,35 +198,30 @@ export function facade(
   forward('createFailed', createFailed);
   forward('restoreFailed', restoreFailed);
 
-  function make(key: string) {
-    const handle = port(key);
-    if (shape.schema) setKind(handle, shape.schema.get(key));
-    else {
-      const refs = shape.early.get(key) ?? [];
-      refs.push(new WeakRef(handle));
-      shape.early.set(key, refs);
-    }
-    return handle;
-  }
+  const commands = new Map<string, EventCallable<any>>();
   function root(key: string) {
+    const existing = commands.get(key);
+    if (existing) return existing;
+    return inModel(() => {
+      const event = createEvent<any>(key);
+      commands.set(key, event);
+      register(event, path, key);
+      route(event, dispatch, params => ({
+        path: [],
+        action: { type: 'command' as const, key, params },
+      }));
+      return event;
+    });
+  }
+  function output(key: string) {
     const existing = roots.get(key);
     if (existing) return existing;
     return inModel(() => {
-      const handle = make(key);
+      const handle = port(key);
       roots.set(key, handle);
-      register(handle.event, path, key);
-      route(
-        handle.event,
-        dispatch,
-        params => ({
-          path: [],
-          action: { type: 'command' as const, key, params },
-        }),
-        { filter: () => handle.kind !== 'output' },
-      );
       route(deliver, handle.source, packet => packet.message.value, {
         filter: ({ path, message }) =>
-          path.length === 0 && message.type === 'output' && message.key === key,
+          !path.length && message.type === 'output' && message.key === key,
       });
       return handle;
     });
@@ -344,7 +229,7 @@ export function facade(
 
   function at($id: Store<string | null>, $publicId: Store<string | null>) {
     const inBinding = projectionFactory();
-    const $row = combine($id, $state, (key, state) =>
+    const $row = combine($publicId, $state, (key, state) =>
       key !== null && Object.hasOwn(state, key) ? state[key]! : null,
     );
     const captured = createEvent<{ id: string | null }>();
@@ -389,6 +274,9 @@ export function facade(
     route(resetHere, reset, (_, id) => id!, selected);
     route(deleteHere, remove, (_, id) => id!, selected);
     const instance = {
+      models: lazy({}, shape, 'model', key =>
+        inBinding(() => project(key), 'child'),
+      ),
       create: createHere,
       reset: resetHere,
       delete: deleteHere,
@@ -398,21 +286,20 @@ export function facade(
       restored: resumed.map(v => v),
       deleted: closed.map(v => v),
     };
-    const members = new Map<string, object>();
 
     function childPath(model: string) {
       return [...path, { model, $id, trySubscribe: bindingAccess($id) }];
     }
 
     function project(key: string) {
-      const $tree = combine($id, $snapshot, (id, tree) =>
+      const $tree = combine($publicId, $snapshot, (id, tree) =>
         id === null ? empty : (tree.children[id]?.[key] ?? empty),
       );
       const child = facade(
         register,
         add,
         branch(shape, key),
-        hasChild,
+
         childPath(key),
         $tree,
         boundary,
@@ -441,45 +328,25 @@ export function facade(
       return child.api;
     }
 
-    return lazy(
-      { instance },
-      key => {
-        const existing = members.get(key);
-        if (existing) return existing;
-        const child = () => inBinding(() => project(key), 'child');
-        const member =
-          shape.schema?.get(key) === 'model'
-            ? child()
-            : inBinding(() => {
-                const global = root(key);
-                const local = make(key);
-                if (global.kind !== 'output') {
-                  route(
-                    local.event,
-                    global.event,
-                    (payload, id) => ({ id, payload }),
-                    {
-                      selector: $id,
-                      filter: (_, id) => id !== null && local.kind !== 'output',
-                    },
-                  );
-                }
-                route(global.source, local.source, v => v.payload, {
-                  ...delivery,
-                  filter: (v, id) => id === v.id,
-                });
-                return local.kind
-                  ? local.event
-                  : earlyMember(
-                      local,
-                      child,
-                      () => hasChild?.(childPath(key)) ?? false,
-                    );
-              });
-        members.set(key, member);
-        return member;
-      },
-      shape,
+    const outputs = lazy({}, shape, 'output', key =>
+      inBinding(() => {
+        const local = port(key);
+        route(output(key).source, local.source, v => v.payload, {
+          ...delivery,
+          filter: (v, id) => id === v.id,
+        });
+        return local.event;
+      }),
+    );
+    return lazy({ instance, outputs }, shape, 'command', key =>
+      inBinding(() => {
+        const event = createEvent<any>(key);
+        route(event, root(key), (payload, id) => ({ id, payload }), {
+          selector: $id,
+          filter: (_, id) => id !== null,
+        });
+        return event;
+      }),
     );
   }
 
@@ -501,6 +368,7 @@ export function facade(
   const instances = {
     create,
     reset,
+    resetAll,
     get addFx() {
       return (addFx ??= inModel(makeAdd));
     },
@@ -524,6 +392,7 @@ export function facade(
     restoreFailed: restoreFailed.map(v => v),
   };
   interfaces.set(instances, shape);
-  const api = lazy({ instances }, key => root(key).event, shape);
+  const outputs = lazy({}, shape, 'output', key => output(key).event);
+  const api = lazy({ instances, outputs }, shape, 'command', root);
   return { api, dispatch, deliver, commit, beginDelete, endDelete };
 }

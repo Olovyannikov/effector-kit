@@ -39,6 +39,17 @@ _Avoid_: API object, shape
 An attempt to perform an operation on selected **Instances**. A derived
 event can report what occurred inside an **Instance**.
 
+**Output**
+
+A read-only event exposed by a **Functional model**. It reports an emission
+from an active **Instance**.
+
+**Binding**
+
+An interface for an address, selected by a string or a store. A **Binding**
+follows the address across lifetimes. A callback from `useModel` follows a
+single **Instance** across renames and expires when that lifetime ends.
+
 **Activation**
 
 Restoring saved **Instances** in a scope, explicitly or on an addressed command.

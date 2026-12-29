@@ -1,5 +1,5 @@
 // Opt-in 0.12 model runtime for applications still consuming its snapshots.
-import { factorySid } from './factory-sid';
+import { factorySid } from './effector/factory-sid';
 import {
   type ModelApi,
   type ModelSetup,
