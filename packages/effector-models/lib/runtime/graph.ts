@@ -177,6 +177,31 @@ export function selectionClock<T>(
   return event.filter({ fn: bindingGuard(inputs) });
 }
 
+// Selection commands already run in delivery order. Read the criteria on
+// the same stack so a sample clock cache cannot retain the last patch.
+export function routeSelection<T>(
+  clock: Event<T>,
+  $context: Store<readonly unknown[]>,
+  target: EventCallable<{ payload: T; context: readonly unknown[] }>,
+): void {
+  createNode({
+    parent: [clock],
+    child: [target],
+    regional: true,
+    family: { owners: [clock, $context] },
+    node: [
+      step.mov({
+        from: 'store',
+        store: nodeOf($context).meta.stateRef,
+        to: 'a',
+      }),
+      step.compute({
+        fn: (payload, _, stack) => ({ payload, context: stack.a }),
+      }),
+    ],
+  });
+}
+
 // A saved spawn resolves its path without launching the bound command.
 export function bindingAccess($id: Store<string | null>): Access {
   const owner = projectionOwner;

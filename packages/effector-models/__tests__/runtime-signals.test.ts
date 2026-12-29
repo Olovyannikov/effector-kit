@@ -298,6 +298,64 @@ test.each([
   },
 );
 
+test.each(['self', 'array', 'shared'])(
+  'a raw snapshot restores a %s cycle with the client signal on every path',
+  async mode => {
+    type Data = {
+      signal: AbortSignal;
+      links: Data[];
+      alias?: Data[];
+      self?: Data;
+      extra: object;
+    };
+    const extra = { label: 'unchanged' };
+    const jobs = model(
+      ({ $signal }) => ({
+        own: $signal,
+        data: sample({
+          source: $signal,
+          fn: signal => {
+            const links: Data[] = [];
+            const data: Data = { links, signal, extra };
+            if (mode === 'self') data.self = data;
+            else links.push(data);
+            if (mode === 'shared') data.alias = links;
+            return data;
+          },
+        }),
+      }),
+      { name: 'jobs' },
+    ).instances;
+    const server = fork();
+    await allSettled(jobs.create, { scope: server, params: { id: 'x' } });
+    const original = server.getState(jobs.$state).x!;
+    const values = serialize(server);
+    const back = (data: Data) => (mode === 'self' ? data.self : data.links[0]);
+    const saved = values.jobs.instances.x.state.data;
+    expect(back(saved)).toBe(saved);
+    expect(saved.signal).not.toBe(original.own);
+    expect(back(original.data)).toBe(original.data);
+    expect(original.data.signal).toBe(original.own);
+    const clients = [fork({ values }), fork({ values })];
+    for (const scope of clients) {
+      await allSettled(jobs.activate, { scope });
+      const { data, own } = scope.getState(jobs.$state).x!;
+      expect(back(data)).toBe(data);
+      if (mode === 'shared') expect(data.alias).toBe(data.links);
+      expect(data.signal).toBe(own);
+      expect(data.extra).toBe(extra);
+    }
+    await allSettled(jobs.delete, { scope: server, params: 'x' });
+    const [first, second] = clients.map(
+      scope => scope.getState(jobs.$state).x!.data,
+    );
+    expect(back(first!)!.signal.aborted).toBe(false);
+    await allSettled(jobs.delete, { scope: clients[0]!, params: 'x' });
+    expect(back(first!)!.signal.aborted).toBe(true);
+    expect(back(second!)!.signal.aborted).toBe(false);
+  },
+);
+
 test('a raw snapshot preserves the reason of an external aborted signal', async () => {
   const external = AbortSignal.abort('timeout');
   const jobs = model(

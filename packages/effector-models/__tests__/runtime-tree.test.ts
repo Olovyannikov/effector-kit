@@ -5,6 +5,7 @@ import {
   createStore,
   createEffect,
   fork,
+  launch,
   sample,
   scopeBind,
   serialize,
@@ -813,6 +814,9 @@ test.each([
   'sid',
   'shortName',
   'targetable',
+  'compositeName',
+  'defaultConfig',
+  'graphite',
   'apply',
   'call',
   'bind',
@@ -829,6 +833,9 @@ test.each([
           sid: change,
           shortName: change,
           targetable: change,
+          compositeName: change,
+          defaultConfig: change,
+          graphite: change,
           apply: change,
           call: change,
           bind: change,
@@ -853,6 +860,57 @@ test.each([
     expect(scope.getState(tasks.instances.$state).t?.value).toBe('seen');
   },
 );
+
+test.each(['graphite', 'compositeName', 'defaultConfig'] as const)(
+  'reading instances disambiguates a child command named %s before creation',
+  async key => {
+    const parents = model(() => ({
+      Tasks: model(() => {
+        const change = createEvent();
+        return {
+          graphite: change,
+          compositeName: change,
+          defaultConfig: change,
+          count: createStore(0).on(change, n => n + 1),
+        };
+      }),
+    })).instances;
+    const tasks = parents.at('p').Tasks;
+    is.unit(tasks);
+    const rows = tasks.instances;
+    const command = tasks[key];
+    const start = createEvent();
+    sample({ clock: start, fn: () => ({ id: 't' }), target: command });
+    const scope = fork();
+    await allSettled(parents.create, { scope, params: { id: 'p' } });
+    await allSettled(rows.create, { scope, params: { id: 't' } });
+    expect(tasks[key]).toBe(command);
+    await allSettled(start, { scope });
+    expect(scope.getState(rows.$state).t?.count).toBe(1);
+  },
+);
+
+test('a direct graph launch still activates an unresolved event', async () => {
+  const parents = model(
+    () => {
+      const edit = createEvent<string>();
+      return { edit, value: createStore('').on(edit, (_, value) => value) };
+    },
+    { name: 'projects' },
+  ).instances;
+  const edit = parents.at('p').edit;
+  const scope = fork({
+    values: {
+      projects: {
+        ids: ['p'],
+        instances: { p: { state: { value: 'old' }, private: {} } },
+      },
+    },
+  });
+  launch({ target: edit, scope, params: 'updated' });
+  await allSettled(scope);
+  expect(scope.getState(parents.$state).p?.value).toBe('updated');
+});
 
 test('Effector can use a bound event before the interface is known', async () => {
   const parents = model(() => ({ edit: createEvent<string>() })).instances;

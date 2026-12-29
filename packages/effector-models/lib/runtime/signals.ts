@@ -8,32 +8,20 @@ function isObject(value: unknown): value is object {
 
 type Paths = { [key: string]: SignalPaths };
 
-type Branch = {
-  source: object;
-  keys: string[];
-  index: number;
-  paths?: Paths;
-};
+type Link = { parent: object; key: string };
 
-// Sample results may be deep or share subtrees. Visit each object once,
-// reusing its completed paths and skipping back edges on the active stack.
+// Follow references in both directions. A back edge can reach a signal
+// through its ancestor even when the signal has not been visited yet.
 export function signalPaths(
   value: unknown,
   owners: AbortSignal[],
   ownerIndex?: (signal: AbortSignal) => number | undefined,
 ): SignalPaths | undefined {
   if (!isObject(value)) return;
-  const seen = new WeakMap<object, SignalPaths | undefined>();
-  const stack: Branch[] = [];
-  function attach(paths: SignalPaths | undefined) {
-    const parent = stack[stack.length - 1];
-    if (parent && paths !== undefined) {
-      const key = parent.keys[parent.index - 1]!;
-      (parent.paths ??= Object.create(null))[key] = paths;
-    }
-  }
-  function visit(source: object) {
-    if (seen.has(source)) return attach(seen.get(source));
+  const incoming = new Map<object, Link[]>([[value, []]]);
+  const paths = new Map<object, SignalPaths>();
+  // Map iteration includes newly discovered objects. Each is scanned once.
+  for (const source of incoming.keys()) {
     const depth = owners.indexOf(source as AbortSignal);
     const index =
       depth >= 0
@@ -42,27 +30,31 @@ export function signalPaths(
           ? ownerIndex?.(source)
           : undefined;
     if (index !== undefined) {
-      seen.set(source, index);
-      attach(index);
-    } else {
-      seen.set(source, undefined);
-      stack.push({ source, keys: Object.keys(source), index: 0 });
-    }
-  }
-  visit(value);
-  while (stack.length) {
-    const branch = stack[stack.length - 1]!;
-    if (branch.index === branch.keys.length) {
-      seen.set(branch.source, branch.paths);
-      stack.pop();
-      attach(branch.paths);
+      paths.set(source, index);
       continue;
     }
-    const key = branch.keys[branch.index++]!;
-    const child = Reflect.get(branch.source, key);
-    if (isObject(child)) visit(child);
+    for (const key of Object.keys(source)) {
+      const child = Reflect.get(source, key);
+      if (!isObject(child)) continue;
+      const links = incoming.get(child);
+      const link = { parent: source, key };
+      if (links) links.push(link);
+      else incoming.set(child, [link]);
+    }
   }
-  return seen.get(value);
+  // Start at the signals and mark only branches that lead to them. Reuse
+  // one path object per source so replaceSignals also reconnects cycles.
+  for (const [source, path] of paths) {
+    for (const { parent, key } of incoming.get(source)!) {
+      let branch = paths.get(parent);
+      if (branch === undefined) {
+        branch = Object.create(null) as Paths;
+        paths.set(parent, branch);
+      }
+      if (typeof branch !== 'number') branch[key] = path;
+    }
+  }
+  return paths.get(value);
 }
 
 function placeholder(value: unknown) {

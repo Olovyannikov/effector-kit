@@ -11,6 +11,7 @@ import {
   orderCommand,
   projectionFactory,
   reconcile,
+  routeSelection,
   selectionClock,
 } from './runtime/graph';
 
@@ -252,13 +253,15 @@ function createLens<
 
     const target = { to, fn } as ModelLink<State, Call<Payload>>;
     const called = createEvent<Call<Payload>>();
-    sample({
-      clock: accepted,
-      source: [...deps],
-      fn: (context, payload) => ({ payload, context }),
-      target: called,
-      batch: mode !== 'selection',
-    });
+    if (mode === 'selection')
+      routeSelection(accepted, combine([...deps]), called);
+    else
+      sample({
+        clock: accepted,
+        source: [...deps],
+        fn: (context, payload) => ({ payload, context }),
+        target: called,
+      });
     model[internal].link(called, target, true);
 
     return event;

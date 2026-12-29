@@ -24,6 +24,32 @@ function nodeOf(unit: effector.Unit<unknown>) {
   return (unit as typeof unit & { graphite: Node }).graphite;
 }
 
+test.each(['patch', 'updater'])(
+  'a reactive selection releases its last %s while the scope stays live',
+  async mode => {
+    const rows = model({ n: 0 }).instances;
+    const $id = createStore('x');
+    const selected = rows.filter($id, (_, key, id) => key === id);
+    const scope = fork();
+    async function update() {
+      await allSettled(rows.create, { scope, params: { id: 'x' } });
+      const patch = { n: 42 };
+      const params = mode === 'patch' ? patch : () => patch;
+      await allSettled(selected.update, { scope, params });
+      expect(scope.getState(rows.$state).x?.n).toBe(42);
+      await allSettled(rows.clear, { scope });
+      return new WeakRef(params);
+    }
+    const ref = await update();
+    await collect();
+    expect(ref.deref()).toBeUndefined();
+    expect(scope.getState(selected.$ids)).toEqual([]);
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(selected.update, { scope, params: { n: 1 } });
+    expect(scope.getState(rows.$state)).toEqual({ x: { n: 1 } });
+  },
+);
+
 test('repeated disposal frees local data while preserving neighbouring state', async () => {
   const ping = createEvent();
   const outside = createEvent<number>();
