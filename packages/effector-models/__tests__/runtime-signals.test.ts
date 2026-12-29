@@ -367,6 +367,41 @@ test.each(['self', 'array', 'shared', 'named', 'symbol'])(
   },
 );
 
+test('raw snapshots keep a foreign abort signal with an enumerable reason intact', async () => {
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  const ForeignSignal = frame.contentDocument!.defaultView!.AbortSignal;
+  frame.remove();
+  const jobs = model(
+    ({ $signal }) => ({
+      own: $signal,
+      data: sample({
+        source: $signal,
+        fn: signal => {
+          const reason = { signal };
+          // Node stores the reason under an enumerable symbol.
+          const external = Object.assign(ForeignSignal.abort(reason), {
+            [Symbol('reason')]: reason,
+          });
+          return { signal, external, [Symbol.toStringTag]: 'AbortSignal' };
+        },
+      }),
+    }),
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  const original = server.getState(jobs.$state).a!;
+  expect(original.data.external).not.toBeInstanceOf(AbortSignal);
+  const client = fork({ values: serialize(server) });
+  await allSettled(jobs.activate, { scope: client });
+  const { own, data } = client.getState(jobs.$state).a!;
+  expect(data.signal).toBe(own);
+  expect(own).not.toBe(original.own);
+  expect(data.external).toBe(original.data.external);
+  expect(data.external.reason).toBe(original.data.external.reason);
+});
+
 test('a raw snapshot preserves the reason of an external aborted signal', async () => {
   const external = AbortSignal.abort('timeout');
   const jobs = model(

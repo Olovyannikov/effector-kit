@@ -249,6 +249,10 @@ export function withModelRegion<T>(
 
 type Project = <T>(create: () => T, region?: 'owner' | 'caller' | 'child') => T;
 
+function scopeReleased(scope: WeakRef<Scope> | undefined): boolean {
+  return scope !== undefined && !scope.deref();
+}
+
 export function projectionFactory(kind?: 'relation'): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
@@ -263,7 +267,7 @@ export function projectionFactory(kind?: 'relation'): Project {
       : projectionOwner;
   return (create, region = 'owner') => {
     if (home.scope === null) throw Error('Model region has been released');
-    if (owner?.scope && !owner.scope.deref())
+    if (scopeReleased(owner?.scope))
       throw Error('Model scope has been released');
     if (region !== 'caller' || (owner && !projectionOwner)) {
       if (region === 'owner' || !owner?.projection)
@@ -1133,6 +1137,22 @@ export type Port = {
   source: EventCallable<any>;
   kind: Kind | undefined;
 };
+
+export function commandResolver(
+  port: Port,
+  field: (name: string) => EventCallable<unknown>,
+): (name: string) => EventCallable<unknown> {
+  // Capture the binding's fork here, before a different reader resolves it.
+  const scope = projectionOwner?.scope;
+  return name => {
+    if (nodeOf(port.event).scope !== null && !scopeReleased(scope))
+      return field(name);
+    // The first observer can be another instance. Its disposal must only
+    // disconnect its own subscription, not clear the shared attempt event.
+    return withRegion(createNode(), () => createEvent(name));
+  };
+}
+
 export function port(name: string): Port {
   const event = createEvent<any>(name);
   const source = createEvent<any>();

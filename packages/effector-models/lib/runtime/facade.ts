@@ -12,6 +12,7 @@ import {
   port,
   projectionFactory,
   instanceBinding,
+  commandResolver,
   setKind,
   type Port,
   type Schema,
@@ -147,6 +148,7 @@ function earlyMember(
 ) {
   let child: object | undefined;
   const field = (key: string) => Reflect.get((child ??= project()), key);
+  const resolveCommand = commandResolver(local, field);
   const methods = new Map<string, object>();
   // Until the first creation, Tasks.kind may be a command while edit.kind
   // is event metadata. Effector 23 probes for kind or graphite when wiring
@@ -178,11 +180,20 @@ function earlyMember(
       )
         return field(key);
       const method = Reflect.get(event, key);
+      if (key !== 'graphite' && typeof method !== 'function') return method;
+      // A saved command can first be used after disposal. Keep attempts
+      // observable on its own event without reopening the released binding.
+      let resolved: EventCallable<unknown> | undefined;
+      const command = () => (resolved ??= resolveCommand(key));
+      const remember = (member: object) => {
+        methods.set(key, member);
+        registerEarly(member, () => field(key));
+        return member;
+      };
       if (key === 'graphite') {
         // launch, createNode and scoped createWatch can read graphite without
         // a unit probe. Keep the node's id for scope links. Wiring the child
         // command instead reads its own graphite through the fallback.
-        const command = () => field(key);
         const member = new Proxy((params: unknown) => command()(params), {
           get(_, prop) {
             if (Object.hasOwn(method, prop)) {
@@ -193,13 +204,10 @@ function earlyMember(
           },
           has: (_, prop) => Reflect.has(command(), prop),
         });
-        methods.set(key, member);
-        registerEarly(member, command);
-        return member;
+        return remember(member);
       }
       // Inherited methods such as apply, call and bind can also name
       // commands. Resolve them like map and filter when wired as units.
-      if (typeof method !== 'function') return method;
       const inherited = !Object.hasOwn(event, key);
       let wired = false;
       const memberTarget = (prop: PropertyKey) => {
@@ -211,14 +219,14 @@ function earlyMember(
         )
           return method;
         if (prop === 'graphite') wired = true;
-        return field(key);
+        return command();
       };
       const member = new Proxy(method, {
         get: (_, prop) => Reflect.get(memberTarget(prop), prop),
         has: (_, prop) => Reflect.has(memberTarget(prop), prop),
         apply(fn, receiver, args) {
           if (local.kind === 'model' || (!local.kind && access === 'model'))
-            return field(key)(args[0]);
+            return command()(args[0]);
           const [param] = args;
           // A native method's thisArg may itself be an array or have an id.
           // A detached command has no receiver. For an ambiguous method call,
@@ -234,13 +242,11 @@ function earlyMember(
               key === 'constructor' ||
               savedChild())
           )
-            return field(key)(param);
+            return command()(param);
           return Reflect.apply(fn, receiver, args);
         },
       });
-      methods.set(key, member);
-      registerEarly(member, () => field(key));
-      return member;
+      return remember(member);
     },
   });
 }

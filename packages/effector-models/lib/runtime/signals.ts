@@ -6,6 +6,19 @@ function isObject(value: unknown): value is object {
   return value !== null && typeof value === 'object';
 }
 
+function isSignal(value: object): value is AbortSignal {
+  if (value instanceof AbortSignal) return true;
+  // Signals from another realm have a different constructor. Check their
+  // prototype without reading getters or mistaking tagged data for a signal.
+  const proto = Object.getPrototypeOf(value);
+  return (
+    proto !== null &&
+    Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)?.value ===
+      'AbortSignal' &&
+    typeof Object.getOwnPropertyDescriptor(proto, 'aborted')?.get === 'function'
+  );
+}
+
 type Paths = { [key: string | symbol]: SignalPaths };
 
 type Link = { parent: object; key: string | symbol };
@@ -38,14 +51,15 @@ export function signalPaths(
   // Map iteration includes newly discovered objects. Each is scanned once.
   for (const source of incoming.keys()) {
     const depth = owners.indexOf(source as AbortSignal);
-    const index =
-      depth >= 0
-        ? depth
-        : source instanceof AbortSignal
-          ? ownerIndex?.(source)
-          : undefined;
-    if (index !== undefined) {
-      paths.set(source, index);
+    if (depth >= 0) {
+      paths.set(source, depth);
+      continue;
+    }
+    if (isSignal(source)) {
+      const index = ownerIndex?.(source);
+      if (index !== undefined) paths.set(source, index);
+      // External signals are opaque. Node exposes the abort reason through
+      // an enumerable symbol, but copying its fields loses the signal itself.
       continue;
     }
     for (const key of enumerableKeys(source)) {

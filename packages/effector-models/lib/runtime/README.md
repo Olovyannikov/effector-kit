@@ -43,6 +43,10 @@ an accessor and Vue returns a computed ref.
   event metadata. A bare launch can read the node through `graphite`.
   Reading `instances` identifies a child model. Once the interface is known
   the declared member kind decides every lookup.
+  If a saved command first resolves after disposal or collection of its
+  owner's fork, it reports attempts without creating a child projection
+  or reaching a replacement. The event belongs to a separate region so
+  deleting the first observer leaves other subscriptions intact.
   An early address can also look like the receiver of a native method such
   as `bind`. A subscription to the command or a saved child path identifies
   the model before activation. Inspecting the path does not start the child.
@@ -158,7 +162,9 @@ before its `restored` event. For references across branches the root does
 this after all children have had a chance to start. Rollback also aborts
 unused reservations. An expired or ignored owner yields an aborted signal.
 Only signals belonging to the instance tree get these references.
-Application code handles JSON encoding of external signals.
+Raw snapshots keep external signals by reference, including signals from
+another realm. Their abort reasons are opaque to the runtime. Application
+code handles their JSON encoding.
 Only older snapshots without signal metadata infer paths from the initial
 sampled value. Keep those paths stable across server and client. Activation
 reads enumerable getters at matching paths. Explicit

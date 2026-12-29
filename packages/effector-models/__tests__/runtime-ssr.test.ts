@@ -624,6 +624,30 @@ test.each(['sample', 'map'])(
   },
 );
 
+test('raw activation keeps external signals opaque even when their reason contains the owner', async () => {
+  const jobs = model(
+    ({ $signal }) => ({
+      own: $signal,
+      data: sample({
+        source: $signal,
+        fn: signal => ({ signal, external: AbortSignal.abort({ signal }) }),
+      }),
+    }),
+    { name: 'jobs' },
+  ).instances;
+  const server = fork();
+  await allSettled(jobs.create, { scope: server, params: { id: 'a' } });
+  const original = server.getState(jobs.$state).a!;
+  const client = fork({ values: serialize(server) });
+  await allSettled(jobs.activate, { scope: client });
+  const { own, data } = client.getState(jobs.$state).a!;
+  expect(data.signal).toBe(own);
+  expect(own).not.toBe(original.own);
+  expect(data.external).toBe(original.data.external);
+  expect(data.external.aborted).toBe(true);
+  expect(data.external.reason).toBe(original.data.external.reason);
+});
+
 test('activation ignores private signal copies from an older snapshot', async () => {
   const jobs = model(
     ({ $signal, restored }) => {
