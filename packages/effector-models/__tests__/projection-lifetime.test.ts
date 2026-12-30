@@ -1661,6 +1661,29 @@ test.each([true, false])(
   },
 );
 
+test.each([false, true])(
+  'deleted reads the last selection even on first read (preloaded=%s)',
+  async preloaded => {
+    const rows = model({ n: 1 }).instances;
+    let $ids!: Store<readonly string[]>;
+    const readers = model(({ deleted }) => {
+      $ids = rows.filter(() => true).$ids;
+      return { last: sample({ clock: deleted, source: $ids }) };
+    });
+    const $last = createStore<readonly string[] | null>(null).on(
+      readers.outputs.last,
+      (_, { payload }) => payload,
+    );
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.instances.create, { scope, params: { id: 's' } });
+    if (preloaded) expect(scope.getState($ids)).toEqual(['x']);
+    await allSettled(readers.instances.delete, { scope, params: 's' });
+    expect(scope.getState($last)).toEqual(['x']);
+    expect(scope.getState($ids)).toEqual([]);
+  },
+);
+
 test('deleted reads the last projection before the binding is released', async () => {
   const rows = model({ value: 0 }).instances;
   const scope = fork();
@@ -2030,42 +2053,97 @@ test('reading shared selectors elsewhere keeps reactions and child cascades loca
   }
 });
 
-test.each(['computed', 'union', 'filter', 'at'])(
-  'a retained %s projection releases its initial global row',
-  async kind => {
+const projectionCases: {
+  kind: string;
+  read: (fixture: ReturnType<typeof extensionFixture>) => Store<unknown>;
+  initial: object;
+  empty: object | null;
+}[] = [
+  {
+    kind: 'computed',
+    read: ({ prior }) => computed(prior, value => value),
+    initial: { x: { n: 1 } },
+    empty: {},
+  },
+  {
+    kind: 'union',
+    read: ({ base, prior }) => union({ base, prior }).instances.$state,
+    initial: { base: { x: { n: 1 } }, prior: { x: { n: 1 } } },
+    empty: { base: {}, prior: {} },
+  },
+  {
+    kind: 'filter',
+    read: ({ prior }) => prior.instances.filter(() => true).$state,
+    initial: { x: { n: 1 } },
+    empty: {},
+  },
+  {
+    kind: 'at',
+    read: ({ prior }) => prior.instances.at('x').instance.$state,
+    initial: { n: 1 },
+    empty: null,
+  },
+];
+
+test.each(projectionCases)(
+  'a retained $kind projection releases its initial global row',
+  async ({ read, initial, empty }) => {
     const retained: Store<unknown>[] = [];
     await expectCollected(async () => {
       const fixture = extensionFixture();
       const { base, source } = fixture;
       base.instances.create({ id: 'x' });
       source.create({ id: 's' });
-      const { prior } = fixture;
       const row = base.instances.$state.getState().x!;
-      const $projection =
-        kind === 'computed'
-          ? computed(prior, value => value)
-          : kind === 'union'
-            ? union({ base, prior }).instances.$state
-            : kind === 'filter'
-              ? prior.instances.filter(() => true).$state
-              : prior.instances.at('x').instance.$state;
+      const $projection = read(fixture);
       retained.push($projection);
-      expect($projection.getState()).toEqual(
-        kind === 'union'
-          ? { base: { x: row }, prior: { x: row } }
-          : kind === 'at'
-            ? row
-            : { x: row },
-      );
+      expect($projection.getState()).toEqual(initial);
       source.delete('s');
       base.instances.delete('x');
       return new WeakRef(row);
     });
-    const empty =
-      kind === 'union' ? { base: {}, prior: {} } : kind === 'at' ? null : {};
     for (const $projection of retained) {
       expect($projection.defaultState).toEqual(empty);
       expect($projection.getState()).toEqual(empty);
     }
+  },
+);
+
+test('extension bindings never subscribe to writes in an unrelated fork', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const owner = fork();
+  async function writeInFreshFork() {
+    const scope = fork();
+    await allSettled(base.instances.create, { scope, params: { id: 'x' } });
+    expect(scope.getState(base.instances.$ids)).toEqual(['x']);
+    return Object.keys(registry(scope)).length;
+  }
+  const baseline = await writeInFreshFork();
+  for (let i = 0; i < 10; i++) {
+    await allSettled(source.create, { scope: owner, params: { id: 's' } });
+    fixture.prior.instances.at('x');
+    expect(await writeInFreshFork()).toBe(baseline);
+    await allSettled(source.delete, { scope: owner, params: 's' });
+    const late = fixture.prior.instances.at('y').instance;
+    expect(owner.getState(late.$state)).toBeNull();
+  }
+  expect(await writeInFreshFork()).toBe(baseline);
+});
+
+test.each(projectionCases)(
+  'a long-lived fork releases cached $kind values on every disposal',
+  async ({ read, initial }) => {
+    const fixture = extensionFixture();
+    const { base, source } = fixture;
+    const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+    async function cycle() {
+      await allSettled(source.create, { scope, params: { id: 's' } });
+      expect(scope.getState(read(fixture))).toEqual(initial);
+      await allSettled(source.delete, { scope, params: 's' });
+      return Object.keys(registry(scope)).length;
+    }
+    const baseline = await cycle();
+    for (let i = 0; i < 5; i++) expect(await cycle()).toBe(baseline);
   },
 );

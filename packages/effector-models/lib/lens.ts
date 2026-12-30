@@ -133,7 +133,7 @@ export function selection<State extends object>(
   ): Selection<State> =>
     selection(
       model,
-      projectionFactory('selection'),
+      projectionFactory(),
       extension,
       (state, context) => next(select(state, context), state, context),
       dep === undefined ? deps : [...deps, dep],

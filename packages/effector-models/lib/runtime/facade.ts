@@ -8,6 +8,7 @@ import {
 } from 'effector';
 import {
   bindingAccess,
+  bindingState,
   createModelEffect,
   route,
   port,
@@ -226,9 +227,7 @@ export function facade(
 
   function at($id: Store<string | null>, $publicId: Store<string | null>) {
     const inBinding = projectionFactory();
-    const $row = combine($publicId, $state, (key, state) =>
-      key !== null && Object.hasOwn(state, key) ? state[key]! : null,
-    );
+    const $row = bindingState($publicId, $state);
     const captured = createEvent<{ id: string | null }>();
     route(beginDelete, captured, (_, id) => ({ id }), {
       selector: $id,

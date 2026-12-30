@@ -164,6 +164,7 @@ export class LocalProjection {
     members: Set<Node>,
     owner: WeakRef<Scope> | undefined,
     available?: () => boolean,
+    readable: (() => boolean) | undefined = available,
   ): void {
     this.available = available;
     this.owner = owner;
@@ -198,7 +199,7 @@ export class LocalProjection {
             from: routesRef,
             fn: (routes: Routes) => {
               allowed =
-                expected?.deref() === routes && (!available || available());
+                expected?.deref() === routes && (!readable || readable());
               if (!allowed) remember(routes);
               return initial;
             },
