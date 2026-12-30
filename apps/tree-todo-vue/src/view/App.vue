@@ -38,6 +38,13 @@ const {
   onAllToggle: allToggled,
 });
 
+// While composing, Enter confirms the text in the IME: leave the key to it.
+const onDraftEnter = (event: KeyboardEvent) => {
+  if (event.isComposing) return;
+  event.preventDefault();
+  onTodoAdd();
+};
+
 // An empty list ignores the command. Vue skips an unchanged `:checked`, so the
 // browser would keep the box checked: return it to the state.
 const onAllChange = (event: Event) => {
@@ -57,7 +64,7 @@ const onAllChange = (event: Event) => {
           aria-label="New todo"
           :value="draft"
           @input="onDraftEdit(($event.target as HTMLInputElement).value)"
-          @keydown.enter.prevent="!$event.isComposing && onTodoAdd()"
+          @keydown.enter="onDraftEnter"
         />
       </header>
       <section class="main">

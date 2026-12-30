@@ -82,6 +82,42 @@ test('двойной клик включает редактирование: Ent
   expect(shown()).not.toContain('Nope');
 });
 
+test('во время набора через IME Enter и Escape остаются редактору ввода', async () => {
+  await setup();
+  const before = shown();
+
+  type('にほん');
+  // `fireEvent` returns false when a handler calls `preventDefault()`.
+  expect(fireEvent.keyDown(draft(), { key: 'Enter', isComposing: true })).toBe(
+    true,
+  );
+  await nextTick();
+  expect(shown()).toEqual(before);
+  expect(draft().value).toBe('にほん');
+
+  expect(fireEvent.keyDown(draft(), { key: 'Enter' })).toBe(false);
+  await nextTick();
+  expect(shown()).toEqual([...before, 'にほん']);
+
+  fireEvent.doubleClick(screen.getByText('Foo'));
+  await nextTick();
+  const edit = screen.getByLabelText('Edit Foo') as HTMLInputElement;
+  const editing = () => edit.closest('li')!.hasAttribute('data-editing');
+  fireEvent.input(edit, { target: { value: 'Food' } });
+
+  for (const key of ['Escape', 'Enter']) {
+    fireEvent.keyDown(edit, { key, isComposing: true });
+    await nextTick();
+    expect(editing()).toBe(true);
+    expect(edit.value).toBe('Food');
+  }
+
+  fireEvent.keyDown(edit, { key: 'Escape' });
+  await nextTick();
+  expect(editing()).toBe(false);
+  expect(shown()).toContain('Foo');
+});
+
 test('фильтр скрывает ветку выполненной задачи, "Clear completed" удаляет её', async () => {
   await setup();
 

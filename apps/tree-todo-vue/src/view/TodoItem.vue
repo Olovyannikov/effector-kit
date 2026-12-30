@@ -74,7 +74,7 @@ watch(
         :value="todo.titleDraft"
         @blur="todo.draftSaved()"
         @keydown.enter="!$event.isComposing && todo.draftSaved()"
-        @keydown.esc="todo.editCancelled()"
+        @keydown.esc="!$event.isComposing && todo.editCancelled()"
         @input="todo.draftChanged(($event.target as HTMLInputElement).value)"
       />
     </li>
