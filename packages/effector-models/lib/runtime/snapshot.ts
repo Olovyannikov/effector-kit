@@ -114,6 +114,13 @@ export function removeSaved(
     instances[next.id] = updated.row;
   } else {
     const remove = new Set(ids);
+    for (const id of remove) {
+      if (Object.hasOwn(instances, id) && !validSaved(instances[id]))
+        return {
+          error: new TypeError('Invalid instance snapshot'),
+          path: [{ model, id }],
+        };
+    }
     order = book.ids.filter(id => !remove.has(id));
     if (order.length === book.ids.length) return { row };
     for (const id of remove) delete instances[id];

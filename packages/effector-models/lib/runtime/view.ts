@@ -8,7 +8,7 @@ import {
 import type { ObjectModel } from '../object';
 import type { ModelMembers, ModelUnion } from '../relations';
 import { internal } from '../model';
-import { listen } from '../effector/graph';
+import { canAccessInterface, listen } from '../effector/graph';
 import { commandNames } from './facade';
 import type { Row } from './types';
 
@@ -72,6 +72,8 @@ type Call = {
 // attempt. A stale callback must not even launch the model command.
 export const invoke: EventCallable<Call> = createEvent<Call>();
 listen(invoke, ({ source, kind, token, execute }, scope) => {
+  // A union can close while the selected member and its token are still live.
+  if (!canAccessInterface(source, scope)) return;
   const $lookup = lifetimeStore(source.instances.$state);
   // eslint-disable-next-line effector/no-getState
   const lookup = scope ? scope.getState($lookup) : $lookup.getState();

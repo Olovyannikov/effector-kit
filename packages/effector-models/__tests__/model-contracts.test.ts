@@ -12,6 +12,7 @@ import {
 import { inspect } from 'effector/inspect';
 import { expect, test } from 'vitest';
 import { model, computed, child, ref, normalize, union } from '../lib';
+import { extensionFixture } from './extension-fixture';
 
 test('a shared clock traverses only listeners active in the sending fork', () => {
   const clock = createEvent();
@@ -515,18 +516,13 @@ test('extensions and unions require upstream owners even for a shared destinatio
 });
 
 test('a normalizer retains the extension owner before mapping or writing', async () => {
-  const base = model({ n: 1 });
-  const extend = () => base.api({});
-  let prior!: ReturnType<typeof extend>;
-  const source = model(() => {
-    prior = extend();
-    return {};
-  }).instances;
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
   const a = fork(),
     b = fork();
   await allSettled(source.create, { scope: a, params: { id: 'r' } });
   let calls = 0;
-  const doc = normalize(prior, {
+  const doc = normalize(fixture.prior, {
     id: (item: { id: string }) => {
       calls++;
       return item.id;
@@ -542,17 +538,12 @@ test('a normalizer retains the extension owner before mapping or writing', async
 });
 
 test('a union declared through a local extension keeps its projection private', async () => {
-  const base = model({ n: 1 });
-  const extend = () => base.api({});
-  let prior!: ReturnType<typeof extend>;
-  const source = model(() => {
-    prior = extend();
-    return {};
-  }).instances;
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
   const a = fork(),
     b = fork();
   await allSettled(source.create, { scope: a, params: { id: 'r' } });
-  const group = union({ base, prior });
+  const group = union({ base, prior: fixture.prior });
   for (const scope of [a, b])
     await allSettled(base.instances.create, { scope, params: { id: 'x' } });
   expect(a.getState(group.instances.$state).base.x).toEqual({ n: 1 });
@@ -604,9 +595,9 @@ test('a selector or computation cannot combine inputs from disjoint scopes', asy
   const base = model({ n: 1 });
   const inputs: Record<string, ReturnType<typeof createStore<string>>> = {};
   const source = model(({ id }) => {
-    const key = createStore('x');
-    inputs[id] = key;
-    return { key };
+    const $key = createStore('x');
+    inputs[id] = $key;
+    return { key: $key };
   }).instances;
   const a = fork(),
     b = fork();
@@ -622,14 +613,14 @@ test('a selector or computation cannot combine inputs from disjoint scopes', asy
     calls++;
     return s.a === s.b;
   });
-  const values = computed(base, inputs, (_, s) => {
+  const $values = computed(base, inputs, (_, s) => {
     calls++;
     return s.a === s.b;
   });
   const row = base.instances.at(combine(inputs, s => s.a!)).instance;
   for (const scope of [a, b]) {
     expect(scope.getState(filtered.$ids)).toEqual([]);
-    expect(scope.getState(values)).toEqual({});
+    expect(scope.getState($values)).toEqual({});
     expect(scope.getState(row.$id)).toBeNull();
     expect(scope.getState(row.$state)).toBeNull();
     await allSettled(base.instances.update, {
@@ -643,14 +634,9 @@ test('a selector or computation cannot combine inputs from disjoint scopes', asy
 });
 
 test('a live reader stops exposing shared rows when an upstream extension closes', async () => {
-  const base = model({ n: 1 });
-  const extend = () => base.api({});
-  let prior!: ReturnType<typeof extend>;
-  const source = model(() => {
-    prior = extend();
-    return {};
-  }).instances;
-  const make = () => union({ base, prior });
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const make = () => union({ base, prior: fixture.prior });
   let group!: ReturnType<typeof make>;
   const reader = model(() => {
     group = make();
@@ -659,8 +645,13 @@ test('a live reader stops exposing shared rows when an upstream extension closes
   const scope = fork({ values: [base.instances.seed({ x: { n: 2 } })] });
   for (const rows of [source, reader])
     await allSettled(rows.create, { scope, params: { id: 'r' } });
+  const $count = group.instances.$state.map(
+    state => Object.keys(state.base).length,
+  );
+  expect(scope.getState($count)).toBe(1);
   expect(scope.getState(group.instances.$state).prior.x).toEqual({ n: 2 });
   await allSettled(source.delete, { scope, params: 'r' });
+  expect(scope.getState($count)).toBe(0);
   expect(scope.getState(group.instances.$state)).toEqual({
     base: {},
     prior: {},
@@ -707,17 +698,17 @@ test('a nested delete reports invalid saved data without activating or rewriting
       },
     },
   };
-  const failures = createStore<string[]>([]).on(
+  const $failures = createStore<string[]>([]).on(
     root.instances.restoreFailed,
     (ids, { id }) => [...ids, id],
   );
   const scope = fork({ values });
   await allSettled(kids.delete, { scope, params: 'y' });
-  expect(scope.getState(failures)).toEqual(['x']);
+  expect(scope.getState($failures)).toEqual(['x']);
   expect(calls).toBe(0);
   expect(serialize(scope)).toEqual(values);
   await allSettled(root.instances.activate, { scope });
-  expect(scope.getState(failures)).toEqual(['x', 'x']);
+  expect(scope.getState($failures)).toEqual(['x', 'x']);
 });
 
 test('normalization reads nested lists once when copying a document', async () => {
@@ -746,12 +737,12 @@ test('normalization reads nested lists once when copying a document', async () =
 
 test('a binding created by a reader cannot adopt a selector from another scope', async () => {
   const rows = model({ n: 1 }).instances;
-  let key!: ReturnType<typeof createStore<string>>;
+  let $key!: ReturnType<typeof createStore<string>>;
   const owners = model(() => {
-    key = createStore('x');
-    return { key };
+    $key = createStore('x');
+    return { key: $key };
   }).instances;
-  const bind = () => rows.at(key).instance;
+  const bind = () => rows.at($key).instance;
   let local!: ReturnType<typeof bind>;
   const readers = model(() => {
     local = bind();
@@ -791,19 +782,141 @@ test('a self reference loses its rewrite rule when the union owner closes', asyn
 });
 
 test('a late computation on an extension only evaluates in its owning scope', async () => {
-  const base = model({ n: 1 });
-  const extend = () => base.api({});
-  let extended!: ReturnType<typeof extend>;
-  const source = model(() => {
-    extended = extend();
-    return {};
-  }).instances;
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
   const a = fork(),
     b = fork();
   await allSettled(source.create, { scope: a, params: { id: 'r' } });
   for (const scope of [a, b])
     await allSettled(base.instances.create, { scope, params: { id: 'x' } });
-  const values = computed(extended, row => row.n);
-  expect(a.getState(values)).toEqual({ x: 1 });
-  expect(b.getState(values)).toEqual({});
+  const $values = computed(fixture.prior, row => row.n);
+  expect(a.getState($values)).toEqual({ x: 1 });
+  expect(b.getState($values)).toEqual({});
+});
+
+test.each(['foreign', 'deleted'])(
+  'local updates cannot reactivate a projection with a %s input',
+  async reason => {
+    const base = model({ n: 1 });
+    const a = fork(),
+      b = reason === 'foreign' ? fork() : a;
+    let $key!: ReturnType<typeof createStore<string>>;
+    const source = model(() => {
+      $key = createStore('x');
+      return { key: $key };
+    }).instances;
+    let calls = 0;
+    const make = ($local: ReturnType<typeof createStore<number>>) => {
+      const inputs = { key: $key, local: $local };
+      return {
+        filtered: base.instances.filter(inputs, () => {
+          calls++;
+          return true;
+        }),
+        $values: computed(base, inputs, row => {
+          calls++;
+          return row.n;
+        }),
+      };
+    };
+    let projections!: ReturnType<typeof make>;
+    const reader = model(() => {
+      const fire = createEvent();
+      const $local = createStore(0).on(fire, n => n + 1);
+      projections = make($local);
+      return { fire, local: $local };
+    });
+    await allSettled(source.create, { scope: a, params: { id: 'a' } });
+    await allSettled(reader.instances.create, {
+      scope: b,
+      params: { id: 'b' },
+    });
+    await allSettled(base.instances.create, { scope: b, params: { id: 'x' } });
+    const { filtered, $values } = projections;
+    if (reason === 'deleted') {
+      expect(b.getState(filtered.$ids)).toEqual(['x']);
+      expect(b.getState($values)).toEqual({ x: 1 });
+      await allSettled(source.delete, { scope: a, params: 'a' });
+    }
+    expect(b.getState(filtered.$ids)).toEqual([]);
+    expect(b.getState($values)).toEqual({});
+    calls = 0;
+    await allSettled(reader.fire, { scope: b, params: { id: 'b' } });
+    expect(b.getState(reader.instances.$state).b?.local).toBe(1);
+    expect(b.getState(filtered.$ids)).toEqual([]);
+    expect(b.getState($values)).toEqual({});
+    expect(calls).toBe(0);
+  },
+);
+
+test.each(['one', 'two'])(
+  'a combined address clears the bound row when owner %s is deleted',
+  async id => {
+    const rows = model({ n: 1 }).instances;
+    const keys: Record<string, ReturnType<typeof createStore<string>>> = {};
+    const owners = model(({ id }) => {
+      const $key = createStore('x');
+      keys[id] = $key;
+      return { key: $key };
+    }).instances;
+    const scope = fork({ values: [rows.seed({ x: { n: 1 } })] });
+    for (const id of ['one', 'two'])
+      await allSettled(owners.create, { scope, params: { id } });
+    const $id = combine(keys, s => (s.one === s.two ? s.one! : null));
+    const binding = rows.at($id).instance;
+    expect(scope.getState(binding.$id)).toBe('x');
+    expect(scope.getState(binding.$state)).toEqual({ n: 1 });
+    await allSettled(owners.delete, { scope, params: id });
+    expect(scope.getState(binding.$id)).toBeNull();
+    expect(scope.getState(binding.$state)).toBeNull();
+    await allSettled(rows.update, {
+      scope,
+      params: { id: 'x', payload: { n: 2 } },
+    });
+    expect(scope.getState(binding.$state)).toBeNull();
+  },
+);
+
+test('a nested delete rejects the entire batch if a requested saved row is malformed', async () => {
+  let calls = 0;
+  const root = model(
+    () => {
+      calls++;
+      return { Kids: model(() => ({ n: createStore(0) })) };
+    },
+    { name: 'brokenBatch' },
+  );
+  const kids = root.instances.at('x').instance.models.Kids.instances;
+  const values = {
+    brokenBatch: {
+      ids: ['x'],
+      instances: {
+        x: {
+          state: {},
+          private: {},
+          children: {
+            Kids: {
+              ids: ['y', 'z'],
+              instances: { y: null, z: { state: { n: 2 } } },
+            },
+          },
+        },
+      },
+    },
+  };
+  const $failures = createStore<unknown[]>([]).on(
+    root.instances.restoreFailed,
+    (all, failure) => [...all, failure],
+  );
+  const scope = fork({ values });
+  await allSettled(kids.delete, { scope, params: ['z', 'y'] });
+  expect(scope.getState($failures)).toEqual([
+    {
+      id: 'x',
+      path: [{ model: 'Kids', id: 'y' }],
+      error: expect.any(TypeError),
+    },
+  ]);
+  expect(calls).toBe(0);
+  expect(serialize(scope)).toEqual(values);
 });

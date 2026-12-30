@@ -3,7 +3,9 @@ import {
   createNode,
   createStore,
   fork,
+  launch,
   scopeBind,
+  step,
   type Node,
   type Scope,
   type StateRef,
@@ -119,10 +121,30 @@ export class LocalProjection {
     users.add(ref);
     this.dependencies.set(users, ref);
   }
+  private outputs?: Set<WeakRef<Node>>;
   invalidate(): void {
     const scope = this.owner?.deref() as
       | (Scope & { reg: Registry })
       | undefined;
+    // Evicting refs alone leaves downstream maps and combine shapes stale.
+    // Publish the empty defaults together, only for previously read stores.
+    const target: Node[] = [];
+    const params: unknown[] = [];
+    if (!this.owner || scope) {
+      for (const weak of this.outputs ?? []) {
+        const node = weak.deref();
+        const ref = node?.meta.stateRef;
+        if (!node || !ref) continue;
+        const cached = scope
+          ? (scope.reg[ref.id] as StateRef | undefined)
+          : ref;
+        if (!cached || cached.current === ref.initial) continue;
+        target.push(node);
+        params.push(ref.initial);
+      }
+    }
+    this.outputs?.clear();
+    if (target.length) launch({ target, params, ...(scope && { scope }) });
     if (scope) for (const id of this.ids) delete scope.reg[id];
     this.release();
   }
@@ -137,7 +159,13 @@ export class LocalProjection {
     const remember = this.remember.bind(this);
     const local = owner?.deref();
     const expected = local && new WeakRef(routesFor(local));
-    for (const { meta } of members) {
+    // Local inputs bypass the shared clock dispatcher. Check the owners
+    // again when the computation runs, including already queued updates.
+    const guard = available && step.filter({ fn: available });
+    for (const node of members) {
+      const { meta, seq } = node;
+      if (guard && (meta.op === 'map' || meta.op === 'combine'))
+        seq.unshift(guard);
       if (meta.op !== 'store') continue;
       const ref: StateRef = meta.stateRef;
       if (!owner && (!available || available())) {
@@ -148,6 +176,7 @@ export class LocalProjection {
       // Scoped defaults come from an empty graph. A global instance also
       // needs the empty value in every fork.
       if (!original.length) continue;
+      if (available) (this.outputs ??= new Set()).add(new WeakRef(node));
       const initial = (ref as StateRef & { initial: unknown }).initial;
       const before = original.slice();
       Object.defineProperty(before, 'forEach', {

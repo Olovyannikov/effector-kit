@@ -92,8 +92,12 @@ const closingStores = new WeakSet<Node['meta']>();
 // A cached scope read bypasses the before steps. Invalidate those refs when
 // a secondary owner dies, after its deletion handlers have seen the last row.
 const dependents = new WeakMap<Node, Set<WeakRef<LocalProjection>>>();
-function trackSources(projection: LocalProjection, owner: ProjectionOwner) {
-  for (let source = owner.source; source; source = source.source) {
+function trackSources(projection: LocalProjection, upstream: ProjectionOwner) {
+  for (
+    let source: ProjectionOwner | undefined = upstream;
+    source;
+    source = source.source
+  ) {
     const region = source.region.deref();
     if (!region) continue;
     const users = dependents.get(region) ?? new Set();
@@ -253,6 +257,12 @@ function bindingGuard(inputs: readonly Store<unknown>[]) {
 // Keep the lifetime information, not just a command predicate. A derived
 // interface must also be able to place its projections in the owning graph.
 const interfaceOwners = new WeakMap<object, ProjectionOwner>();
+export function canAccessInterface(
+  source: object,
+  scope: Scope | undefined,
+): boolean {
+  return liveIn(interfaceOwners.get(source), scope);
+}
 function joinOwners(owners: Iterable<ProjectionOwner | undefined>) {
   const unique = new Map<WeakRef<AbortSignal>, ProjectionOwner>();
   for (let owner of owners) {
@@ -441,6 +451,7 @@ function project<T>(
   home: Node,
   owner: ProjectionOwner | undefined,
   create: () => T,
+  upstream = owner?.source,
 ): T {
   const start = home.family.links.length;
   try {
@@ -460,13 +471,11 @@ function project<T>(
       }
       if (projection) {
         localRefs(added, projection.ids);
-        if (owner.source) trackSources(projection, owner);
+        if (upstream) trackSources(projection, upstream);
         projection.track(
           added,
           owner.scope,
-          owner.source
-            ? () => liveIn(owner.source, owner.scope?.deref())
-            : undefined,
+          upstream ? () => liveIn(upstream, owner.scope?.deref()) : undefined,
         );
       }
       if (bound) {
@@ -520,8 +529,15 @@ export function instanceBinding<R>(
               if (source.scope) ref.current = null;
               return $visible;
             },
+            // The caller also depends on the first owner of the selector.
+            source,
           );
-          return create(id, $visible);
+          // The binding outlives the selector region. Its public address
+          // must stay readable after Effector clears the local store.
+          return create(
+            id,
+            $visible.map(value => value),
+          );
         }
         const $source =
           typeof id === 'string'
