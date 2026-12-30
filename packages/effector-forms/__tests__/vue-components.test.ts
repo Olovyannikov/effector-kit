@@ -20,7 +20,7 @@ import {
   vi,
 } from 'vitest';
 
-import { form, required } from '../lib';
+import { DEFAULT_FORM_ID, form, required } from '../lib';
 import { useField, useForm, useList, useListField } from '../lib/vue';
 
 const order = form({
@@ -197,7 +197,7 @@ async function submit(el: Element, scope: Scope) {
 }
 
 const valuesOf = (scope: Scope) =>
-  order.getValues(scope.getState(order.$state)['default']!);
+  order.getValues(scope.getState(order.$state)[DEFAULT_FORM_ID]!);
 
 test('ввод в поле: значение доходит до стора, соседнее поле не перерисовывается', async () => {
   const scope = fork();
@@ -292,7 +292,7 @@ test('сервер и гидрация: разметка совпадает, п�
   });
   await allSettled(order.lists.items.append, {
     scope: server,
-    params: { id: 'default', values: { title: 'Tea' } },
+    params: { id: DEFAULT_FORM_ID, values: { title: 'Tea' } },
   });
 
   const html = await renderToString(
@@ -346,7 +346,7 @@ test('размонтирование: запись после него не об
   });
   await allSettled(order.lists.items.append, {
     scope,
-    params: { id: 'default' },
+    params: { id: DEFAULT_FORM_ID },
   });
   await nextTick();
   expect(renders).toEqual(before);
