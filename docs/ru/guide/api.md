@@ -237,7 +237,7 @@ const Notes = models.model(
 function app(scope: Scope) {
   return createSSRApp({
     setup() {
-      const note = useVueModel(Notes, 'a')
+      const note = useVueModel(Notes, 'a', { forceScope: true })
       return () => h('p', note.value?.text ?? '')
     },
   }).use(EffectorScopePlugin({ scope }))

@@ -35,6 +35,9 @@ const Projects = model(
   { name: 'vue-ssr-projects' },
 );
 
+// Without a provider, strict mode throws instead of reading the global state.
+const strict = { forceScope: true };
+
 const Task = defineComponent({
   props: {
     project: { type: String, required: true },
@@ -44,6 +47,7 @@ const Task = defineComponent({
     const task = useModel(
       Projects.instances.at(props.project).instance.models.Tasks,
       () => props.id,
+      strict,
     );
 
     return () =>
@@ -64,9 +68,10 @@ const Task = defineComponent({
 const Project = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
-    const project = useModel(Projects, () => props.id);
+    const project = useModel(Projects, () => props.id, strict);
     const taskIds = useUnit(
       Projects.instances.at(props.id).instance.models.Tasks.instances.$ids,
+      strict,
     );
 
     return () =>
@@ -86,7 +91,7 @@ const Project = defineComponent({
 
 const Board = defineComponent({
   setup() {
-    const ids = useUnit(Projects.instances.$ids);
+    const ids = useUnit(Projects.instances.$ids, strict);
 
     return () =>
       h(
@@ -149,6 +154,7 @@ test('два запроса рисуются одновременно и не в
       const task = useModel(
         Projects.instances.at('p').instance.models.Tasks,
         't0',
+        strict,
       );
       if (++entered === 2) release();
       await ready;
