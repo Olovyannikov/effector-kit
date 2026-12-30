@@ -50,26 +50,30 @@ Q56. Depends on stage 10. Run lint, typecheck, tests, builds, docs:build and rel
 
 ## Local verification
 
-The starting Models build passed 830 tests. The updated workspace passed 1,127 tests, including 858 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
+The starting Models build (`e362a4b`) passed 830 tests. The same 51 contract and React tests produced 17 failures on the merge commit of PR #163 (`e1c855b`) and seven on `b9ee79a`. All 51 passed after the fixes to projection updates, UI callbacks and nested snapshot deletion. The updated workspace passed 1,144 tests, including 875 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
 
-Models passed 853 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 858 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
+Models passed 870 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 875 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
 
 ## Benchmark results
 
-Run `pnpm bench:models` on the same hardware for comparisons. Both runs used Node 24.11.1 and Effector 23.5.2. Timings are medians of five iterations after one warm-up per operation, from one run per build. CI checks counts and correctness. Times and heap deltas vary between runs.
+Run `pnpm bench:models` on the same hardware for comparisons. The baseline in the table is `e362a4b`. Both runs used Node 24.11.1 and Effector 23.5.2. Timings are medians of five iterations after one warm-up per operation, from one run per build. CI checks counts and correctness. Times and heap deltas vary between runs.
 
 | Operation | Baseline | Updated |
 | --- | ---: | ---: |
 | New units for 200 repeated object bindings | 2,600 | 0 |
 | New units for 200 repeated functional bindings | 4,000 | 0 |
-| Normalization, 1,000 / 10,000 rows | 3.93 / 25.31 ms | 4.34 / 31.59 ms |
-| Cascade, 1,000 / 10,000 rows | 2.82 / 149.12 ms | 1.88 / 20.81 ms |
-| One edit with selection and computed, 1,000 / 10,000 rows | 2.09 / 12.70 ms | 2.08 / 11.82 ms |
+| Normalization, 1,000 / 10,000 rows | 3.93 / 25.31 ms | 4.24 / 25.00 ms |
+| Cascade, 1,000 / 10,000 rows | 2.82 / 149.12 ms | 2.09 / 20.89 ms |
+| One edit with selection and computed, 1,000 / 10,000 rows | 2.09 / 12.70 ms | 2.19 / 12.72 ms |
 | Predicates after one edit, 10,000 rows | 30,000 calls | 10,000 calls |
 | Computations after one edit, 10,000 rows | 5,001 calls | 2 calls |
-| 100 edits in 1,000 persistent processes | 43.74 ms | 16.69 ms |
-| 1,000 sends, 0 / 1,000 foreign subscribers | 1.81 / 442.96 ms | 1.28 / 1.16 ms |
+| 100 edits in 1,000 persistent processes | 43.74 ms | 17.35 ms |
+| 1,000 sends, 0 / 1,000 foreign subscribers | 1.81 / 442.96 ms | 1.29 / 1.13 ms |
 
-Normalization took longer at both sizes in these runs. The edit with selection and computed was faster in this run, but slower in an earlier run (14.75 ms for 10,000 rows). The edit still scans all rows for membership even though it recomputes only two dependent values. For 200 repeated object and functional bindings the measured heap deltas fell from 5,509 and 10,436 KiB to −4 and 0 KiB respectively. The small negative delta reflects GC noise.
+The normalizer now skips nested fields before reading their values. It reads a list supplied by a getter once. In two additional comparisons, we alternated the baseline and updated builds in one Node process, dropping four warm-ups and taking the median of 20 iterations per build. For 10,000 rows, baseline and updated times were 22.53 and 22.51 ms in the first run, then 21.43 and 21.41 ms in the second. These differences are within measurement noise. The 1,000-row case took longer in the standard benchmark.
 
-The separate `pnpm bench:memory` test created 1,000 distinct rows without bindings. The object model used about 49 KiB and added no units. The functional model with one store and one event used 53,483 KiB and added 17,000 units. The estimate of 54 KiB per functional instance exceeds the 48 KiB in the previous guide. That earlier figure came from a separate run, so the difference is approximate.
+Using the same alternating method against the merge commit of PR #163 (`e1c855b`), normalizing 10,000 rows took 25.24 vs 22.32 ms and 26.11 vs 23.05 ms. The inputs were 10,000 parents with one child each. Timings exclude deletion between iterations.
+
+The edit still scans all rows for membership even though it recomputes only two dependent values. For 200 repeated object and functional bindings the measured heap deltas fell from 5,509 and 10,436 KiB to −4 and 0 KiB respectively. The small negative delta reflects GC noise.
+
+The separate `pnpm bench:memory` test created 1,000 distinct rows without bindings. The object model used about 50 KiB and added no units. The functional model with one store and one event used 53,437 KiB and added 17,000 units. The estimate of 54 KiB per functional instance exceeds the 48 KiB in the previous guide. That earlier figure came from a separate run, so the difference is approximate.

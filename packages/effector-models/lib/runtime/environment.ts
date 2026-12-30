@@ -1,3 +1,4 @@
+import { type Schema } from './schema';
 import { validRoot } from './validate';
 import type { EventCallable, Scope } from 'effector';
 import {
@@ -10,7 +11,7 @@ import {
   type Snapshot,
 } from './facade';
 import { inherit } from './lifetime';
-import { isClosing, type Schema } from '../effector/graph';
+import { isClosing } from '../effector/graph';
 import { read, type Instance, type Notice, type Preparation } from './instance';
 import { record, type Book, type Saved, type Persistence } from './snapshot';
 import type { Context, Shape } from './types';

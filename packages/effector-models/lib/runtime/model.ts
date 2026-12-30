@@ -1,3 +1,4 @@
+import { isCommand, type Schema } from './schema';
 import { createEvent, scopeBind, type Effect } from 'effector';
 import { generateIds } from '../ids';
 import { factorySid } from '../effector/factory-sid';
@@ -11,13 +12,7 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import {
-  closeWrites,
-  dispose,
-  inScope,
-  listen,
-  type Schema,
-} from '../effector/graph';
+import { closeWrites, dispose, inScope, listen } from '../effector/graph';
 import { build, read, stop, Preparation, type Notice } from './instance';
 import { expire } from './lifetime';
 import { persistence, removeSaved, type Saved } from './snapshot';
@@ -402,8 +397,12 @@ function resolvePath(
         path.slice(index + 1),
         list(action.params),
       );
-      if (updated !== saved) {
-        env.cold.set(id, updated);
+      if ('error' in updated) {
+        emit(env, { type: 'restoreFailed', value: { id, ...updated } });
+        return;
+      }
+      if (updated.row !== saved) {
+        env.cold.set(id, updated.row);
         save(env);
       }
       return;
@@ -450,12 +449,7 @@ function apply(env: Environment, action: Action) {
           if (ownerClosing(env)) return;
           const slot = env.slots.get(id);
           const kind = slot?.schema.get(action.key);
-          if (
-            !slot ||
-            slot.phase === 'closing' ||
-            (kind !== 'command' && kind !== 'effect')
-          )
-            continue;
+          if (!slot || slot.phase === 'closing' || !isCommand(kind)) continue;
           const invoke = slot.fields[action.key] as (value: unknown) => unknown;
           invoke(item.payload);
         }

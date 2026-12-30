@@ -1,3 +1,4 @@
+import { isCommand, protocolKeys, type Kind, type Schema } from './schema';
 import {
   combine,
   createEvent,
@@ -12,9 +13,7 @@ import {
   port,
   projectionFactory,
   instanceBinding,
-  type Kind,
   type Port,
-  type Schema,
 } from '../effector/graph';
 
 import { track } from './lifetime';
@@ -88,9 +87,7 @@ const interfaces = new WeakMap<object, Layout>();
 export function commandNames(model: object): string[] {
   const schema = interfaces.get(Reflect.get(model, 'instances'))?.schema;
   return schema
-    ? [...schema]
-        .filter(([, kind]) => kind === 'command' || kind === 'effect')
-        .map(([key]) => key)
+    ? [...schema].filter(([, kind]) => isCommand(kind)).map(([key]) => key)
     : [];
 }
 
@@ -104,12 +101,12 @@ function lazy(
 ) {
   const fields = new Map<string, object>();
   const matches = (value?: Kind) =>
-    kind === value || (kind === 'command' && value === 'effect');
+    kind === 'command' ? isCommand(value) : kind === value;
   return new Proxy(home, {
     get(target, key) {
       if (typeof key !== 'string' || Object.hasOwn(target, key))
         return Reflect.get(target, key);
-      if (['then', 'toJSON', '@@unitShape'].includes(key)) return;
+      if (protocolKeys.some(name => name === key)) return;
       if (shape.schema && !matches(shape.schema.get(key))) return;
       let field = fields.get(key);
       if (!field) {

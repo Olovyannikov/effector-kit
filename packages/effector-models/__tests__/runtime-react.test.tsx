@@ -5,6 +5,7 @@ import { Provider, useStoreMap } from 'effector-react';
 import { afterEach, expect, test } from 'vitest';
 import { model, child, ref, union, type UnionRef } from '../lib';
 import { useModel } from '../lib/react';
+import { extensionFixture } from './extension-fixture';
 
 afterEach(cleanup);
 
@@ -330,7 +331,7 @@ test('abort cannot deliver a saved command to a replacement in the same scope', 
     const edit = createEvent();
     return { signal: $signal, edit, n: createStore(0).on(edit, n => n + 1) };
   });
-  const attempts = createStore(0).on(Rows.edit, n => n + 1);
+  const $attempts = createStore(0).on(Rows.edit, n => n + 1);
   const scope = fork();
   await allSettled(Rows.instances.create, { scope, params: { id: 'x' } });
   const { result, unmount } = renderHook(() => useModel(Rows, 'x'), {
@@ -343,9 +344,38 @@ test('abort cannot deliver a saved command to a replacement in the same scope', 
     saved.edit();
   });
   await allSettled(Rows.instances.delete, { scope, params: 'x' });
-  expect(scope.getState(attempts)).toBe(0);
+  expect(scope.getState($attempts)).toBe(0);
   expect(scope.getState(Rows.instances.$state).x?.n).toBe(0);
   expect(scope.getState(Rows.instances.$state).x?.signal).not.toBe(
     saved.signal,
   );
+});
+
+test('a saved union command expires before an upstream abort listener runs', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const make = () => union({ base, prior: fixture.prior });
+  let group!: ReturnType<typeof make>;
+  const reader = model(() => {
+    group = make();
+    return {};
+  }).instances;
+  const $attempts = createStore(0).on(base.instances.delete, n => n + 1);
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  await allSettled(reader.create, { scope, params: { id: 'r' } });
+  const { result, unmount } = renderHook(
+    () => useModel(group, { kind: 'base', id: 'x' }),
+    {
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+    },
+  );
+  const saved = result.current!;
+  unmount();
+  scope
+    .getState(source.$state)
+    .s!.signal.addEventListener('abort', () => saved.instance.delete());
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState($attempts)).toBe(0);
+  expect(scope.getState(base.instances.$ids)).toEqual(['x']);
 });

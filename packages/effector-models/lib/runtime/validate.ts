@@ -15,11 +15,21 @@ export function validRoot(value: unknown): boolean {
         lastId < 0))
   )
     return false;
-  return (
-    ids.length === Object.keys(instances).length &&
-    new Set(ids).size === ids.length &&
-    ids.every(id => typeof id === 'string' && Object.hasOwn(instances, id))
-  );
+  if (ids.length !== Object.keys(instances).length) return false;
+  const seen = new Set<string>();
+  // Array.every skips holes. Each position must name an actual row.
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (
+      !Object.hasOwn(ids, i) ||
+      typeof id !== 'string' ||
+      seen.has(id) ||
+      !Object.hasOwn(instances, id)
+    )
+      return false;
+    seen.add(id);
+  }
+  return true;
 }
 export function validObject(value: unknown): boolean {
   return (
@@ -27,5 +37,14 @@ export function validObject(value: unknown): boolean {
     Object.values(
       (value as { instances: Record<string, unknown> }).instances,
     ).every(dictionary)
+  );
+}
+
+export function validSaved(row: unknown): boolean {
+  return (
+    dictionary(row) &&
+    dictionary(row.state) &&
+    (row.private === undefined || dictionary(row.private)) &&
+    (row.children === undefined || dictionary(row.children))
   );
 }

@@ -2,6 +2,8 @@ import { createEvent, createStore, type Scope } from 'effector';
 import type { Instance } from './instance';
 import type { State } from './facade';
 
+import { validRoot, validSaved } from './validate';
+import type { Failure } from './types';
 import { setSnapshotSid } from '../effector/graph';
 
 export type Book = {
@@ -88,29 +90,45 @@ export function removeSaved(
   model: string,
   path: readonly { model: string; id: string }[],
   ids: readonly string[],
-): Saved {
+): { row: Saved } | Omit<Failure, 'id'> {
+  if (!validSaved(row))
+    return { error: new TypeError('Invalid instance snapshot'), path: [] };
   const children = row.children;
-  if (!children || !Object.hasOwn(children, model)) return row;
+  if (!children || !Object.hasOwn(children, model)) return { row };
   const book = children[model]!;
+  if (!validRoot(book))
+    return {
+      error: new TypeError('Invalid child snapshot: ' + model),
+      path: [],
+    };
   const instances = { ...book.instances };
   let order = book.ids;
   const [next, ...rest] = path;
   if (next) {
-    const child = Object.hasOwn(instances, next.id)
-      ? instances[next.id]
-      : undefined;
-    if (!child) return row;
+    if (!Object.hasOwn(instances, next.id)) return { row };
+    const child = instances[next.id]!;
     const updated = removeSaved(child, next.model, rest, ids);
-    if (child === updated) return row;
-    instances[next.id] = updated;
+    if ('error' in updated)
+      return { ...updated, path: [{ model, id: next.id }, ...updated.path] };
+    if (child === updated.row) return { row };
+    instances[next.id] = updated.row;
   } else {
     const remove = new Set(ids);
+    for (const id of remove) {
+      if (Object.hasOwn(instances, id) && !validSaved(instances[id]))
+        return {
+          error: new TypeError('Invalid instance snapshot'),
+          path: [{ model, id }],
+        };
+    }
     order = book.ids.filter(id => !remove.has(id));
-    if (order.length === book.ids.length) return row;
+    if (order.length === book.ids.length) return { row };
     for (const id of remove) delete instances[id];
   }
   return {
-    ...row,
-    children: { ...children, [model]: { ...book, ids: order, instances } },
+    row: {
+      ...row,
+      children: { ...children, [model]: { ...book, ids: order, instances } },
+    },
   };
 }

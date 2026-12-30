@@ -3,7 +3,9 @@ import {
   createNode,
   createStore,
   fork,
+  launch,
   scopeBind,
+  step,
   type Node,
   type Scope,
   type StateRef,
@@ -107,14 +109,66 @@ export class LocalProjection {
       }
     return added;
   }
-  track(members: Set<Node>, owner: WeakRef<Scope> | undefined): void {
+  private owner: WeakRef<Scope> | undefined;
+  private dependencies?: Map<
+    Set<WeakRef<LocalProjection>>,
+    WeakRef<LocalProjection>
+  >;
+  dependOn(users: Set<WeakRef<LocalProjection>>): void {
+    this.dependencies ??= new Map();
+    if (this.dependencies.has(users)) return;
+    const ref = new WeakRef(this);
+    users.add(ref);
+    this.dependencies.set(users, ref);
+  }
+  private outputs?: Set<WeakRef<Node>>;
+  invalidate(): void {
+    const scope = this.owner?.deref() as
+      | (Scope & { reg: Registry })
+      | undefined;
+    // Evicting refs alone leaves downstream maps and combine shapes stale.
+    // Publish the empty defaults together, only for previously read stores.
+    const target: Node[] = [];
+    const params: unknown[] = [];
+    if (!this.owner || scope) {
+      for (const weak of this.outputs ?? []) {
+        const node = weak.deref();
+        const ref = node?.meta.stateRef;
+        if (!node || !ref) continue;
+        const cached = scope
+          ? (scope.reg[ref.id] as StateRef | undefined)
+          : ref;
+        if (!cached || cached.current === ref.initial) continue;
+        target.push(node);
+        params.push(ref.initial);
+      }
+    }
+    this.outputs?.clear();
+    if (target.length) launch({ target, params, ...(scope && { scope }) });
+    if (scope) for (const id of this.ids) delete scope.reg[id];
+    this.release();
+  }
+  available: (() => boolean) | undefined;
+  track(
+    members: Set<Node>,
+    owner: WeakRef<Scope> | undefined,
+    available?: () => boolean,
+  ): void {
+    this.available = available;
+    this.owner = owner;
     const remember = this.remember.bind(this);
     const local = owner?.deref();
     const expected = local && new WeakRef(routesFor(local));
-    for (const { meta } of members) {
+    // Local inputs bypass the shared clock dispatcher. Check the owners
+    // again when the computation runs, including already queued updates.
+    const guard = available && step.filter({ fn: available });
+    for (const node of members) {
+      const { meta, seq } = node;
+      if (guard && (meta.op === 'map' || meta.op === 'combine'))
+        seq.unshift(guard);
       if (meta.op !== 'store') continue;
       const ref: StateRef = meta.stateRef;
-      if (!owner) {
+      if (!owner && (!available || available())) {
         refreshGlobal(ref);
         this.globals.add(new WeakRef(ref));
       }
@@ -122,6 +176,7 @@ export class LocalProjection {
       // Scoped defaults come from an empty graph. A global instance also
       // needs the empty value in every fork.
       if (!original.length) continue;
+      if (available) (this.outputs ??= new Set()).add(new WeakRef(node));
       const initial = (ref as StateRef & { initial: unknown }).initial;
       const before = original.slice();
       Object.defineProperty(before, 'forEach', {
@@ -131,7 +186,8 @@ export class LocalProjection {
             type: 'map',
             from: routesRef,
             fn: (routes: Routes) => {
-              allowed = expected?.deref() === routes;
+              allowed =
+                expected?.deref() === routes && (!available || available());
               if (!allowed) remember(routes);
               return initial;
             },
@@ -143,6 +199,10 @@ export class LocalProjection {
     }
   }
   release(): void {
+    if (this.dependencies) {
+      for (const [users, ref] of this.dependencies) users.delete(ref);
+      this.dependencies.clear();
+    }
     for (const weak of this.globals) {
       const ref = weak.deref();
       if (ref) ref.current = (ref as StateRef & { initial: unknown }).initial;
@@ -203,7 +263,11 @@ function dispatch(
     }
     const active = group.listeners.get((routes ??= routesFor()));
     if (active)
-      for (const node of active) visit.call(receiver, node, index++, this);
+      for (const node of active) {
+        const available = projections.get(node)?.available;
+        if (!available || available())
+          visit.call(receiver, node, index++, this);
+      }
   }
 }
 
