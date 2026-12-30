@@ -101,10 +101,16 @@ an accessor and Vue returns a computed ref.
   accepting writes while subscriptions to public attempts remain active.
   Public projection stores live outside the source region, including
   stores declared inside the owner. Only the declaring instance can export
-  them directly. Reject cleared units during preparation even when their
-  declaring instance matches. Build these stores with empty defaults,
-  publish the empty value on disposal and drop their cached values from
-  the fork registry.
+  them or their `updates` events directly. Reject cleared units during
+  preparation even when their declaring instance matches. Build these
+  stores with empty defaults. When an owner closes, publish the empty
+  values together in each scope so a batched reader sees the cleared
+  address and row together. If the description or preparation failed,
+  discard the values silently. A local sample may still be connected to
+  a shared writer at that point.
+  Drop cached values from the fork registry and disconnect the public
+  store from its private inputs. A read after disposal caches only the
+  empty default until the next scoped operation flushes that entry.
   This lets a mounted UI read an empty view on its next render. Keep the
   subscription to the shared row dictionary in the address owner's region.
   Resolve lazy dependencies in the caller so reading a selection's state
@@ -120,9 +126,8 @@ an accessor and Vue returns a computed ref.
   before the first abort listener runs. Other rows keep their subscriptions.
   Local deletion handlers can still read the last projection, even if
   they are the first readers in the fork. Disposal releases its values
-  after those handlers run. Cross-model links check
-  their owner's scope and lifetime even if the description failed before
-  subscription setup.
+  after those handlers run. Cross-model links check their owner's scope
+  and lifetime even if the description failed before subscription setup.
   A global read bypasses fork initialization. Refresh the binding from
   current global inputs on first use, without replaying missed events.
   Initializing an instance-owned projection does not subscribe the global

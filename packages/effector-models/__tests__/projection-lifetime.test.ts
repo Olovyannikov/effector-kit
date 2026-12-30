@@ -597,6 +597,45 @@ test.each(['at', 'filter'])(
   },
 );
 
+test.each(['binding', 'selection'])(
+  'reading a retained %s after disposal releases its local data',
+  async kind => {
+    const rows = model({ n: 1 }).instances;
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const retained: Store<unknown>[] = [];
+    const refs: WeakRef<object>[] = [];
+    const readers = model(() => {
+      const token = { id: 'x' };
+      refs.push(new WeakRef(token));
+      const $token = createStore(token, { serialize: 'ignore' });
+      const $view =
+        kind === 'binding'
+          ? rows.at($token.map(t => t.id)).instance.$state
+          : rows.filter((_, id) => id === token.id).$ids;
+      retained.push($view);
+      return {};
+    }).instances;
+    const counts: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      await allSettled(readers.create, { scope, params: { id: 's' } });
+      const $view = retained[i]!;
+      expect(scope.getState($view)).toEqual(
+        kind === 'binding' ? { n: 1 } : ['x'],
+      );
+      await allSettled(readers.delete, { scope, params: 's' });
+      expect(scope.getState($view)).toEqual(kind === 'binding' ? null : []);
+      counts.push(Object.keys(registry(scope)).length);
+    }
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    expect(new Set(counts).size).toBe(1);
+    expect(scope.getState(retained[0]!)).toEqual(
+      kind === 'binding' ? null : [],
+    );
+  },
+);
+
 test('reading an id subscribes to ancestors created by another instance', async () => {
   const parents = model(() => ({ Jobs: model(() => ({})) })).instances;
   const owner = fork();
@@ -1683,6 +1722,31 @@ test.each([false, true])(
     expect(scope.getState($ids)).toEqual([]);
   },
 );
+
+test('deleted can be the first reader of a selection materialized after creation', async () => {
+  const rows = model({ n: 1 }).instances;
+  const select = () => rows.filter(() => true);
+  let selected!: ReturnType<typeof select>;
+  let closing!: Context['deleted'];
+  const readers = model(({ deleted }) => {
+    selected = select();
+    closing = deleted;
+    return {};
+  }).instances;
+  const scope = fork();
+  await allSettled(rows.create, { scope, params: { id: 'x' } });
+  await allSettled(readers.create, { scope, params: { id: 's' } });
+  const $last = createStore<string[] | null>(null);
+  sample({ clock: closing, source: selected.$ids, target: $last });
+  await allSettled(readers.delete, { scope, params: 's' });
+  expect(scope.getState($last)).toEqual(['x']);
+  expect(scope.getState(selected.$ids)).toEqual([]);
+  const $fallback = selected.$ids.map(ids => ids[0] ?? 'x');
+  const stale = rows.at($fallback).instance;
+  expect(scope.getState(stale.$id)).toBeNull();
+  await allSettled(stale.delete, { scope });
+  expect(scope.getState(rows.$ids)).toEqual(['x']);
+});
 
 test('deleted reads the last projection before the binding is released', async () => {
   const rows = model({ value: 0 }).instances;
