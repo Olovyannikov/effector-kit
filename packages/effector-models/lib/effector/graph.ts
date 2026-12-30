@@ -277,7 +277,7 @@ function joinOwners(owners: Iterable<ProjectionOwner | undefined>) {
   }
   return source;
 }
-export function interfaceAccess(
+export function interfaceOwner(
   upstream: readonly object[],
 ): ProjectionOwner | undefined {
   return joinOwners([
@@ -299,7 +299,7 @@ export function declareRelation<T extends object>(
   inputs: readonly object[],
   create: () => T,
 ): T {
-  const owner = interfaceAccess(inputs);
+  const owner = interfaceOwner(inputs);
   if (!owner) return create();
   const region = owner.region.deref();
   if (!region || !isLive(owner)) throw Error('Model region has been released');
@@ -386,15 +386,15 @@ export function ownedSelector($store: Store<unknown>): boolean {
 }
 
 export function projectionFactory(
-  kind?: 'relation',
+  kind?: 'view',
   upstream?: ProjectionOwner,
 ): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
   const home = createNode({ regional: true, meta: { isRegion: true } });
-  // A relation index can be built after prepare. Give its pure stores their
-  // own read hooks without sharing the local delete and rename reactions.
+  // A relation index or extension view can be built after prepare.
+  // Its read hooks are independent of the model's write reactions.
   const owner =
-    kind === 'relation' && projectionOwner
+    kind === 'view' && projectionOwner
       ? {
           ...(upstream ?? projectionOwner),
           projection: new LocalProjection(),
@@ -451,14 +451,16 @@ function project<T>(
   home: Node,
   owner: ProjectionOwner | undefined,
   create: () => T,
-  upstream = owner?.source,
 ): T {
   const start = home.family.links.length;
+  const late = !projectionOwner && !!owner?.projection;
+  const upstream = late ? owner : owner?.source;
+  let value: T;
   try {
     const initialize = owner?.projection
       ? withBindingDefaults
       : withGlobalDefaults;
-    return initialize(() => withModelRegion(home, owner, create));
+    value = initialize(() => withModelRegion(home, owner, create));
   } finally {
     const projection = owner?.projection;
     const bound = hasBindings(home);
@@ -488,6 +490,11 @@ function project<T>(
       }
     }
   }
+  // Keep a public store outside the selector region for late readers.
+  // The local store publishes its empty value before clearNode runs.
+  return late && is.store(value)
+    ? (withGlobalDefaults(() => value.map(state => state)) as T)
+    : value;
 }
 
 // A binding created during an instance description belongs to that caller.
@@ -495,6 +502,7 @@ function project<T>(
 export function instanceBinding<R>(
   create: ($id: Store<string | null>, $publicId: Store<string | null>) => R,
   inModel: Project,
+  access?: ProjectionOwner,
 ): (id: AtId) => R {
   type Cache = { keys: Map<string, R>; selectors: WeakMap<object, R> };
   const owners = new WeakMap<object, Cache>();
@@ -513,43 +521,36 @@ export function instanceBinding<R>(
       () => {
         // A binding needs its own read hook. Commands must read the source
         // directly, before map runs on an unbatched selection change.
-        if (typeof id !== 'string' && !projectionOwner?.projection) {
-          const source = selectorOwner(id);
-          const region = source?.region.deref();
-          if (!source || !region || !isLive(source)) return create(id, id);
-          // Keep the command and captured deletion routes in the caller's region.
-          // Only the projected address belongs to the selector's owner.
-          const $visible = project(
-            region,
-            { ...source, projection: new LocalProjection() },
-            () => {
-              const $visible = id.map(value => value);
-              const ref = nodeOf($visible).meta.stateRef;
-              ref.initial = null;
-              if (source.scope) ref.current = null;
-              return $visible;
-            },
-            // The caller also depends on the first owner of the selector.
-            source,
-          );
-          // The binding outlives the selector region. Its public address
-          // must stay readable after Effector clears the local store.
-          return create(
-            id,
-            $visible.map(value => value),
-          );
-        }
         const $source =
           typeof id === 'string'
             ? createStore<string | null>(id, { serialize: 'ignore' })
             : id;
-        const $public = $source.map(value => value);
-        if (projectionOwner?.projection) {
-          const ref = nodeOf($public).meta.stateRef;
-          ref.initial = null;
-          if (projectionOwner.scope) ref.current = null;
+        function publicId() {
+          const $visible = $source.map(value => value);
+          if (projectionOwner?.projection) {
+            const ref = nodeOf($visible).meta.stateRef;
+            ref.initial = null;
+            if (projectionOwner.scope) ref.current = null;
+          }
+          return $visible;
         }
-        return create($source, $public);
+        // Keep commands in the caller's region. An extension restricts
+        // the public address without changing its inherited commands.
+        if (
+          access ||
+          (typeof id !== 'string' && !projectionOwner?.projection)
+        ) {
+          const source = joinOwners([access, selectorOwner($source)]);
+          if (!source) return create($source, $source);
+          if (!isLive(source) || !source.region.deref())
+            return create(
+              $source,
+              createStore<string | null>(null, { serialize: 'ignore' }),
+            );
+          const visible = projectionFactory(undefined, source);
+          return create($source, visible(publicId, 'caller'));
+        }
+        return create($source, publicId());
       },
       'binding',
       typeof id === 'string' ? [] : [id],
@@ -1124,6 +1125,7 @@ export function followSelection<R extends { id: string }, T>(
   $id: Store<string | null>,
   select: (row: R) => T,
   beforeApplying?: Unit<unknown>,
+  access?: ProjectionOwner,
 ): Event<T> {
   let clock = beforeApplying
     ? beforeWrite(beforeApplying)
@@ -1138,8 +1140,7 @@ export function followSelection<R extends { id: string }, T>(
     family: { owners: [clock] },
     regional: true,
     node: [
-      step.filter({ fn: selectorGuard($id) }),
-      step.mov({ from: 'store', store: nodeOf($id).meta.stateRef, to: 'a' }),
+      ...selectionSteps($id, undefined, access),
       step.compute({
         fn: ({ bindings }: Batch, _, stack) => {
           const id = stack.a;
@@ -1191,8 +1192,13 @@ export function orderCommand<T>(event: EventCallable<T>): EventCallable<T> {
 
 type CapturedId = Store<{ id: string | null } | null>;
 
-function selectionSteps($id: Store<string | null>, $captured?: CapturedId) {
-  const available = bindingGuard([$id]);
+function selectionSteps(
+  $id: Store<string | null>,
+  $captured?: CapturedId,
+  access?: ProjectionOwner,
+) {
+  const allowed = bindingGuard([$id]);
+  const available = access ? () => hasLiveOwners(access) && allowed() : allowed;
   if (!$captured)
     return [
       step.filter({ fn: available }),
@@ -1232,6 +1238,7 @@ export function route<P, T>(
   options?: {
     selector?: Store<string | null>;
     captured?: CapturedId;
+    access?: ProjectionOwner | undefined;
     bound?: boolean;
     filter: (value: P, id: string | null) => boolean;
   },
@@ -1243,7 +1250,9 @@ export function route<P, T>(
     regional: true,
     family: { owners: [source] },
     node: [
-      ...(selector ? selectionSteps(selector, options?.captured) : []),
+      ...(selector
+        ? selectionSteps(selector, options?.captured, options?.access)
+        : []),
       options &&
         step.filter({
           fn: (value, _, stack) => options.filter(value, stack.a),

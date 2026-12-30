@@ -1,6 +1,6 @@
 import { createStore, combine, is, type Store } from 'effector';
 
-import { interfaceAccess, projectionFactory } from './effector/graph';
+import { interfaceOwner, projectionFactory } from './effector/graph';
 import type { LensSource, LensSourceValue } from './lens';
 import type { Instances } from './model';
 import { rowsOf, type DataModel } from './relations';
@@ -93,7 +93,7 @@ export function computed(
       : is.store(given)
         ? [given]
         : Object.values(given as Record<string, Store<unknown>>);
-  return projectionFactory(undefined, interfaceAccess([model]))(
+  return projectionFactory(undefined, interfaceOwner([model]))(
     () => computeRows(rows, args),
     'caller',
     [rows.$instances, ...inputs],

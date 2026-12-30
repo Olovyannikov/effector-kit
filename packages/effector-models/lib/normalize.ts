@@ -6,7 +6,7 @@ import {
 } from 'effector';
 
 import {
-  interfaceAccess,
+  interfaceOwner,
   commandClock,
   route,
   orderCommand,
@@ -213,7 +213,7 @@ export function normalizeRows<Input>(
     return level;
   }
   const plan = prepare(root, spec);
-  const access = interfaceAccess(interfaces);
+  const access = interfaceOwner(interfaces);
 
   function collect(input: readonly unknown[], reconcile: boolean) {
     type Group = {

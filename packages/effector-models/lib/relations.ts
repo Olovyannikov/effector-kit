@@ -4,7 +4,7 @@ import {
   relationHooks,
   declareRelation,
   commandClock,
-  interfaceAccess,
+  interfaceOwner,
   ownInterface,
   orderCommand,
   prepareChildren,
@@ -155,7 +155,7 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
   models = Object.freeze({ ...models });
   const stores: Record<string, Store<Instances<object>>> = {};
   const remove = createEvent<Address | readonly Address[]>();
-  const access = interfaceAccess(Object.values(models));
+  const access = interfaceOwner(Object.values(models));
   const accepted = commandClock(remove, [], access);
   for (const [kind, member] of Object.entries(models)) {
     if (!member.instances || !(internal in member.instances))
@@ -168,7 +168,7 @@ export function union(models: ModelMembers): ModelUnion<ModelMembers> {
     rows[internal].link(matching, { to: 'delete', fn: ids => ids }, true);
   }
   const kinds = Object.keys(stores);
-  const inRegion = projectionFactory('relation', access);
+  const inRegion = projectionFactory('view', access);
   const $state = inRegion(() =>
     combine(Object.values(stores), states =>
       Object.fromEntries(kinds.map((kind, index) => [kind, states[index]!])),
@@ -372,7 +372,7 @@ export function collectionChild<Parent extends object, State extends object>(
     (state as Record<string, unknown>)[key];
 
   // Ребёнок может хранить алиас родителя — в индексе он лежит под настоящим id.
-  const inRegion = projectionFactory('relation');
+  const inRegion = projectionFactory('view');
   const $idsByParent = reconcile(
     inRegion(() =>
       combine(
@@ -576,7 +576,7 @@ function connectRef<State extends object, Target extends RefDestination>(
   const targets = refTargets(to);
   from[internal].track(field);
 
-  const inRegion = projectionFactory('relation');
+  const inRegion = projectionFactory('view');
   const createIndex = () => {
     const $groups = combine(
       [

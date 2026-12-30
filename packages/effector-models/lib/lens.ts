@@ -96,7 +96,6 @@ function stable<T>($items: Store<T[]>): Store<T[]> {
 // Свойство, которое вычисляется при первом обращении: юниты выборки создаются,
 // только если они нужны, и только один раз.
 function lazy<Target extends object, Key extends string, Value>(
-  inRegion: ReturnType<typeof projectionFactory>,
   target: Target,
   key: Key,
   create: () => Value,
@@ -108,7 +107,7 @@ function lazy<Target extends object, Key extends string, Value>(
     enumerable: true,
     get: () => {
       if (!created) {
-        value = inRegion(create);
+        value = create();
         created = true;
       }
 
@@ -120,6 +119,7 @@ function lazy<Target extends object, Key extends string, Value>(
 export function selection<State extends object>(
   model: Writer<State>,
   inRegion: ReturnType<typeof projectionFactory>,
+  extension = false,
   select: Select<State> = state => state.ids,
   deps: readonly Store<unknown>[] = [],
 ): Selection<State> {
@@ -134,6 +134,7 @@ export function selection<State extends object>(
     selection(
       model,
       projectionFactory(),
+      extension,
       (state, context) => next(select(state, context), state, context),
       dep === undefined ? deps : [...deps, dep],
     );
@@ -193,9 +194,9 @@ export function selection<State extends object>(
   function refine(args: unknown[], create: () => Selection<State>) {
     const inputs = sources(args);
     const selection = inRegion(create, 'caller', inputs);
-    // A selector can disappear while an external caller still holds the
+    // A source or extension can disappear while the caller still holds the
     // selection. Build attempts now so they can be called after teardown.
-    if (inputs.some(ownedSelector)) {
+    if (extension || inputs.some(ownedSelector)) {
       void selection.update;
       void selection.delete;
     }
@@ -258,33 +259,50 @@ export function selection<State extends object>(
         );
       }),
   } as Selection<State>;
-  lazy(inRegion, view, '$ids', () => stable(derive(select)));
-  lazy(inRegion, view, '$items', () =>
-    stable(
-      combine(view.$ids, model.$instances, (ids, rows) =>
-        ids.map(id => rows[id]!),
+  // Read lazy dependencies in the caller's region. Otherwise reading
+  // $state first would put the public $ids and $items inside the owner.
+  lazy(view, '$ids', () => inRegion(() => stable(derive(select))));
+  lazy(view, '$items', () => {
+    const { $ids } = view;
+    return inRegion(() =>
+      stable(
+        combine($ids, model.$instances, (ids, rows) =>
+          ids.map(id => rows[id]!),
+        ),
+      ),
+    );
+  });
+  lazy(view, '$count', () => {
+    const { $ids } = view;
+    return inRegion(() => $ids.map(ids => ids.length));
+  });
+  lazy(view, '$state', () => {
+    const { $ids, $items } = view;
+    return inRegion(() =>
+      combine($ids, $items, (ids, rows) =>
+        Object.fromEntries(ids.map((id, i) => [id, rows[i]!])),
+      ),
+    );
+  });
+  lazy(view, 'update', () =>
+    inRegion(() =>
+      applies<Partial<State> | ((state: State) => State)>(
+        'update',
+        data => instance =>
+          typeof data === 'function'
+            ? data(instance)
+            : { ...instance, ...data },
       ),
     ),
   );
-  lazy(inRegion, view, '$count', () => view.$ids.map(ids => ids.length));
-  lazy(inRegion, view, '$state', () =>
-    combine(view.$ids, view.$items, (ids, rows) =>
-      Object.fromEntries(ids.map((id, i) => [id, rows[i]!])),
-    ),
-  );
-  lazy(inRegion, view, 'update', () =>
-    applies<Partial<State> | ((state: State) => State)>(
-      'update',
-      data => instance =>
-        typeof data === 'function' ? data(instance) : { ...instance, ...data },
-    ),
-  );
-  lazy(inRegion, view, 'delete', () =>
-    command<void>(
-      'deleteSelected',
-      ({ context }) =>
-        (state: CollectionState<State>) =>
-          select(state, context),
+  lazy(view, 'delete', () =>
+    inRegion(() =>
+      command<void>(
+        'deleteSelected',
+        ({ context }) =>
+          (state: CollectionState<State>) =>
+            select(state, context),
+      ),
     ),
   );
   return view;

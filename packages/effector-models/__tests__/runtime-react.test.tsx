@@ -353,17 +353,12 @@ test('abort cannot deliver a saved command to a replacement in the same scope', 
 
 test('a saved union command expires before an upstream abort listener runs', async () => {
   const fixture = extensionFixture();
-  const { base, source } = fixture;
-  const make = () => union({ base, prior: fixture.prior });
-  let group!: ReturnType<typeof make>;
-  const reader = model(() => {
-    group = make();
-    return {};
-  }).instances;
+  const { base, source, reader } = fixture;
   const $attempts = createStore(0).on(base.instances.delete, n => n + 1);
   const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
   await allSettled(source.create, { scope, params: { id: 's' } });
   await allSettled(reader.create, { scope, params: { id: 'r' } });
+  const { group } = fixture;
   const { result, unmount } = renderHook(
     () => useModel(group, { kind: 'base', id: 'x' }),
     {
@@ -378,4 +373,53 @@ test('a saved union command expires before an upstream abort listener runs', asy
   await allSettled(source.delete, { scope, params: 's' });
   expect(scope.getState($attempts)).toBe(0);
   expect(scope.getState(base.instances.$ids)).toEqual(['x']);
+});
+
+test('a late union clears a mounted view and stays empty on rerender', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const group = union({ base, prior: fixture.prior });
+  const { result, rerender } = renderHook(
+    () => useModel(group, { kind: 'base', id: 'x' }),
+    {
+      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+    },
+  );
+  expect(result.current?.n).toBe(1);
+  await act(async () => {
+    await allSettled(source.delete, { scope, params: 's' });
+  });
+  expect(result.current).toBeNull();
+  rerender();
+  expect(result.current).toBeNull();
+});
+
+test('a saved inherited command follows its own owner after the extension closes', async () => {
+  const base = model({ n: 0 }, { inc: row => ({ n: row.n + 1 }) });
+  const extend = () => base.api({ extra: row => ({ n: row.n + 10 }) });
+  let extended!: ReturnType<typeof extend>;
+  const source = model(() => {
+    extended = extend();
+    return {};
+  }).instances;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 0 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const { result } = renderHook(() => useModel(extended, 'x'), {
+    wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
+  });
+  const saved = result.current!;
+  act(() => saved.extra());
+  expect(result.current?.n).toBe(10);
+  await act(async () => {
+    await allSettled(source.delete, { scope, params: 's' });
+  });
+  act(() => {
+    saved.extra();
+    saved.inc();
+  });
+  expect(result.current?.n).toBe(11);
+  act(() => result.current!.inc());
+  expect(scope.getState(base.instances.$state).x?.n).toBe(12);
 });

@@ -50,9 +50,11 @@ Q56. Depends on stage 10. Run lint, typecheck, tests, builds, docs:build and rel
 
 ## Local verification
 
-The starting Models build (`e362a4b`) passed 830 tests. The same 51 contract and React tests produced 17 failures on the merge commit of PR #163 (`e1c855b`) and seven on `b9ee79a`. All 51 passed after the fixes to projection updates, UI callbacks and nested snapshot deletion. The updated workspace passed 1,144 tests, including 875 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
+The starting Models build (`e362a4b`) passed 830 tests. The same 51 contract and React tests produced 17 failures on the merge commit of PR #163 (`e1c855b`) and seven on `b9ee79a`. All 51 passed after the fixes to projection updates, UI callbacks and nested snapshot deletion. Seven additional tests for late projections, extension bindings and inherited UI commands failed on the merge commit of PR #164 (`e1192cc`). All 58 contract and React tests passed after the extension lifetime fixes.
 
-Models passed 870 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 875 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
+The updated workspace passed 1,151 tests, including 882 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
+
+Models passed 877 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 882 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
 
 ## Benchmark results
 

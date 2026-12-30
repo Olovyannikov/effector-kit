@@ -96,6 +96,11 @@ an accessor and Vue returns a computed ref.
   Projections that combine different scopes stay empty. Disposing a source
   invalidates cached reads in surviving projections and removes self-relation
   hooks. The remaining owner cannot revive those projections by writing.
+  Late readers keep a public store outside the source region. Publish its
+  empty value before clearing the local graph. Resolve lazy dependencies in
+  the caller so reading a selection's state first preserves its ids and items.
+  Bound instance operations require the extension owner. Inherited commands
+  keep their declaring owner, including through the UI adapters.
   Relation stores, including the lazy reference index, have their own
   projection. Reading them does not subscribe the reader to local cascade
   rules. Self-relations settle within the original write. Instance hooks
