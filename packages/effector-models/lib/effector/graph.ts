@@ -602,8 +602,10 @@ export function instanceBinding<R>(
                 nodeOf($source).meta.stateRef.id,
               );
             const ref = nodeOf($visible).meta.stateRef;
+            // LocalProjection refreshes the global value only when every
+            // owner is global and live. A foreign fallback stays hidden.
             ref.initial = null;
-            if (projectionOwner.scope) ref.current = null;
+            ref.current = null;
           }
           return $visible;
         }
@@ -647,12 +649,15 @@ function selectorGuard($store: Store<unknown>): () => boolean {
   if (cached) return cached;
   const source: StateRef | null = node.meta.stateRef;
   if (!source) return () => false;
-  const inputs = selectorInputs(source);
+  // Live refs own their inputs. A cached guard can outlive that chain
+  // after disposal, so it must not keep private defaults alive.
+  const inputs = selectorInputs(source).map(meta => new WeakRef(meta));
   const available = () =>
-    inputs.every(meta => {
-      if (meta.stateRef === null || closingStores.has(meta)) return false;
-      const owner = selectorOwners.get(meta);
-      return hasLiveOwners(owner);
+    inputs.every(input => {
+      const meta = input.deref();
+      if (!meta || meta.stateRef === null || closingStores.has(meta))
+        return false;
+      return hasLiveOwners(selectorOwners.get(meta));
     });
   selectorGuards.set(node, available);
   return available;
@@ -996,10 +1001,11 @@ function effectGuard(accepts: Access) {
   });
 }
 
+export type DisposalMode = 'delete' | 'rollback';
 export function dispose(
   region: Node,
-  owner?: Scope,
-  mode: 'delete' | 'rollback' = 'delete',
+  owner: Scope | undefined,
+  mode: DisposalMode,
 ): void {
   const users = dependents.get(region);
   if (users) {

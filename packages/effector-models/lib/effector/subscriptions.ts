@@ -156,6 +156,7 @@ export class LocalProjection {
     this.dependencies.set(users, ref);
   }
   private outputs?: Set<WeakRef<Node>>;
+  private invalidated = false;
   static invalidate(
     users: Set<WeakRef<LocalProjection>>,
     publish: boolean,
@@ -170,6 +171,9 @@ export class LocalProjection {
     for (const user of users) {
       const projection = user.deref();
       if (!projection) continue;
+      // Local deleted handlers have finished. A reset notification can
+      // now be the first reader of another projection in the same batch.
+      projection.invalidated = true;
       pending.push(projection);
       const scope = projection.scope;
       if (!publish || (projection.owner && !scope)) continue;
@@ -212,6 +216,7 @@ export class LocalProjection {
     this.available = available;
     this.owner = owner;
     const remember = this.remember.bind(this);
+    const canRead = () => !this.invalidated && (!readable || readable());
     const local = owner?.deref();
     const expected = local && new WeakRef(routesFor(local));
     // Local inputs bypass the shared clock dispatcher. Check the owners
@@ -241,8 +246,7 @@ export class LocalProjection {
             type: 'map',
             from: routesRef,
             fn: (routes: Routes) => {
-              allowed =
-                expected?.deref() === routes && (!readable || readable());
+              allowed = expected?.deref() === routes && canRead();
               if (!allowed) remember(routes);
               return initial;
             },

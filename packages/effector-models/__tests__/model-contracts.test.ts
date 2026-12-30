@@ -4,6 +4,7 @@ import {
   combine,
   createEvent,
   createStore,
+  createWatch,
   fork,
   sample,
   scopeBind,
@@ -806,6 +807,29 @@ test('a late computation on an extension only evaluates in its owning scope', as
   expect(b.getState($values)).toEqual({});
 });
 
+test('a global binding cannot expose a fallback id from a fork-owned selection', async () => {
+  const rows = model({ n: 1 }).instances;
+  const select = () => rows.filter(() => true).$ids;
+  let $ids!: ReturnType<typeof select>;
+  const owners = model(() => {
+    $ids = select();
+    return {};
+  }).instances;
+  const scope = fork();
+  await allSettled(owners.create, { scope, params: { id: 's' } });
+  rows.create({ id: 'x' });
+  const readers = model(() => {
+    const row = rows.at($ids.map(ids => ids[0] ?? 'x')).instance;
+    return { address: row.$id, row: row.$state };
+  }).instances;
+  readers.create({ id: 'r' });
+  const empty = { address: null, row: null };
+  expect(readers.$state.getState().r).toEqual(empty);
+  await allSettled(owners.delete, { scope, params: 's' });
+  expect(readers.$state.getState().r).toEqual(empty);
+  readers.delete('r');
+});
+
 test.each(['foreign', 'deleted'])(
   'local updates cannot reactivate a projection with a %s input',
   async reason => {
@@ -1188,6 +1212,32 @@ test.each(['description', 'preparation'])(
     expect(scope.getState($failures)).toBe(1);
     expect(scope.getState(readers.$ids)).toEqual([]);
     expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
+test.each(['description', 'schema'])(
+  'a failed %s rolls back earlier selections in the batch silently',
+  async failure => {
+    const scope = fork();
+    const rows = model({ n: 1 }).instances;
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const updates: string[][] = [];
+    const readers = model(({ id }) => {
+      if (id === 'b' && failure === 'description') throw Error('failed');
+      const $ids = rows.filter(() => true).$ids;
+      const $count = $ids.map(ids => ids.length);
+      if (id === 'b') return { different: $count };
+      createWatch({ unit: $ids.updates, scope, fn: ids => updates.push(ids) });
+      return { count: $count };
+    }).instances;
+    const $failures = createStore(0).on(readers.createFailed, n => n + 1);
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
+    expect(scope.getState($failures)).toBe(1);
+    expect(scope.getState(readers.$ids)).toEqual([]);
+    expect(updates).toEqual([]);
   },
 );
 
