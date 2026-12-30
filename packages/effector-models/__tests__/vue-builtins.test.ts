@@ -7,17 +7,18 @@ import {
   h,
   nextTick,
   ref,
-  watchSyncEffect,
   Suspense,
   Teleport,
   Transition,
   TransitionGroup,
+  type Ref,
 } from 'vue';
 import { beforeEach, expect, test } from 'vitest';
 
 import { model } from '../lib';
 import { useModel } from '../lib/vue';
 import { mount, hydrate, render } from './vue-app';
+import { useCountedSelector } from './vue-selector';
 
 const Todos = model(
   { title: '' },
@@ -27,19 +28,17 @@ const Todos = model(
 
 let selectorRuns = 0;
 let gate: Promise<void> = Promise.resolve();
+let listIds!: Readonly<Ref<string[]>>;
 
 const Row = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
     const todo = useModel(Todos, () => props.id);
     const rows = useUnit(Todos.instances.$state);
-    const length = ref(0);
-
-    // Count active selectors even when the result does not change.
-    watchSyncEffect(() => {
-      selectorRuns += 1;
-      length.value = rows.value[props.id]?.title.length ?? 0;
-    });
+    const length = useCountedSelector(
+      () => rows.value[props.id]?.title.length ?? 0,
+      () => (selectorRuns += 1),
+    );
 
     return () =>
       h(
@@ -57,6 +56,7 @@ const AsyncList = defineComponent({
   async setup() {
     // Read the injected scope before the first await.
     const ids = useUnit(Todos.instances.$ids);
+    listIds = ids;
     await gate;
 
     return () =>
@@ -142,18 +142,24 @@ test('Suspense: размонтирование до конца ожидания 
 
   const { unmount } = mount(scope, Suspended);
 
+  // No row is mounted yet: only the subscription made before `await` can leak.
   await nextTick();
+  await allSettled(Todos.instances.create, {
+    scope,
+    params: { id: 'c', payload: { title: 'C' } },
+  });
+  expect(listIds.value).toEqual(['a', 'b', 'c']);
+
   unmount();
   open();
   await settle();
 
-  selectorRuns = 0;
-  await allSettled(Todos.renamed, {
+  await allSettled(Todos.instances.create, {
     scope,
-    params: { id: 'a', payload: 'gone' },
+    params: { id: 'd', payload: { title: 'D' } },
   });
-  await nextTick();
-  expect(selectorRuns).toBe(0);
+  expect(scope.getState(Todos.instances.$ids)).toEqual(['a', 'b', 'c', 'd']);
+  expect(listIds.value).toEqual(['a', 'b', 'c']);
 });
 
 test('Suspense: сервер ждёт setup, гидрация без расхождений, клик после неё', async () => {

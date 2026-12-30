@@ -16,13 +16,13 @@ import {
   onActivated,
   onDeactivated,
   ref,
-  watchSyncEffect,
 } from 'vue';
 import { beforeEach, expect, test } from 'vitest';
 
 import { model, type Context } from '../lib';
 import { useModel } from '../lib/vue';
 import { mount } from './vue-app';
+import { useCountedSelector } from './vue-selector';
 import { collect } from './collect';
 
 const Todos = model(
@@ -51,13 +51,10 @@ const Row = defineComponent({
   setup(props) {
     const todo = useModel(Todos, () => props.id);
     const rows = useUnit(Todos.instances.$state);
-    const length = ref(0);
-
-    // Count active selectors even when the result does not change.
-    watchSyncEffect(() => {
-      selectorRuns += 1;
-      length.value = rows.value[props.id]?.title.length ?? 0;
-    });
+    const length = useCountedSelector(
+      () => rows.value[props.id]?.title.length ?? 0,
+      () => (selectorRuns += 1),
+    );
 
     return () => {
       renders[props.id] = (renders[props.id] ?? 0) + 1;

@@ -8,20 +8,14 @@ import {
   type Scope,
 } from 'effector';
 import { EffectorScopePlugin, useUnit } from 'effector-vue/composition';
-import {
-  createApp,
-  createSSRApp,
-  defineComponent,
-  h,
-  ref,
-  watchSyncEffect,
-} from 'vue';
+import { createApp, createSSRApp, defineComponent, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, test } from 'vitest';
 
 import { model, type Context } from '../lib';
 import { useModel } from '../lib/vue';
 import { collect } from './collect';
+import { useCountedSelector } from './vue-selector';
 
 const Notes = model(
   ({ created }: Context<string>) => {
@@ -55,13 +49,10 @@ const TodoRow = defineComponent({
   setup(props) {
     const todo = useModel(Todos, () => props.id);
     const rows = useUnit(Todos.instances.$state);
-    const length = ref(0);
-
-    // Count active selectors even when the result does not change.
-    watchSyncEffect(() => {
-      selectorRuns += 1;
-      length.value = rows.value[props.id]?.title.length ?? 0;
-    });
+    const length = useCountedSelector(
+      () => rows.value[props.id]?.title.length ?? 0,
+      () => (selectorRuns += 1),
+    );
 
     return () => h('li', `${todo.value?.title}:${length.value}`);
   },

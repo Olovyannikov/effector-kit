@@ -32,7 +32,7 @@ const Subtasks = model(
   { name: 'vue-rel-subtasks' },
 );
 const subtasks = child({ parent: Todos, children: Subtasks, field: 'todoId' });
-const titleLength = computed(Todos, todo => todo.title.length);
+const $titleLength = computed(Todos, todo => todo.title.length);
 const $children = computed(
   Todos,
   { ids: subtasks.$idsByParent, rows: Subtasks.instances.$state },
@@ -142,7 +142,7 @@ const TodoRow = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
     const todo = useModel(Todos, () => props.id);
-    const lengths = useUnit(titleLength);
+    const lengths = useUnit($titleLength);
     const childrenByParent = useUnit($children);
     const boardIds = useUnit(pinned.$idsByTarget);
     const length = vueComputed(() => lengths.value[props.id] ?? 0);

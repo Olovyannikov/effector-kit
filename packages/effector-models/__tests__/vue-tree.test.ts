@@ -49,7 +49,7 @@ interface Stats {
   total: number;
 }
 
-const stats = computed(
+const $stats = computed(
   Todos,
   { idsByParent: todos.$idsByParent, mode: $filterMode },
   (todo, { idsByParent, mode }, id, get): Stats => {
@@ -96,7 +96,7 @@ const TodoItem = defineComponent({
   setup(props) {
     const todo = useModel(Todos, () => props.id);
     const idsByParent = useUnit(todos.$idsByParent);
-    const allStats = useUnit(stats);
+    const allStats = useUnit($stats);
     const subtaskIds = vueComputed(() => idsByParent.value[props.id] ?? null);
     const counts = vueComputed(() => allStats.value[props.id] ?? null);
     const onSubtaskAdd = useUnit(subtaskAdded);
