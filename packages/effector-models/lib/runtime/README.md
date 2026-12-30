@@ -101,8 +101,10 @@ an accessor and Vue returns a computed ref.
   accepting writes while subscriptions to public attempts remain active.
   Public projection stores live outside the source region, including
   stores declared inside the owner. Only the declaring instance can export
-  them directly. Build these stores with empty defaults, publish the empty
-  value on disposal and drop their cached values from the fork registry.
+  them directly. Reject cleared units during preparation even when their
+  declaring instance matches. Build these stores with empty defaults,
+  publish the empty value on disposal and drop their cached values from
+  the fork registry.
   This lets a mounted UI read an empty view on its next render. Keep the
   subscription to the shared row dictionary in the address owner's region.
   Resolve lazy dependencies in the caller so reading a selection's state
@@ -116,8 +118,9 @@ an accessor and Vue returns a computed ref.
   are keyed by fork. Both deletion and rollback close writers, block
   selectors and disconnect external clocks across the affected batch
   before the first abort listener runs. Other rows keep their subscriptions.
-  Local deletion handlers can still read the last projection. Disposal
-  releases its values after those handlers run. Cross-model links check
+  Local deletion handlers can still read the last projection, even if
+  they are the first readers in the fork. Disposal releases its values
+  after those handlers run. Cross-model links check
   their owner's scope and lifetime even if the description failed before
   subscription setup.
   A global read bypasses fork initialization. Refresh the binding from
@@ -167,7 +170,10 @@ plugin. Without either, persistence is disabled. A single SID stores the
 ordered `ids` and `instances` for the tree. Each record contains `state` for
 exported source stores, `private` for private stores with a SID, and optional
 `children` keyed by public field or private model name. Derived stores are
-recomputed. Temporary instances and fields marked `serialize: 'ignore'` are
+recomputed. Before seeding, evict cached public projections along with
+the region's stores. A downstream map can have read a default criterion
+while the description was running.
+Temporary instances and fields marked `serialize: 'ignore'` are
 omitted.
 
 Effector 23 treats some stores returned by `sample` as source stores. A

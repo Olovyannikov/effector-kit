@@ -1,5 +1,4 @@
 import {
-  combine,
   createEvent,
   type Effect,
   type Event,
@@ -370,11 +369,7 @@ function objectModel<S extends object>(
     }
 
     function at($id: Store<string | null>, $publicId: Store<string | null>) {
-      const $state = bindingState($publicId, () =>
-        combine($publicId, shared.$state, (key, states) =>
-          key !== null && Object.hasOwn(states, key) ? states[key]! : null,
-        ),
-      );
+      const $state = bindingState($publicId, shared.$state);
       function bind<P, T>(
         target: EventCallable<T>,
         address: (id: string, p: P) => T,

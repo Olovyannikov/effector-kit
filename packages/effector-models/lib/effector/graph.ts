@@ -1,6 +1,7 @@
 import { reservedField, type Schema } from '../runtime/schema';
 import {
   clearNode,
+  combine,
   createEffect,
   createEvent,
   createStore,
@@ -116,7 +117,18 @@ function publicUnit<T>(owner: ProjectionOwner | undefined, create: () => T): T {
     const node = nodeOf(value);
     publicOwners.set(node, owner.signal);
     // Keep the unit readable after disposal, but evict each cached value.
-    if (is.store(value)) owner.projection?.ids.add(node.meta.stateRef.id);
+    if (is.store(value)) {
+      const id = node.meta.stateRef.id;
+      owner.projection?.ids.add(id);
+      // A downstream map can read this detached store before seed runs.
+      // Include it in the declaring region's pre-restore cache eviction.
+      const region = owner.region.deref();
+      if (region && owner.scope) {
+        const ids = stateRefIds.get(region) ?? new Set<string>();
+        ids.add(id);
+        stateRefIds.set(region, ids);
+      }
+    }
   }
   return value;
 }
@@ -499,6 +511,13 @@ function project<T>(
           added,
           owner.scope,
           upstream ? () => liveIn(upstream, owner.scope?.deref()) : undefined,
+          // A local deleted handler may be the first reader. Its own
+          // region is readable until disposal, while writes stay closed.
+          upstream === owner && projectionOwner && isLive(owner)
+            ? () =>
+                owner.region.deref()?.scope != null &&
+                liveIn(owner.source, owner.scope?.deref())
+            : undefined,
         );
       }
       if (bound) {
@@ -517,15 +536,22 @@ function project<T>(
   ) as T;
 }
 
+function addressClosed(owner: ProjectionOwner) {
+  return !isLive(owner) || !owner.region.deref();
+}
+
 // The address and its combine with the shared rows must subscribe in
 // the same region. Only their public values outlive the address owner.
 export function bindingState<T>(
   $id: Store<string | null>,
-  create: () => Store<T | null>,
+  $rows: Store<Record<string, T>>,
 ): Store<T | null> {
   const owner = selectorOwner($id);
-  if (owner && (!isLive(owner) || !owner.region.deref()))
-    return $id.map(() => null);
+  if (owner && addressClosed(owner)) return $id.map(() => null);
+  const create = () =>
+    combine($id, $rows, (key, rows) =>
+      key !== null && Object.hasOwn(rows, key) ? rows[key]! : null,
+    );
   return owner
     ? projectionFactory(undefined, owner)(create, 'caller')
     : create();
@@ -576,25 +602,23 @@ export function instanceBinding<R>(
         }
         // Keep commands in the caller's region. An extension restricts
         // the public address without changing its inherited commands.
-        if (
-          access ||
-          (typeof id !== 'string' && !projectionOwner?.projection)
-        ) {
-          const source = joinOwners([access, selectorOwner($source)]);
-          if (!source) return create($source, $source);
-          if (!isLive(source) || !source.region.deref()) {
-            // Inherited commands can remain live, but a closed address
-            // must never subscribe to the shared row dictionary.
-            const $closed = createStore<string | null>(null, {
-              serialize: 'ignore',
-            });
-            selectorOwners.set(nodeOf($closed).meta, source);
-            return create($source, $closed);
-          }
-          const visible = projectionFactory(undefined, source);
-          return create($source, visible(publicId, 'caller'));
+        const source =
+          typeof id === 'string' && !access
+            ? projectionOwner
+            : joinOwners([access, projectionOwner, selectorOwner($source)]);
+        if (!source)
+          return create($source, typeof id === 'string' ? publicId() : $source);
+        if (addressClosed(source)) {
+          // Inherited commands can remain live, but a closed address
+          // must never subscribe to the shared row dictionary.
+          const $closed = createStore<string | null>(null, {
+            serialize: 'ignore',
+          });
+          selectorOwners.set(nodeOf($closed).meta, source);
+          return create($source, $closed);
         }
-        return create($source, publicId());
+        const visible = projectionFactory(undefined, source);
+        return create($source, visible(publicId, 'caller'));
       },
       'binding',
       typeof id === 'string' ? [] : [id],
@@ -797,7 +821,7 @@ export function prepare(
   const graph = owned(region);
   const { members, containers } = graph;
   const inputs = signals.length ? collectInputs(members, fields, signals) : [];
-  if (scope) trackStateRefs(graph);
+  if (scope) trackStateRefs(graph, stateRefIds.get(region));
 
   bindSubscriptions(region, graph, scope);
 
@@ -823,10 +847,12 @@ export function prepare(
       schema.set(key, 'model');
       continue;
     }
+    if (!(is.store(unit) || is.effect(unit) || is.event(unit)))
+      throw Error('Expected a local store, event or effect: ' + key);
+    const node = nodeOf(unit);
     if (
-      !(is.store(unit) || is.effect(unit) || is.event(unit)) ||
-      (!members.has(nodeOf(unit)) &&
-        publicOwners.get(nodeOf(unit)) !== owner.signal)
+      node.scope === null ||
+      (!members.has(node) && publicOwners.get(node) !== owner.signal)
     ) {
       throw Error('Expected a local store, event or effect: ' + key);
     }

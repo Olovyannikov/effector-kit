@@ -1661,6 +1661,29 @@ test.each([true, false])(
   },
 );
 
+test.each([false, true])(
+  'deleted reads the last selection even on first read (preloaded=%s)',
+  async preloaded => {
+    const rows = model({ n: 1 }).instances;
+    let $ids!: Store<readonly string[]>;
+    const readers = model(({ deleted }) => {
+      $ids = rows.filter(() => true).$ids;
+      return { last: sample({ clock: deleted, source: $ids }) };
+    });
+    const $last = createStore<readonly string[] | null>(null).on(
+      readers.outputs.last,
+      (_, { payload }) => payload,
+    );
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.instances.create, { scope, params: { id: 's' } });
+    if (preloaded) expect(scope.getState($ids)).toEqual(['x']);
+    await allSettled(readers.instances.delete, { scope, params: 's' });
+    expect(scope.getState($last)).toEqual(['x']);
+    expect(scope.getState($ids)).toEqual([]);
+  },
+);
+
 test('deleted reads the last projection before the binding is released', async () => {
   const rows = model({ value: 0 }).instances;
   const scope = fork();

@@ -466,6 +466,23 @@ test('exhausting generated ids rejects the whole batch and keeps the snapshot po
   expect(restored.getState(rows.$snapshot)).toEqual(snapshot);
 });
 
+test.each(['update', '$ids'] as const)(
+  'exporting a cleared selection %s rejects the containing instance',
+  async key => {
+    const rows = model({ n: 1 }).instances;
+    const owners = model(() => {
+      const field = rows.filter(() => true)[key];
+      clearNode(field);
+      return { field };
+    }).instances;
+    const $failures = createStore(0).on(owners.createFailed, n => n + 1);
+    const scope = fork();
+    await allSettled(owners.create, { scope, params: { id: 's' } });
+    expect(scope.getState($failures)).toBe(1);
+    expect(scope.getState(owners.$ids)).toEqual([]);
+  },
+);
+
 test('binding to an already cleared selector rejects the containing instance', async () => {
   const id = createStore('x');
   const rows = model({ n: 1 });
@@ -1147,6 +1164,56 @@ test('a selection created in a description can export its commands', async () =>
   await allSettled(reader.remove, { scope, params: { id: 's' } });
   expect(scope.getState(rows.$ids)).toEqual([]);
 });
+
+test('activation recomputes a mapped selection using its restored criterion', async () => {
+  const rows = model({ n: 1 }, {}, { name: 'rows' }).instances;
+  const readers = model(
+    () => {
+      const change = createEvent<number>();
+      const $n = createStore(0).on(change, (_, n) => n);
+      const $ids = rows.filter($n, (row, n) => row.n === n).$ids;
+      return { change, n: $n, ids: $ids, size: $ids.map(ids => ids.length) };
+    },
+    { name: 'readers' },
+  );
+  const scope = fork();
+  await allSettled(rows.create, { scope, params: { id: 'x' } });
+  await allSettled(readers.instances.create, { scope, params: { id: 's' } });
+  await allSettled(readers.change, { scope, params: { id: 's', payload: 1 } });
+  const expected = { n: 1, ids: ['x'], size: 1 };
+  expect(scope.getState(readers.instances.$state).s).toEqual(expected);
+  const restored = fork({
+    values: JSON.parse(JSON.stringify(serialize(scope))),
+  });
+  await allSettled(readers.instances.activate, { scope: restored });
+  expect(restored.getState(readers.instances.$state).s).toEqual(expected);
+});
+
+test.each(['object', 'functional'])(
+  'a retained %s binding clears its address and row when its owner closes',
+  async kind => {
+    const objects = model({ n: 1 }).instances;
+    const processes = model(() => ({ n: createStore(1) })).instances;
+    const rows = kind === 'object' ? objects : processes;
+    const bind = () => rows.at('x').instance;
+    let row!: ReturnType<typeof bind>;
+    const readers = model(() => {
+      row = bind();
+      return { current: row.$state };
+    }).instances;
+    const scope = fork();
+    const config = { scope, params: { id: 'x' } };
+    if (kind === 'object') await allSettled(objects.create, config);
+    else await allSettled(processes.create, config);
+    await allSettled(readers.create, { scope, params: { id: 's' } });
+    const $view = combine({ id: row.$id, state: row.$state });
+    expect(scope.getState($view)).toEqual({ id: 'x', state: { n: 1 } });
+    await allSettled(readers.delete, { scope, params: 's' });
+    expect(scope.getState($view)).toEqual({ id: null, state: null });
+    expect(scope.getState(row.$id)).toBeNull();
+    expect(scope.getState(row.$state)).toBeNull();
+  },
+);
 
 test('projections first read inside their owner clear for surviving readers', async () => {
   const base = model({ n: 1 });
