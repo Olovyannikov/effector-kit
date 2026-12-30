@@ -19,7 +19,9 @@ const Editable = Todos.api({
 })
 ```
 
-Both interfaces share state, ids and lifecycle events. Only `Editable` exposes `titled`. Define it in another module when editing needs separate dependencies. Keep both commands in the original call for a small model.
+Both interfaces share the four collection stores (`$state`, `$ids`, `$items`, `$count`) and lifecycle events. Only `Editable` exposes `titled`. Define it in another module when editing needs separate dependencies. Keep both commands in the original call for a small model.
+
+When an instance creates an extension, its `at` bindings and `filter` and `sortBy` selections require the owner's scope. In another scope the binding returns `null` for the address and state, and the selection is empty. Deleting the owner clears these projections. Inherited commands keep the lifetime of the model that declared them, including when called through `useModel`.
 
 ## Address one instance {#at}
 

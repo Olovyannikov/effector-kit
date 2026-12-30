@@ -635,16 +635,11 @@ test('a selector or computation cannot combine inputs from disjoint scopes', asy
 
 test('a live reader stops exposing shared rows when an upstream extension closes', async () => {
   const fixture = extensionFixture();
-  const { base, source } = fixture;
-  const make = () => union({ base, prior: fixture.prior });
-  let group!: ReturnType<typeof make>;
-  const reader = model(() => {
-    group = make();
-    return {};
-  }).instances;
+  const { base, source, reader } = fixture;
   const scope = fork({ values: [base.instances.seed({ x: { n: 2 } })] });
   for (const rows of [source, reader])
     await allSettled(rows.create, { scope, params: { id: 'r' } });
+  const { group } = fixture;
   const $count = group.instances.$state.map(
     state => Object.keys(state.base).length,
   );
@@ -919,4 +914,241 @@ test('a nested delete rejects the entire batch if a requested saved row is malfo
   ]);
   expect(calls).toBe(0);
   expect(serialize(scope)).toEqual(values);
+});
+
+test('late projections publish empty values when their only owner closes', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const group = union({ base, prior: fixture.prior });
+  const $values = computed(fixture.prior, row => row.n);
+  const $count = group.instances.$state.map(
+    state => Object.keys(state.base).length,
+  );
+  expect(scope.getState($count)).toBe(1);
+  expect(scope.getState($values)).toEqual({ x: 1 });
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState($count)).toBe(0);
+  expect(scope.getState(group.instances.$state)).toEqual({
+    base: {},
+    prior: {},
+  });
+  expect(scope.getState($values)).toEqual({});
+});
+
+test('an extension selection only reads and writes in its owner scope', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const seed = base.instances.seed({ x: { n: 2 }, y: { n: 1 } });
+  const a = fork({ values: [seed] }),
+    b = fork({ values: [seed] });
+  await allSettled(source.create, { scope: a, params: { id: 's' } });
+  let calls = 0;
+  const filtered = fixture.prior.instances.filter(() => {
+    calls++;
+    return true;
+  });
+  const sorted = fixture.prior.instances.sortBy((a, b) => a.n - b.n);
+  expect(a.getState(filtered.$ids)).toEqual(['x', 'y']);
+  expect(a.getState(sorted.$ids)).toEqual(['y', 'x']);
+  calls = 0;
+  expect(b.getState(filtered.$ids)).toEqual([]);
+  expect(b.getState(sorted.$ids)).toEqual([]);
+  await allSettled(filtered.delete, { scope: b });
+  expect(calls).toBe(0);
+  expect(b.getState(base.instances.$ids)).toEqual(['x', 'y']);
+  await allSettled(sorted.delete, { scope: a });
+  expect(a.getState(base.instances.$ids)).toEqual([]);
+});
+
+test('a late selection on an extension stops following rows after disposal', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const filtered = fixture.prior.instances.filter(() => true);
+  expect(scope.getState(filtered.$state)).toEqual({ x: { n: 1 } });
+  const $count = filtered.$ids.map(ids => ids.length);
+  expect(scope.getState($count)).toBe(1);
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState($count)).toBe(0);
+  expect(scope.getState(filtered.$ids)).toEqual([]);
+  expect(scope.getState(filtered.$items)).toEqual([]);
+  expect(scope.getState(filtered.$state)).toEqual({});
+  await allSettled(filtered.delete, { scope });
+  expect(scope.getState(base.instances.$ids)).toEqual(['x']);
+});
+
+test('extension bindings require the owner for reads and instance commands', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const seed = base.instances.seed({ x: { n: 2 } });
+  const a = fork({ values: [seed] }),
+    b = fork({ values: [seed] });
+  await allSettled(source.create, { scope: a, params: { id: 's' } });
+  const row = fixture.prior.instances.at('x').instance;
+  expect(a.getState(row.$state)).toEqual({ n: 2 });
+  expect(b.getState(row.$id)).toBeNull();
+  expect(b.getState(row.$state)).toBeNull();
+  await allSettled(row.delete, { scope: b });
+  expect(b.getState(base.instances.$ids)).toEqual(['x']);
+  await allSettled(source.delete, { scope: a, params: 's' });
+  expect(a.getState(row.$state)).toBeNull();
+  await allSettled(row.delete, { scope: a });
+  expect(a.getState(base.instances.$ids)).toEqual(['x']);
+});
+
+test('a selector binding on an extension only reports lifecycle events in its owner scope', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const a = fork(),
+    b = fork();
+  await allSettled(source.create, { scope: a, params: { id: 's' } });
+  const pick = createEvent<string>();
+  const $id = createStore('x').on(pick, (_, id) => id);
+  const row = fixture.prior.instances.at($id).instance;
+  const $events = createStore<string[]>([])
+    .on(row.created, events => [...events, 'created'])
+    .on(row.deleted, events => [...events, 'deleted']);
+  for (const scope of [a, b]) {
+    await allSettled(pick, { scope, params: 'y' });
+    await allSettled(base.instances.create, { scope, params: { id: 'y' } });
+    expect(scope.getState(row.$id)).toBe(scope === a ? 'y' : null);
+    await allSettled(base.instances.delete, { scope, params: 'y' });
+    expect(scope.getState($events)).toEqual(
+      scope === a ? ['created', 'deleted'] : [],
+    );
+  }
+  await allSettled(source.delete, { scope: a, params: 's' });
+  await allSettled(base.instances.create, { scope: a, params: { id: 'y' } });
+  expect(a.getState($events)).toEqual(['created', 'deleted']);
+});
+
+test('a selection first read by another instance publishes empty rows on disposal', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const selected = fixture.prior.instances.filter(() => true);
+  const readers = model(() => {
+    const $rows = selected.$state;
+    return { count: $rows.map(rows => Object.keys(rows).length) };
+  }).instances;
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  expect(scope.getState(readers.$state).r?.count).toBe(1);
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState(readers.$state).r?.count).toBe(0);
+  expect(scope.getState(selected.$ids)).toEqual([]);
+  expect(scope.getState(selected.$state)).toEqual({});
+});
+
+test('the first reader can close before the selection owner', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const selected = fixture.prior.instances.sortBy((a, b) => a.n - b.n);
+  const readers = model(() => ({
+    count: selected.$count.map(n => n),
+  })).instances;
+  await allSettled(readers.create, { scope, params: { id: 'r' } });
+  expect(scope.getState(readers.$state).r?.count).toBe(1);
+  await allSettled(readers.delete, { scope, params: 'r' });
+  await allSettled(base.instances.create, { scope, params: { id: 'y' } });
+  expect(scope.getState(selected.$count)).toBe(2);
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState(selected.$count)).toBe(0);
+});
+
+test('a selection keeps reporting command attempts after its extension closes', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  let calls = 0;
+  const selection = fixture.prior.instances.filter(() => {
+    calls++;
+    return true;
+  });
+  const $attempts = createStore<string[]>([])
+    .on(selection.update, log => [...log, 'update'])
+    .on(selection.delete, log => [...log, 'delete']);
+  await allSettled(source.delete, { scope, params: 's' });
+  await allSettled(selection.update, { scope, params: { n: 2 } });
+  await allSettled(selection.delete, { scope });
+  expect(scope.getState($attempts)).toEqual(['update', 'delete']);
+  expect(scope.getState(base.instances.$state)).toEqual({ x: { n: 1 } });
+  expect(calls).toBe(0);
+});
+
+test('a bound custom command checks its declaring owner before reading the selector', async () => {
+  const base = model({ n: 1 }, { inc: row => ({ n: row.n + 1 }) });
+  const extend = () => base.api({ extra: row => ({ n: row.n + 10 }) });
+  let extended!: ReturnType<typeof extend>;
+  const source = model(() => {
+    extended = extend();
+    return {};
+  }).instances;
+  const seed = base.instances.seed({ x: { n: 1 } });
+  const a = fork({ values: [seed] }),
+    b = fork({ values: [seed] });
+  await allSettled(source.create, { scope: a, params: { id: 's' } });
+  let calls = 0;
+  const $id = createStore('x').map(id => {
+    calls++;
+    return id;
+  });
+  const row = extended.instances.at($id);
+  const $attempts = createStore(0).on(row.extra, n => n + 1);
+  calls = 0;
+  await allSettled(row.extra, { scope: b });
+  expect(calls).toBe(0);
+  expect(b.getState($attempts)).toBe(1);
+  await allSettled(source.delete, { scope: a, params: 's' });
+  await allSettled(row.extra, { scope: a });
+  expect(calls).toBe(0);
+  expect(a.getState($attempts)).toBe(1);
+  for (const scope of [a, b]) {
+    await allSettled(row.inc, { scope });
+    expect(scope.getState(base.instances.$state).x?.n).toBe(2);
+  }
+});
+
+test('all four collection stores of an extension follow the shared model', async () => {
+  const fixture = extensionFixture();
+  const { base, source } = fixture;
+  const a = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  const b = fork({ values: [base.instances.seed({ y: { n: 2 } })] });
+  await allSettled(source.create, { scope: a, params: { id: 's' } });
+  const rows = fixture.prior.instances;
+  function check(scope: typeof a) {
+    const ids = scope.getState(rows.$ids);
+    const state = scope.getState(rows.$state);
+    expect(scope.getState(rows.$items)).toEqual(ids.map(id => state[id]));
+    expect(scope.getState(rows.$count)).toBe(ids.length);
+  }
+  check(b);
+  await allSettled(source.delete, { scope: a, params: 's' });
+  await allSettled(base.instances.create, { scope: a, params: { id: 'z' } });
+  expect(a.getState(rows.$ids)).toEqual(['x', 'z']);
+  check(a);
+});
+
+test('a selection created in a description can export its commands', async () => {
+  const rows = model({ n: 1 }).instances;
+  const reader = model(() => {
+    const selected = rows.filter(() => true);
+    return { edit: selected.update, remove: selected.delete };
+  });
+  const scope = fork({ values: [rows.seed({ x: { n: 1 } })] });
+  await allSettled(reader.instances.create, { scope, params: { id: 's' } });
+  expect(scope.getState(reader.instances.$ids)).toEqual(['s']);
+  await allSettled(reader.edit, {
+    scope,
+    params: { id: 's', payload: { n: 2 } },
+  });
+  expect(scope.getState(rows.$state).x?.n).toBe(2);
+  await allSettled(reader.remove, { scope, params: { id: 's' } });
+  expect(scope.getState(rows.$ids)).toEqual([]);
 });

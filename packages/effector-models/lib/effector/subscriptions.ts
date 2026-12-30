@@ -9,6 +9,7 @@ import {
   type Node,
   type Scope,
   type StateRef,
+  type Store,
 } from 'effector';
 
 // Effector 23 enqueues clock.next in declaration order. Moving a listener to
@@ -82,6 +83,16 @@ function refreshGlobal(ref: StateRef) {
     }
     ref.current = op.fn ? op.fn(source.current) : source.current;
   }
+}
+
+// Effector keeps a store's default for its whole lifetime. Build public
+// projections against empty inputs, then initialize the live global value.
+export function publicProjection<T>(create: () => Store<T>): Store<T> {
+  const $store = withBindingDefaults(create);
+  refreshGlobal(
+    ($store as Store<T> & { graphite: Node }).graphite.meta.stateRef,
+  );
+  return $store;
 }
 
 // A projection belongs to one instance. A direct scope.getState can run

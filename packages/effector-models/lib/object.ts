@@ -8,11 +8,12 @@ import {
   type StoreWritable,
 } from 'effector';
 import {
+  bindingState,
   commandClock,
   createModelEffect,
   followSelection,
   instanceBinding,
-  interfaceAccess,
+  interfaceOwner,
   ownInterface,
   orderCommand,
   orderCommands,
@@ -270,7 +271,7 @@ type CommandsMap = Record<string, EventCallable<Batch<Call>>>;
 function register<S extends object>(
   rows: Writer<S>,
   action: string,
-  access: ReturnType<typeof interfaceAccess>,
+  access: ReturnType<typeof interfaceOwner>,
   reduce: (s: S, p: unknown) => S | null,
 ) {
   const event = createEvent<Batch<Call>>(action);
@@ -312,7 +313,7 @@ function register<S extends object>(
     },
     true,
   );
-  return orderCommand(event);
+  return ownInterface(orderCommand(event), access);
 }
 
 function objectModel<S extends object>(
@@ -349,8 +350,6 @@ function objectModel<S extends object>(
   const shared = {
     ...operations(rows, restore),
     [internal]: rows,
-    filter: all.filter,
-    sortBy: all.sortBy,
     created: publish(created),
     deleted: publish(deleted),
     renamed: publish(renamed),
@@ -361,8 +360,9 @@ function objectModel<S extends object>(
     extra: object,
     parent?: object,
   ): object {
-    const access = interfaceAccess(parent ? [parent] : []);
+    const access = interfaceOwner(parent ? [parent] : []);
     checkKeys(extra, initial, inherited);
+    const extension = parent ? access : undefined;
     const commands = { ...inherited };
     for (const [action, reduce] of Object.entries(extra)) {
       const event = register(rows, action, access, reduce);
@@ -370,17 +370,21 @@ function objectModel<S extends object>(
     }
 
     function at($id: Store<string | null>, $publicId: Store<string | null>) {
-      const $state = combine($publicId, shared.$state, (key, states) =>
-        key !== null && Object.hasOwn(states, key) ? states[key]! : null,
+      const $state = bindingState($publicId, () =>
+        combine($publicId, shared.$state, (key, states) =>
+          key !== null && Object.hasOwn(states, key) ? states[key]! : null,
+        ),
       );
       function bind<P, T>(
         target: EventCallable<T>,
         address: (id: string, p: P) => T,
+        declaredBy: object = api,
       ) {
         const trigger = createEvent<P>();
         route(trigger, target, (payload, key) => address(key!, payload), {
           bound: true,
           selector: $id,
+          access: interfaceOwner([declaredBy]),
           filter: (_, key) => key !== null,
         });
         return orderCommand(trigger);
@@ -388,7 +392,7 @@ function objectModel<S extends object>(
       const bound = Object.fromEntries(
         Object.entries(commands).map(([name, target]) => [
           name,
-          bind(target, (id, payload) => ({ id, payload })),
+          bind(target, (id, payload) => ({ id, payload }), target),
         ]),
       );
       const inBinding = projectionFactory();
@@ -401,12 +405,24 @@ function objectModel<S extends object>(
           $state,
           get created() {
             return (opened ??= inBinding(() =>
-              followSelection(created, $id, row => row.payload),
+              followSelection(
+                created,
+                $id,
+                row => row.payload,
+                undefined,
+                extension,
+              ),
             ));
           },
           get deleted() {
             return (closed ??= inBinding(() =>
-              followSelection(deleted, $id, row => row.state, applying),
+              followSelection(
+                deleted,
+                $id,
+                row => row.state,
+                applying,
+                extension,
+              ),
             ));
           },
           create: bind(shared.create, (id, payload: Partial<S>) => ({
@@ -427,11 +443,16 @@ function objectModel<S extends object>(
         },
       };
     }
+    const views = extension
+      ? selection(rows, projectionFactory('view', extension), true)
+      : all;
     const api: object = {
       ...commands,
       instances: {
         ...shared,
-        at: instanceBinding(at, inModel),
+        filter: views.filter,
+        sortBy: views.sortBy,
+        at: instanceBinding(at, inModel, extension),
         get $items() {
           return all.$items;
         },

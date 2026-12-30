@@ -64,6 +64,7 @@ export function kindOf(address: Address): string | undefined {
 
 type Call = {
   source: Source;
+  owner: object;
   kind: string | undefined;
   token: symbol;
   execute: (id: string) => void;
@@ -71,9 +72,9 @@ type Call = {
 // Resolve identity in the provider's scope immediately before the public
 // attempt. A stale callback must not even launch the model command.
 export const invoke: EventCallable<Call> = createEvent<Call>();
-listen(invoke, ({ source, kind, token, execute }, scope) => {
+listen(invoke, ({ source, owner, kind, token, execute }, scope) => {
   // A union can close while the selected member and its token are still live.
-  if (!canAccessInterface(source, scope)) return;
+  if (!canAccessInterface(owner, scope)) return;
   const $lookup = lifetimeStore(source.instances.$state);
   // eslint-disable-next-line effector/no-getState
   const lookup = scope ? scope.getState($lookup) : $lookup.getState();
@@ -97,13 +98,19 @@ export function commands(
   const keys = data
     ? Object.keys(model).filter(key => key !== 'api' && key !== 'instances')
     : commandNames(model);
-  const run = (execute: (id: string) => void) =>
-    send({ source, kind, token, execute });
+  const run = (execute: (id: string) => void, owner: object = source) =>
+    send({ source, owner, kind, token, execute });
   const bound = Object.fromEntries(
-    keys.map(key => [
-      key,
-      (payload: unknown) => run(id => Reflect.get(model, key)({ id, payload })),
-    ]),
+    keys.map(key => {
+      // Inherited object commands keep their declaring owner. Union
+      // callbacks additionally depend on the lifetime of the union.
+      const command = Reflect.get(model, key);
+      const owner = data && kind === undefined ? command : source;
+      return [
+        key,
+        (payload: unknown) => run(id => command({ id, payload }), owner),
+      ];
+    }),
   );
   const instance = {
     id,
