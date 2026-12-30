@@ -17,11 +17,13 @@ import {
   spawn,
   child,
   union,
+  computed,
   ref,
   normalize,
   type Context,
 } from '../lib';
 import { collect } from './collect';
+import { extensionFixture } from './extension-fixture';
 
 function registry(scope: Scope) {
   return (scope as Scope & { reg: Record<string, { current: unknown }> }).reg;
@@ -2027,3 +2029,43 @@ test('reading shared selectors elsewhere keeps reactions and child cascades loca
     );
   }
 });
+
+test.each(['computed', 'union', 'filter', 'at'])(
+  'a retained %s projection releases its initial global row',
+  async kind => {
+    const retained: Store<unknown>[] = [];
+    await expectCollected(async () => {
+      const fixture = extensionFixture();
+      const { base, source } = fixture;
+      base.instances.create({ id: 'x' });
+      source.create({ id: 's' });
+      const { prior } = fixture;
+      const row = base.instances.$state.getState().x!;
+      const $projection =
+        kind === 'computed'
+          ? computed(prior, value => value)
+          : kind === 'union'
+            ? union({ base, prior }).instances.$state
+            : kind === 'filter'
+              ? prior.instances.filter(() => true).$state
+              : prior.instances.at('x').instance.$state;
+      retained.push($projection);
+      expect($projection.getState()).toEqual(
+        kind === 'union'
+          ? { base: { x: row }, prior: { x: row } }
+          : kind === 'at'
+            ? row
+            : { x: row },
+      );
+      source.delete('s');
+      base.instances.delete('x');
+      return new WeakRef(row);
+    });
+    const empty =
+      kind === 'union' ? { base: {}, prior: {} } : kind === 'at' ? null : {};
+    for (const $projection of retained) {
+      expect($projection.defaultState).toEqual(empty);
+      expect($projection.getState()).toEqual(empty);
+    }
+  },
+);

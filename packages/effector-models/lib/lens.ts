@@ -133,7 +133,7 @@ export function selection<State extends object>(
   ): Selection<State> =>
     selection(
       model,
-      projectionFactory(),
+      projectionFactory('selection'),
       extension,
       (state, context) => next(select(state, context), state, context),
       dep === undefined ? deps : [...deps, dep],
@@ -156,28 +156,33 @@ export function selection<State extends object>(
     to: 'applySelected' | 'deleteSelected',
     fn: (call: SelectionCall<Payload>) => unknown,
   ): EventCallable<Payload> => {
-    const event = createEvent<Payload>();
-    orderCommand(event);
-    const accepted = commandClock(event, deps);
+    // The caller owns the public attempt. Only the delivery route should
+    // disappear with the source that supplied the selection.
+    const event = inRegion(
+      () => orderCommand(createEvent<Payload>()),
+      'attempt',
+    );
+    inRegion(() => {
+      const accepted = commandClock(event, deps);
 
-    if (deps.length === 0) {
-      model[internal].link(
-        accepted,
-        {
-          to,
-          fn: (payload: Payload) => fn({ payload, context: noContext }),
-        } as ModelLink<State, Payload>,
-        true,
-      );
+      if (deps.length === 0) {
+        model[internal].link(
+          accepted,
+          {
+            to,
+            fn: (payload: Payload) => fn({ payload, context: noContext }),
+          } as ModelLink<State, Payload>,
+          true,
+        );
 
-      return event;
-    }
+        return;
+      }
 
-    const target = { to, fn } as ModelLink<State, SelectionCall<Payload>>;
-    const called = createEvent<SelectionCall<Payload>>();
-    routeSelection(accepted, combine([...deps]), called);
-    model[internal].link(called, target, true);
-
+      const target = { to, fn } as ModelLink<State, SelectionCall<Payload>>;
+      const called = createEvent<SelectionCall<Payload>>();
+      routeSelection(accepted, combine([...deps]), called);
+      model[internal].link(called, target, true);
+    });
     return event;
   };
 
@@ -285,24 +290,18 @@ export function selection<State extends object>(
     );
   });
   lazy(view, 'update', () =>
-    inRegion(() =>
-      applies<Partial<State> | ((state: State) => State)>(
-        'update',
-        data => instance =>
-          typeof data === 'function'
-            ? data(instance)
-            : { ...instance, ...data },
-      ),
+    applies<Partial<State> | ((state: State) => State)>(
+      'update',
+      data => instance =>
+        typeof data === 'function' ? data(instance) : { ...instance, ...data },
     ),
   );
   lazy(view, 'delete', () =>
-    inRegion(() =>
-      command<void>(
-        'deleteSelected',
-        ({ context }) =>
-          (state: CollectionState<State>) =>
-            select(state, context),
-      ),
+    command<void>(
+      'deleteSelected',
+      ({ context }) =>
+        (state: CollectionState<State>) =>
+          select(state, context),
     ),
   );
   return view;

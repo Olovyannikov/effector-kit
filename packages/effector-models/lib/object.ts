@@ -8,6 +8,7 @@ import {
   type StoreWritable,
 } from 'effector';
 import {
+  bindingState,
   commandClock,
   createModelEffect,
   followSelection,
@@ -369,19 +370,21 @@ function objectModel<S extends object>(
     }
 
     function at($id: Store<string | null>, $publicId: Store<string | null>) {
-      const $state = combine($publicId, shared.$state, (key, states) =>
-        key !== null && Object.hasOwn(states, key) ? states[key]! : null,
+      const $state = bindingState($publicId, () =>
+        combine($publicId, shared.$state, (key, states) =>
+          key !== null && Object.hasOwn(states, key) ? states[key]! : null,
+        ),
       );
       function bind<P, T>(
         target: EventCallable<T>,
         address: (id: string, p: P) => T,
-        custom = false,
+        declaredBy: object = api,
       ) {
         const trigger = createEvent<P>();
         route(trigger, target, (payload, key) => address(key!, payload), {
           bound: true,
           selector: $id,
-          access: custom ? undefined : extension,
+          access: interfaceOwner([declaredBy]),
           filter: (_, key) => key !== null,
         });
         return orderCommand(trigger);
@@ -389,7 +392,7 @@ function objectModel<S extends object>(
       const bound = Object.fromEntries(
         Object.entries(commands).map(([name, target]) => [
           name,
-          bind(target, (id, payload) => ({ id, payload }), true),
+          bind(target, (id, payload) => ({ id, payload }), target),
         ]),
       );
       const inBinding = projectionFactory();
@@ -451,10 +454,10 @@ function objectModel<S extends object>(
         sortBy: views.sortBy,
         at: instanceBinding(at, inModel, extension),
         get $items() {
-          return views.$items;
+          return all.$items;
         },
         get $count() {
-          return views.$count;
+          return all.$count;
         },
       },
       api: (next: object) => extend(commands, next, api),

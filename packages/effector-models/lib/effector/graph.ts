@@ -28,6 +28,7 @@ import {
   hasBindings,
   LocalProjection,
   ownsCurrentRoutes,
+  publicProjection,
   unbindSubscriptions,
   withBindingDefaults,
   withGlobalDefaults,
@@ -373,7 +374,7 @@ export function withModelRegion<T>(
 
 type Project = <T>(
   create: () => T,
-  region?: 'owner' | 'caller' | 'child' | 'binding',
+  region?: 'owner' | 'caller' | 'child' | 'binding' | 'attempt',
   inputs?: readonly Store<unknown>[],
 ) => T;
 
@@ -386,7 +387,7 @@ export function ownedSelector($store: Store<unknown>): boolean {
 }
 
 export function projectionFactory(
-  kind?: 'view',
+  kind?: 'view' | 'selection',
   upstream?: ProjectionOwner,
 ): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
@@ -406,6 +407,12 @@ export function projectionFactory(
     if (home.scope === null) throw Error('Model region has been released');
     if (scopeReleased(owner?.scope))
       throw Error('Model scope has been released');
+    // An instance can export its own selection commands. A different
+    // instance that happens to read a lazy command must not own it.
+    if (region === 'attempt')
+      return projectionOwner && owner?.signal !== projectionOwner.signal
+        ? withModelRegion(createNode(), undefined, create)
+        : create();
     if (region === 'binding' && !owner && !projectionOwner)
       return withGlobalDefaults(create);
     const dependency = inputs.length
@@ -426,6 +433,18 @@ export function projectionFactory(
       region === 'owner' ||
       (owner && !projectionOwner)
     ) {
+      // A lazy selection may first be read inside another description.
+      // Its public stores must survive both the reader and the source.
+      if (
+        kind === 'selection' &&
+        region === 'owner' &&
+        projectionOwner &&
+        owner &&
+        owner.signal !== projectionOwner.signal
+      )
+        return withModelRegion(createNode(), undefined, () =>
+          project(home, owner, create),
+        );
       if (region === 'owner' || !owner) return project(home, owner, create);
       return project(
         home,
@@ -493,8 +512,19 @@ function project<T>(
   // Keep a public store outside the selector region for late readers.
   // The local store publishes its empty value before clearNode runs.
   return late && is.store(value)
-    ? (withGlobalDefaults(() => value.map(state => state)) as T)
+    ? (publicProjection(() => value.map(state => state)) as T)
     : value;
+}
+
+// A root binding can survive its address owner. Instance bindings already
+// get empty defaults when their entire graph is prepared.
+export function bindingState<T>(
+  $id: Store<string | null>,
+  create: () => Store<T>,
+): Store<T> {
+  return !projectionOwner && ownedSelector($id)
+    ? publicProjection(create)
+    : create();
 }
 
 // A binding created during an instance description belongs to that caller.
