@@ -597,6 +597,77 @@ test.each(['at', 'filter'])(
   },
 );
 
+test.each(['binding', 'selection'])(
+  'reading a retained %s after disposal releases its local data',
+  async kind => {
+    const rows = model({ n: 1 }).instances;
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const retained: Store<unknown>[] = [];
+    const refs: WeakRef<object>[] = [];
+    const readers = model(() => {
+      const token = { id: 'x' };
+      refs.push(new WeakRef(token));
+      const $token = createStore(token, { serialize: 'ignore' });
+      const $view =
+        kind === 'binding'
+          ? rows.at($token.map(t => t.id)).instance.$state
+          : rows.filter((_, id) => id === token.id).$ids;
+      retained.push($view);
+      return {};
+    }).instances;
+    const counts: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      await allSettled(readers.create, { scope, params: { id: 's' } });
+      const $view = retained[i]!;
+      expect(scope.getState($view)).toEqual(
+        kind === 'binding' ? { n: 1 } : ['x'],
+      );
+      await allSettled(readers.delete, { scope, params: 's' });
+      expect(scope.getState($view)).toEqual(kind === 'binding' ? null : []);
+      counts.push(Object.keys(registry(scope)).length);
+    }
+    await collect();
+    expect(refs.filter(ref => ref.deref())).toHaveLength(0);
+    expect(new Set(counts).size).toBe(1);
+    expect(scope.getState(retained[0]!)).toEqual(
+      kind === 'binding' ? null : [],
+    );
+  },
+);
+
+test.each(['binding', 'selection'])(
+  'using a public address in another %s does not retain private inputs',
+  async kind => {
+    const rows = model({ n: 1 }).instances;
+    const scope = fork();
+    const retained: Store<string | null>[] = [];
+    const { readers, binding } = readerFor(() => {
+      const token = { id: 'x' };
+      const $token = createStore(token, { serialize: 'ignore' });
+      const $id = rows.at($token.map(t => t.id)).instance.$id;
+      retained.push($id);
+      const remove =
+        kind === 'binding'
+          ? rows.at($id).instance.delete
+          : rows.filter($id, (_, selected, id) => id === selected).delete;
+      return { ref: new WeakRef(token), remove };
+    });
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.create, { scope, params: { id: 'r' } });
+    await collect();
+    expect(scope.getState(retained[0]!)).toBe('x');
+    await allSettled(binding.current!.remove, { scope });
+    expect(scope.getState(rows.$ids)).toEqual([]);
+    const ref = binding.current!.ref;
+    delete binding.current;
+    await allSettled(readers.delete, { scope, params: 'r' });
+    await collect();
+    expect(ref.deref()).toBeUndefined();
+    expect(scope.getState(retained[0]!)).toBeNull();
+  },
+);
+
 test('reading an id subscribes to ancestors created by another instance', async () => {
   const parents = model(() => ({ Jobs: model(() => ({})) })).instances;
   const owner = fork();
@@ -1681,6 +1752,59 @@ test.each([false, true])(
     await allSettled(readers.instances.delete, { scope, params: 's' });
     expect(scope.getState($last)).toEqual(['x']);
     expect(scope.getState($ids)).toEqual([]);
+  },
+);
+
+test('deleted can be the first reader of a selection materialized after creation', async () => {
+  const rows = model({ n: 1 }).instances;
+  const select = () => rows.filter(() => true);
+  let selected!: ReturnType<typeof select>;
+  let closing!: Context['deleted'];
+  const readers = model(({ deleted }) => {
+    selected = select();
+    closing = deleted;
+    return {};
+  }).instances;
+  const scope = fork();
+  await allSettled(rows.create, { scope, params: { id: 'x' } });
+  await allSettled(readers.create, { scope, params: { id: 's' } });
+  const $last = createStore<string[] | null>(null);
+  sample({ clock: closing, source: selected.$ids, target: $last });
+  await allSettled(readers.delete, { scope, params: 's' });
+  expect(scope.getState($last)).toEqual(['x']);
+  expect(scope.getState(selected.$ids)).toEqual([]);
+  const $fallback = selected.$ids.map(ids => ids[0] ?? 'x');
+  const stale = rows.at($fallback).instance;
+  expect(scope.getState(stale.$id)).toBeNull();
+  await allSettled(stale.delete, { scope });
+  expect(scope.getState(rows.$ids)).toEqual(['x']);
+});
+
+test.each([false, true])(
+  'address cleanup sees an empty sibling selection (preloaded=%s)',
+  async preloaded => {
+    const rows = model({ n: 1 }).instances;
+    const select = () => rows.filter(() => true);
+    let selected!: ReturnType<typeof select>;
+    let $id!: Store<string | null>;
+    const readers = model(() => {
+      $id = rows.at('x').instance.$id;
+      selected = select();
+      return {};
+    }).instances;
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.create, { scope, params: { id: 's' } });
+    const $count = selected.$ids.map(ids => ids.length);
+    const $view = combine({ id: $id, count: $count });
+    const $record = createStore(-1);
+    sample({ clock: $id.updates, source: $count, target: $record });
+    expect(scope.getState($id)).toBe('x');
+    if (preloaded) expect(scope.getState($count)).toBe(1);
+    await allSettled(readers.delete, { scope, params: 's' });
+    expect(scope.getState($record)).toBe(0);
+    expect(scope.getState($count)).toBe(0);
+    expect(scope.getState($view)).toEqual({ id: null, count: 0 });
   },
 );
 

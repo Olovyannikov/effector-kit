@@ -4,6 +4,7 @@ import {
   combine,
   createEvent,
   createStore,
+  createWatch,
   fork,
   sample,
   scopeBind,
@@ -806,6 +807,29 @@ test('a late computation on an extension only evaluates in its owning scope', as
   expect(b.getState($values)).toEqual({});
 });
 
+test('a global binding cannot expose a fallback id from a fork-owned selection', async () => {
+  const rows = model({ n: 1 }).instances;
+  const select = () => rows.filter(() => true).$ids;
+  let $ids!: ReturnType<typeof select>;
+  const owners = model(() => {
+    $ids = select();
+    return {};
+  }).instances;
+  const scope = fork();
+  await allSettled(owners.create, { scope, params: { id: 's' } });
+  rows.create({ id: 'x' });
+  const readers = model(() => {
+    const row = rows.at($ids.map(ids => ids[0] ?? 'x')).instance;
+    return { address: row.$id, row: row.$state };
+  }).instances;
+  readers.create({ id: 'r' });
+  const empty = { address: null, row: null };
+  expect(readers.$state.getState().r).toEqual(empty);
+  await allSettled(owners.delete, { scope, params: 's' });
+  expect(readers.$state.getState().r).toEqual(empty);
+  readers.delete('r');
+});
+
 test.each(['foreign', 'deleted'])(
   'local updates cannot reactivate a projection with a %s input',
   async reason => {
@@ -1165,6 +1189,112 @@ test('a selection created in a description can export its commands', async () =>
   expect(scope.getState(rows.$ids)).toEqual([]);
 });
 
+test.each(['description', 'preparation'])(
+  'rollback after failed %s cannot deliver selection cleanup to a writer',
+  async phase => {
+    const rows = model({ n: 1 }).instances;
+    const readers = model(() => {
+      const $ids = rows.filter(() => true).$ids;
+      const $count = $ids.map(ids => ids.length);
+      sample({
+        clock: $ids,
+        filter: ids => ids.length === 0,
+        fn: () => 'x',
+        target: rows.delete,
+      });
+      if (phase === 'description') throw Error('failed');
+      return { count: $count, invalid: rows.$state };
+    }).instances;
+    const $failures = createStore(0).on(readers.createFailed, n => n + 1);
+    const scope = fork();
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    await allSettled(readers.create, { scope, params: { id: 's' } });
+    expect(scope.getState($failures)).toBe(1);
+    expect(scope.getState(readers.$ids)).toEqual([]);
+    expect(scope.getState(rows.$ids)).toEqual(['x']);
+  },
+);
+
+test.each(['description', 'schema'])(
+  'a failed %s rolls back earlier selections in the batch silently',
+  async failure => {
+    const scope = fork();
+    const rows = model({ n: 1 }).instances;
+    await allSettled(rows.create, { scope, params: { id: 'x' } });
+    const updates: string[][] = [];
+    const readers = model(({ id }) => {
+      if (id === 'b' && failure === 'description') throw Error('failed');
+      const $ids = rows.filter(() => true).$ids;
+      const $count = $ids.map(ids => ids.length);
+      if (id === 'b') return { different: $count };
+      createWatch({ unit: $ids.updates, scope, fn: ids => updates.push(ids) });
+      return { count: $count };
+    }).instances;
+    const $failures = createStore(0).on(readers.createFailed, n => n + 1);
+    await allSettled(readers.create, {
+      scope,
+      params: [{ id: 'a' }, { id: 'b' }],
+    });
+    expect(scope.getState($failures)).toBe(1);
+    expect(scope.getState(readers.$ids)).toEqual([]);
+    expect(updates).toEqual([]);
+  },
+);
+
+test('a failed global description releases its public selection without publishing a change', () => {
+  const rows = model({ n: 1 }).instances;
+  rows.create({ id: 'x' });
+  const select = () => rows.filter(() => true).$ids;
+  let $ids!: ReturnType<typeof select>;
+  const changed = createEvent();
+  const $changes = createStore(0).on(changed, n => n + 1);
+  const readers = model((): {} => {
+    $ids = select();
+    sample({ clock: $ids, target: changed });
+    throw Error('failed');
+  }).instances;
+  readers.create({ id: 's' });
+  expect($changes.getState()).toBe(0);
+  expect($ids.getState()).toEqual([]);
+});
+
+test('only the declaring instance can export updates of its public projections', async () => {
+  const base = model({ n: 1 });
+  const rows = base.instances;
+  const select = () => rows.filter(() => true).$ids;
+  let $ids!: ReturnType<typeof select>;
+  const readers = model(() => {
+    $ids = select();
+    return {
+      changed: $ids.updates,
+      row: rows.at('x').instance.$state.updates,
+      values: computed(base, row => row.n).updates,
+      group: union({ base }).instances.$state.updates,
+    };
+  });
+  const $log = createStore<unknown[]>([])
+    .on(readers.outputs.changed, (log, value) => [...log, value])
+    .on(readers.outputs.row, (log, value) => [...log, value])
+    .on(readers.outputs.values, (log, value) => [...log, value])
+    .on(readers.outputs.group, (log, value) => [...log, value]);
+  const other = model(() => ({ changed: $ids.updates })).instances;
+  const scope = fork();
+  await allSettled(readers.instances.create, { scope, params: { id: 's' } });
+  expect(scope.getState(readers.instances.$ids)).toEqual(['s']);
+  await allSettled(other.create, { scope, params: { id: 'other' } });
+  expect(scope.getState(other.$ids)).toEqual([]);
+  await allSettled(rows.create, { scope, params: { id: 'x' } });
+  expect(scope.getState($log)).toHaveLength(4);
+  expect(scope.getState($log)).toEqual(
+    expect.arrayContaining([
+      { id: 's', payload: ['x'] },
+      { id: 's', payload: { n: 1 } },
+      { id: 's', payload: { x: 1 } },
+      { id: 's', payload: { base: { x: { n: 1 } } } },
+    ]),
+  );
+});
+
 test('activation recomputes a mapped selection using its restored criterion', async () => {
   const rows = model({ n: 1 }, {}, { name: 'rows' }).instances;
   const readers = model(
@@ -1207,8 +1337,23 @@ test.each(['object', 'functional'])(
     else await allSettled(processes.create, config);
     await allSettled(readers.create, { scope, params: { id: 's' } });
     const $view = combine({ id: row.$id, state: row.$state });
+    const snapshot = sample({
+      clock: row.$id.updates,
+      source: row.$state,
+      fn: (state, id) => ({ id, state }),
+    });
+    const $samples = createStore<unknown[]>([]).on(snapshot, (log, v) => [
+      ...log,
+      v,
+    ]);
+    const $views = createStore<unknown[]>([]).on($view.updates, (log, v) => [
+      ...log,
+      v,
+    ]);
     expect(scope.getState($view)).toEqual({ id: 'x', state: { n: 1 } });
     await allSettled(readers.delete, { scope, params: 's' });
+    expect(scope.getState($samples)).toEqual([{ id: null, state: null }]);
+    expect(scope.getState($views)).toEqual([{ id: null, state: null }]);
     expect(scope.getState($view)).toEqual({ id: null, state: null });
     expect(scope.getState(row.$id)).toBeNull();
     expect(scope.getState(row.$state)).toBeNull();

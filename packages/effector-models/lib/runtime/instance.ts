@@ -179,9 +179,9 @@ export function build(
       buffer: [],
     };
   } catch (error) {
-    // A description can throw before prepare isolates its external links.
-    // Detach them before any synchronous abort listener can fire a clock.
-    dispose(region, scope);
+    // A failed description may still have live links to shared writers.
+    // Drop its caches without triggering those links with empty values.
+    dispose(region, scope, 'rollback');
     preparing.close();
     controller.abort();
     throw error;
