@@ -54,9 +54,11 @@ The starting Models build (`e362a4b`) passed 830 tests. The same 51 contract and
 
 With six more contract tests, five of the 64 contract and React tests failed on `42b62d5`. All 64 passed after fixing selection lifetimes, shared collection stores and command ownership. A separate Node run with exposed GC retained a public store after removing its owner and the global row. Weak references to the original row stayed live on `42b62d5` for `computed`, `union`, `filter` and `at`. The updated build released the row in all four cases.
 
-The updated workspace passed 1,161 tests, including 892 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
+The same 192 contract, projection lifetime and React tests produced eight failures on the merge commit of PR #165 (`109225b`) and passed after the cleanup changes. In a separate Node check, one write in a fresh fork populated 509 registry entries after 100 extension bindings were created and disposed in another fork. The updated build populated nine entries, matching the run without bindings. In one long-lived fork, the registry size was unchanged between cycles 1 and 101 for each of `computed`, `union`, `filter` and `at`.
 
-Models passed 887 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 892 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
+The updated workspace passed 1,169 tests, including 900 for Models, 140 for Forms and 129 for the examples. Lint, type checking, the workspace build and the documentation build passed. The packed builds passed ESM, CJS and TypeScript checks with bundler and Node16 resolution. In JSDOM, React, Solid and Vue hydrated the server DOM and handled the first edit for both model forms.
+
+Models passed 895 tests on Effector 23.4.4 (excluding the five examples that require `perform`) and 900 each on 23.5.0 and 23.5.2. The subscription adapter depends on Effector 23 iterating graph edges and state reference dependencies with `next.forEach` and `before.forEach`. Rerun the matrix when upgrading Effector.
 
 ## Benchmark results
 

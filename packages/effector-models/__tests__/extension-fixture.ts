@@ -40,3 +40,24 @@ export function extensionFixture(): {
     },
   };
 }
+
+export function commandFixture(n: number): {
+  base: ObjectModel<{ n: number }, { inc: void }>;
+  source: Model<void, Record<never, never>>['instances'];
+  readonly extended: ObjectModel<{ n: number }, { inc: void; extra: void }>;
+} {
+  const base = model({ n }, { inc: row => ({ n: row.n + 1 }) });
+  const extend = () => base.api({ extra: row => ({ n: row.n + 10 }) });
+  let extended!: ReturnType<typeof extend>;
+  const source = model(() => {
+    extended = extend();
+    return {};
+  }).instances;
+  return {
+    base,
+    source,
+    get extended() {
+      return extended;
+    },
+  };
+}

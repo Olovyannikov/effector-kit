@@ -5,7 +5,7 @@ import { Provider, useStoreMap } from 'effector-react';
 import { afterEach, expect, test } from 'vitest';
 import { model, child, ref, union, type UnionRef } from '../lib';
 import { useModel } from '../lib/react';
-import { extensionFixture } from './extension-fixture';
+import { commandFixture, extensionFixture } from './extension-fixture';
 
 afterEach(cleanup);
 
@@ -375,38 +375,46 @@ test('a saved union command expires before an upstream abort listener runs', asy
   expect(scope.getState(base.instances.$ids)).toEqual(['x']);
 });
 
-test('a late union clears a mounted view and stays empty on rerender', async () => {
-  const fixture = extensionFixture();
-  const { base, source } = fixture;
-  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
-  await allSettled(source.create, { scope, params: { id: 's' } });
-  const group = union({ base, prior: fixture.prior });
-  const { result, rerender } = renderHook(
-    () => useModel(group, { kind: 'base', id: 'x' }),
-    {
-      wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
-    },
-  );
-  expect(result.current?.n).toBe(1);
-  await act(async () => {
-    await allSettled(source.delete, { scope, params: 's' });
-  });
-  expect(result.current).toBeNull();
-  rerender();
-  expect(result.current).toBeNull();
-});
+test.each(['inside', 'outside'])(
+  'a union declared %s its owner clears a mounted view on disposal',
+  async when => {
+    const base = model({ n: 1 });
+    const extend = () => base.api({});
+    let prior!: ReturnType<typeof extend>;
+    const make = () => union({ base, prior });
+    let group!: ReturnType<typeof make>;
+    const source = model(() => {
+      prior = extend();
+      if (when === 'inside') group = make();
+      return {};
+    }).instances;
+    const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+    await allSettled(source.create, { scope, params: { id: 's' } });
+    if (when === 'outside') group = make();
+    const { result, rerender } = renderHook(
+      () => useModel(group, { kind: 'base', id: 'x' }),
+      {
+        wrapper: ({ children }) => (
+          <Provider value={scope}>{children}</Provider>
+        ),
+      },
+    );
+    expect(result.current?.n).toBe(1);
+    await act(async () => {
+      await allSettled(source.delete, { scope, params: 's' });
+    });
+    expect(result.current).toBeNull();
+    rerender();
+    expect(result.current).toBeNull();
+  },
+);
 
 test('a saved inherited command follows its own owner after the extension closes', async () => {
-  const base = model({ n: 0 }, { inc: row => ({ n: row.n + 1 }) });
-  const extend = () => base.api({ extra: row => ({ n: row.n + 10 }) });
-  let extended!: ReturnType<typeof extend>;
-  const source = model(() => {
-    extended = extend();
-    return {};
-  }).instances;
+  const fixture = commandFixture(0);
+  const { base, source } = fixture;
   const scope = fork({ values: [base.instances.seed({ x: { n: 0 } })] });
   await allSettled(source.create, { scope, params: { id: 's' } });
-  const { result } = renderHook(() => useModel(extended, 'x'), {
+  const { result } = renderHook(() => useModel(fixture.extended, 'x'), {
     wrapper: ({ children }) => <Provider value={scope}>{children}</Provider>,
   });
   const saved = result.current!;

@@ -107,6 +107,20 @@ function trackSources(projection: LocalProjection, upstream: ProjectionOwner) {
   }
 }
 const selectorOwners = new WeakMap<Node['meta'], ProjectionOwner>();
+// An instance may export its own public stores and command attempts even
+// though their Effector nodes live outside the disposable region.
+const publicOwners = new WeakMap<Node, WeakRef<AbortSignal>>();
+function publicUnit<T>(owner: ProjectionOwner | undefined, create: () => T): T {
+  const value = withModelRegion(createNode(), undefined, create);
+  if (owner && (is.store(value) || is.event(value))) {
+    const node = nodeOf(value);
+    publicOwners.set(node, owner.signal);
+    // Keep the unit readable after disposal, but evict each cached value.
+    if (is.store(value)) owner.projection?.ids.add(node.meta.stateRef.id);
+  }
+  return value;
+}
+
 export function isClosing(signal: AbortSignal): boolean {
   return closing.has(signal);
 }
@@ -387,7 +401,7 @@ export function ownedSelector($store: Store<unknown>): boolean {
 }
 
 export function projectionFactory(
-  kind?: 'view' | 'selection',
+  kind?: 'view',
   upstream?: ProjectionOwner,
 ): Project {
   // The parent can be prepared before the first withRegion(home, ...) call.
@@ -407,12 +421,9 @@ export function projectionFactory(
     if (home.scope === null) throw Error('Model region has been released');
     if (scopeReleased(owner?.scope))
       throw Error('Model scope has been released');
-    // An instance can export its own selection commands. A different
-    // instance that happens to read a lazy command must not own it.
-    if (region === 'attempt')
-      return projectionOwner && owner?.signal !== projectionOwner.signal
-        ? withModelRegion(createNode(), undefined, create)
-        : create();
+    // Dispose the delivery route with the selection, but keep public
+    // subscribers alive regardless of who first requested the event.
+    if (region === 'attempt') return publicUnit(owner, create);
     if (region === 'binding' && !owner && !projectionOwner)
       return withGlobalDefaults(create);
     const dependency = inputs.length
@@ -433,18 +444,6 @@ export function projectionFactory(
       region === 'owner' ||
       (owner && !projectionOwner)
     ) {
-      // A lazy selection may first be read inside another description.
-      // Its public stores must survive both the reader and the source.
-      if (
-        kind === 'selection' &&
-        region === 'owner' &&
-        projectionOwner &&
-        owner &&
-        owner.signal !== projectionOwner.signal
-      )
-        return withModelRegion(createNode(), undefined, () =>
-          project(home, owner, create),
-        );
       if (region === 'owner' || !owner) return project(home, owner, create);
       return project(
         home,
@@ -472,14 +471,17 @@ function project<T>(
   create: () => T,
 ): T {
   const start = home.family.links.length;
-  const late = !projectionOwner && !!owner?.projection;
-  const upstream = late ? owner : owner?.source;
+  const exposed = owner?.projection;
+  // Internal lifecycle routes still deliver the captured deletion while
+  // their own region closes. Public stores also track the first owner.
+  let upstream = !projectionOwner ? owner : owner?.source;
   let value: T;
   try {
     const initialize = owner?.projection
       ? withBindingDefaults
       : withGlobalDefaults;
     value = initialize(() => withModelRegion(home, owner, create));
+    if (exposed && is.store(value)) upstream = owner;
   } finally {
     const projection = owner?.projection;
     const bound = hasBindings(home);
@@ -509,21 +511,23 @@ function project<T>(
       }
     }
   }
-  // Keep a public store outside the selector region for late readers.
-  // The local store publishes its empty value before clearNode runs.
-  return late && is.store(value)
-    ? (publicProjection(() => value.map(state => state)) as T)
-    : value;
+  if (!exposed || !is.store(value)) return value;
+  return publicUnit(owner, () =>
+    publicProjection(() => value.map(state => state)),
+  ) as T;
 }
 
-// A root binding can survive its address owner. Instance bindings already
-// get empty defaults when their entire graph is prepared.
+// The address and its combine with the shared rows must subscribe in
+// the same region. Only their public values outlive the address owner.
 export function bindingState<T>(
   $id: Store<string | null>,
-  create: () => Store<T>,
-): Store<T> {
-  return !projectionOwner && ownedSelector($id)
-    ? publicProjection(create)
+  create: () => Store<T | null>,
+): Store<T | null> {
+  const owner = selectorOwner($id);
+  if (owner && (!isLive(owner) || !owner.region.deref()))
+    return $id.map(() => null);
+  return owner
+    ? projectionFactory(undefined, owner)(create, 'caller')
     : create();
 }
 
@@ -558,6 +562,12 @@ export function instanceBinding<R>(
         function publicId() {
           const $visible = $source.map(value => value);
           if (projectionOwner?.projection) {
+            // A literal address is private to this binding. A selector
+            // supplied by the caller can still be in use elsewhere.
+            if (typeof id === 'string')
+              projectionOwner.projection.ids.add(
+                nodeOf($source).meta.stateRef.id,
+              );
             const ref = nodeOf($visible).meta.stateRef;
             ref.initial = null;
             if (projectionOwner.scope) ref.current = null;
@@ -572,11 +582,15 @@ export function instanceBinding<R>(
         ) {
           const source = joinOwners([access, selectorOwner($source)]);
           if (!source) return create($source, $source);
-          if (!isLive(source) || !source.region.deref())
-            return create(
-              $source,
-              createStore<string | null>(null, { serialize: 'ignore' }),
-            );
+          if (!isLive(source) || !source.region.deref()) {
+            // Inherited commands can remain live, but a closed address
+            // must never subscribe to the shared row dictionary.
+            const $closed = createStore<string | null>(null, {
+              serialize: 'ignore',
+            });
+            selectorOwners.set(nodeOf($closed).meta, source);
+            return create($source, $closed);
+          }
           const visible = projectionFactory(undefined, source);
           return create($source, visible(publicId, 'caller'));
         }
@@ -811,7 +825,8 @@ export function prepare(
     }
     if (
       !(is.store(unit) || is.effect(unit) || is.event(unit)) ||
-      !members.has(nodeOf(unit))
+      (!members.has(nodeOf(unit)) &&
+        publicOwners.get(nodeOf(unit)) !== owner.signal)
     ) {
       throw Error('Expected a local store, event or effect: ' + key);
     }

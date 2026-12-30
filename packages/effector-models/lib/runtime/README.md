@@ -99,10 +99,14 @@ an accessor and Vue returns a computed ref.
   An unrelated instance that reads a selection first does not own its
   stores or public command events. On disposal, the delivery route stops
   accepting writes while subscriptions to public attempts remain active.
-  Late readers keep a public store outside the source region. Build the
-  store with empty defaults so it can release the initial global row. Publish its
-  empty value before clearing the local graph. Resolve lazy dependencies in
-  the caller so reading a selection's state first preserves its ids and items.
+  Public projection stores live outside the source region, including
+  stores declared inside the owner. Only the declaring instance can export
+  them directly. Build these stores with empty defaults, publish the empty
+  value on disposal and drop their cached values from the fork registry.
+  This lets a mounted UI read an empty view on its next render. Keep the
+  subscription to the shared row dictionary in the address owner's region.
+  Resolve lazy dependencies in the caller so reading a selection's state
+  first preserves its ids and items.
   Bound instance operations require the extension owner. Check the owner
   of each named command before reading its selector. Inherited commands
   keep their declaring owner, including through the UI adapters.

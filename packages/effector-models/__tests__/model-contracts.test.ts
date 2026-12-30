@@ -12,7 +12,7 @@ import {
 import { inspect } from 'effector/inspect';
 import { expect, test } from 'vitest';
 import { model, computed, child, ref, normalize, union } from '../lib';
-import { extensionFixture } from './extension-fixture';
+import { commandFixture, extensionFixture } from './extension-fixture';
 
 test('a shared clock traverses only listeners active in the sending fork', () => {
   const clock = createEvent();
@@ -1083,13 +1083,8 @@ test('a selection keeps reporting command attempts after its extension closes', 
 });
 
 test('a bound custom command checks its declaring owner before reading the selector', async () => {
-  const base = model({ n: 1 }, { inc: row => ({ n: row.n + 1 }) });
-  const extend = () => base.api({ extra: row => ({ n: row.n + 10 }) });
-  let extended!: ReturnType<typeof extend>;
-  const source = model(() => {
-    extended = extend();
-    return {};
-  }).instances;
+  const fixture = commandFixture(1);
+  const { base, source } = fixture;
   const seed = base.instances.seed({ x: { n: 1 } });
   const a = fork({ values: [seed] }),
     b = fork({ values: [seed] });
@@ -1099,7 +1094,7 @@ test('a bound custom command checks its declaring owner before reading the selec
     calls++;
     return id;
   });
-  const row = extended.instances.at($id);
+  const row = fixture.extended.instances.at($id);
   const $attempts = createStore(0).on(row.extra, n => n + 1);
   calls = 0;
   await allSettled(row.extra, { scope: b });
@@ -1151,4 +1146,60 @@ test('a selection created in a description can export its commands', async () =>
   expect(scope.getState(rows.$state).x?.n).toBe(2);
   await allSettled(reader.remove, { scope, params: { id: 's' } });
   expect(scope.getState(rows.$ids)).toEqual([]);
+});
+
+test('projections first read inside their owner clear for surviving readers', async () => {
+  const base = model({ n: 1 });
+  const make = () => {
+    const ext = base.api({});
+    const $selected = ext.instances.filter(() => true).$ids;
+    const $values = computed(ext, row => row.n);
+    const $row = ext.instances.at('x').instance.$state;
+    return { $selected, $values, $row };
+  };
+  let stores!: ReturnType<typeof make>;
+  const source = model(() => {
+    stores = make();
+    return { ids: stores.$selected, values: stores.$values, row: stores.$row };
+  }).instances;
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.create, { scope, params: { id: 's' } });
+  const { $selected, $values, $row } = stores;
+  const $summary = combine({ ids: $selected, values: $values, row: $row });
+  expect(scope.getState(source.$state).s).toEqual({
+    ids: ['x'],
+    values: { x: 1 },
+    row: { n: 1 },
+  });
+  expect(scope.getState($summary)).toEqual(scope.getState(source.$state).s);
+  await allSettled(source.delete, { scope, params: 's' });
+  expect(scope.getState($summary)).toEqual({ ids: [], values: {}, row: null });
+  expect(scope.getState($selected)).toEqual([]);
+  expect(scope.getState($values)).toEqual({});
+  expect(scope.getState($row)).toBeNull();
+});
+
+test('a selection declared by its owner keeps public attempts after disposal', async () => {
+  const base = model({ n: 1 });
+  const select = () => base.api({}).instances.filter(() => true);
+  let selected!: ReturnType<typeof select>;
+  const source = model(() => {
+    selected = select();
+    return { edit: selected.update, remove: selected.delete };
+  });
+  const scope = fork({ values: [base.instances.seed({ x: { n: 1 } })] });
+  await allSettled(source.instances.create, { scope, params: { id: 's' } });
+  const $attempts = createStore<string[]>([])
+    .on(selected.update, log => [...log, 'update'])
+    .on(selected.delete, log => [...log, 'delete']);
+  await allSettled(source.edit, {
+    scope,
+    params: { id: 's', payload: { n: 2 } },
+  });
+  expect(scope.getState(base.instances.$state).x?.n).toBe(2);
+  await allSettled(source.instances.delete, { scope, params: 's' });
+  await allSettled(selected.update, { scope, params: { n: 3 } });
+  await allSettled(selected.delete, { scope });
+  expect(scope.getState($attempts)).toEqual(['update', 'update', 'delete']);
+  expect(scope.getState(base.instances.$state)).toEqual({ x: { n: 2 } });
 });
