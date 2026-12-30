@@ -1,6 +1,7 @@
 # Tree todo list with Vue and `@effector-tools/models`
 
-This example uses the same model and styles as the [React version](../tree-todo).
+This example imports the model and styles of the [React version](../tree-todo),
+which also holds the model tests. Only the view is written for Vue.
 Double-click a title to edit it. Type a title in the top field and press Enter
 to add a root task, or click "+" on a task to add a subtask.
 

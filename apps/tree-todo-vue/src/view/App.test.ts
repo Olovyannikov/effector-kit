@@ -3,7 +3,7 @@ import { EffectorScopePlugin } from 'effector-vue/composition';
 import { fireEvent, screen } from '@testing-library/dom';
 import { createApp, nextTick } from 'vue';
 import { expect, onTestFinished, test } from 'vitest';
-import { initialTodos, outline } from '../model';
+import { initialTodos, outline } from '@examples/tree-todo/src/model';
 import App from './App.vue';
 
 async function setup(todos = initialTodos) {

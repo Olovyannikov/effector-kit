@@ -438,6 +438,9 @@ importers:
       '@effector-tools/models':
         specifier: workspace:*
         version: link:../../packages/effector-models
+      '@examples/tree-todo':
+        specifier: workspace:*
+        version: link:../tree-todo
       effector:
         specifier: 23.5.2
         version: 23.5.2
