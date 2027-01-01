@@ -18,6 +18,9 @@
       "@effector-tools/models": ["../../packages/effector-models/lib/index.ts"],
       "@effector-tools/models/react": [
         "../../packages/effector-models/lib/react.ts"
+      ],
+      "@effector-tools/models/vue": [
+        "../../packages/effector-models/lib/vue.ts"
       ]
     }
   },

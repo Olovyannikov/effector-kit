@@ -1,8 +1,8 @@
 import { allSettled, fork } from 'effector';
 import { EffectorScopePlugin } from 'effector-vue/composition';
 import { createApp } from 'vue';
-import { initialTodos, outline } from '@examples/tree-todo/src/model';
-import App from './view/App.vue';
+import { initialTodos, outline } from '../../model';
+import App from './App.vue';
 
 const scope = fork();
 await allSettled(outline.set, { scope, params: initialTodos });

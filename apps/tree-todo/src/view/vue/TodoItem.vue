@@ -2,12 +2,7 @@
 import { ref, watch } from 'vue';
 import { useModel } from '@effector-tools/models/vue';
 import { useStoreMap, useUnit } from 'effector-vue/composition';
-import {
-  subtaskAdded,
-  Todos,
-  todos,
-  $todoStats,
-} from '@examples/tree-todo/src/model';
+import { subtaskAdded, Todos, todos, $todoStats } from '../../model';
 
 const props = defineProps<{ id: string; nesting: number }>();
 const todo = useModel(Todos, () => props.id);

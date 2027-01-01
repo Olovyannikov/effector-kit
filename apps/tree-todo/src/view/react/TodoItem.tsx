@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { useModel } from '@effector-tools/models/react';
 import { useUnit, useStoreMap } from 'effector-react';
-import { subtaskAdded, Todos, todos, $todoStats } from '../model';
+import { subtaskAdded, Todos, todos, $todoStats } from '../../model';
 
 const noChildren: string[] = [];
 

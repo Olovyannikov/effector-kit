@@ -79,7 +79,7 @@
 
 В версии на Vue та же модель. Компонент `TodoItem.vue` вызывает [`useModel`](./api#vue) для своей задачи и выводит подзадачи через `v-for` с ключом по id.
 
-<Demo app="tree-todo-vue" title="Дерево задач на Vue · @effector-tools/models" :height="720" open-label="Открыть" source-label="Исходники" />
+<Demo app="tree-todo" view="vue" title="Дерево задач на Vue · @effector-tools/models" :height="720" open-label="Открыть" source-label="Исходники" />
 
 ## Заметки: оптимистичное создание
 

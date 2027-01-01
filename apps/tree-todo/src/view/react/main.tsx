@@ -2,8 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
-import { initialTodos, outline } from './model';
-import { App } from './view/App';
+import { initialTodos, outline } from '../../model';
+import { App } from './App';
 
 const scope = fork();
 

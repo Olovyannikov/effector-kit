@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { useUnit } from 'effector-react';
-import { $filterMode, filterModeChanged, type FilterMode } from '../model';
+import { $filterMode, filterModeChanged, type FilterMode } from '../../model';
 
 const filters: { mode: FilterMode; label: string }[] = [
   { mode: 'all', label: 'All' },

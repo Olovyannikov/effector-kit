@@ -1,5 +1,5 @@
 import { useUnit } from 'effector-react';
-import { $totalSize } from '../model';
+import { $totalSize } from '../../model';
 
 export const TodoCount = () => {
   const count = useUnit($totalSize);

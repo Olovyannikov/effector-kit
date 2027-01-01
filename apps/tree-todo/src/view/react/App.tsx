@@ -10,11 +10,11 @@ import {
   completedRemoved,
   draftEdited,
   todoAdded,
-} from '../model';
+} from '../../model';
 import { TodoCount } from './TodoCount';
 import { TodoFilters } from './TodoFilters';
 import { TodoItem } from './TodoItem';
-import './main.css';
+import '../main.css';
 
 export const App = () => {
   const {

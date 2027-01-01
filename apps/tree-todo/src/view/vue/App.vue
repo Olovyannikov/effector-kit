@@ -10,11 +10,11 @@ import {
   draftEdited,
   sortChanged,
   todoAdded,
-} from '@examples/tree-todo/src/model';
+} from '../../model';
 import TodoCount from './TodoCount.vue';
 import TodoFilters from './TodoFilters.vue';
 import TodoItem from './TodoItem.vue';
-import '@examples/tree-todo/src/view/main.css';
+import '../main.css';
 
 const {
   roots,

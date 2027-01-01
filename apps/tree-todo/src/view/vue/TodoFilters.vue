@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { useUnit } from 'effector-vue/composition';
-import {
-  $filterMode,
-  filterModeChanged,
-  type FilterMode,
-} from '@examples/tree-todo/src/model';
+import { $filterMode, filterModeChanged, type FilterMode } from '../../model';
 
 const filters: { mode: FilterMode; label: string }[] = [
   { mode: 'all', label: 'All' },

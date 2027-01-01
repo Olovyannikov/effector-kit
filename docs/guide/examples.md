@@ -82,7 +82,7 @@ reference application.
 
 The Vue version uses the same model. Each `TodoItem.vue` calls [`useModel`](./api#vue) for its task and renders its children with `v-for` keyed by id.
 
-<Demo app="tree-todo-vue" title="Tree todo list with Vue · @effector-tools/models" :height="720" />
+<Demo app="tree-todo" view="vue" title="Tree todo list with Vue · @effector-tools/models" :height="720" />
 
 ## Notes: optimistic creation
 
