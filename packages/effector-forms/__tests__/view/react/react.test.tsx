@@ -6,14 +6,14 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { form, required } from '../lib';
+import { form, required } from '../../../lib';
 import {
   useField,
   useForm,
   useFormValues,
   useList,
   useListField,
-} from '../lib/react';
+} from '../../../lib/view/react';
 
 const order = form({
   name: 'react-order',

@@ -6,8 +6,13 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { form, required } from '../lib';
-import { useField, useForm, useList, useListRow } from '../lib/react';
+import { form, required } from '../../../lib';
+import {
+  useField,
+  useForm,
+  useList,
+  useListRow,
+} from '../../../lib/view/react';
 
 afterEach(cleanup);
 

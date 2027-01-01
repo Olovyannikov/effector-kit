@@ -9,7 +9,7 @@ import {
   type OutputOf,
   type StandardSchema,
   type ValuesOf,
-} from '../lib';
+} from '../../lib';
 
 let counter = 0;
 const uniq = (name: string) => `so-${name}-${counter++}`;

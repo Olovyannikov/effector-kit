@@ -1,16 +1,16 @@
 import { useStoreMap, useUnit } from 'effector-react';
 import { useCallback, useMemo } from 'react';
 
-import { own } from './state';
+import { own } from '../../model/state';
 import {
   DEFAULT_FORM_ID,
   type Form,
   type FormState,
   type FormValues,
   type ListsShape,
-} from './types';
-import type { FieldsOf } from './group';
-import type { Values } from './validation';
+} from '../../model/types';
+import type { FieldsOf } from '../../model/group';
+import type { Values } from '../../model/validation';
 import {
   type FieldSnapshot,
   type FieldView,
@@ -20,9 +20,9 @@ import {
   sameValues,
   shallowEqual,
   snapshotOf,
-} from './view';
+} from '../view';
 
-export type { FieldView, FormView, ListView, RowView } from './view';
+export type { FieldView, FormView, ListView, RowView } from '../view';
 
 // Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
 function useFormState<V extends Values, L extends ListsShape<L>, Selected>(

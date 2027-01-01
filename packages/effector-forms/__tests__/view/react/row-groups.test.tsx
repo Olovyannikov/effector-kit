@@ -6,8 +6,14 @@ import { Provider } from 'effector-react';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
 
-import { DEFAULT_FORM_ID, form, group, required, type ValuesOf } from '../lib';
-import { useFormValues, useList, useListField } from '../lib/react';
+import {
+  DEFAULT_FORM_ID,
+  form,
+  group,
+  required,
+  type ValuesOf,
+} from '../../../lib';
+import { useFormValues, useList, useListField } from '../../../lib/view/react';
 
 afterEach(cleanup);
 

@@ -16,8 +16,13 @@ import { Provider } from 'effector-react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { DEFAULT_FORM_ID, form, required, type StandardSchema } from '../lib';
-import { useFormValues } from '../lib/react';
+import {
+  DEFAULT_FORM_ID,
+  form,
+  required,
+  type StandardSchema,
+} from '../../../lib';
+import { useFormValues } from '../../../lib/view/react';
 
 let counter = 0;
 const uniq = (name: string) => `review-${name}-${counter++}`;

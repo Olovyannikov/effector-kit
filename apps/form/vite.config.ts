@@ -11,7 +11,9 @@ export default defineConfig({
     alias: [
       {
         find: '@effector-tools/forms/react',
-        replacement: fromRoot('packages/effector-forms/lib/react.ts'),
+        replacement: fromRoot(
+          'packages/effector-forms/lib/view/react/index.ts',
+        ),
       },
       {
         find: '@effector-tools/forms',

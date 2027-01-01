@@ -9,7 +9,7 @@ import {
 } from 'solid-js';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { form, required } from '../lib';
+import { form, required } from '../../../lib';
 import {
   useField,
   useForm,
@@ -17,7 +17,7 @@ import {
   useList,
   useListField,
   useListRow,
-} from '../lib/solid';
+} from '../../../lib/view/solid';
 
 const order = form({
   name: 'solid-order',

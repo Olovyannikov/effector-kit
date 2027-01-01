@@ -20,8 +20,13 @@ import {
   vi,
 } from 'vitest';
 
-import { DEFAULT_FORM_ID, form, required } from '../lib';
-import { useField, useForm, useList, useListField } from '../lib/vue';
+import { DEFAULT_FORM_ID, form, required } from '../../../lib';
+import {
+  useField,
+  useForm,
+  useList,
+  useListField,
+} from '../../../lib/view/vue';
 
 const order = form({
   name: 'vue-order',

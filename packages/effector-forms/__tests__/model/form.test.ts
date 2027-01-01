@@ -9,7 +9,12 @@ import {
 } from 'effector';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { DEFAULT_FORM_ID, form, required, type StandardSchema } from '../lib';
+import {
+  DEFAULT_FORM_ID,
+  form,
+  required,
+  type StandardSchema,
+} from '../../lib';
 
 let counter = 0;
 const uniq = (name: string) => `${name}-${counter++}`;

@@ -1,16 +1,21 @@
-import { useUnit } from 'effector-solid';
-import { createMemo, untrack } from 'solid-js';
+import { useUnit } from 'effector-vue/composition';
+import {
+  computed,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  toValue,
+} from 'vue';
 
-import { own } from './state';
+import { own } from '../../model/state';
 import {
   DEFAULT_FORM_ID,
   type Form,
   type FormState,
   type FormValues,
   type ListsShape,
-} from './types';
-import type { FieldsOf } from './group';
-import type { Values } from './validation';
+} from '../../model/types';
+import type { FieldsOf } from '../../model/group';
+import type { Values } from '../../model/validation';
 import {
   type FieldSnapshot,
   type FieldView,
@@ -20,48 +25,35 @@ import {
   sameValues,
   shallowEqual,
   snapshotOf,
-} from './view';
+} from '../view';
 
-export type MaybeAccessor<T> = T | Accessor<T>;
-export type { FieldView, FormView, ListView, RowView } from './view';
-
-// Keep Solid's ESM-only type import out of Node16 CommonJS declarations.
-type Accessor<T> = () => T;
-
-const read = <T>(value: MaybeAccessor<T>): T =>
-  typeof value === 'function' ? (value as Accessor<T>)() : value;
-
-// Действия читают id и строку в момент вызова.
-const now = <T>(value: MaybeAccessor<T>): T => untrack(() => read(value));
+export type { FieldView, FormView, ListView, RowView } from '../view';
 
 // Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
 function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   form: Form<V, L, any>,
-  id: MaybeAccessor<string>,
+  id: MaybeRefOrGetter<string>,
   select: (state: FormState<V, L>) => Selected,
   isEqual: (next: Selected, prev: Selected) => boolean,
-): Accessor<Selected> {
+): ComputedRef<Selected> {
   const instances = useUnit(form.$state);
-  return createMemo(
-    () => select(own(instances(), read(id)) ?? form.initialState),
-    undefined,
-    {
-      equals: (prev, next) => isEqual(next, prev),
-    },
-  );
+  return computed<Selected>(previous => {
+    const next = select(own(instances.value, toValue(id)) ?? form.initialState);
+    return previous !== undefined && isEqual(next, previous) ? previous : next;
+  });
 }
 
 // Представление: значения читаются свойствами и отслеживаются при чтении, как у `props`.
 const viewOf = <Snapshot extends object, Actions extends object>(
   keys: readonly (keyof Snapshot & string)[],
-  snapshot: Accessor<Snapshot>,
+  snapshot: ComputedRef<Snapshot>,
   actions: Actions,
 ): Snapshot & Actions => {
   const view = { ...actions };
 
   for (const key of keys) {
     Object.defineProperty(view, key, {
-      get: () => snapshot()[key],
+      get: () => snapshot.value[key],
       enumerable: true,
     });
   }
@@ -77,7 +69,7 @@ const fieldKeys = ['value', 'error', 'touched', 'dirty', 'validating'] as const;
  */
 export function useForm<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L, any>,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
 ): FormView<V, L> {
   const flags = useFormState(
     form,
@@ -102,17 +94,17 @@ export function useForm<V extends Values, L extends ListsShape<L>>(
     'submit' | 'validate' | 'reset' | 'onSubmit'
   > = {
     submit: () => {
-      bound.submit({ id: now(id) });
+      bound.submit({ id: toValue(id) });
     },
     validate: () => {
-      bound.validate({ id: now(id) });
+      bound.validate({ id: toValue(id) });
     },
     reset: params => {
-      bound.reset({ id: now(id), ...params });
+      bound.reset({ id: toValue(id), ...params });
     },
     onSubmit: event => {
       event?.preventDefault();
-      bound.submit({ id: now(id) });
+      bound.submit({ id: toValue(id) });
     },
   };
   const view = viewOf(
@@ -128,7 +120,10 @@ export function useForm<V extends Values, L extends ListsShape<L>>(
     actions,
   );
 
-  Object.defineProperty(view, 'id', { get: () => read(id), enumerable: true });
+  Object.defineProperty(view, 'id', {
+    get: () => toValue(id),
+    enumerable: true,
+  });
 
   return view as FormView<V, L>;
 }
@@ -141,7 +136,7 @@ export function useField<
 >(
   form: Form<V, L, any>,
   field: K,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
 ): FieldView<FieldsOf<V>[K]> {
   const snapshot = useFormState(
     form,
@@ -158,8 +153,8 @@ export function useField<
   };
 
   return viewOf(fieldKeys, snapshot, {
-    change: (value: unknown) => bound.change({ id: now(id), field, value }),
-    blur: () => bound.blur({ id: now(id), field }),
+    change: (value: unknown) => bound.change({ id: toValue(id), field, value }),
+    blur: () => bound.blur({ id: toValue(id), field }),
   }) as FieldView<FieldsOf<V>[K]>;
 }
 
@@ -171,7 +166,7 @@ export function useList<
 >(
   form: Form<V, L, any>,
   list: K,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
 ): ListView<L[K]> {
   const snapshot = useFormState(
     form,
@@ -187,14 +182,16 @@ export function useList<
   const actions: Pick<ListView<L[K]>, 'append' | 'remove' | 'move'> = {
     append: values => {
       bound.append(
-        values === undefined ? { id: now(id) } : { id: now(id), values },
+        values === undefined
+          ? { id: toValue(id) }
+          : { id: toValue(id), values },
       );
     },
     remove: row => {
-      bound.remove({ id: now(id), row });
+      bound.remove({ id: toValue(id), row });
     },
     move: (row, to) => {
-      bound.move({ id: now(id), row, to });
+      bound.move({ id: toValue(id), row, to });
     },
   };
 
@@ -210,15 +207,15 @@ export function useListField<
 >(
   form: Form<V, L, any>,
   list: K,
-  row: MaybeAccessor<string>,
+  row: MaybeRefOrGetter<string>,
   field: F,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
 ): FieldView<FieldsOf<L[K]>[F]> {
   const snapshot = useFormState(
     form,
     id,
     (state): FieldSnapshot => {
-      const fields = state.lists[list].rows[read(row)];
+      const fields = state.lists[list].rows[toValue(row)];
 
       // Строку уже удалили: компонент дочитывает начальное значение до размонтирования.
       if (fields === undefined) {
@@ -248,8 +245,8 @@ export function useListField<
 
   return viewOf(fieldKeys, snapshot, {
     change: (value: unknown) =>
-      bound.change({ id: now(id), row: now(row), field, value }),
-    blur: () => bound.blur({ id: now(id), row: now(row), field }),
+      bound.change({ id: toValue(id), row: toValue(row), field, value }),
+    blur: () => bound.blur({ id: toValue(id), row: toValue(row), field }),
   }) as FieldView<FieldsOf<L[K]>[F]>;
 }
 
@@ -264,13 +261,13 @@ export function useListRow<
 >(
   form: Form<V, L, any>,
   list: K,
-  row: MaybeAccessor<string>,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
+  row: MaybeRefOrGetter<string>,
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
 ): RowView<L[K]> {
   const fields = useFormState(
     form,
     id,
-    state => state.lists[list].rows[read(row)],
+    state => state.lists[list].rows[toValue(row)],
     Object.is,
   );
   const { change, blur } = form.lists[list];
@@ -286,27 +283,28 @@ export function useListRow<
 
   return {
     get exists() {
-      return fields() !== undefined;
+      return fields.value !== undefined;
     },
     get values() {
-      return fields()?.values ?? form.lists[list].initial;
+      return fields.value?.values ?? form.lists[list].initial;
     },
     get errors() {
-      return fields()?.errors ?? {};
+      return fields.value?.errors ?? {};
     },
     get touched() {
-      return fields()?.touched ?? {};
+      return fields.value?.touched ?? {};
     },
     change: (field: string, value: unknown) =>
-      bound.change({ id: now(id), row: now(row), field, value }),
-    blur: (field: string) => bound.blur({ id: now(id), row: now(row), field }),
+      bound.change({ id: toValue(id), row: toValue(row), field, value }),
+    blur: (field: string) =>
+      bound.blur({ id: toValue(id), row: toValue(row), field }),
   } as RowView<L[K]>;
 }
 
 /** Значения формы целиком — для превью или отладки. Меняется, только когда меняются значения. */
 export function useFormValues<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L, any>,
-  id: MaybeAccessor<string> = DEFAULT_FORM_ID,
-): Accessor<FormValues<V, L>> {
+  id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,
+): ComputedRef<FormValues<V, L>> {
   return useFormState(form, id, form.getValues, sameValues);
 }

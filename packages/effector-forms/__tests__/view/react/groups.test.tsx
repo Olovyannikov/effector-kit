@@ -14,8 +14,8 @@ import {
   type OutputOf,
   required,
   type ValuesOf,
-} from '../lib';
-import { useField, useForm, useFormValues } from '../lib/react';
+} from '../../../lib';
+import { useField, useForm, useFormValues } from '../../../lib/view/react';
 
 afterEach(cleanup);
 

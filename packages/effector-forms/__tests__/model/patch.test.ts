@@ -1,6 +1,6 @@
 import { allSettled, createEvent, fork, sample, type Store } from 'effector';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FORM_ID, form, required, variants } from '../lib';
+import { DEFAULT_FORM_ID, form, required, variants } from '../../lib';
 
 const stateOf = <State>(
   scope: ReturnType<typeof fork>,

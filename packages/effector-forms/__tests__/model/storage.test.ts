@@ -7,7 +7,7 @@ import {
   serialize,
 } from 'effector';
 import { expect, test } from 'vitest';
-import { form } from '../lib';
+import { form } from '../../lib';
 
 test('a same-tick submit captures its own values even if the same form is edited again', async () => {
   const order = form({ name: 'storage-order', initial: { title: '' } });

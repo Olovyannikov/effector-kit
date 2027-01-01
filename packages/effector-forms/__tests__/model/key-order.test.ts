@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { form, group } from '../lib';
+import { form, group } from '../../lib';
 describe('порядок ключей значений', () => {
   it('значения идут в порядке описания формы, группа — на своём месте', () => {
     const order = form({

@@ -1,7 +1,7 @@
 import { allSettled, createWatch, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { form, required } from '../lib';
+import { form, required } from '../../lib';
 
 const order = form({
   name: 'delete-order',

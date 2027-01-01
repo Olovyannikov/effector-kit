@@ -6,8 +6,8 @@ export {
   type ValuesIn,
   variants,
   type Variants,
-} from './group';
-export { form } from './form';
+} from './model/group';
+export { form } from './model/form';
 export {
   type AsyncCheck,
   DEFAULT_FORM_ID,
@@ -24,7 +24,7 @@ export {
   type OutputOf,
   type ValidateOn,
   type ValuesOf,
-} from './types';
+} from './model/types';
 export {
   type AsyncRules,
   type AsyncValidator,
@@ -35,4 +35,4 @@ export {
   type StandardSchema,
   type Validator,
   type Values,
-} from './validation';
+} from './model/validation';

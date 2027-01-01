@@ -4,9 +4,9 @@ import swc from 'unplugin-swc';
 const config: UserConfig = defineConfig({
   entry: {
     index: './lib/index.ts',
-    react: './lib/react.ts',
-    solid: './lib/solid.ts',
-    vue: './lib/vue.ts',
+    react: './lib/view/react/index.ts',
+    solid: './lib/view/solid/index.ts',
+    vue: './lib/view/vue/index.ts',
   },
   dts: true,
   format: ['esm', 'cjs'],

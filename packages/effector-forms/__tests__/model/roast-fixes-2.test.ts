@@ -1,7 +1,7 @@
 import { allSettled, fork } from 'effector';
 import { describe, expect, test } from 'vitest';
 
-import { form, required, variants } from '../lib';
+import { form, required, variants } from '../../lib';
 
 let counter = 0;
 const uniq = (name: string) => `rf2-${name}-${counter++}`;

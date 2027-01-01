@@ -14,8 +14,8 @@ import {
   required,
   type StandardSchema,
   type ValuesOf,
-} from '../lib';
-import { useField } from '../lib/react';
+} from '../../../lib';
+import { useField } from '../../../lib/view/react';
 
 let counter = 0;
 const uniq = (name: string) => `review2-${name}-${counter++}`;

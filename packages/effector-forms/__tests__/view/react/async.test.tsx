@@ -13,8 +13,8 @@ import {
 import { Provider } from 'effector-react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { DEFAULT_FORM_ID, form, required } from '../lib';
-import { useField, useForm } from '../lib/react';
+import { DEFAULT_FORM_ID, form, required } from '../../../lib';
+import { useField, useForm } from '../../../lib/view/react';
 
 afterEach(cleanup);
 

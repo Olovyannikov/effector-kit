@@ -3,7 +3,7 @@ import { EffectorScopePlugin } from 'effector-vue/composition';
 import { createApp, effectScope, ref, watchSyncEffect } from 'vue';
 import { afterEach, describe, expect, expectTypeOf, test } from 'vitest';
 
-import { form, required } from '../lib';
+import { form, required } from '../../../lib';
 import {
   useField,
   useForm,
@@ -11,7 +11,7 @@ import {
   useList,
   useListField,
   useListRow,
-} from '../lib/vue';
+} from '../../../lib/view/vue';
 
 const order = form({
   name: 'solid-order',

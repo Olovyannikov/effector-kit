@@ -1,6 +1,6 @@
-import type { ListsShape } from './types';
-import type { FieldsOf, ResetValues } from './group';
-import type { Values } from './validation';
+import type { ListsShape } from '../model/types';
+import type { FieldsOf, ResetValues } from '../model/group';
+import type { Values } from '../model/validation';
 
 // Общее для привязок к UI-библиотекам: типы представлений и чистые сравнения.
 

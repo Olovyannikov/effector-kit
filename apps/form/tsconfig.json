@@ -17,7 +17,7 @@
     "paths": {
       "@effector-tools/forms": ["../../packages/effector-forms/lib/index.ts"],
       "@effector-tools/forms/react": [
-        "../../packages/effector-forms/lib/react.ts"
+        "../../packages/effector-forms/lib/view/react/index.ts"
       ]
     }
   },

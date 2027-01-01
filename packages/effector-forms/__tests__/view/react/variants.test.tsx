@@ -12,8 +12,8 @@ import {
   required,
   type ValuesOf,
   variants,
-} from '../lib';
-import { useListField } from '../lib/react';
+} from '../../../lib';
+import { useListField } from '../../../lib/view/react';
 
 afterEach(cleanup);
 

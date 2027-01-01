@@ -5,8 +5,8 @@ import { allSettled, fork } from 'effector';
 import { Provider } from 'effector-react';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { DEFAULT_FORM_ID, form, group, required } from '../lib';
-import { useListRow } from '../lib/react';
+import { DEFAULT_FORM_ID, form, group, required } from '../../../lib';
+import { useListRow } from '../../../lib/view/react';
 
 afterEach(cleanup);
 
