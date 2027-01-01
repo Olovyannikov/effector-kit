@@ -7,8 +7,9 @@ import {
   createApp,
   createSSRApp,
   defineComponent,
-  h,
   nextTick,
+  onMounted,
+  onUpdated,
 } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import {
@@ -41,114 +42,109 @@ const order = form({
 });
 
 const renders: Record<string, number> = {};
-const count = (key: string) => {
-  renders[key] = (renders[key] ?? 0) + 1;
+/** Count the first render of the component and every update after it. */
+const useRenderCount = (key: string) => {
+  const count = () => {
+    renders[key] = (renders[key] ?? 0) + 1;
+  };
+
+  onMounted(count);
+  onUpdated(count);
 };
 
 const Customer = defineComponent({
   setup() {
-    const field = useField(order, 'customer');
+    useRenderCount('customer');
 
-    return () => {
-      count('customer');
-
-      return h('label', [
-        h('input', {
-          class: 'customer',
-          value: field.value,
-          onInput: (event: Event) =>
-            field.change((event.target as HTMLInputElement).value),
-          onBlur: () => field.blur(),
-        }),
-        h('em', { class: 'customer-error' }, field.error ?? ''),
-      ]);
-    };
+    return { field: useField(order, 'customer') };
   },
+  template: `
+    <label>
+      <input
+        class="customer"
+        :value="field.value"
+        @input="field.change($event.target.value)"
+        @blur="field.blur()"
+      />
+      <em class="customer-error">{{ field.error }}</em>
+    </label>
+  `,
 });
 
 const Comment = defineComponent({
   setup() {
-    const field = useField(order, 'comment');
+    useRenderCount('comment');
 
-    return () => {
-      count('comment');
-
-      return h('textarea', {
-        class: 'comment',
-        value: field.value,
-        onInput: (event: Event) =>
-          field.change((event.target as HTMLTextAreaElement).value),
-      });
-    };
+    return { field: useField(order, 'comment') };
   },
+  template: `
+    <textarea
+      class="comment"
+      :value="field.value"
+      @input="field.change($event.target.value)"
+    ></textarea>
+  `,
 });
 
 const Item = defineComponent({
   props: { row: { type: String, required: true } },
   emits: ['remove'],
-  setup(props, { emit }) {
-    const title = useListField(order, 'items', () => props.row, 'title');
+  setup(props) {
+    useRenderCount(`item:${props.row}`);
 
-    return () => {
-      count(`item:${props.row}`);
-
-      return h('li', { 'data-row': props.row }, [
-        h('input', {
-          class: 'title',
-          value: title.value,
-          onInput: (event: Event) =>
-            title.change((event.target as HTMLInputElement).value),
-        }),
-        h('em', { class: 'title-error' }, title.error ?? ''),
-        h('button', {
-          class: 'remove',
-          type: 'button',
-          onClick: () => emit('remove'),
-        }),
-      ]);
-    };
+    return { title: useListField(order, 'items', () => props.row, 'title') };
   },
+  template: `
+    <li :data-row="row">
+      <input
+        class="title"
+        :value="title.value"
+        @input="title.change($event.target.value)"
+      />
+      <em class="title-error">{{ title.error }}</em>
+      <button class="remove" type="button" @click="$emit('remove')"></button>
+    </li>
+  `,
 });
 
 const Items = defineComponent({
+  components: { Item },
   setup() {
-    const list = useList(order, 'items');
+    useRenderCount('items');
 
-    return () => {
-      count('items');
-
-      return h('ul', [
-        list.rowIds.map(row =>
-          h(Item, { key: row, row, onRemove: () => list.remove(row) }),
-        ),
-        h('button', {
-          class: 'append',
-          type: 'button',
-          onClick: () => list.append(),
-        }),
-      ]);
-    };
+    return { list: useList(order, 'items') };
   },
+  template: `
+    <ul>
+      <Item
+        v-for="row in list.rowIds"
+        :key="row"
+        :row="row"
+        @remove="list.remove(row)"
+      />
+      <button class="append" type="button" @click="list.append()"></button>
+    </ul>
+  `,
 });
 
 const OrderForm = defineComponent({
+  components: { Customer, Comment, Items },
   setup() {
-    const view = useForm(order);
+    useRenderCount('form');
 
-    return () => {
-      count('form');
-
-      return h(
-        'form',
-        {
-          class: view.isValid ? 'valid' : 'invalid',
-          'data-submits': view.submitCount,
-          onSubmit: view.onSubmit,
-        },
-        [h(Customer), h(Comment), h(Items)],
-      );
-    };
+    return { view: useForm(order) };
   },
+  template: `
+    <form
+      :class="view.isValid ? 'valid' : 'invalid'"
+      :data-submits="view.submitCount"
+      @submit="view.onSubmit"
+    >
+      <Customer />
+      <Comment />
+      <Items />
+    </form>
+  `,
 });
 
 const apps: App[] = [];
@@ -204,7 +200,7 @@ async function submit(el: Element, scope: Scope) {
 const valuesOf = (scope: Scope) =>
   order.getValues(scope.getState(order.$state)[DEFAULT_FORM_ID]!);
 
-test('ввод в поле: значение доходит до стора, соседнее поле не перерисовывается', async () => {
+test('typing reaches the store and does not render the other field', async () => {
   const scope = fork();
   const el = mount(scope);
 
@@ -220,7 +216,7 @@ test('ввод в поле: значение доходит до стора, с�
   expect(renders).toMatchObject({ customer: 2, comment: 2, items: 1 });
 });
 
-test('отправка: ошибка у поля, затем успешная отправка со значениями', async () => {
+test('submit shows a field error, then succeeds with the values', async () => {
   const scope = fork();
   const submitted: unknown[] = [];
 
@@ -248,7 +244,7 @@ test('отправка: ошибка у поля, затем успешная о
   expect(submitted[0]).toMatchObject({ values: { customer: 'Ann' } });
 });
 
-test('список: строка добавляется, меняется и удаляется без перерисовки соседней строки', async () => {
+test('list: a row is added, edited and removed without rendering the other row', async () => {
   const scope = fork();
   const el = mount(scope);
 
@@ -274,7 +270,7 @@ test('список: строка добавляется, меняется и у�
   expect(renders[`item:${second}`]).toBe(before[`item:${second}`]);
   expect(renders.items).toBe(before.items);
 
-  // Ошибка строки появляется только у пустой строки.
+  // Only the empty row gets an error.
   await type(el.querySelector('.customer')!, 'Ann', scope);
   await submit(el, scope);
   expect(
@@ -288,7 +284,7 @@ test('список: строка добавляется, меняется и у�
   expect(valuesOf(scope)).toMatchObject({ items: [{ title: 'Tea', qty: 1 }] });
 });
 
-test('сервер и гидрация: разметка совпадает, поля работают после гидрации', async () => {
+test('server and hydration: markup matches, fields work after hydration', async () => {
   const server = fork();
 
   await allSettled(order.change, {
@@ -307,7 +303,7 @@ test('сервер и гидрация: разметка совпадает, п�
   expect(html).toContain('value="Ann"');
   expect(html).toContain('value="Tea"');
 
-  // Снимок проходит через JSON, как при передаче в браузер.
+  // The snapshot goes through JSON, as on the way to the browser.
   const client = fork({
     values: JSON.parse(JSON.stringify(serialize(server))),
   });
@@ -323,7 +319,7 @@ test('сервер и гидрация: разметка совпадает, п�
   apps.push(app);
   await nextTick();
 
-  // Узлы сервера остались на месте: гидрация их не пересоздала.
+  // Hydration keeps the server nodes.
   expect(el.querySelector('.customer')).toBe(input);
   expect(el.querySelectorAll('li')).toHaveLength(1);
 
@@ -332,15 +328,33 @@ test('сервер и гидрация: разметка совпадает, п�
     customer: 'Anna',
     items: [{ title: 'Tea', qty: 1 }],
   });
-  // Scope сервера не затронут.
+  // The server scope is untouched.
   expect(valuesOf(server)).toMatchObject({ customer: 'Ann' });
 });
 
-test('размонтирование: запись после него не обращается к компонентам', async () => {
+test('unmount stops rendering and the subscriptions of the hooks', async () => {
   const scope = fork();
-  const el = mount(scope);
+  let read!: () => unknown;
+  const Reader = defineComponent({
+    components: { OrderForm },
+    setup() {
+      const customer = useField(order, 'customer');
+      const items = useList(order, 'items');
+      const view = useForm(order);
+      // Reads only what the hooks returned, with no subscription of its own.
+      read = () => ({
+        customer: customer.value,
+        rows: items.rowIds.length,
+        submits: view.submitCount,
+      });
+    },
+    template: `<OrderForm />`,
+  });
+  const el = mount(scope, Reader);
 
   await click(el.querySelector('.append')!, scope);
+  await type(el.querySelector('.customer')!, 'Alive', scope);
+  expect(read()).toEqual({ customer: 'Alive', rows: 1, submits: 0 });
 
   const before = { ...renders };
 
@@ -353,7 +367,14 @@ test('размонтирование: запись после него не об
     scope,
     params: { id: DEFAULT_FORM_ID },
   });
+  await allSettled(order.submit, { scope, params: { id: DEFAULT_FORM_ID } });
   await nextTick();
+
   expect(renders).toEqual(before);
-  expect(valuesOf(scope)).toMatchObject({ customer: 'Late' });
+  expect(valuesOf(scope)).toMatchObject({
+    customer: 'Late',
+    items: [{ title: '' }, { title: '' }],
+  });
+  expect(scope.getState(order.$state)[DEFAULT_FORM_ID]!.submitCount).toBe(1);
+  expect(read()).toEqual({ customer: 'Alive', rows: 1, submits: 0 });
 });
