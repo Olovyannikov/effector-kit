@@ -118,8 +118,12 @@ function publicUnit<T>(owner: ProjectionOwner | undefined, create: () => T): T {
     publicOwners.set(node, owner.signal);
     // Keep the unit readable after disposal, but evict each cached value.
     if (is.store(value)) {
+      publicOwners.set(nodeOf(value.updates), owner.signal);
+      // The public ref loses its input chain on disposal. A later binding
+      // still needs the original owners to reject a released selector.
+      selectorOwners.set(node.meta, owner);
       const id = node.meta.stateRef.id;
-      owner.projection?.ids.add(id);
+      owner.projection?.expose(node.meta.stateRef);
       // A downstream map can read this detached store before seed runs.
       // Include it in the declaring region's pre-restore cache eviction.
       const region = owner.region.deref();
@@ -477,25 +481,28 @@ export function projectionFactory(
   };
 }
 
+// The public map outlives the description. Keep its callback outside the
+// construction closure so it cannot retain the private graph.
+function identity<T>(value: T): T {
+  return value;
+}
+
 function project<T>(
   home: Node,
   owner: ProjectionOwner | undefined,
   create: () => T,
 ): T {
   const start = home.family.links.length;
-  const exposed = owner?.projection;
+  const projection = owner?.projection;
   // Internal lifecycle routes still deliver the captured deletion while
   // their own region closes. Public stores also track the first owner.
   let upstream = !projectionOwner ? owner : owner?.source;
   let value: T;
   try {
-    const initialize = owner?.projection
-      ? withBindingDefaults
-      : withGlobalDefaults;
+    const initialize = projection ? withBindingDefaults : withGlobalDefaults;
     value = initialize(() => withModelRegion(home, owner, create));
-    if (exposed && is.store(value)) upstream = owner;
+    if (projection && is.store(value)) upstream = owner;
   } finally {
-    const projection = owner?.projection;
     const bound = hasBindings(home);
     if (projection || owner?.source || bound) {
       const graph = owned(home, start);
@@ -513,7 +520,7 @@ function project<T>(
           upstream ? () => liveIn(upstream, owner.scope?.deref()) : undefined,
           // A local deleted handler may be the first reader. Its own
           // region is readable until disposal, while writes stay closed.
-          upstream === owner && projectionOwner && isLive(owner)
+          upstream === owner && isLive(owner)
             ? () =>
                 owner.region.deref()?.scope != null &&
                 liveIn(owner.source, owner.scope?.deref())
@@ -530,9 +537,9 @@ function project<T>(
       }
     }
   }
-  if (!exposed || !is.store(value)) return value;
+  if (!projection || !is.store(value)) return value;
   return publicUnit(owner, () =>
-    publicProjection(() => value.map(state => state)),
+    publicProjection(() => value.map(identity)),
   ) as T;
 }
 
@@ -595,8 +602,10 @@ export function instanceBinding<R>(
                 nodeOf($source).meta.stateRef.id,
               );
             const ref = nodeOf($visible).meta.stateRef;
+            // LocalProjection refreshes the global value only when every
+            // owner is global and live. A foreign fallback stays hidden.
             ref.initial = null;
-            if (projectionOwner.scope) ref.current = null;
+            ref.current = null;
           }
           return $visible;
         }
@@ -640,15 +649,15 @@ function selectorGuard($store: Store<unknown>): () => boolean {
   if (cached) return cached;
   const source: StateRef | null = node.meta.stateRef;
   if (!source) return () => false;
-  const inputs = selectorInputs(source);
+  // Live refs own their inputs. A cached guard can outlive that chain
+  // after disposal, so it must not keep private defaults alive.
+  const inputs = selectorInputs(source).map(meta => new WeakRef(meta));
   const available = () =>
-    inputs.every(meta => {
-      if (meta.stateRef === null || closingStores.has(meta)) return false;
-      const owner = selectorOwners.get(meta);
-      return (
-        !owner ||
-        (ownsCurrentRoutes(owner.scope) && hasLiveOwners(owner.source))
-      );
+    inputs.every(input => {
+      const meta = input.deref();
+      if (!meta || meta.stateRef === null || closingStores.has(meta))
+        return false;
+      return hasLiveOwners(selectorOwners.get(meta));
     });
   selectorGuards.set(node, available);
   return available;
@@ -992,11 +1001,16 @@ function effectGuard(accepts: Access) {
   });
 }
 
-export function dispose(region: Node, owner?: Scope): void {
+export type DisposalMode = 'delete' | 'rollback';
+export function dispose(
+  region: Node,
+  owner: Scope | undefined,
+  mode: DisposalMode,
+): void {
   const users = dependents.get(region);
   if (users) {
-    for (const ref of users) ref.deref()?.invalidate();
     dependents.delete(region);
+    LocalProjection.invalidate(users, mode === 'delete');
   }
   unbindSubscriptions(region);
   // Include lazy projections and partially constructed instances as well.

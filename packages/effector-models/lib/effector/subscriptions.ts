@@ -16,6 +16,7 @@ import {
 // additionalLinks would put it after every unbatched sample on that clock.
 // Keep a position in next and let each fork own the actual subscription.
 type Registry = Record<string, unknown>;
+type RegisteredScope = Scope & { reg: Registry };
 
 type Routes = WeakMap<Node, Node> & {
   registry?: WeakRef<Registry>;
@@ -35,9 +36,9 @@ function routesFor(scope?: Scope) {
   // Effector selects the current fork before reading a node's steps.
   // eslint-disable-next-line effector/no-getState
   const routes = scope ? scope.getState($routes) : $routes.getState();
-  if (scope && !routes.registry) {
-    const { reg } = scope as Scope & { reg: Registry };
-    routes.registry = new WeakRef(reg);
+  if (scope && (!routes.registry || routes.released)) {
+    const { reg } = scope as RegisteredScope;
+    routes.registry ??= new WeakRef(reg);
     if (routes.released) {
       for (const id of routes.released) delete reg[id];
       delete routes.released;
@@ -99,6 +100,23 @@ export function publicProjection<T>(create: () => Store<T>): Store<T> {
 // outside any launch, so resolve the reader through Effector's own before
 // step. Keep the original steps visible to dependency discovery.
 const projections = new WeakMap<Node, LocalProjection>();
+// Effector caches even a direct read of an empty store. Leave only the
+// empty default and queue that cache entry for the next scoped operation.
+function releasePublicRef(ref: StateRef) {
+  const { id, initial } = ref as StateRef & { initial: unknown };
+  ref.current = initial;
+  ref.before = [
+    {
+      type: 'map',
+      from: routesRef,
+      fn: (routes: Routes) => {
+        (routes.released ??= new Set()).add(id);
+        return initial;
+      },
+    },
+  ];
+}
+
 export class LocalProjection {
   readonly ids: Set<string> = new Set<string>();
   private readonly forks = new Set<WeakRef<Routes>>();
@@ -111,6 +129,11 @@ export class LocalProjection {
     discardedReaders.register(routes, { forks: this.forks, ref }, this);
   }
   private readonly globals = new Set<WeakRef<StateRef>>();
+  private readonly publicRefs = new Set<WeakRef<StateRef>>();
+  expose(ref: StateRef): void {
+    this.ids.add(ref.id);
+    this.publicRefs.add(new WeakRef(ref));
+  }
   reserve(members: Set<Node>): Set<Node> {
     const added = new Set<Node>();
     for (const node of members)
@@ -133,16 +156,28 @@ export class LocalProjection {
     this.dependencies.set(users, ref);
   }
   private outputs?: Set<WeakRef<Node>>;
-  invalidate(): void {
-    const scope = this.owner?.deref() as
-      | (Scope & { reg: Registry })
-      | undefined;
-    // Evicting refs alone leaves downstream maps and combine shapes stale.
-    // Publish the empty defaults together, only for previously read stores.
-    const target: Node[] = [];
-    const params: unknown[] = [];
-    if (!this.owner || scope) {
-      for (const weak of this.outputs ?? []) {
+  private invalidated = false;
+  static invalidate(
+    users: Set<WeakRef<LocalProjection>>,
+    publish: boolean,
+  ): void {
+    // An address and its row can have separate projections. Reset all
+    // outputs in one launch per scope before evicting their cached refs.
+    const batches = new Map<
+      Scope | undefined,
+      { target: Node[]; params: unknown[] }
+    >();
+    const pending: LocalProjection[] = [];
+    for (const user of users) {
+      const projection = user.deref();
+      if (!projection) continue;
+      // Local deleted handlers have finished. A reset notification can
+      // now be the first reader of another projection in the same batch.
+      projection.invalidated = true;
+      pending.push(projection);
+      const scope = projection.scope;
+      if (!publish || (projection.owner && !scope)) continue;
+      for (const weak of projection.outputs ?? []) {
         const node = weak.deref();
         const ref = node?.meta.stateRef;
         if (!node || !ref) continue;
@@ -150,14 +185,26 @@ export class LocalProjection {
           ? (scope.reg[ref.id] as StateRef | undefined)
           : ref;
         if (!cached || cached.current === ref.initial) continue;
-        target.push(node);
-        params.push(ref.initial);
+        let batch = batches.get(scope);
+        if (!batch) {
+          batch = { target: [], params: [] };
+          batches.set(scope, batch);
+        }
+        batch.target.push(node);
+        batch.params.push(ref.initial);
       }
+      projection.outputs?.clear();
     }
-    this.outputs?.clear();
-    if (target.length) launch({ target, params, ...(scope && { scope }) });
-    if (scope) for (const id of this.ids) delete scope.reg[id];
-    this.release();
+    for (const [scope, batch] of batches)
+      launch({ ...batch, ...(scope && { scope }) });
+    for (const projection of pending) {
+      const scope = projection.scope;
+      if (scope) for (const id of projection.ids) delete scope.reg[id];
+      projection.release();
+    }
+  }
+  private get scope(): RegisteredScope | undefined {
+    return this.owner?.deref() as RegisteredScope | undefined;
   }
   available: (() => boolean) | undefined;
   track(
@@ -169,6 +216,7 @@ export class LocalProjection {
     this.available = available;
     this.owner = owner;
     const remember = this.remember.bind(this);
+    const canRead = () => !this.invalidated && (!readable || readable());
     const local = owner?.deref();
     const expected = local && new WeakRef(routesFor(local));
     // Local inputs bypass the shared clock dispatcher. Check the owners
@@ -198,8 +246,7 @@ export class LocalProjection {
             type: 'map',
             from: routesRef,
             fn: (routes: Routes) => {
-              allowed =
-                expected?.deref() === routes && (!readable || readable());
+              allowed = expected?.deref() === routes && canRead();
               if (!allowed) remember(routes);
               return initial;
             },
@@ -211,6 +258,14 @@ export class LocalProjection {
     }
   }
   release(): void {
+    // The guard can close over the description's private input stores.
+    // A surviving public handle needs only a permanently closed route.
+    this.available = () => false;
+    for (const weak of this.publicRefs) {
+      const ref = weak.deref();
+      if (ref) releasePublicRef(ref);
+    }
+    this.publicRefs.clear();
     if (this.dependencies) {
       for (const [users, ref] of this.dependencies) users.delete(ref);
       this.dependencies.clear();

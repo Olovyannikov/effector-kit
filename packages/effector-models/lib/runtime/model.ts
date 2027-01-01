@@ -12,7 +12,13 @@ import {
   type Layout,
   type Selector,
 } from './facade';
-import { closeWrites, dispose, inScope, listen } from '../effector/graph';
+import {
+  closeWrites,
+  dispose,
+  inScope,
+  listen,
+  type DisposalMode,
+} from '../effector/graph';
 import { build, read, stop, Preparation, type Notice } from './instance';
 import { expire } from './lifetime';
 import { persistence, removeSaved, type Saved } from './snapshot';
@@ -49,9 +55,9 @@ function list<T>(values: T | readonly T[]): readonly T[] {
 function isCurrent(env: Environment, slot: Slot) {
   return env.slots.get(slot.id) === slot;
 }
-function release(env: Environment, slot: Slot) {
+function release(env: Environment, slot: Slot, mode: DisposalMode) {
   env.slots.delete(slot.id);
-  dispose(slot.region, env.scope);
+  dispose(slot.region, env.scope, mode);
 }
 function rollback(env: Environment, slot: Slot) {
   const started = slot.phase !== 'constructed';
@@ -62,7 +68,7 @@ function rollback(env: Environment, slot: Slot) {
   for (const child of slot.owned) {
     for (const item of child.slots.values()) rollback(child, item);
   }
-  release(env, slot);
+  release(env, slot, 'rollback');
 }
 
 function validate(schema: Schema, expected: Schema | undefined) {
@@ -368,7 +374,7 @@ function close(env: Environment, ids: readonly string[], subtree = false) {
     const row = read(slot, env.scope);
     delete state[slot.id];
     delete children[slot.id];
-    release(env, slot);
+    release(env, slot, 'delete');
     return { slot, row };
   });
   publish(
