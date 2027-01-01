@@ -26,7 +26,7 @@ const shown = () =>
     node => node.textContent,
   );
 
-test('shows the tree with subtask counters', async () => {
+test('renders the task tree with subtask counts', async () => {
   await setup();
 
   expect(shown()).toEqual([
@@ -38,7 +38,7 @@ test('shows the tree with subtask counters', async () => {
     'Bar',
     'subtask #2',
   ]);
-  expect(screen.getByText('4 subtasks out of 4 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 4 of 4 subtasks')).toBeTruthy();
   expect(count()).toBe('7 items');
 });
 
@@ -55,7 +55,7 @@ test('adds a todo with Enter and a subtask with the "+" button', async () => {
   fireEvent.click(screen.getByLabelText('Add a subtask to Buy milk'));
   await nextTick();
   expect(shown().slice(-2)).toEqual(['Buy milk', 'Oat']);
-  expect(screen.getByText('1 subtasks out of 1 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 1 of 1 subtask')).toBeTruthy();
   expect(count()).toBe('9 items');
 });
 
@@ -135,7 +135,7 @@ test('the filter hides the branch of a completed todo, "Clear completed" removes
     'Example task',
     'subtask #2',
   ]);
-  expect(screen.getByText('1 subtasks out of 4 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 1 of 4 subtasks')).toBeTruthy();
 
   fireEvent.click(screen.getByText('Completed'));
   await nextTick();

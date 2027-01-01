@@ -42,7 +42,7 @@ test('показывает дерево со счётчиками подзада
     'Bar',
     'subtask #2',
   ]);
-  expect(screen.getByText('4 subtasks out of 4 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 4 of 4 subtasks')).toBeTruthy();
   expect(count()).toBe('7 items');
 });
 
@@ -57,7 +57,7 @@ test('добавляет задачу по Enter и подзадачу кноп�
   type('Oat');
   fireEvent.click(screen.getByLabelText('Add a subtask to Buy milk'));
   expect(shown().slice(-2)).toEqual(['Buy milk', 'Oat']);
-  expect(screen.getByText('1 subtasks out of 1 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 1 of 1 subtask')).toBeTruthy();
   expect(count()).toBe('9 items');
 });
 
@@ -92,7 +92,7 @@ test('фильтр скрывает ветку выполненной задач
     'Example task',
     'subtask #2',
   ]);
-  expect(screen.getByText('1 subtasks out of 4 are shown')).toBeTruthy();
+  expect(screen.getByText('Showing 1 of 4 subtasks')).toBeTruthy();
 
   fireEvent.click(screen.getByText('Completed'));
   expect(shown()).toEqual([]);

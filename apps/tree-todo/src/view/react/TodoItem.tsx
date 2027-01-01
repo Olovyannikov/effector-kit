@@ -66,8 +66,8 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
             <span data-item-title>{todo.title}</span>
             {stats.subtasksTotal > 0 && (
               <span data-item-stats>
-                {stats.subtasksVisible} subtasks out of {stats.subtasksTotal}{' '}
-                are shown
+                Showing {stats.subtasksVisible} of {stats.subtasksTotal}{' '}
+                {stats.subtasksTotal === 1 ? 'subtask' : 'subtasks'}
               </span>
             )}
           </label>

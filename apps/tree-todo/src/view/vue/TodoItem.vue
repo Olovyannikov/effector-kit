@@ -66,8 +66,8 @@ watch(
         <label @dblclick="todo.editStarted()">
           <span data-item-title>{{ todo.title }}</span>
           <span v-if="stats.subtasksTotal > 0" data-item-stats>
-            {{ stats.subtasksVisible }} subtasks out of
-            {{ stats.subtasksTotal }} are shown
+            Showing {{ stats.subtasksVisible }} of {{ stats.subtasksTotal }}
+            {{ stats.subtasksTotal === 1 ? 'subtask' : 'subtasks' }}
           </span>
         </label>
         <button
