@@ -1,16 +1,16 @@
 import { createStore, type EventCallable, type Store } from 'effector';
 
-import type { ObjectModel } from '../../lib/object';
-import type { ObjectView } from '../../lib/runtime/view';
-import type { Computed } from '../../lib/computed';
-import type { InstanceEventParams, Instances } from '../../lib/model';
+import type { ObjectModel } from '../../lib/model/object';
+import type { ObjectView } from '../../lib/view/view';
+import type { Computed } from '../../lib/model/computed';
+import type { InstanceEventParams, Instances } from '../../lib/model/model';
 import type {
   Child,
   CollectionLike,
   UnionInstances,
   UnionModels,
   ModelMembers,
-} from '../../lib/relations';
+} from '../../lib/model/relations';
 
 // Общее для привязок к UI-библиотекам: типы представлений и чистые сравнения.
 

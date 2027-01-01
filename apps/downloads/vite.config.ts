@@ -23,7 +23,9 @@ export default defineConfig({
     alias: [
       {
         find: '@effector-tools/models/react',
-        replacement: fromRoot('packages/effector-models/lib/react.ts'),
+        replacement: fromRoot(
+          'packages/effector-models/lib/view/react/index.ts',
+        ),
       },
       {
         find: '@effector-tools/models',

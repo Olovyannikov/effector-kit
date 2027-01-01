@@ -47,9 +47,9 @@ try {
         isolatedDeclarations: false,
         paths: {
           '@effector-tools/models': ['../lib/index.ts'],
-          '@effector-tools/models/react': ['../lib/react.ts'],
-          '@effector-tools/models/solid': ['../lib/solid.ts'],
-          '@effector-tools/models/vue': ['../lib/vue.ts'],
+          '@effector-tools/models/react': ['../lib/view/react/index.ts'],
+          '@effector-tools/models/solid': ['../lib/view/solid/index.ts'],
+          '@effector-tools/models/vue': ['../lib/view/vue/index.ts'],
           '@effector-tools/models/legacy': ['../lib/legacy.ts'],
         },
       },

@@ -17,7 +17,7 @@
     "paths": {
       "@effector-tools/models": ["../../packages/effector-models/lib/index.ts"],
       "@effector-tools/models/react": [
-        "../../packages/effector-models/lib/react.ts"
+        "../../packages/effector-models/lib/view/react/index.ts"
       ]
     }
   },

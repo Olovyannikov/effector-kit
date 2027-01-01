@@ -18,11 +18,13 @@ export default defineConfig({
     alias: [
       {
         find: '@effector-tools/models/react',
-        replacement: fromRoot('packages/effector-models/lib/react.ts'),
+        replacement: fromRoot(
+          'packages/effector-models/lib/view/react/index.ts',
+        ),
       },
       {
         find: '@effector-tools/models/vue',
-        replacement: fromRoot('packages/effector-models/lib/vue.ts'),
+        replacement: fromRoot('packages/effector-models/lib/view/vue/index.ts'),
       },
       {
         find: '@effector-tools/models',
