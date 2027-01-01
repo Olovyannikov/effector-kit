@@ -54,3 +54,8 @@ jobs:
       - run: pnpm --filter @effector-tools/forms test
       # perform was introduced in 23.5. Both matrix jobs above run these examples.
       - run: pnpm --filter @effector-tools/models exec vitest run --exclude '**/perform-docs.test.ts'
+      - name: Check Forms on Vue 3.5.0
+        run: |
+          pnpm --filter @effector-tools/forms add -D vue@3.5.0 @vue/reactivity@3.5.0 @vue/runtime-core@3.5.0 --ignore-scripts
+          pnpm --filter @effector-tools/forms exec node -e "require('node:assert').equal(require('vue').version, '3.5.0')"
+          pnpm --filter @effector-tools/forms exec vitest run vue
