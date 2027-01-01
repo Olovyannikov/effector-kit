@@ -24,6 +24,8 @@ render it. The dev server opens React at `/` and Vue at `/vue/`.
 
 - `TodoItem.vue` renders itself for each child id. It reads the task and its
   commands with `useModel`, and the child ids and counters with `useStoreMap`.
+- Text fields and the sort checkbox use `v-model` over a writable `computed`. It
+  reads the store and writes through an event or a command of the model.
 - `EffectorScopePlugin` provides the scope seeded before mounting.
 
 `vue-tsc` checks both views. It loads `typescript/lib/tsc`, which TypeScript 7 no

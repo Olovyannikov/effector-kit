@@ -26,7 +26,7 @@ const shown = () =>
     node => node.textContent,
   );
 
-test('показывает дерево со счётчиками подзадач', async () => {
+test('shows the tree with subtask counters', async () => {
   await setup();
 
   expect(shown()).toEqual([
@@ -42,7 +42,7 @@ test('показывает дерево со счётчиками подзада
   expect(count()).toBe('7 items');
 });
 
-test('добавляет задачу по Enter и подзадачу кнопкой "+"', async () => {
+test('adds a todo with Enter and a subtask with the "+" button', async () => {
   await setup();
 
   type('Buy milk');
@@ -59,7 +59,7 @@ test('добавляет задачу по Enter и подзадачу кноп�
   expect(count()).toBe('9 items');
 });
 
-test('двойной клик включает редактирование: Enter сохраняет, Escape отменяет', async () => {
+test('double click starts editing: Enter saves, Escape cancels', async () => {
   await setup();
 
   fireEvent.doubleClick(screen.getByText('Effector models'));
@@ -82,10 +82,12 @@ test('двойной клик включает редактирование: Ent
   expect(shown()).not.toContain('Nope');
 });
 
-test('во время набора через IME Enter и Escape остаются редактору ввода', async () => {
+test('leaves Enter and Escape to the IME while composing', async () => {
   await setup();
   const before = shown();
 
+  // The text reaches the model when the composition ends.
+  fireEvent.compositionStart(draft());
   type('にほん');
   // `fireEvent` returns false when a handler calls `preventDefault()`.
   expect(fireEvent.keyDown(draft(), { key: 'Enter', isComposing: true })).toBe(
@@ -95,6 +97,7 @@ test('во время набора через IME Enter и Escape остаютс
   expect(shown()).toEqual(before);
   expect(draft().value).toBe('にほん');
 
+  fireEvent.compositionEnd(draft());
   expect(fireEvent.keyDown(draft(), { key: 'Enter' })).toBe(false);
   await nextTick();
   expect(shown()).toEqual([...before, 'にほん']);
@@ -118,7 +121,7 @@ test('во время набора через IME Enter и Escape остаютс
   expect(shown()).toContain('Foo');
 });
 
-test('фильтр скрывает ветку выполненной задачи, "Clear completed" удаляет её', async () => {
+test('the filter hides the branch of a completed todo, "Clear completed" removes it', async () => {
   await setup();
 
   fireEvent.click(screen.getByLabelText('Complete subtask #1'));
@@ -151,7 +154,7 @@ test('фильтр скрывает ветку выполненной задач
   expect(count()).toBe('4 items');
 });
 
-test('"отметить все" и удаление задачи с веткой', async () => {
+test('"Toggle all" and removing a todo with its branch', async () => {
   await setup();
   const toggleAll = screen.getByLabelText('Toggle all') as HTMLInputElement;
 
@@ -169,7 +172,7 @@ test('"отметить все" и удаление задачи с веткой
   expect(count()).toBe('2 items');
 });
 
-test('"отметить все" на пустом списке остаётся снятым', async () => {
+test('"Toggle all" stays unchecked on an empty list', async () => {
   await setup([]);
   const toggleAll = screen.getByLabelText('Toggle all') as HTMLInputElement;
 
@@ -178,7 +181,7 @@ test('"отметить все" на пустом списке остаётся 
   expect(toggleAll.checked).toBe(false);
 });
 
-test('сортирует корни по названию и возвращает исходный порядок вместе с ветками', async () => {
+test('sorts the roots by title and restores the order with their branches', async () => {
   await setup();
   const original = shown();
   type('Alpha');
@@ -201,7 +204,7 @@ test('сортирует корни по названию и возвращае�
   expect(shown()).toEqual([...original, 'Alpha', 'Zulu']);
 });
 
-test('сохраняет заголовок при потере фокуса и переключает фильтр с клавиатуры', async () => {
+test('saves the title on blur and switches the filter from the keyboard', async () => {
   await setup();
   fireEvent.doubleClick(screen.getByText('Foo'));
   await nextTick();

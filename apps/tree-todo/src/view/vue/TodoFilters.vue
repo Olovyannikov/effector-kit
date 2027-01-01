@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useUnit } from 'effector-vue/composition';
+
 import { $filterMode, filterModeChanged, type FilterMode } from '../../model';
 
 const filters: { mode: FilterMode; label: string }[] = [
@@ -7,10 +8,9 @@ const filters: { mode: FilterMode; label: string }[] = [
   { mode: 'active', label: 'Active' },
   { mode: 'completed', label: 'Completed' },
 ];
-const { mode, onChange } = useUnit({
-  mode: $filterMode,
-  onChange: filterModeChanged,
-});
+
+const mode = useUnit($filterMode);
+const changeMode = useUnit(filterModeChanged);
 </script>
 
 <template>
@@ -22,8 +22,8 @@ const { mode, onChange } = useUnit({
           tabindex="0"
           :aria-pressed="mode === filter.mode"
           :data-filter="filter.mode"
-          @click="onChange(filter.mode)"
-          @keydown.enter="onChange(filter.mode)"
+          @click="changeMode(filter.mode)"
+          @keydown.enter="changeMode(filter.mode)"
         >
           {{ filter.label }}
         </a>

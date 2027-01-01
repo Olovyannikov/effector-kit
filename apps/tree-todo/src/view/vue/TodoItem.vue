@@ -1,29 +1,45 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 import { useModel } from '@effector-tools/models/vue';
 import { useStoreMap, useUnit } from 'effector-vue/composition';
+
 import { subtaskAdded, Todos, todos, $todoStats } from '../../model';
 
-const props = defineProps<{ id: string; nesting: number }>();
-const todo = useModel(Todos, () => props.id);
+interface Props {
+  id: string;
+  nesting: number;
+}
+
+const { id, nesting } = defineProps<Props>();
+
+const todo = useModel(Todos, () => id);
 const subtaskIds = useStoreMap({
   store: todos.$idsByParent,
-  keys: () => props.id,
-  fn: (index, id) => (Object.hasOwn(index, id) ? index[id]! : null),
+  keys: () => id,
+  fn: (idsByParent, parentId) =>
+    Object.hasOwn(idsByParent, parentId) ? idsByParent[parentId]! : null,
 });
 const stats = useStoreMap({
   store: $todoStats,
-  keys: () => props.id,
-  fn: (values, id) => values[id] ?? null,
+  keys: () => id,
+  fn: (statsById, todoId) => statsById[todoId] ?? null,
 });
-const onSubtaskAdd = useUnit(subtaskAdded);
-const editInput = ref<HTMLInputElement | null>(null);
+const addSubtask = useUnit(subtaskAdded);
 
-// Wait for Vue to make the edit field visible before focusing it.
+const isEditing = computed(() => todo.value?.editing ?? false);
+// `v-model` reads the draft and writes through the command of the instance.
+const titleDraft = computed({
+  get: () => todo.value?.titleDraft ?? '',
+  set: title => todo.value?.draftChanged(title),
+});
+
+const editInput = useTemplateRef('editInput');
+
+// The field is hidden until Vue updates the DOM: focus it after that.
 watch(
-  () => todo.value?.editing,
-  editing => {
-    if (editing) editInput.value?.focus();
+  isEditing,
+  isStarted => {
+    if (isStarted) editInput.value?.focus();
   },
   { flush: 'post' },
 );
@@ -58,7 +74,7 @@ watch(
           type="button"
           :aria-label="`Add a subtask to ${todo.title}`"
           data-item-button="+"
-          @click="onSubtaskAdd(id)"
+          @click="addSubtask(id)"
         />
         <button
           type="button"
@@ -71,17 +87,16 @@ watch(
         ref="editInput"
         class="edit"
         :aria-label="`Edit ${todo.title}`"
-        :value="todo.titleDraft"
+        v-model="titleDraft"
         @blur="todo.draftSaved()"
         @keydown.enter="!$event.isComposing && todo.draftSaved()"
         @keydown.esc="!$event.isComposing && todo.editCancelled()"
-        @input="todo.draftChanged(($event.target as HTMLInputElement).value)"
       />
     </li>
     <TodoItem
-      v-for="childId in subtaskIds"
-      :key="childId"
-      :id="childId"
+      v-for="subtaskId in subtaskIds"
+      :key="subtaskId"
+      :id="subtaskId"
       :nesting="nesting + 1"
     />
   </ul>
