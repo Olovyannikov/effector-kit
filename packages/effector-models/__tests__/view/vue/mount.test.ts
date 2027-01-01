@@ -2,12 +2,13 @@
 
 import { allSettled, createEvent, createStore, fork } from 'effector';
 import { useUnit } from 'effector-vue/composition';
-import { defineComponent, h, nextTick, ref } from 'vue';
+import { defineComponent, nextTick, ref } from 'vue';
 import { beforeEach, expect, test } from 'vitest';
 
 import { model, type Context } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
 import { mount } from './app';
+import { useRenderCount } from './subscriptions';
 
 const Notes = model(
   ({ created }: Context<string>) => {
@@ -26,37 +27,28 @@ const renders: Record<string, number> = {};
 const Row = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
-    const note = useModel(Notes, () => props.id);
-
-    return () => {
+    useRenderCount(() => {
       renders[props.id] = (renders[props.id] ?? 0) + 1;
+    });
 
-      const row = note.value;
-
-      return row === null
-        ? h('li', { 'data-id': props.id, class: 'missing' })
-        : h(
-            'li',
-            {
-              'data-id': props.id,
-              onClick: () => row.rename(`${row.title}!`),
-            },
-            row.title,
-          );
-    };
+    return { note: useModel(Notes, () => props.id) };
   },
+  template: `
+    <li v-if="note" :data-id="id" @click="note.rename(note.title + '!')">
+      {{ note.title }}
+    </li>
+    <li v-else :data-id="id" class="missing"></li>
+  `,
 });
 
 const List = defineComponent({
-  setup() {
-    const ids = useUnit(Notes.instances.$ids);
-
-    return () =>
-      h(
-        'ul',
-        ids.value.map(id => h(Row, { key: id, id })),
-      );
-  },
+  components: { Row },
+  setup: () => ({ ids: useUnit(Notes.instances.$ids) }),
+  template: `
+    <ul>
+      <Row v-for="id in ids" :key="id" :id="id" />
+    </ul>
+  `,
 });
 
 beforeEach(() => {
@@ -77,7 +69,7 @@ const seed = async (rows: [string, string][]) => {
   return scope;
 };
 
-test('список рисует строки, команда из шаблона меняет свою строку', async () => {
+test('the list renders rows, a command from the template changes its own row', async () => {
   const scope = await seed([
     ['a', 'A'],
     ['b', 'B'],
@@ -93,7 +85,7 @@ test('список рисует строки, команда из шаблона
   expect(scope.getState(Notes.instances.$state).a?.title).toBe('A!');
 });
 
-test('запись в одну строку перерисовывает только её', async () => {
+test('a write to one row renders only that row', async () => {
   const scope = await seed([
     ['a', 'A'],
     ['b', 'B'],
@@ -113,7 +105,7 @@ test('запись в одну строку перерисовывает тол�
   expect(renders).toEqual({ a: 1, b: 2, c: 1 });
 });
 
-test('два приложения с разными scope не делят состояние', async () => {
+test('two apps with different scopes do not share state', async () => {
   const first = await seed([['a', 'first']]);
   const second = await seed([['a', 'second']]);
   const one = mount(first, List);
@@ -132,7 +124,7 @@ test('два приложения с разными scope не делят сос
   expect(Notes.instances.$ids.getState()).toEqual([]);
 });
 
-test('строка смонтирована до создания: появляется после create, пропадает после delete', async () => {
+test('a row mounted before its instance appears after create and goes away after delete', async () => {
   const scope = fork();
   const { el } = mount(scope, Row, { id: 'late' });
 
@@ -157,7 +149,7 @@ test('строка смонтирована до создания: появля�
   expect(titles(el)).toEqual(['Again']);
 });
 
-test('удаление из списка и создание заново', async () => {
+test('an instance is deleted from the list and created again', async () => {
   const scope = await seed([
     ['a', 'A'],
     ['b', 'B'],
@@ -176,27 +168,27 @@ test('удаление из списка и создание заново', asyn
   expect(titles(el)).toEqual(['B', 'A2']);
 });
 
-test('команда, сохранённая до await, после смены id уходит прежнему экземпляру', async () => {
+test('a command saved before the id changes still goes to the previous instance', async () => {
   const scope = await seed([
     ['a', 'A'],
     ['b', 'B'],
   ]);
-  let grabbed: ((title: string) => void) | undefined;
+  let savedRename!: (title: string) => void;
   const Probe = defineComponent({
     props: { id: { type: String, required: true } },
     setup(props) {
       const note = useModel(Notes, () => props.id);
+      savedRename = note.value!.rename;
 
-      return () => {
-        grabbed ??= note.value?.rename;
-
-        return h('p', note.value?.title);
-      };
+      return { note };
     },
+    template: `<p>{{ note?.title }}</p>`,
   });
   const id = ref('a');
   const { el } = mount(scope, {
-    setup: () => () => h(Probe, { id: id.value }),
+    components: { Probe },
+    setup: () => ({ id }),
+    template: `<Probe :id="id" />`,
   });
 
   expect(el.textContent).toBe('A');
@@ -205,7 +197,7 @@ test('команда, сохранённая до await, после смены i
   await nextTick();
   expect(el.textContent).toBe('B');
 
-  grabbed!('changed');
+  savedRename('changed');
   await nextTick();
   expect(scope.getState(Notes.instances.$state)).toEqual({
     a: { title: 'changed' },
@@ -213,7 +205,7 @@ test('команда, сохранённая до await, после смены i
   });
 });
 
-test('после размонтирования приложение не реагирует на записи', async () => {
+test('the app does not react to writes after unmount', async () => {
   const scope = await seed([['a', 'A']]);
   const { el, unmount } = mount(scope, List);
 

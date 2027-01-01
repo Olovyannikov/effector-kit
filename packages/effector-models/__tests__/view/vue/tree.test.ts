@@ -10,18 +10,13 @@ import {
   type Scope,
 } from 'effector';
 import { useUnit } from 'effector-vue/composition';
-import {
-  computed as vueComputed,
-  defineComponent,
-  h,
-  nextTick,
-  type VNode,
-} from 'vue';
+import { computed as vueComputed, defineComponent, nextTick } from 'vue';
 import { beforeEach, expect, test } from 'vitest';
 
 import { child, model, computed, normalize } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
-import { mount, hydrate, render } from './app';
+import { mount, hydrate, render, strict } from './app';
+import { useRenderCount } from './subscriptions';
 
 type FilterMode = 'all' | 'active' | 'completed';
 
@@ -90,55 +85,52 @@ const tree: Input[] = [
 
 const renders: Record<string, number> = {};
 
+// The component finds itself in the template by `name`.
 const TodoItem = defineComponent({
   name: 'TodoItem',
   props: { id: { type: String, required: true } },
   setup(props) {
-    const todo = useModel(Todos, () => props.id);
-    const idsByParent = useUnit(todos.$idsByParent);
-    const allStats = useUnit($stats);
+    const todo = useModel(Todos, () => props.id, strict);
+    const idsByParent = useUnit(todos.$idsByParent, strict);
+    const statsById = useUnit($stats, strict);
+    const addSubtask = useUnit(subtaskAdded, strict);
     const subtaskIds = vueComputed(() => idsByParent.value[props.id] ?? null);
-    const counts = vueComputed(() => allStats.value[props.id] ?? null);
-    const onSubtaskAdd = useUnit(subtaskAdded);
+    const stats = vueComputed(() => statsById.value[props.id] ?? null);
 
-    return (): VNode | null => {
+    useRenderCount(() => {
       renders[props.id] = (renders[props.id] ?? 0) + 1;
+    });
 
-      if (!todo.value || counts.value?.visible === false) return null;
-
-      return h('ul', { 'data-todo': props.id }, [
-        h('li', { 'data-completed': todo.value.completed || null }, [
-          h('span', { onClick: () => todo.value!.toggled() }, todo.value.title),
-          h('em', String(counts.value?.total ?? 0)),
-          h('button', {
-            class: 'add',
-            onClick: () =>
-              onSubtaskAdd({
-                parentId: props.id,
-                title: `${todo.value!.title}+`,
-              }),
-          }),
-          h('button', {
-            class: 'remove',
-            onClick: () => todo.value!.instance.delete(),
-          }),
-        ]),
-        ...(subtaskIds.value ?? []).map(id => h(TodoItem, { key: id, id })),
-      ]);
-    };
+    return { todo, subtaskIds, stats, addSubtask };
   },
+  template: `
+    <ul v-if="todo && stats?.visible" :data-todo="id">
+      <li :data-completed="todo.completed || null">
+        <span @click="todo.toggled()">{{ todo.title }}</span>
+        <em>{{ stats.total }}</em>
+        <button
+          class="add"
+          @click="addSubtask({ parentId: id, title: todo.title + '+' })"
+        ></button>
+        <button class="remove" @click="todo.instance.delete()"></button>
+      </li>
+      <TodoItem
+        v-for="subtaskId in subtaskIds"
+        :key="subtaskId"
+        :id="subtaskId"
+      />
+    </ul>
+  `,
 });
 
 const Root = defineComponent({
-  setup() {
-    const rootIds = useUnit($rootIds);
-
-    return () =>
-      h(
-        'main',
-        rootIds.value.map(id => h(TodoItem, { key: id, id })),
-      );
-  },
+  components: { TodoItem },
+  setup: () => ({ rootIds: useUnit($rootIds, strict) }),
+  template: `
+    <main>
+      <TodoItem v-for="id in rootIds" :key="id" :id="id" />
+    </main>
+  `,
 });
 
 beforeEach(() => {
@@ -166,13 +158,13 @@ const click = async (el: Element, id: string, selector: string) => {
 };
 const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 
-test('дерево рисуется в порядке документа со счётчиками веток', async () => {
+test('the tree renders in document order with branch counters', async () => {
   const { el } = mount(await seeded(), Root);
 
   expect(shape(el)).toEqual(['1:3', '1.1:1', '1.1.1:0', '1.2:0', '2:0', '3:0']);
 });
 
-test('переключение листа перерисовывает только его', async () => {
+test('toggling a leaf renders only the leaf', async () => {
   const scope = await seeded();
   const { el } = mount(scope, Root);
   const before = { ...renders };
@@ -191,7 +183,7 @@ test('переключение листа перерисовывает толь�
   ).toEqual({ '1': 0, '1.1': 0, '1.1.1': 1, '1.2': 0, '2': 0, '3': 0 });
 });
 
-test('после удаления соседа строка принимает подзадачи', async () => {
+test('a row accepts subtasks after its sibling is deleted', async () => {
   const scope = await seeded();
   const { el } = mount(scope, Root);
 
@@ -212,7 +204,7 @@ test('после удаления соседа строка принимает �
   expect(shape(el).slice(-2)).toEqual(['3:1', 'todo-2:0']);
 });
 
-test('удаление ветки убирает всех потомков из scope и со страницы', async () => {
+test('deleting a branch removes its descendants from the scope and the page', async () => {
   const scope = await seeded();
   const { el } = mount(scope, Root);
 
@@ -222,7 +214,7 @@ test('удаление ветки убирает всех потомков из 
   expect(scope.getState(Todos.instances.$ids)).toEqual(['2', '3']);
 });
 
-test('фильтр скрывает строку вместе с веткой', async () => {
+test('the filter hides a row with its branch', async () => {
   const scope = await seeded();
   const { el } = mount(scope, Root);
 
@@ -237,7 +229,7 @@ test('фильтр скрывает строку вместе с веткой', 
   expect(shape(el)).toEqual(['1:3', '1.1:1', '1.1.1:0', '1.2:0', '2:0', '3:0']);
 });
 
-test('SSR и гидрация дерева, затем правки на клиенте', async () => {
+test('the tree is rendered on the server and hydrated, then edited on the client', async () => {
   const server = await seeded();
 
   await allSettled(Todos.toggled, {

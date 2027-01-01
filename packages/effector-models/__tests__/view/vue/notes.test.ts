@@ -5,7 +5,6 @@ import { useUnit } from 'effector-vue/composition';
 import {
   computed,
   defineComponent,
-  h,
   nextTick,
   ref,
   watch,
@@ -40,7 +39,7 @@ const Projects = model(
   { name: 'vue-notes-projects' },
 );
 
-test('деструктуризация view.value сохраняет снимок и команду', async () => {
+test('destructuring view.value keeps a snapshot and a working command', async () => {
   const scope = fork();
 
   await allSettled(Todos.instances.create, {
@@ -54,12 +53,14 @@ test('деструктуризация view.value сохраняет снимо�
 
       const { title, renamed } = todo.value!;
 
-      return () =>
-        h('li', { onClick: () => renamed('B') }, [
-          h('span', { class: 'frozen' }, title),
-          h('span', { class: 'live' }, todo.value?.title),
-        ]);
+      return { title, renamed, todo };
     },
+    template: `
+      <li @click="renamed('B')">
+        <span class="frozen">{{ title }}</span>
+        <span class="live">{{ todo?.title }}</span>
+      </li>
+    `,
   });
   const { el } = mount(scope, Row);
 
@@ -71,7 +72,7 @@ test('деструктуризация view.value сохраняет снимо�
   expect(el.querySelector('.frozen')!.textContent).toBe('A');
 });
 
-test('useModel берёт модель один раз: вложенная модель следует за родителем только через key', async () => {
+test('useModel takes the model once: a nested model follows its parent only through key', async () => {
   const scope = fork();
 
   for (const [project, text] of [
@@ -100,16 +101,20 @@ test('useModel берёт модель один раз: вложенная мо�
         't',
       );
 
-      return () => h('li', task.value?.text ?? 'none');
+      return { task };
     },
+    template: `<li>{{ task?.text ?? 'none' }}</li>`,
   });
   const current = ref('p1');
   const { el } = mount(scope, {
-    setup: () => () =>
-      h('ul', [
-        h(Task, { class: 'plain', project: current.value }),
-        h(Task, { class: 'keyed', key: current.value, project: current.value }),
-      ]),
+    components: { Task },
+    setup: () => ({ current }),
+    template: `
+      <ul>
+        <Task class="plain" :project="current" />
+        <Task class="keyed" :key="current" :project="current" />
+      </ul>
+    `,
   });
 
   expect(el.querySelector('.plain')!.textContent).toBe('one');
@@ -121,7 +126,7 @@ test('useModel берёт модель один раз: вложенная мо�
   expect(el.querySelector('.keyed')!.textContent).toBe('two');
 });
 
-test('один запуск, два стора: отрисовка и обычный watch видят согласованное состояние, синхронный watch видит промежуточное', async () => {
+test('one launch, two stores: rendering and a regular watcher see a consistent state, a synchronous watcher sees an intermediate one', async () => {
   const scope = fork();
 
   await allSettled(Todos.instances.create, {
@@ -143,12 +148,17 @@ test('один запуск, два стора: отрисовка и обычн
 
       watch(describe, value => seenByWatch.push(value));
       watchSyncEffect(() => seenBySync.push(describe()));
-      return () => {
+
+      // Called from the template: records what every render sees.
+      const renderState = () => {
         const text = describe();
         rendered.push(text);
-        return h('p', text);
+        return text;
       };
+
+      return { renderState };
     },
+    template: `<p>{{ renderState() }}</p>`,
   });
 
   await allSettled(Subtasks.instances.create, {

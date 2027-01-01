@@ -9,12 +9,12 @@ import {
   type Scope,
 } from 'effector';
 import { useUnit } from 'effector-vue/composition';
-import { defineComponent, h, nextTick } from 'vue';
+import { defineComponent, nextTick } from 'vue';
 import { expect, test } from 'vitest';
 
 import { model, type Context } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
-import { expectHydrationMismatch, hydrate, render } from './app';
+import { expectHydrationMismatch, hydrate, render, strict } from './app';
 
 const Projects = model(
   ({ created }: Context<string>) => {
@@ -35,9 +35,6 @@ const Projects = model(
   { name: 'vue-ssr-projects' },
 );
 
-// Without a provider, strict mode throws instead of reading the global state.
-const strict = { forceScope: true };
-
 const Task = defineComponent({
   props: {
     project: { type: String, required: true },
@@ -50,22 +47,23 @@ const Task = defineComponent({
       strict,
     );
 
-    return () =>
-      task.value === null
-        ? h('li', { class: 'missing' })
-        : h(
-            'li',
-            {
-              'data-task': props.id,
-              class: task.value.done ? 'done' : 'open',
-              onClick: () => task.value!.toggle(),
-            },
-            task.value.text,
-          );
+    return { task };
   },
+  template: `
+    <li
+      v-if="task"
+      :data-task="id"
+      :class="task.done ? 'done' : 'open'"
+      @click="task.toggle()"
+    >
+      {{ task.text }}
+    </li>
+    <li v-else class="missing"></li>
+  `,
 });
 
 const Project = defineComponent({
+  components: { Task },
   props: { id: { type: String, required: true } },
   setup(props) {
     const project = useModel(Projects, () => props.id, strict);
@@ -74,31 +72,32 @@ const Project = defineComponent({
       strict,
     );
 
-    return () =>
-      project.value === null
-        ? h('section', { class: 'missing' })
-        : h('section', { 'data-project': props.id }, [
-            h('h2', project.value.title),
-            h(
-              'ul',
-              taskIds.value.map(id =>
-                h(Task, { key: id, project: props.id, id }),
-              ),
-            ),
-          ]);
+    return { project, taskIds };
   },
+  template: `
+    <section v-if="project" :data-project="id">
+      <h2>{{ project.title }}</h2>
+      <ul>
+        <Task
+          v-for="taskId in taskIds"
+          :key="taskId"
+          :project="id"
+          :id="taskId"
+        />
+      </ul>
+    </section>
+    <section v-else class="missing"></section>
+  `,
 });
 
 const Board = defineComponent({
-  setup() {
-    const ids = useUnit(Projects.instances.$ids, strict);
-
-    return () =>
-      h(
-        'main',
-        ids.value.map(id => h(Project, { key: id, id })),
-      );
-  },
+  components: { Project },
+  setup: () => ({ ids: useUnit(Projects.instances.$ids, strict) }),
+  template: `
+    <main>
+      <Project v-for="id in ids" :key="id" :id="id" />
+    </main>
+  `,
 });
 
 async function serverScope(titles: Record<string, string[]>): Promise<Scope> {
@@ -126,7 +125,7 @@ async function serverScope(titles: Record<string, string[]>): Promise<Scope> {
 
 const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 
-test('сервер рисует дерево из scope запроса', async () => {
+test('the server renders the tree from the request scope', async () => {
   const scope = await serverScope({ p: ['one', 'two'] });
   const html = await render(scope, Board);
 
@@ -138,7 +137,7 @@ test('сервер рисует дерево из scope запроса', async (
   );
 });
 
-test('два запроса рисуются одновременно и не видят данных друг друга', async () => {
+test('two requests render at the same time and do not see each other', async () => {
   const [first, second] = await Promise.all([
     serverScope({ p: ['alpha'] }),
     serverScope({ p: ['beta', 'gamma'] }),
@@ -150,6 +149,7 @@ test('два запроса рисуются одновременно и не в
   });
   let entered = 0;
   const Request = defineComponent({
+    components: { Board },
     async setup() {
       const task = useModel(
         Projects.instances.at('p').instance.models.Tasks,
@@ -158,8 +158,15 @@ test('два запроса рисуются одновременно и не в
       );
       if (++entered === 2) release();
       await ready;
-      return () => h('article', [h('header', task.value?.text), h(Board)]);
+
+      return { task };
     },
+    template: `
+      <article>
+        <header>{{ task?.text }}</header>
+        <Board />
+      </article>
+    `,
   });
   const [one, two] = await Promise.all([
     render(first, Request),
@@ -175,7 +182,7 @@ test('два запроса рисуются одновременно и не в
   expect(strip(two)).not.toContain('alpha');
 });
 
-test('клиент: activate до монтирования, гидрация без расхождений, клик меняет строку', async () => {
+test('client: activate before mounting, hydration matches, a click changes the row', async () => {
   const server = await serverScope({ p: ['one', 'two'] });
   const html = await render(server, Board);
   const values = JSON.parse(JSON.stringify(serialize(server)));
@@ -201,7 +208,7 @@ test('клиент: activate до монтирования, гидрация б�
   ).toBe(false);
 });
 
-test('без activate Vue сообщает о расхождении при гидрации', async () => {
+test('without activate Vue reports a hydration mismatch', async () => {
   const server = await serverScope({ p: ['one'] });
   const html = await render(server, Board);
   const client = fork({
@@ -215,7 +222,7 @@ test('без activate Vue сообщает о расхождении при ги
   expectHydrationMismatch();
 });
 
-test('снимок состояния с сервера', async () => {
+test('server state snapshot', async () => {
   const server = await serverScope({ p: ['one'] });
 
   await allSettled(

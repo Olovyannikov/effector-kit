@@ -2,23 +2,13 @@
 
 import { allSettled, fork, serialize, type Scope } from 'effector';
 import { useUnit } from 'effector-vue/composition';
-import {
-  defineComponent,
-  h,
-  nextTick,
-  ref,
-  Suspense,
-  Teleport,
-  Transition,
-  TransitionGroup,
-  type Ref,
-} from 'vue';
+import { defineComponent, nextTick, ref, type Ref } from 'vue';
 import { beforeEach, expect, test } from 'vitest';
 
 import { model } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
-import { mount, hydrate, render } from './app';
-import { useCountedSelector } from './counted-length';
+import { mount, hydrate, render, strict } from './app';
+import { useCountedLength } from './subscriptions';
 
 const Todos = model(
   { title: '' },
@@ -33,45 +23,48 @@ let listIds!: Readonly<Ref<string[]>>;
 const Row = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
-    const todo = useModel(Todos, () => props.id);
-    const rows = useUnit(Todos.instances.$state);
-    const length = useCountedSelector(
+    const todo = useModel(Todos, () => props.id, strict);
+    const rows = useUnit(Todos.instances.$state, strict);
+    const length = useCountedLength(
       () => rows.value[props.id]?.title.length ?? 0,
       () => (selectorRuns += 1),
     );
 
-    return () =>
-      h(
-        'li',
-        {
-          'data-id': props.id,
-          onClick: () => todo.value!.renamed(`${todo.value?.title}!`),
-        },
-        `${todo.value?.title}:${length.value}`,
-      );
+    return { todo, length };
   },
+  template: `
+    <li :data-id="id" @click="todo.renamed(todo.title + '!')">
+      {{ todo?.title }}:{{ length }}
+    </li>
+  `,
 });
 
 const AsyncList = defineComponent({
+  components: { Row },
   async setup() {
     // Read the injected scope before the first await.
-    const ids = useUnit(Todos.instances.$ids);
+    const ids = useUnit(Todos.instances.$ids, strict);
     listIds = ids;
     await gate;
 
-    return () =>
-      h(
-        'ul',
-        ids.value.map(id => h(Row, { key: id, id })),
-      );
+    return { ids };
   },
+  template: `
+    <ul>
+      <Row v-for="id in ids" :key="id" :id="id" />
+    </ul>
+  `,
 });
 const Suspended = defineComponent({
-  setup: () => () =>
-    h(Suspense, null, {
-      default: () => h(AsyncList),
-      fallback: () => h('p', { class: 'loading' }, 'loading'),
-    }),
+  components: { AsyncList },
+  template: `
+    <Suspense>
+      <AsyncList />
+      <template #fallback>
+        <p class="loading">loading</p>
+      </template>
+    </Suspense>
+  `,
 });
 
 beforeEach(() => {
@@ -100,7 +93,7 @@ const settle = async () => {
   await nextTick();
 };
 
-test('Suspense: запись во время ожидания видна после него, дальше список обновляется', async () => {
+test('Suspense: a write made while waiting is shown afterwards, then the list keeps updating', async () => {
   const scope = await seeded();
   let open!: () => void;
 
@@ -132,7 +125,7 @@ test('Suspense: запись во время ожидания видна пос�
   expect(rows(el)).toEqual(['Later:5', 'B!:2', 'C:1']);
 });
 
-test('Suspense: размонтирование до конца ожидания не оставляет подписок', async () => {
+test('Suspense: unmounting before setup resolves leaves no subscriptions', async () => {
   const scope = await seeded();
   let open!: () => void;
 
@@ -162,7 +155,7 @@ test('Suspense: размонтирование до конца ожидания 
   expect(listIds.value).toEqual(['a', 'b', 'c']);
 });
 
-test('Suspense: сервер ждёт setup, гидрация без расхождений, клик после неё', async () => {
+test('Suspense: the server waits for setup, hydration matches, a click works after it', async () => {
   const server = await seeded();
   const html = await render(server, Suspended);
   expect(html).toContain('<li data-id="a">A:1</li>');
@@ -180,7 +173,7 @@ test('Suspense: сервер ждёт setup, гидрация без расхо�
   expect(server.getState(Todos.instances.$state).a?.title).toBe('A');
 });
 
-test('Teleport: строки в другом месте документа обновляются и убираются при размонтировании', async () => {
+test('Teleport: rows elsewhere in the document update and go away on unmount', async () => {
   const scope = await seeded();
   const target = document.createElement('div');
 
@@ -188,22 +181,18 @@ test('Teleport: строки в другом месте документа об�
   document.body.appendChild(target);
 
   const List = defineComponent({
-    setup() {
-      const ids = useUnit(Todos.instances.$ids);
-
-      return () =>
-        h('section', [
-          h('p', { class: 'count' }, String(ids.value.length)),
-          h(
-            Teleport,
-            { to: '#vue-teleport-target' },
-            h(
-              'ul',
-              ids.value.map(id => h(Row, { key: id, id })),
-            ),
-          ),
-        ]);
-    },
+    components: { Row },
+    setup: () => ({ ids: useUnit(Todos.instances.$ids) }),
+    template: `
+      <section>
+        <p class="count">{{ ids.length }}</p>
+        <Teleport to="#vue-teleport-target">
+          <ul>
+            <Row v-for="id in ids" :key="id" :id="id" />
+          </ul>
+        </Teleport>
+      </section>
+    `,
   });
   const { el, unmount } = mount(scope, List);
 
@@ -227,17 +216,16 @@ test('Teleport: строки в другом месте документа об�
   expect(selectorRuns).toBe(0);
 });
 
-test('TransitionGroup: добавление, перестановка и удаление строк', async () => {
+test('TransitionGroup: rows are added, moved and removed', async () => {
   const scope = await seeded();
   const List = defineComponent({
-    setup() {
-      const ids = useUnit(Todos.instances.$ids);
-
-      return () =>
-        h(TransitionGroup, { tag: 'ul', css: false }, () =>
-          ids.value.map(id => h(Row, { key: id, id })),
-        );
-    },
+    components: { Row },
+    setup: () => ({ ids: useUnit(Todos.instances.$ids) }),
+    template: `
+      <TransitionGroup tag="ul" :css="false">
+        <Row v-for="id in ids" :key="id" :id="id" />
+      </TransitionGroup>
+    `,
   });
   const { el } = mount(scope, List);
 
@@ -265,33 +253,28 @@ test('TransitionGroup: добавление, перестановка и уда�
   expect(selectorRuns).toBe(2);
 });
 
-test('Transition: уходящая строка отписана до конца анимации, пришедшая обновляется', async () => {
+test('Transition: the leaving row is unsubscribed before the animation ends, the entering one updates', async () => {
   const scope = await seeded();
   const shown = ref('a');
   let finishLeave: (() => void) | undefined;
   const Card = defineComponent({
+    components: { Row },
     setup() {
       const ids = useUnit(Todos.instances.$ids);
+      // Keep the old DOM node until the test completes the transition.
+      const holdLeave = (_el: Element, done: () => void) => {
+        finishLeave = done;
+      };
 
-      return () =>
-        h('ul', [
-          h(
-            Transition,
-            {
-              css: false,
-              mode: 'out-in',
-              // Keep the old DOM node until the test completes the transition.
-              onLeave: (_el: Element, done: () => void) => {
-                finishLeave = done;
-              },
-            },
-            () =>
-              ids.value.includes(shown.value)
-                ? h(Row, { key: shown.value, id: shown.value })
-                : null,
-          ),
-        ]);
+      return { ids, shown, holdLeave };
     },
+    template: `
+      <ul>
+        <Transition mode="out-in" :css="false" @leave="holdLeave">
+          <Row v-if="ids.includes(shown)" :key="shown" :id="shown" />
+        </Transition>
+      </ul>
+    `,
   });
   const { el } = mount(scope, Card);
 

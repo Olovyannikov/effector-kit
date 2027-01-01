@@ -4,6 +4,9 @@ import { createApp, createSSRApp, type App, type Component } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
+/** Without a provider, strict mode throws instead of reading the global state. */
+export const strict = { forceScope: true };
+
 const apps = new Set<App>();
 const messages: string[] = [];
 

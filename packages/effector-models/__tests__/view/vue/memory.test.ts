@@ -8,14 +8,15 @@ import {
   type Scope,
 } from 'effector';
 import { EffectorScopePlugin, useUnit } from 'effector-vue/composition';
-import { createApp, createSSRApp, defineComponent, h } from 'vue';
+import { createApp, createSSRApp, defineComponent, nextTick } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { expect, test } from 'vitest';
 
 import { model, type Context } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
 import { collect } from '../../collect';
-import { useCountedSelector } from './counted-length';
+import { mount, strict } from './app';
+import { useCountedLength } from './subscriptions';
 
 const Notes = model(
   ({ created }: Context<string>) => {
@@ -38,42 +39,43 @@ let selectorRuns = 0;
 
 const NoteRow = defineComponent({
   props: { id: { type: String, required: true } },
-  setup(props) {
-    const note = useModel(Notes, () => props.id);
-
-    return () => h('li', note.value?.title);
-  },
+  setup: props => ({ note: useModel(Notes, () => props.id, strict) }),
+  template: `<li>{{ note?.title }}</li>`,
 });
 const TodoRow = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
-    const todo = useModel(Todos, () => props.id);
-    const rows = useUnit(Todos.instances.$state);
-    const length = useCountedSelector(
+    const todo = useModel(Todos, () => props.id, strict);
+    const rows = useUnit(Todos.instances.$state, strict);
+    const length = useCountedLength(
       () => rows.value[props.id]?.title.length ?? 0,
       () => (selectorRuns += 1),
     );
 
-    return () => h('li', `${todo.value?.title}:${length.value}`);
+    return { todo, length };
   },
+  template: `<li>{{ todo?.title }}:{{ length }}</li>`,
 });
 const Page = defineComponent({
+  components: { NoteRow, TodoRow },
   setup() {
-    const noteIds = useUnit(Notes.instances.$ids);
-    const todoIds = useUnit(Todos.instances.$ids);
+    const [noteIds, todoIds] = useUnit(
+      [Notes.instances.$ids, Todos.instances.$ids],
+      strict,
+    );
 
-    return () =>
-      h('main', [
-        h(
-          'ul',
-          noteIds.value.map(id => h(NoteRow, { key: id, id })),
-        ),
-        h(
-          'ul',
-          todoIds.value.map(id => h(TodoRow, { key: id, id })),
-        ),
-      ]);
+    return { noteIds, todoIds };
   },
+  template: `
+    <main>
+      <ul>
+        <NoteRow v-for="id in noteIds" :key="id" :id="id" />
+      </ul>
+      <ul>
+        <TodoRow v-for="id in todoIds" :key="id" :id="id" />
+      </ul>
+    </main>
+  `,
 });
 
 async function filled(): Promise<Scope> {
@@ -97,7 +99,7 @@ async function filled(): Promise<Scope> {
   return scope;
 }
 
-test('scope запроса освобождается после renderToString', async () => {
+test('the request scope is released after renderToString', async () => {
   const refs: WeakRef<Scope>[] = [];
   const handle = async () => {
     const scope = await filled();
@@ -118,7 +120,45 @@ test('scope запроса освобождается после renderToString'
   expect(refs.filter(ref => ref.deref() !== undefined).length).toBe(0);
 });
 
-test('после размонтирования селекторы не вызываются, scope приложения освобождается', async () => {
+test('the instance read by useModel stops following the store after unmount', async () => {
+  const scope = await filled();
+  let readTitles!: () => (string | undefined)[];
+  const Reader = defineComponent({
+    setup() {
+      const note = useModel(Notes, 'a', strict);
+      const todo = useModel(Todos, 'x', strict);
+      // Reads only what the hook returned, with no subscription of its own.
+      readTitles = () => [note.value?.title, todo.value?.title];
+
+      return { note, todo };
+    },
+    template: `<p>{{ note?.title }} {{ todo?.title }}</p>`,
+  });
+  const rename = async (note: string, todo: string) => {
+    await allSettled(Notes.rename, {
+      scope,
+      params: { id: 'a', payload: note },
+    });
+    await allSettled(Todos.renamed, {
+      scope,
+      params: { id: 'x', payload: todo },
+    });
+    await nextTick();
+  };
+  const { el, unmount } = mount(scope, Reader);
+
+  await rename('AA', 'XX');
+  expect(el.textContent).toBe('AA XX');
+  expect(readTitles()).toEqual(['AA', 'XX']);
+
+  unmount();
+  await rename('AAA', 'XXX');
+  expect(scope.getState(Notes.instances.$state).a?.title).toBe('AAA');
+  expect(scope.getState(Todos.instances.$state).x?.title).toBe('XXX');
+  expect(readTitles()).toEqual(['AA', 'XX']);
+});
+
+test('selectors do not run after unmount, the app scope is released', async () => {
   const live = await filled();
   const mountOnce = () => {
     const el = document.createElement('div');

@@ -9,9 +9,8 @@ import {
 } from 'effector';
 import { useUnit } from 'effector-vue/composition';
 import {
+  computed,
   defineComponent,
-  h,
-  KeepAlive,
   nextTick,
   onActivated,
   onDeactivated,
@@ -22,7 +21,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { model, type Context } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
 import { mount } from './app';
-import { useCountedSelector } from './counted-length';
+import { useCountedLength, useRenderCount } from './subscriptions';
 import { collect } from '../../collect';
 
 const Todos = model(
@@ -51,49 +50,38 @@ const Row = defineComponent({
   setup(props) {
     const todo = useModel(Todos, () => props.id);
     const rows = useUnit(Todos.instances.$state);
-    const length = useCountedSelector(
+    const length = useCountedLength(
       () => rows.value[props.id]?.title.length ?? 0,
       () => (selectorRuns += 1),
     );
 
-    return () => {
+    useRenderCount(() => {
       renders[props.id] = (renders[props.id] ?? 0) + 1;
+    });
 
-      return h(
-        'li',
-        { 'data-id': props.id },
-        `${todo.value?.title}:${length.value}`,
-      );
-    };
+    return { todo, length };
   },
+  template: `<li :data-id="id">{{ todo?.title }}:{{ length }}</li>`,
 });
 const TodoList = defineComponent({
-  name: 'TodoList',
+  components: { Row },
   setup() {
-    const ids = useUnit(Todos.instances.$ids);
-
     onActivated(() => lifecycle.push('list on'));
     onDeactivated(() => lifecycle.push('list off'));
 
-    return () =>
-      h(
-        'ul',
-        ids.value.map(id => h(Row, { key: id, id })),
-      );
+    return { ids: useUnit(Todos.instances.$ids) };
   },
+  template: `
+    <ul>
+      <Row v-for="id in ids" :key="id" :id="id" />
+    </ul>
+  `,
 });
 const NotePage = defineComponent({
-  name: 'NotePage',
-  setup() {
-    const note = useModel(Notes, 'n');
-
-    return () => h('p', { class: 'note' }, note.value?.title ?? 'no note');
-  },
+  setup: () => ({ note: useModel(Notes, 'n') }),
+  template: `<p class="note">{{ note?.title ?? 'no note' }}</p>`,
 });
-const Empty = defineComponent({
-  name: 'Empty',
-  setup: () => () => h('i', 'empty'),
-});
+const Empty = defineComponent({ template: `<i>empty</i>` });
 const pages = { list: TodoList, note: NotePage, empty: Empty };
 
 beforeEach(() => {
@@ -121,12 +109,15 @@ async function seeded(): Promise<Scope> {
 
 function mountPages(scope: Scope, max?: number) {
   const page = ref<keyof typeof pages>('list');
-  const { el, unmount } = mount(scope, {
-    setup: () => () =>
-      h(KeepAlive, max === undefined ? null : { max }, {
-        default: () => h(pages[page.value]),
-      }),
+  const Pages = defineComponent({
+    setup: () => ({ current: computed(() => pages[page.value]), max }),
+    template: `
+      <KeepAlive :max="max">
+        <component :is="current" />
+      </KeepAlive>
+    `,
   });
+  const { el, unmount } = mount(scope, Pages);
 
   const show = async (next: keyof typeof pages) => {
     page.value = next;
@@ -139,7 +130,7 @@ function mountPages(scope: Scope, max?: number) {
 const rows = (el: Element) =>
   [...el.querySelectorAll('li')].map(li => li.textContent);
 
-test('скрытый список после возврата показывает текущее состояние', async () => {
+test('a hidden list shows the current state when it comes back', async () => {
   const scope = await seeded();
   const { el, show } = mountPages(scope);
 
@@ -181,7 +172,7 @@ test('скрытый список после возврата показывае
   expect(lifecycle).toEqual(['list on', 'list off', 'list on', 'list off']);
 });
 
-test('удаление и создание записей, пока список скрыт', async () => {
+test('instances are deleted and renamed while the list is hidden', async () => {
   const scope = await seeded();
   const { el, show } = mountPages(scope);
 
@@ -202,7 +193,7 @@ test('удаление и создание записей, пока список
   expect(rows(el)).toEqual(['Back:4']);
 });
 
-test('вытесненный из KeepAlive список отпускает подписки', async () => {
+test('a list evicted from KeepAlive releases its subscriptions', async () => {
   const scope = await seeded();
   const { show } = mountPages(scope, 1);
 
@@ -218,7 +209,7 @@ test('вытесненный из KeepAlive список отпускает по
   expect(selectorRuns).toBe(0);
 });
 
-test('scope освобождается после размонтирования приложения со скрытым списком', async () => {
+test('the scope is released after unmounting an app with a hidden list', async () => {
   const refs: WeakRef<Scope>[] = [];
   const session = async () => {
     const scope = await seeded();
