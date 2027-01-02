@@ -78,11 +78,11 @@ const Comment = defineComponent({
     return { field: useField(order, 'comment') };
   },
   template: `
-    <textarea
+    <input
       class="comment"
       :value="field.value"
       @input="field.change($event.target.value)"
-    ></textarea>
+    />
   `,
 });
 
