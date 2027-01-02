@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import { useUnit } from 'effector-vue/composition';
+
+import { $filterMode, filterModeChanged } from '../../model';
+import { filters } from '../text';
+
+const mode = useUnit($filterMode);
+const changeMode = useUnit(filterModeChanged);
+</script>
+
+<template>
+  <ul :data-filter-mode="mode">
+    <template v-for="(filter, index) in filters" :key="filter.mode">
+      <li>
+        <a
+          role="button"
+          tabindex="0"
+          :aria-pressed="mode === filter.mode"
+          :data-filter="filter.mode"
+          @click="changeMode(filter.mode)"
+          @keydown.enter="changeMode(filter.mode)"
+        >
+          {{ filter.label }}
+        </a>
+      </li>
+      <!-- Preserve the space after the first filter in the reference markup. -->
+      <span v-if="index === 0">{{ ' ' }}</span>
+    </template>
+  </ul>
+</template>

@@ -68,7 +68,7 @@ Do not add a public model `.on`, a second configuration syntax, `.map` or `.mapB
 
 ## Forms
 
-Forms needs the state immediately after each action. Two submits separated by an edit in one tick must report different values. The [Forms store](../../../packages/effector-forms/lib/storage.ts) keeps that information private and serializes only the table under the existing sid. Forms and its adapters have no Models dependency. Consumers can read `form.$state` or keep reading `form.model.$instances` during migration. Low-level collection commands that bypass form validation are no longer available.
+Forms needs the state immediately after each action. Two submits separated by an edit in one tick must report different values. The [Forms store](../../../packages/effector-forms/lib/model/storage.ts) keeps that information private and serializes only the table under the existing sid. Forms and its adapters have no Models dependency. Consumers can read `form.$state` or keep reading `form.model.$instances` during migration. Low-level collection commands that bypass form validation are no longer available.
 
 ## Migration decisions
 

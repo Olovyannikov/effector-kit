@@ -217,6 +217,79 @@ function useModel<C, A>(model: Model<C, A>, id: string | null | undefined): Mode
 
 Импортируйте `useModel` из `@effector-tools/models/vue`. Передайте id, ссылку на участника объединения, ref или геттер. В setup читайте `view.value`.
 
+### Серверный рендеринг и гидратация {#vue-ssr}
+
+Для каждого запроса создайте отдельный скоуп и приложение. Укажите уникальное имя модели, чтобы `serialize` включил её в [снимок](./models#ssr). Вызовите `useModel` в `setup` до первого `await`. С `forceScope: true` компонент без провайдера бросит ошибку, а не прочитает общее состояние.
+
+::: code-group
+
+```ts [model.ts]
+import { restore } from 'effector'
+import { model, type Context } from '@effector-tools/models'
+
+export const Notes = model(
+  ({ created }: Context<string>) => ({ text: restore(created, '') }),
+  { name: 'notes' },
+)
+```
+
+```vue [Note.vue]
+<script setup lang="ts">
+import { useModel } from '@effector-tools/models/vue'
+import { Notes } from './model'
+
+const note = useModel(Notes, 'a', { forceScope: true })
+</script>
+
+<template>
+  <p>{{ note?.text }}</p>
+</template>
+```
+
+```ts [app.ts]
+import type { Scope } from 'effector'
+import { EffectorScopePlugin } from 'effector-vue/composition'
+import { createSSRApp } from 'vue'
+import Note from './Note.vue'
+
+export function createNoteApp(scope: Scope) {
+  return createSSRApp(Note).use(EffectorScopePlugin({ scope }))
+}
+```
+
+```ts [server.ts]
+import { allSettled, fork, serialize } from 'effector'
+import { renderToString } from 'vue/server-renderer'
+import { createNoteApp } from './app'
+import { Notes } from './model'
+
+export async function render(text: string) {
+  const scope = fork()
+  await allSettled(Notes.instances.create, {
+    scope,
+    params: { id: 'a', payload: text },
+  })
+  const html = await renderToString(createNoteApp(scope))
+  return { html, values: serialize(scope) }
+}
+```
+
+```ts [client.ts]
+import { allSettled, fork, type serialize } from 'effector'
+import { createNoteApp } from './app'
+import { Notes } from './model'
+
+export async function hydrate(values: ReturnType<typeof serialize>) {
+  const scope = fork({ values })
+  await allSettled(Notes.instances.activate, { scope })
+  createNoteApp(scope).mount('#app')
+}
+```
+
+:::
+
+Поместите `html` внутрь `#app` и передайте `values` клиенту через механизм передачи данных вашего фреймворка. В браузере вызовите `hydrate(values)`. До `activate` хук возвращает `null` для сохранённого экземпляра функциональной модели. Если вызвать `mount` раньше, разметка может не совпасть. Объектные модели читают снимок без активации.
+
 ## Типы {#types}
 
 Эти типы доступны в корневом модуле.

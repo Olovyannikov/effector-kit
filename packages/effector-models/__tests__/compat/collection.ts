@@ -5,7 +5,7 @@ import {
   type EventCallable,
   type Event,
 } from 'effector';
-import { atOf } from '../../lib/at';
+import { atOf } from '../../lib/model/at';
 import {
   attachWriter,
   takeFacts,
@@ -28,7 +28,7 @@ import {
   type Applied,
   type CreateParams,
   type UpdateParams,
-} from '../../lib/model';
+} from '../../lib/model/model';
 // Убирает алиасы по условию; ссылка сохраняется, если убирать нечего.
 const withoutAliases = (
   aliases: Record<string, string>,

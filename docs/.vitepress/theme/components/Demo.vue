@@ -6,6 +6,8 @@ const props = withDefaults(
   defineProps<{
     /** Directory name in `apps/`. */
     app: string;
+    /** Directory name in `src/view/`, for an app with several views. */
+    view?: string;
     title: string;
     height?: number;
     openLabel?: string;
@@ -14,12 +16,14 @@ const props = withDefaults(
   { height: 520, openLabel: 'Open', sourceLabel: 'Source' },
 );
 
-const src = computed(() => withBase(`/demos/${props.app}/`));
+const src = computed(() =>
+  withBase(`/demos/${props.app}/${props.view ? `${props.view}/` : ''}`),
+);
 // Link to the exact sources used for this deployment.
 const revision = import.meta.env.VITE_DOCS_COMMIT || 'main';
 const source = computed(
   () =>
-    `https://github.com/Olovyannikov/effector-kit/tree/${revision}/apps/${props.app}`,
+    `https://github.com/Olovyannikov/effector-kit/tree/${revision}/apps/${props.app}${props.view ? `/src/view/${props.view}` : ''}`,
 );
 </script>
 

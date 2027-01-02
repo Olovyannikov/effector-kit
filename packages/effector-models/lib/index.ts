@@ -1,4 +1,8 @@
-export { model, type ObjectModel, type ObjectModelOptions } from './object';
+export {
+  model,
+  type ObjectModel,
+  type ObjectModelOptions,
+} from './model/object';
 export {
   spawn,
   KeyTakenError,
@@ -7,17 +11,17 @@ export {
   type At as ModelAt,
   type Row,
   type ModelOptions,
-} from './runtime';
-export type { AtId } from './at';
-export { computed, type ComputedGet } from './computed';
-export type { Selection } from './lens';
+} from './model/runtime';
+export type { AtId } from './model/at';
+export { computed, type ComputedGet } from './model/computed';
+export type { Selection } from './model/lens';
 export type {
   Ids,
   Instances,
   MoveParams,
   ObjectSnapshot,
   RenameParams,
-} from './model';
+} from './model/model';
 export {
   normalize,
   type NestedContext,
@@ -25,7 +29,7 @@ export {
   type NormalizeContext,
   type Normalizer,
   type ModelSpec as NormalizeSpec,
-} from './normalize';
+} from './model/normalize';
 export {
   child,
   type ModelChild as Child,
@@ -40,4 +44,4 @@ export {
   type UnionInstances,
   type ModelMembers as UnionModels,
   type UnionRef,
-} from './relations';
+} from './model/relations';

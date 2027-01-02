@@ -3,13 +3,13 @@ import { createMemo, untrack } from 'solid-js';
 
 import type { EventCallable, Store } from 'effector';
 
-import type { Computed } from '../../lib/computed';
+import type { Computed } from '../../lib/model/computed';
 import {
   type Ids,
   type Instances,
   type Collection,
   resolveAlias,
-} from '../../lib/model';
+} from '../../lib/model/model';
 import type {
   Child,
   CollectionLike,
@@ -18,7 +18,7 @@ import type {
   Union,
   UnionModels,
   UnionRef,
-} from '../../lib/relations';
+} from '../../lib/model/relations';
 import {
   $noAliases,
   type AliasesSource,

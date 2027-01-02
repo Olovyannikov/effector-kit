@@ -1,9 +1,9 @@
 import { allSettled, fork, serialize } from 'effector';
 import { expect, test } from 'vitest';
 import * as api from '../lib';
-import * as react from '../lib/react';
-import * as solid from '../lib/solid';
-import * as vue from '../lib/vue';
+import * as react from '../lib/view/react';
+import * as solid from '../lib/view/solid';
+import * as vue from '../lib/view/vue';
 import { collection } from './compat';
 
 test('the public model entry and adapters expose only the supported operations', () => {

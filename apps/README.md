@@ -10,7 +10,7 @@ or the [form demos](https://olovyannikov.github.io/effector-kit/guide/forms-exam
 | [`food`](./food)           | `normalize`, `instances.at` and nested orders and payments with `spawn` |
 | [`tickets`](./tickets)     | `@effector-tools/forms`: rows as cards, `variants`                      |
 | [`booking`](./booking)     | `union`, `ref`, `useModel` with a union                                 |
-| [`tree-todo`](./tree-todo) | an object model as a `child` of itself                                  |
+| [`tree-todo`](./tree-todo) | an object model as a `child` of itself, one model for React and Vue     |
 | [`notes`](./notes)         | `model(() => ...)`: a note that saves and pins itself                   |
 | [`form`](./form)           | `@effector-tools/forms`: rules, rows, server errors                     |
 | [`downloads`](./downloads) | `model(() => ...)`: an instance with its own request                    |
@@ -25,5 +25,10 @@ pnpm --filter @examples/todo dev
 pnpm --filter @examples/todo test
 ```
 
+The model lives in `src/model` and never imports a framework. The interface lives
+in `src/view`. `tree-todo` has two of them over the same model:
+`src/view/react` and `src/view/vue`.
+
 Each app has model tests (`src/model/model.test.ts`, plain `fork` +
-`allSettled`) and a UI test (`src/view/App.test.tsx`).
+`allSettled`) and a UI test next to each view (`App.test.tsx`, or `App.test.ts`
+for Vue).

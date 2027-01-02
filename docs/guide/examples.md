@@ -78,6 +78,15 @@ reference application.
 
 <Demo app="tree-todo" title="Tree todo list · @effector-tools/models" :height="720" />
 
+### Tree todo list with Vue
+
+Both versions share `src/model`. Only the components in `src/view/react` and `src/view/vue` differ.
+
+- `TodoItem.vue` calls [`useModel`](./api#vue) for its task and renders itself for each child with `v-for` keyed by id.
+- Text fields and the sort checkbox use `v-model` over a writable `computed`. It reads the store and writes through an event or a command of the model.
+
+<Demo app="tree-todo" view="vue" title="Tree todo list with Vue · @effector-tools/models" :height="720" />
+
 ## Notes: optimistic creation
 
 A note appears at once and is saved in the background. Create a note and

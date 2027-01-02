@@ -217,6 +217,79 @@ Import `useModel` from `@effector-tools/models/solid`. Pass an id, a union refer
 
 Import `useModel` from `@effector-tools/models/vue`. Pass an id, a union reference, a ref or a getter. Read `view.value` in setup.
 
+### Server rendering and hydration {#vue-ssr}
+
+Create a scope and an app for each request. Give the model a unique name so that `serialize` includes it in the [snapshot](./models#ssr). Call `useModel` in `setup` before the first `await`. With `forceScope: true`, a component without a provider throws instead of reading the global state.
+
+::: code-group
+
+```ts [model.ts]
+import { restore } from 'effector'
+import { model, type Context } from '@effector-tools/models'
+
+export const Notes = model(
+  ({ created }: Context<string>) => ({ text: restore(created, '') }),
+  { name: 'notes' },
+)
+```
+
+```vue [Note.vue]
+<script setup lang="ts">
+import { useModel } from '@effector-tools/models/vue'
+import { Notes } from './model'
+
+const note = useModel(Notes, 'a', { forceScope: true })
+</script>
+
+<template>
+  <p>{{ note?.text }}</p>
+</template>
+```
+
+```ts [app.ts]
+import type { Scope } from 'effector'
+import { EffectorScopePlugin } from 'effector-vue/composition'
+import { createSSRApp } from 'vue'
+import Note from './Note.vue'
+
+export function createNoteApp(scope: Scope) {
+  return createSSRApp(Note).use(EffectorScopePlugin({ scope }))
+}
+```
+
+```ts [server.ts]
+import { allSettled, fork, serialize } from 'effector'
+import { renderToString } from 'vue/server-renderer'
+import { createNoteApp } from './app'
+import { Notes } from './model'
+
+export async function render(text: string) {
+  const scope = fork()
+  await allSettled(Notes.instances.create, {
+    scope,
+    params: { id: 'a', payload: text },
+  })
+  const html = await renderToString(createNoteApp(scope))
+  return { html, values: serialize(scope) }
+}
+```
+
+```ts [client.ts]
+import { allSettled, fork, type serialize } from 'effector'
+import { createNoteApp } from './app'
+import { Notes } from './model'
+
+export async function hydrate(values: ReturnType<typeof serialize>) {
+  const scope = fork({ values })
+  await allSettled(Notes.instances.activate, { scope })
+  createNoteApp(scope).mount('#app')
+}
+```
+
+:::
+
+Place `html` inside `#app` and send `values` through your framework's data transfer mechanism. Call `hydrate(values)` in the browser. Until `activate` runs, the hook returns `null` for a saved functional instance. Mounting earlier can cause a hydration mismatch. Object models read the snapshot without activation.
+
 ## Types {#types}
 
 Import these types from the root module.

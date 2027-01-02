@@ -1,5 +1,5 @@
 // Opt-in 0.12 model runtime for applications still consuming its snapshots.
-import { factorySid } from './effector/factory-sid';
+import { factorySid } from './model/effector/factory-sid';
 import {
   type ModelApi,
   type ModelSetup,
@@ -7,7 +7,7 @@ import {
   setup,
   type SetupContext,
   type SetupOptions,
-} from './setup';
+} from './model/setup';
 
 export {
   type InstanceState,
@@ -25,7 +25,7 @@ export {
   type SetupOptions,
   type SpawnApi,
   type SpawnConfig,
-} from './setup';
+} from './model/setup';
 /**
  * Модель: юниты, которые создаются динамически и объединены по смыслу. Внутри
  * функции — любые юниты и логика, наружу — то, что она вернула; экземпляры

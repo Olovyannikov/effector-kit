@@ -7,15 +7,15 @@ export {
   resolveAlias,
   type Ids,
   type MoveParams,
-} from '../../lib/model';
+} from '../../lib/model/model';
 export { lens } from './lens';
-export { collectionComputed as computed } from '../../lib/computed';
+export { collectionComputed as computed } from '../../lib/model/computed';
 import {
   normalizeRows,
   type NormalizeSpec,
   type Normalizer,
-} from '../../lib/normalize';
-import type { CollectionLike } from '../../lib/relations';
+} from '../../lib/model/normalize';
+import type { CollectionLike } from '../../lib/model/relations';
 
 export function normalize<Input, State extends object>(
   rows: CollectionLike<State>,
@@ -29,4 +29,4 @@ export {
   collectionRef as ref,
   type StateOf,
   type UnionRef,
-} from '../../lib/relations';
+} from '../../lib/model/relations';

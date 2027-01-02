@@ -9,14 +9,16 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "@effector-tools/models": "workspace:*",
     "effector": "23.5.2",
     "effector-react": "^23.3.0",
+    "effector-vue": "23.3.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "vue": "^3.5.46"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
@@ -24,7 +26,10 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "jsdom": "^31.0.1",
-    "vite": "^8.4.1"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1",
+    "vue-tsc": "^3.4.5"
   }
 }

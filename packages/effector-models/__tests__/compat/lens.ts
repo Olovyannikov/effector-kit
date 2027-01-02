@@ -11,7 +11,7 @@ import {
   projectionFactory,
   reconcile,
   type SelectionCall,
-} from '../../lib/effector/graph';
+} from '../../lib/model/effector/graph';
 
 import {
   internal,
@@ -20,7 +20,7 @@ import {
   type Collection,
   type ModelLink,
   type CollectionState,
-} from '../../lib/model';
+} from '../../lib/model/model';
 
 /** Источник для условия линзы: стор или объект со сторами, как в `combine`. */
 export type LensSource = Store<any> | Record<string, Store<any>>;
