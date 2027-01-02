@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { useUnit } from 'effector-vue/composition';
 
-import { $filterMode, filterModeChanged, type FilterMode } from '../../model';
-
-const filters: { mode: FilterMode; label: string }[] = [
-  { mode: 'all', label: 'All' },
-  { mode: 'active', label: 'Active' },
-  { mode: 'completed', label: 'Completed' },
-];
+import { $filterMode, filterModeChanged } from '../../model';
+import { filters } from '../text';
 
 const mode = useUnit($filterMode);
 const changeMode = useUnit(filterModeChanged);

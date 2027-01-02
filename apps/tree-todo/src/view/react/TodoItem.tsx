@@ -8,6 +8,7 @@ import {
 import { useModel } from '@effector-tools/models/react';
 import { useUnit, useStoreMap } from 'effector-react';
 import { subtaskAdded, Todos, todos, $todoStats } from '../../model';
+import { subtaskCount } from '../text';
 
 const noChildren: string[] = [];
 
@@ -65,10 +66,7 @@ export const TodoItem = ({ id, nesting }: { id: string; nesting: number }) => {
           <label onDoubleClick={() => todo.editStarted()}>
             <span data-item-title>{todo.title}</span>
             {stats.subtasksTotal > 0 && (
-              <span data-item-stats>
-                Showing {stats.subtasksVisible} of {stats.subtasksTotal}{' '}
-                {stats.subtasksTotal === 1 ? 'subtask' : 'subtasks'}
-              </span>
+              <span data-item-stats>{subtaskCount(stats)}</span>
             )}
           </label>
           <button

@@ -1,12 +1,7 @@
 import { Fragment } from 'react';
 import { useUnit } from 'effector-react';
-import { $filterMode, filterModeChanged, type FilterMode } from '../../model';
-
-const filters: { mode: FilterMode; label: string }[] = [
-  { mode: 'all', label: 'All' },
-  { mode: 'active', label: 'Active' },
-  { mode: 'completed', label: 'Completed' },
-];
+import { $filterMode, filterModeChanged } from '../../model';
+import { filters } from '../text';
 
 export const TodoFilters = () => {
   const { mode, onChange } = useUnit({

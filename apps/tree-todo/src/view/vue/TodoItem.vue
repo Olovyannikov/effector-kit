@@ -4,6 +4,7 @@ import { useModel } from '@effector-tools/models/vue';
 import { useStoreMap, useUnit } from 'effector-vue/composition';
 
 import { subtaskAdded, Todos, todos, $todoStats } from '../../model';
+import { subtaskCount } from '../text';
 
 interface Props {
   id: string;
@@ -66,8 +67,7 @@ watch(
         <label @dblclick="todo.editStarted()">
           <span data-item-title>{{ todo.title }}</span>
           <span v-if="stats.subtasksTotal > 0" data-item-stats>
-            Showing {{ stats.subtasksVisible }} of {{ stats.subtasksTotal }}
-            {{ stats.subtasksTotal === 1 ? 'subtask' : 'subtasks' }}
+            {{ subtaskCount(stats) }}
           </span>
         </label>
         <button
