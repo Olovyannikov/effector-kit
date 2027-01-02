@@ -168,7 +168,7 @@ test('an instance is deleted from the list and created again', async () => {
   expect(titles(el)).toEqual(['B', 'A2']);
 });
 
-test('a command saved before the id changes still goes to the previous instance', async () => {
+test('a saved command keeps its instance after the id changes and after unmount', async () => {
   const scope = await seed([
     ['a', 'A'],
     ['b', 'B'],
@@ -185,7 +185,7 @@ test('a command saved before the id changes still goes to the previous instance'
     template: `<p>{{ note?.title }}</p>`,
   });
   const id = ref('a');
-  const { el } = mount(scope, {
+  const { el, unmount } = mount(scope, {
     components: { Probe },
     setup: () => ({ id }),
     template: `<Probe :id="id" />`,
@@ -203,6 +203,16 @@ test('a command saved before the id changes still goes to the previous instance'
     a: { title: 'changed' },
     b: { title: 'B' },
   });
+
+  unmount();
+  savedRename('after unmount');
+  await nextTick();
+  expect(scope.getState(Notes.instances.$state)).toEqual({
+    a: { title: 'after unmount' },
+    b: { title: 'B' },
+  });
+  // The command did not fall back to the global state.
+  expect(Notes.instances.$ids.getState()).toEqual([]);
 });
 
 test('the app does not react to writes after unmount', async () => {

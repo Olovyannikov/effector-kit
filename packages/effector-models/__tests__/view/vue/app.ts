@@ -41,6 +41,10 @@ export function render(scope: Scope, root: Component): Promise<string> {
   return renderToString(createSSRApp(root).use(EffectorScopePlugin({ scope })));
 }
 
+/** Drop the comments that Vue leaves in the markup for its own needs. */
+export const strip = (html: string): string =>
+  html.replace(/<!--[\s\S]*?-->/g, '');
+
 export function mount(
   scope: Scope,
   root: Component,

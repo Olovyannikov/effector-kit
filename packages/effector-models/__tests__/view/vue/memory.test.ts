@@ -123,12 +123,17 @@ test('the request scope is released after renderToString', async () => {
 test('the instance read by useModel stops following the store after unmount', async () => {
   const scope = await filled();
   let readTitles!: () => (string | undefined)[];
+  let readCommands!: () => unknown[];
   const Reader = defineComponent({
     setup() {
       const note = useModel(Notes, 'a', strict);
       const todo = useModel(Todos, 'x', strict);
       // Reads only what the hook returned, with no subscription of its own.
       readTitles = () => [note.value?.title, todo.value?.title];
+      readCommands = () => [
+        typeof note.value?.rename,
+        typeof todo.value?.renamed,
+      ];
 
       return { note, todo };
     },
@@ -150,12 +155,19 @@ test('the instance read by useModel stops following the store after unmount', as
   await rename('AA', 'XX');
   expect(el.textContent).toBe('AA XX');
   expect(readTitles()).toEqual(['AA', 'XX']);
+  expect(readCommands()).toEqual(['function', 'function']);
 
   unmount();
   await rename('AAA', 'XXX');
   expect(scope.getState(Notes.instances.$state).a?.title).toBe('AAA');
   expect(scope.getState(Todos.instances.$state).x?.title).toBe('XXX');
   expect(readTitles()).toEqual(['AA', 'XX']);
+
+  // A view that is still subscribed would lose its commands here.
+  await allSettled(Notes.instances.delete, { scope, params: 'a' });
+  await allSettled(Todos.instances.delete, { scope, params: 'x' });
+  expect(readTitles()).toEqual(['AA', 'XX']);
+  expect(readCommands()).toEqual(['function', 'function']);
 });
 
 test('selectors do not run after unmount, the app scope is released', async () => {

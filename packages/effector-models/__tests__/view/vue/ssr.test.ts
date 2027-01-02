@@ -14,7 +14,7 @@ import { expect, test } from 'vitest';
 
 import { model, type Context } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
-import { expectHydrationMismatch, hydrate, render, strict } from './app';
+import { expectHydrationMismatch, hydrate, render, strict, strip } from './app';
 
 const Projects = model(
   ({ created }: Context<string>) => {
@@ -122,8 +122,6 @@ async function serverScope(titles: Record<string, string[]>): Promise<Scope> {
 
   return scope;
 }
-
-const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 
 test('the server renders the tree from the request scope', async () => {
   const scope = await serverScope({ p: ['one', 'two'] });

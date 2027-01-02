@@ -15,7 +15,7 @@ import { beforeEach, expect, test } from 'vitest';
 
 import { child, model, computed, normalize } from '../../../lib';
 import { useModel } from '../../../lib/view/vue';
-import { mount, hydrate, render, strict } from './app';
+import { mount, hydrate, render, strict, strip } from './app';
 import { useRenderCount } from './subscriptions';
 
 type FilterMode = 'all' | 'active' | 'completed';
@@ -156,7 +156,6 @@ const click = async (el: Element, id: string, selector: string) => {
   )!.click();
   await nextTick();
 };
-const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
 
 test('the tree renders in document order with branch counters', async () => {
   const { el } = mount(await seeded(), Root);

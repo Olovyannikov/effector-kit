@@ -44,11 +44,14 @@ const Notes = model(
 const renders: Record<string, number> = {};
 const lifecycle: string[] = [];
 let selectorRuns = 0;
+// Read only what useModel returned: the counter above follows its own useUnit.
+const readTitle = new Map<string, () => string | undefined>();
 
 const Row = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
     const todo = useModel(Todos, () => props.id);
+    readTitle.set(props.id, () => todo.value?.title);
     const rows = useUnit(Todos.instances.$state);
     const length = useCountedLength(
       () => rows.value[props.id]?.title.length ?? 0,
@@ -86,6 +89,7 @@ const pages = { list: TodoList, note: NotePage, empty: Empty };
 
 beforeEach(() => {
   for (const key of Object.keys(renders)) delete renders[key];
+  readTitle.clear();
   lifecycle.length = 0;
 });
 
@@ -197,6 +201,8 @@ test('a list evicted from KeepAlive releases its subscriptions', async () => {
   const scope = await seeded();
   const { show } = mountPages(scope, 1);
 
+  expect(readTitle.get('a')!()).toBe('A');
+
   await show('note');
   await show('empty');
 
@@ -207,6 +213,7 @@ test('a list evicted from KeepAlive releases its subscriptions', async () => {
   });
   await nextTick();
   expect(selectorRuns).toBe(0);
+  expect(readTitle.get('a')!()).toBe('A');
 });
 
 test('the scope is released after unmounting an app with a hidden list', async () => {
@@ -221,6 +228,8 @@ test('the scope is released after unmounting an app with a hidden list', async (
   };
 
   for (let index = 0; index < 20; index += 1) await session();
+  // The getters hold the scope too.
+  readTitle.clear();
 
   await collect();
   expect(refs.filter(ref => ref.deref() !== undefined).length).toBe(0);

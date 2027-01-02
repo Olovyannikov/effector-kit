@@ -17,6 +17,8 @@ const Todos = model(
 );
 
 let selectorRuns = 0;
+// Read only what useModel returned: the counter above follows its own useUnit.
+const readTitle = new Map<string, () => string | undefined>();
 let gate: Promise<void> = Promise.resolve();
 let listIds!: Readonly<Ref<string[]>>;
 
@@ -24,6 +26,7 @@ const Row = defineComponent({
   props: { id: { type: String, required: true } },
   setup(props) {
     const todo = useModel(Todos, () => props.id, strict);
+    readTitle.set(props.id, () => todo.value?.title);
     const rows = useUnit(Todos.instances.$state, strict);
     const length = useCountedLength(
       () => rows.value[props.id]?.title.length ?? 0,
@@ -69,6 +72,7 @@ const Suspended = defineComponent({
 
 beforeEach(() => {
   selectorRuns = 0;
+  readTitle.clear();
   gate = Promise.resolve();
 });
 
@@ -204,6 +208,7 @@ test('Teleport: rows elsewhere in the document update and go away on unmount', a
   await nextTick();
   expect(rows(target)).toEqual(['A!:2']);
   expect(el.querySelector('.count')!.textContent).toBe('1');
+  expect(readTitle.get('a')!()).toBe('A!');
 
   unmount();
   expect(rows(target)).toEqual([]);
@@ -214,6 +219,7 @@ test('Teleport: rows elsewhere in the document update and go away on unmount', a
     params: { id: 'a', payload: 'gone' },
   });
   expect(selectorRuns).toBe(0);
+  expect(readTitle.get('a')!()).toBe('A!');
 });
 
 test('TransitionGroup: rows are added, moved and removed', async () => {
@@ -279,6 +285,7 @@ test('Transition: the leaving row is unsubscribed before the animation ends, the
   const { el } = mount(scope, Card);
 
   expect(rows(el)).toEqual(['A:1']);
+  expect(readTitle.get('a')!()).toBe('A');
 
   shown.value = 'b';
   await nextTick();
@@ -293,6 +300,7 @@ test('Transition: the leaving row is unsubscribed before the animation ends, the
   await nextTick();
   expect(rows(el)).toEqual(['A:1']);
   expect(selectorRuns).toBe(0);
+  expect(readTitle.get('a')!()).toBe('A');
 
   finishLeave!();
   await nextTick();
