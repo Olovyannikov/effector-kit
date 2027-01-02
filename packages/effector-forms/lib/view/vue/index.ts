@@ -29,7 +29,7 @@ import {
 
 export type { FieldView, FormView, ListView, RowView } from '../view';
 
-// Экземпляр формы появляется при первой записи — до неё читается начальное состояние.
+// Read the initial state until the first write creates the form instance.
 function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   form: Form<V, L, any>,
   id: MaybeRefOrGetter<string>,
@@ -37,13 +37,17 @@ function useFormState<V extends Values, L extends ListsShape<L>, Selected>(
   isEqual: (next: Selected, prev: Selected) => boolean,
 ): ComputedRef<Selected> {
   const instances = useUnit(form.$state);
-  return computed<Selected>(previous => {
+  // Vue 3.5.0 and 3.5.1 omit the previous value when calling the computed getter.
+  let previous: Selected | undefined;
+  return computed<Selected>(() => {
     const next = select(own(instances.value, toValue(id)) ?? form.initialState);
-    return previous !== undefined && isEqual(next, previous) ? previous : next;
+    if (previous !== undefined && isEqual(next, previous)) return previous;
+    previous = next;
+    return next;
   });
 }
 
-// Представление: значения читаются свойствами и отслеживаются при чтении, как у `props`.
+// Like Vue props, view properties track dependencies when read.
 const viewOf = <Snapshot extends object, Actions extends object>(
   keys: readonly (keyof Snapshot & string)[],
   snapshot: ComputedRef<Snapshot>,
@@ -64,8 +68,8 @@ const viewOf = <Snapshot extends object, Actions extends object>(
 const fieldKeys = ['value', 'error', 'touched', 'dirty', 'validating'] as const;
 
 /**
- * Состояние формы в целом и её действия. Свойства меняются, только когда меняются
- * `isValid`, `isDirty`, `submitCount` или ошибка формы, — не на каждое нажатие клавиши.
+ * Form state and actions. The snapshot changes when a form flag, the submit
+ * count or the form error changes.
  */
 export function useForm<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L, any>,
@@ -128,7 +132,7 @@ export function useForm<V extends Values, L extends ListsShape<L>>(
   return view as FormView<V, L>;
 }
 
-/** Одно поле формы. Свойства меняются, только когда меняется это поле. */
+/** Track the value and validation state of one form field. */
 export function useField<
   V extends Values,
   L extends ListsShape<L>,
@@ -158,7 +162,7 @@ export function useField<
   }) as FieldView<FieldsOf<V>[K]>;
 }
 
-/** Список строк формы. Свойства меняются, только когда меняется набор или порядок строк. */
+/** Track row IDs, their order and the list error. */
 export function useList<
   V extends Values,
   L extends ListsShape<L>,
@@ -198,7 +202,7 @@ export function useList<
   return viewOf(['rowIds', 'error'], snapshot, actions) as ListView<L[K]>;
 }
 
-/** Одно поле одной строки списка. Свойства меняются, только когда меняется это поле. */
+/** Track one field of a list row. */
 export function useListField<
   V extends Values,
   L extends ListsShape<L>,
@@ -217,7 +221,7 @@ export function useListField<
     (state): FieldSnapshot => {
       const fields = state.lists[list].rows[toValue(row)];
 
-      // Строку уже удалили: компонент дочитывает начальное значение до размонтирования.
+      // A removed row can still render its initial value before unmount.
       if (fields === undefined) {
         return {
           value: form.lists[list].initial[field],
@@ -251,8 +255,7 @@ export function useListField<
 }
 
 /**
- * Вся строка списка — для карточки, которая показывает строку целиком.
- * Свойства меняются, когда меняется эта строка; остальные строки её не трогают.
+ * Track the whole row. Changes to other rows leave this view unchanged.
  */
 export function useListRow<
   V extends Values,
@@ -301,7 +304,7 @@ export function useListRow<
   } as RowView<L[K]>;
 }
 
-/** Значения формы целиком — для превью или отладки. Меняется, только когда меняются значения. */
+/** Read all form values. The snapshot keeps its identity until a value changes. */
 export function useFormValues<V extends Values, L extends ListsShape<L>>(
   form: Form<V, L, any>,
   id: MaybeRefOrGetter<string> = DEFAULT_FORM_ID,

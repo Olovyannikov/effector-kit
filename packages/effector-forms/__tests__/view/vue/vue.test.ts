@@ -31,7 +31,7 @@ afterEach(() => {
   disposers.splice(0).forEach(stop => stop());
 });
 
-// Хуки вызываются как в `setup`: в приложении, которому передан scope.
+// Run the hooks with the same scope injection as in component setup.
 function mount<Result>(scope: Scope, setup: () => Result): Result {
   const app = createApp({ render: () => null });
   const effects = effectScope();
@@ -42,7 +42,7 @@ function mount<Result>(scope: Scope, setup: () => Result): Result {
   return app.runWithContext(() => effects.run(setup)!);
 }
 
-// Сколько раз значение сообщило о себе подписчику.
+// Count the initial read and each subsequent notification.
 function track(read: () => unknown): () => number {
   const effects = effectScope();
   let runs = 0;
@@ -58,8 +58,8 @@ function track(read: () => unknown): () => number {
   return () => runs;
 }
 
-describe('привязки формы к Vue', () => {
-  test('useField: значение, запись, ошибка; чужое поле не будит', async () => {
+describe('Vue form bindings', () => {
+  test('useField tracks edits and errors only for its own field', async () => {
     const scope = fork();
     const customer = mount(scope, () => useField(order, 'customer'));
     const runs = track(() => customer.value);
@@ -94,7 +94,7 @@ describe('привязки формы к Vue', () => {
     expect(customer.error).toBe('Enter a name');
   });
 
-  test('useForm: флаги и действия; ввод без смены флагов не будит', async () => {
+  test('useForm skips edits that leave form flags unchanged', async () => {
     const scope = fork();
     const submitted: unknown[] = [];
 
@@ -150,7 +150,7 @@ describe('привязки формы к Vue', () => {
     expect(view).toMatchObject({ isDirty: false, submitCount: 0 });
   });
 
-  test('список: строки, поле строки и строка целиком', async () => {
+  test('list fields and rows follow the selected row ID', async () => {
     const scope = fork();
     const list = mount(scope, () => useList(order, 'items'));
     const idRuns = track(() => list.rowIds);
@@ -177,10 +177,10 @@ describe('привязки формы к Vue', () => {
     card.change('qty', 3);
     await allSettled(scope);
     expect(card.values).toEqual({ title: 'Green tea', qty: 3 });
-    // Набор строк не менялся.
+    // Editing cells preserves the list of row IDs.
     expect(idRuns()).toBe(before);
 
-    // Строка-функция: чтение и запись идут текущей строке.
+    // Both reads and writes follow the selected row.
     row.value = second;
     expect(title.value).toBe('');
     title.change('Pie');
@@ -205,7 +205,26 @@ describe('привязки формы к Vue', () => {
     expect(title.value).toBe('');
   });
 
-  test('useFormValues и id-функция: несколько экземпляров формы', async () => {
+  test('useFormValues keeps the same snapshot on blur and updates it on edit', async () => {
+    const scope = fork();
+    const { values, customer } = mount(scope, () => ({
+      values: useFormValues(order),
+      customer: useField(order, 'customer'),
+    }));
+    const before = values.value;
+
+    customer.blur();
+    await allSettled(scope);
+    expect(customer.touched).toBe(true);
+    expect(values.value).toBe(before);
+
+    customer.change('Ann');
+    await allSettled(scope);
+    expect(values.value).not.toBe(before);
+    expect(values.value.customer).toBe('Ann');
+  });
+
+  test('useFormValues follows the selected form instance', async () => {
     const scope = fork();
     const id = ref('one');
     const { values, customer, view } = mount(scope, () => ({
